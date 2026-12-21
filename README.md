@@ -43,3 +43,7 @@ It writes `code-vein-ap.log` next to itself. Delete the DLL to uninstall.
 - Never commit game files or anything generated from them (binaries, SDK dumps, databases).
   Use the ignored `local/` directory for those.
 - Findings (names, signatures, offsets, notes) are text and belong in `research/`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
