@@ -37,3 +37,7 @@ set(CMAKE_FIND_ROOT_PATH "${sdk}")
 set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
 set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
 set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+
+# The splatted SDK has no debug CRT (msvcrtd.lib and friends): check the compiler with a release
+# configuration, and build RelWithDebInfo or Release.
+set(CMAKE_TRY_COMPILE_CONFIGURATION Release)

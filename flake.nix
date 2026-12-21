@@ -11,8 +11,8 @@
           inherit system;
           # The dev shell cross-compiles for Windows against Microsoft's CRT and Windows SDK, which
           # nixpkgs downloads only once you accept the Microsoft Visual Studio license
-          # (https://visualstudio.microsoft.com/license-terms/mt644918/). Set this to true if you do.
-          config.microsoftVisualStudioLicenseAccepted = false;
+          # (https://visualstudio.microsoft.com/license-terms/mt644918/). Using this shell means you do.
+          config.microsoftVisualStudioLicenseAccepted = true;
           config.allowUnfreePredicate = pkg: builtins.elem (nixpkgs.lib.getName pkg) ["win-sdk" "xwin-fetch-msvc"];
         }));
   in {
