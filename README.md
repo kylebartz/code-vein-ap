@@ -30,22 +30,22 @@ both stage the result under `build/<preset>/stage/`, laid out like the game fold
   Without Nix, `xwin --accept-license splat --preserve-ms-arch-notation` makes the same SDK
   layout; point `WINSDK_DIR` at its output.
 
-The build fetches [mod-hot-reload](https://github.com/kylebartz/mod-hot-reload) (pinned in
-`CMakeLists.txt`): the contract the mod exports, and the host that reloads it during development.
-To work on both at once, configure with
-`-DFETCHCONTENT_SOURCE_DIR_MOD-HOT-RELOAD=<your mod-hot-reload checkout>`.
+The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
+`CMakeLists.txt`). Its hot-reload library provides the contract the mod exports, and the host
+that reloads it during development. To work on both at once, configure with
+`-DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your game-mod-libs checkout>`.
 
 Format with `nix fmt`; `.clangd` points clangd at the cross build's `compile_commands.json`.
 
 ### Installing (development)
 
-The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the mod-hot-reload contract
+The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contract
 (`mhr_mod_init`, `mhr_mod_shutdown`) and nothing else. During development it is loaded like this:
 
 1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (x64), installed as
    `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`. (Its `xinput1_3.dll`
    build crashes this game: the game looks XInput functions up by ordinal.)
-2. `scripts/mhr-host.asi`, mod-hot-reload's host, loads `scripts/code-vein-ap.dll` and reloads
+2. `scripts/mhr-host.asi`, the hot-reload host from game-mod-libs, loads `scripts/code-vein-ap.dll` and reloads
    it whenever the file changes, so a rebuilt mod takes effect without restarting the game.
    It logs to `scripts/mhr-host.log` (the mod's messages included) and takes commands on
    `127.0.0.1:27050`.

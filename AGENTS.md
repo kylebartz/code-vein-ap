@@ -5,7 +5,7 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
 
 ## Layout
 
-- `src/`: the client mod, `code-vein-ap.dll`. It exports the mod-hot-reload contract via
+- `src/`: the client mod, `code-vein-ap.dll`. It exports the hot-reload contract (game-mod-libs) via
   `MHR_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
 - `research/`: reverse-engineering findings as text (notes, symbol names, signatures). This is
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
@@ -19,7 +19,7 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
   rather than trusting stock UE 4.18 source.
 - Keep this repository free of any one developer's setup: no machine names, local paths or
   personal tooling. Builds must work with plain CMake on Windows.
-- The mod is reloaded while the game runs (mod-hot-reload), so it must stay reloadable:
+- The mod is reloaded while the game runs (game-mod-libs' hot-reload), so it must stay reloadable:
   - start threads in `on_init`, and stop *and wait for* them in `on_shutdown`;
   - hook only through the host (`host.hook`); undo anything patched by hand in `on_shutdown`;
   - keep state that must survive a reload in `host.state<T>()`: plain data, no pointers into the

@@ -1,4 +1,4 @@
-// code-vein-ap: the client mod. A DLL exporting the mod-hot-reload contract (mhr_mod_init and
+// code-vein-ap: the client mod. A DLL exporting the hot-reload contract (mhr_mod_init and
 // mhr_mod_shutdown), so whatever loads it may also unload and reload it while the game runs.
 #include <windows.h>
 #include <psapi.h>

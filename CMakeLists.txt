@@ -10,14 +10,15 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # static CRT: the DLLs depend on nothing the game folder doesn't already have
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# mod-hot-reload: the contract the mod exports (mhr::sdk), and the host that loads the mod and
-# reloads it while the game runs (development installs). To work on both projects at once,
-# configure with -DFETCHCONTENT_SOURCE_DIR_MOD-HOT-RELOAD=<your mod-hot-reload checkout>.
+# game-mod-libs, for its hot-reload library: the contract the mod exports (mhr::sdk), and the host
+# that loads the mod and reloads it while the game runs (development installs). To work on both
+# projects at once, configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
 include(FetchContent)
-FetchContent_Declare(mod-hot-reload
-  GIT_REPOSITORY https://github.com/kylebartz/mod-hot-reload.git
-  GIT_TAG a86513f415de8e8c4341573fc4b21cbecf8909a9)
-FetchContent_MakeAvailable(mod-hot-reload)
+FetchContent_Declare(game-mod-libs
+  GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
+  GIT_TAG 8612342238c27a08e88b2769199474c10dbb5f5c)
+set(GML_HOT_RELOAD ON)
+FetchContent_MakeAvailable(game-mod-libs)
 
 add_library(code-vein-ap SHARED src/mod.cpp)
 target_link_libraries(code-vein-ap PRIVATE mhr::sdk)
