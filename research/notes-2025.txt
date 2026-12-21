@@ -1,0 +1,157 @@
+
+World MainGame.MainGame -> Level MainGame.MainGame.PersistentLevel -> ??? -> BP_AppGameState_C
+
+
+AppGameMode?
+
+BP_AppGameState_C
+
+BP_AppHUD_C
+
+main repo (Code-Vein-Archipelago?) -- Pitchfork Format w/ vcpkg
+- cmake (compiler flags)
+- external (git submodules/stuff I cant get from vcpkg)
+- src [subfolders == namespaces]
+- tools(?)
+- CMakeList.txt
+  - add_library should explicitly list out all src files
+
+
+Goals:
+- Replace picked up item with something else
+- Perform replacement for a specific location
+- Kill the Player  [UCharacterHelper SetHealth 0, but can be saved by companion]
+- Give an item (no interaction) 
+- 
+
+
+
+# APlayerSpawner is the consistent way to reference player?
+- A new player instance is created every time the player dies
+
+
+## UArticleBase Implementations
+- UWeaponArticleBase = Weapons
+- UItemArticleBase = Items
+- UBloodCodeArticleBase = Blood Codes
+- UJinkakuArticleBase = Blood Veil (Equipment/Clothes)
+- UKetsugiArticleBase = Gifts
+
+
+FArticleDataTableArticleList
+
+FSTR_DropItemInfo
+
+
+[PE] [BP_FieldTriggerItem_C St02_Underpass_GameBP.St02_Underpass_GameBP.PersistentLevel.FieldTrigger_Item_C12] Function Extensions.FieldTriggerBase.ProcessInputButtonEvent (pressed)
+[PE] [BP_FieldTriggerItem_C St02_Underpass_GameBP.St02_Underpass_GameBP.PersistentLevel.FieldTrigger_Item_C12] Function Extensions.FieldTriggerBase.ProcessInputButtonEvent (released)
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.RPCServer_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.RPCClient_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.Multicast_AddArticleToInventory
+
+
+## Stuff extending UAppActorComponent might be real logic
+
+
+
+- AFieldTriggerBase = Actor for generic trigers (stores KeyItem ???)
+  - KeyItem + AdditionalItems are UItemActicleBase
+- AFieldTriggerItemBase = Actor base class for items on the ground
+  - ItemArticle = generic UArticleBase
+- AChestBase = Chest(?)
+- AItemChestBase = extends AChestBase, contains TArray<struct FSTR_DropItemInfo>              SpawnItemInfos;
+
+
+ABossAreaBase
+- FBossAreaReward
+
+
+UDropItemComponent = Defines how Enemies & Players turn into a AFieldTriggerItemBase
+- Probably not used for bosses?
+
+
+
+FieldTriggerBase Behavior:
+- IsAuthorization when in range
+- ProcessInputButtonEvent when interacted with
+[PE] [Item] Function Extensions.ItemComponent.RPCServer_GainItem
+[PE] [Item] Function Extensions.ItemComponent.RPCClient_GainItem
+[PE] [Item] Function Extensions.ItemComponent.Multicast_AddArticleToInventory
+- CheckContinueBinding
+- ProcessFinish
+- OnDefeated
+
+
+[PE] [Death] Function Extensions.DeathComponent.Multicast_MigrationToDeath
+
+Chest
+- Server_SetChestState
+- SpawnContents
+- Spawns a BP_FieldTriggerItemWithin_C_0 (FieldTriggerBase flow)
+
+
+
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.RPCServer_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.RPCClient_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item] Function Extensions.ItemComponent.Multicast_AddArticleToInventory
+[PE] [DropItemComponent St02_Underpass_Enemy.St02_Underpass_Enemy.PersistentLevel.BP_TmpEnmy_SlaveVamp_Fi_St02_01_296.DropItem] Function Extensions.DropItemComponent.RPCServer_DropItemEvent
+[PE] [DropItemComponent St02_Underpass_Enemy.St02_Underpass_Enemy.PersistentLevel.BP_TmpEnmy_SlaveVamp_Fi_St02_970.DropItem] Function Extensions.DropItemComponent.RPCServer_DropItemEvent
+[PE] [DropItemComponent St02_Underpass_Enemy.St02_Underpass_Enemy.PersistentLevel.BP_TmpEnmy_SlaveVamp_Fi_St02_1195.DropItem] Function Extensions.DropItemComponent.RPCServer_DropItemEvent
+[PE] [DropItemComponent St02_Underpass_Enemy.St02_Underpass_Enemy.PersistentLevel.BP_TmpEnmy_SlaveVamp_Fi_St02_1045.DropItem] Function Extensions.DropItemComponent.RPCServer_DropItemEvent
+
+[PE] [DeathComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Death] Function Extensions.DeathComponent.Multicast_MigrationToDeath
+
+
+
+
+
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_5.Item] Function Extensions.ItemComponent.RPCServer_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_5.Item] Function Extensions.ItemComponent.RPCClient_GainItem
+[PE] [ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_5.Item] Function Extensions.ItemComponent.Multicast_AddArticleToInventory
+[PE] [DamageComponent MainGame.MainGame.PersistentLevel.BP_Player_C_5.Damage] Function Extensions.DamageComponent.Multicast_SetEmitBloodSplashFlag
+[PE] [DamageComponent MainGame.MainGame.PersistentLevel.BP_Player_C_5.Damage] Function Extensions.DamageComponent.Multicast_SetEmitBloodSplashFlag
+
+
+BP_Player_C MainGame.MainGame.PersistentLevel.BP_Player_C_0   
+
+
+
+FieldTriggerActionComponent ???
+
+
+
+[2025-05-21 20:41:07.713] [CodeVein] [info] Player: BP_Player_C MainGame.MainGame.PersistentLevel.BP_Player_C_0
+[2025-05-21 20:41:07.716] [CodeVein] [info] Play Component JostleComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.JostleComponent
+[2025-05-21 20:41:07.716] [CodeVein] [info] Play Component FallComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.FallComponent
+[2025-05-21 20:41:07.717] [CodeVein] [info] Play Component ConditionComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Condition
+[2025-05-21 20:41:07.718] [CodeVein] [info] Play Component WeaponComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Weapon
+[2025-05-21 20:41:07.718] [CodeVein] [info] Play Component JinkakuComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Jinkaku
+[2025-05-21 20:41:07.718] [CodeVein] [info] Play Component DamageComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Damage
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component StepComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Step
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component DefenseComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Defense
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component DeathComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Death
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component DisplayIdentifyComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.DisplayIdentify
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component KetsugiComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Ketsugi
+[2025-05-21 20:41:07.719] [CodeVein] [info] Play Component ToxicGuardMaskComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.ToxicGuardMask
+[2025-05-21 20:41:07.720] [CodeVein] [info] Play Component MoveEndComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.MoveEnd
+[2025-05-21 20:41:07.720] [CodeVein] [info] Play Component LadderActionComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.LadderAction
+[2025-05-21 20:41:07.721] [CodeVein] [info] Play Component AvatarCustomizeComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.AvatarCustomize
+[2025-05-21 20:41:07.721] [CodeVein] [info] Play Component LockonComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.LockOn
+[2025-05-21 20:41:07.722] [CodeVein] [info] Play Component EmotionComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Emotion
+[2025-05-21 20:41:07.722] [CodeVein] [info] Play Component FieldTriggerActionComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.FieldTriggerAction
+[2025-05-21 20:41:07.722] [CodeVein] [info] Play Component ItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Item
+[2025-05-21 20:41:07.723] [CodeVein] [info] Play Component DropItemComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.DropItem
+[2025-05-21 20:41:07.723] [CodeVein] [info] Play Component FieldMenuComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.FieldMenu
+[2025-05-21 20:41:07.724] [CodeVein] [info] Play Component HumanContextComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.HumanContext
+[2025-05-21 20:41:07.724] [CodeVein] [info] Play Component BuddyComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.ActionNPC
+[2025-05-21 20:41:07.725] [CodeVein] [info] Play Component BloodCodeComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.BloodCode
+[2025-05-21 20:41:07.725] [CodeVein] [info] Play Component TeleportComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.Teleport
+[2025-05-21 20:41:07.725] [CodeVein] [info] Play Component ScenarioPlayerComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.ScenarioPlayer
+[2025-05-21 20:41:07.726] [CodeVein] [info] Play Component CinematicsParamApplyComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.CinematicsParamApply
+[2025-05-21 20:41:07.726] [CodeVein] [info] Play Component PhotoModeComponent MainGame.MainGame.PersistentLevel.BP_Player_C_0.PhotoMode
+
+
+
+[2025-05-26 09:44:56.913] [CodeVein] [info] World: 0x62a4eac0
+[2025-05-26 09:44:56.984] [CodeVein] [info] ChestBase SpawnContents: 0x140a8e0f0
+[2025-05-26 09:44:56.986] [CodeVein] [info] FieldTriggerBase ProcessInputButtonEvent: 0x140ad48b0

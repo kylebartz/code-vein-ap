@@ -1,0 +1,21 @@
+# Personal scratch space: game binary copies, Ghidra/IDA databases, generated SDKs, dumps.
+# Anything derived from the game stays out of git.
+/local/
+
+# Build output
+/build/
+/out/
+/install/
+
+# Tooling
+.direnv/
+.cache/
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.i64
+*.idb
+*.gpr
+*.rep/
