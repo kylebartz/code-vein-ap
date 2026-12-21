@@ -5,8 +5,8 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
 
 ## Layout
 
-- `src/`: the client mod. `proxy_xinput1_3.cpp` is only the loader; mod code starts in
-  `mod.cpp` on its own thread.
+- `src/`: the client mod, `code-vein-ap.dll`. It exports the mod-hot-reload contract via
+  `MHR_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
 - `research/`: reverse-engineering findings as text (notes, symbol names, signatures). This is
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
 - `local/` (gitignored): game binary copies, Ghidra projects, generated SDKs, dumps.
@@ -19,4 +19,10 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
   rather than trusting stock UE 4.18 source.
 - Keep this repository free of any one developer's setup: no machine names, local paths or
   personal tooling. Builds must work with plain CMake on Windows.
-- Never do real work in `DllMain` (loader lock): start a thread, as `mod.cpp` does.
+- The mod is reloaded while the game runs (mod-hot-reload), so it must stay reloadable:
+  - start threads in `on_init`, and stop *and wait for* them in `on_shutdown`;
+  - hook only through the host (`host.hook`); undo anything patched by hand in `on_shutdown`;
+  - keep state that must survive a reload in `host.state<T>()`: plain data, no pointers into the
+    mod's own code or globals; reconnect sockets in `on_init` rather than keeping them.
+- Log through the host (`host.info`/`host.error`), not to files of the mod's own.
+- Don't add a `DllMain` that does work: everything starts from `on_init`.

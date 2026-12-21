@@ -1,28 +1,28 @@
-#include "mod.hpp"
-
+// code-vein-ap: the client mod. A DLL exporting the mod-hot-reload contract (mhr_mod_init and
+// mhr_mod_shutdown), so whatever loads it may also unload and reload it while the game runs.
+#include <windows.h>
 #include <psapi.h>
 
-#include "log.hpp"
+#include <mhr/mod.hpp>
 
-namespace cvap {
 namespace {
 
-DWORD WINAPI run(LPVOID self) {
-  log::open(static_cast<HMODULE>(self), L"code-vein-ap.log");
-  log::info("code-vein-ap " CVAP_VERSION " loaded (pid %lu)", GetCurrentProcessId());
+bool on_init(mhr::Host& host) {
+  host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
+            GetCurrentProcessId());
 
-  HMODULE game = GetModuleHandleW(nullptr);
-  MODULEINFO info{};
-  if (GetModuleInformation(GetCurrentProcess(), game, &info, sizeof info)) {
-    log::info("game image at %p, %lu bytes", info.lpBaseOfDll, info.SizeOfImage);
+  MODULEINFO game{};
+  if (GetModuleInformation(GetCurrentProcess(), GetModuleHandleW(nullptr), &game, sizeof game)) {
+    host.info("game image at %p, %lu bytes", game.lpBaseOfDll, game.SizeOfImage);
   }
-  return 0;
+  return true;
+}
+
+void on_shutdown() {
+  // Nothing to undo yet: the mod starts no threads and patches nothing by hand. Hooks made
+  // through the host are removed by the host.
 }
 
 }  // namespace
 
-void start(HMODULE self) {
-  if (HANDLE thread = CreateThread(nullptr, 0, run, self, 0, nullptr)) CloseHandle(thread);
-}
-
-}  // namespace cvap
+MHR_MOD(on_init, on_shutdown)

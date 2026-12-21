@@ -24,19 +24,36 @@ both stage the result under `build/<preset>/stage/`, laid out like the game fold
 - **Windows** (`msvc`), from a Visual Studio 2022 developer prompt:
   `cmake --workflow --preset msvc`
 - **Linux or macOS** (`cross`): clang-cl and lld-link against Microsoft's CRT and Windows SDK.
-  The Nix dev shell (`nix develop`, or direnv) provides all of it, but only once you accept the
-  [Microsoft Visual Studio license](https://visualstudio.microsoft.com/license-terms/mt644918/)
-  by setting `microsoftVisualStudioLicenseAccepted = true` in `flake.nix`. Then:
-  `cmake --workflow --preset cross`
+  The Nix dev shell (`nix develop`, or direnv) provides all of it; it downloads the SDK under the
+  [Microsoft Visual Studio license](https://visualstudio.microsoft.com/license-terms/mt644918/),
+  which using the shell accepts (see `flake.nix`). Then: `cmake --workflow --preset cross`
   Without Nix, `xwin --accept-license splat --preserve-ms-arch-notation` makes the same SDK
   layout; point `WINSDK_DIR` at its output.
 
-### Installing
+The build fetches [mod-hot-reload](https://github.com/kylebartz/mod-hot-reload) (pinned in
+`CMakeLists.txt`): the contract the mod exports, and the host that reloads it during development.
+To work on both at once, configure with
+`-DFETCHCONTENT_SOURCE_DIR_MOD-HOT-RELOAD=<your mod-hot-reload checkout>`.
 
-Copy the contents of `build/<preset>/stage/` into the game folder
-(`steamapps/common/CODE VEIN`). The mod is `CodeVein/Binaries/Win64/xinput1_3.dll`: the game
-loads a DLL of that name from its own folder, and this one passes XInput through to the real one.
-It writes `code-vein-ap.log` next to itself. Delete the DLL to uninstall.
+Format with `nix fmt`; `.clangd` points clangd at the cross build's `compile_commands.json`.
+
+### Installing (development)
+
+The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the mod-hot-reload contract
+(`mhr_mod_init`, `mhr_mod_shutdown`) and nothing else. During development it is loaded like this:
+
+1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (x64), installed as
+   `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`. (Its `xinput1_3.dll`
+   build crashes this game: the game looks XInput functions up by ordinal.)
+2. `scripts/mhr-host.asi`, mod-hot-reload's host, loads `scripts/code-vein-ap.dll` and reloads
+   it whenever the file changes, so a rebuilt mod takes effect without restarting the game.
+   It logs to `scripts/mhr-host.log` (the mod's messages included) and takes commands on
+   `127.0.0.1:27050`.
+
+Copy the contents of `build/<preset>/stage/` into the game folder (`steamapps/common/CODE VEIN`),
+with the loader installed as above. Delete `scripts/` (and the loader) to uninstall.
+
+How releases will be packaged for players is still to be decided.
 
 ## Repository rules
 
