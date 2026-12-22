@@ -50,6 +50,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host and prints the reply |
 | `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |
+| `task frida SCRIPT=boot` | on the PC with the game: from the title screen to the most recent save offline, no input; `trace` and `inspect` watch and read the engine ([`tools/README.md`](tools/README.md), "Frida scripts") |
 | `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
 | `task game-copy GAME_DIR=<install folder>` | copies the exe and paks into `local/game/` for static work |
 

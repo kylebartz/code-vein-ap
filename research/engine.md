@@ -112,6 +112,43 @@ with the same prologue. Body `0x149F35790`.
 in 3 s at the title screen, the second argument always a `UFunction` (class `Function`):
 `ReceiveTick` 18,039, `SetColorAndOpacity` 1,954, `SetRenderTransform` 930, `Tick` 360, …).
 
+## Reflection layouts
+
+What the Frida helper (`tools/frida/ue.js`) reads. Stock 4.18 except `UFunction`:
+
+- `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38.
+- `UProperty`: `ElementSize` +0x34, `PropertyFlags` +0x38 (`CPF_Parm` 0x80, `CPF_ReturnParm`
+  0x400), `Offset_Internal` +0x44; `UBoolProperty`'s `FieldMask` +0x72.
+- `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
+  (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
+- `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
+
+**Status:** verified (live: hexdumps of three functions against their known parameters, e.g.
+`AppSaveManager:Load(WorldContextObject, SlotId)` with 2 parameters, 12 bytes, no return;
+`BaseUIComponent:Close(bAborted, bForced) -> bool` with the return at 2; `EAppNetworkMode` read
+as `Online` 0, `Offline` 1).
+
+## Boot path
+
+From the logo screen to the world with no input, by `ProcessEvent` calls on the game thread
+(`tools/frida/boot.js`; the co-op mod's `auto_continue` found the path, `prior-art.md`):
+
+1. `BaseUIComponent:Close {bAborted: false, bForced: true}` on the `TitleCreditUIComponent`.
+2. On the `TitleMenuUIComponent`: `SetSelectedAppNetworkMode {InMode: Offline}`, then
+   `RequestAppNetworkModeDecision`. "Press Any Key" resets the mode; deciding again after 10 s
+   covers it.
+3. Once `IsEnableContinue` returns true, `BP_TitleMenuUIComponent_C:RequestContinue`, which
+   loads the slot `AppSaveManager:GetContinueSlotIndex` names (the most recent save).
+
+Calling `AppSaveManager:Load(menu, SlotId)` directly is not enough: `Load(1)` started the
+new-game intro (opening movie, auto-save notice) instead of slot 1's world, without writing the
+save. The Blueprint's `ContinueGame` does more around it; which save loads is chosen by
+restoring a save set before starting the game.
+
+**Status:** verified (live, Steam 1.53.93354, 2026-12-22: 32 s from launching the game to the
+player character in the world, attached 5 s after the process started; the logo screen closed as
+soon as it appeared).
+
 ## Evidence
 
 The mod's log at the title screen (dev build, after a hot reload):

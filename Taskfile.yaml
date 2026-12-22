@@ -91,3 +91,20 @@ tasks:
     cmd: >-
       {{.PYTHON}} "{{.ROOT_DIR}}/tools/saves.py" {{if .SAVE_DIR}}--saves {{shellQuote .SAVE_DIR}} {{end}}restore
       {{shellQuote .SAVE_SET}}
+
+  frida-bundle:
+    desc: Bundle a Frida script from tools/frida/ with the engine helper into local/frida/ (SCRIPT=<name>)
+    requires:
+      vars: [SCRIPT]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/frida_bundle.py" {{shellQuote .SCRIPT}}'
+
+  frida:
+    desc: Bundle a Frida script and attach it to the running game, on the PC with the game (SCRIPT=<name> PARAMS=<json>; tools/README.md)
+    requires:
+      vars: [SCRIPT]
+    cmds:
+      - '{{.PYTHON}} tools/frida_bundle.py {{shellQuote .SCRIPT}}'
+      - >-
+        frida -n CodeVein-Win64-Shipping.exe -l {{shellQuote (printf "local/frida/%s.js" .SCRIPT)}}
+        -P {{shellQuote (.PARAMS | default "{}")}} {{.CLI_ARGS}}

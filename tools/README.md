@@ -5,6 +5,7 @@ build, reading paks and assets, extracting names. None of them is part of the mo
 
 | Tool | Task | Does |
 |---|---|---|
+| `frida_bundle.py` | `task frida-bundle SCRIPT=<name>`, `task frida SCRIPT=<name> [PARAMS=<json>]` | bundles a script from `frida/` with the engine helper and the signatures into `local/frida/<name>.js`; `task frida` also attaches it to the running game (below, "Frida scripts") |
 | `game_files.py` | `task game-id GAME_DIR=<install>`, `task game-copy GAME_DIR=<install>` | prints the build of an install (from the exe's SHA-256); copies the exe and paks into `local/game/` with a `VERSION` file |
 | `host.py` | `task host -- <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`) and prints the reply; exits 1 on an error reply or no connection |
 | `saves.py` | `task saves`, `task save-backup SAVE_SET=<name> [NOTE=…]`, `task save-restore SAVE_SET=<name>` (`SAVE_DIR=` off Windows) | lists, makes and restores named copies of the `SaveGames` folder in `local/saves/`; a restore keeps what it replaced as `_previous` (README, "Test saves") |
@@ -12,6 +13,31 @@ build, reading paks and assets, extracting names. None of them is part of the mo
 
 Run a tool through its task, or directly with `python -I tools/<tool>.py --help` (`python3` on
 Linux and macOS).
+
+## Frida scripts
+
+`frida/` holds [Frida](https://frida.re) scripts that run in the live game: quicker than a mod
+build for finding out what the game calls and when, and for driving it to a state to test in.
+Frida is optional and only needed on the PC with the game (`pip install frida-tools`; written
+against Frida 17). Nothing in the mod depends on it.
+
+| Script | `PARAMS` | Does |
+|---|---|---|
+| `boot.js` | `{}` | from the logo screen to the most recent save, Offline, with no input (`research/engine.md`, "Boot path"); attach as soon as the game starts. Choose the save by restoring a save set first |
+| `trace.js` | `{"match": "<regex>", "skip": "<regex>", "repeat": <ms>, "baseline": <ms>}` | prints `ProcessEvent` calls (`Class:Function on object`), a function on an object at most once per `repeat` ms (default 2000); calls seen in the first `baseline` ms (default 3000) are left out, so what is printed is what an action caused |
+| `inspect.js` | `{"function": "Class:Func"}`, `{"class": "<name>"}`, `{"object": "<path or name>", "props": true}`, `{"enum": "<text>"}`, `{"names": "<text>"}` | a function's parameters and layout (`"raw": true` for its bytes), a class's instances and functions, an object's properties, the enums or functions whose names contain the text |
+
+`frida/ue.js` is the engine helper every bundle starts with: it finds the engine by the mod's own
+signatures (`src/build/signatures.inc`), reads names, objects, properties and enums, and calls
+`UFunction`s through `ProcessEvent`. Two rules for a script:
+
+- **All of a script's JavaScript runs on one thread.** A `ProcessEvent` hook runs on the game
+  thread and waits for that thread, so a long loop elsewhere in the script stalls the game. Call
+  game functions from `ue.onTick` (inside the hook, on the game thread), never from a timer.
+- **Don't trace while reloading a mod build that hooks `ProcessEvent`**: the two hooks on one
+  function are not coordinated. Detach Frida first.
+
+Offline only, as for the mod (README): `boot.js` chooses Offline itself.
 
 ## Requirements
 
