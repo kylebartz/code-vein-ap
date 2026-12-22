@@ -1,0 +1,52 @@
+# Builds the development and release presets, runs the tests and checks formatting: on Linux in
+# the Nix dev shell (as README, "Development"), and on Windows with plain MSVC, Python and Task.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: cachix/install-nix-action@v32
+      # The dev shell's Windows SDK is unfree, so no public binary cache has it: keep the store.
+      - uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+          gc-max-store-size-linux: 8G
+      - name: Build (cross)
+        run: nix develop -c task build
+      - name: Build (cross-release)
+        run: nix develop -c task release
+      - name: Test
+        run: nix develop -c task test
+      - name: Check formatting
+        run: |
+          nix fmt
+          git diff --exit-code || { echo "::error::Not formatted: run task fmt"; exit 1; }
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The oldest Python the tools support (tools/README.md).
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: go-task/setup-task@v2
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build (msvc)
+        run: task build
+      - name: Build (msvc-release)
+        run: task release
+      - name: Test
+        run: task test
