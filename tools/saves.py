@@ -13,7 +13,7 @@ its save in memory and writes it back.
 The SaveGames folder defaults to %LOCALAPPDATA%\\CodeVein\\Saved\\SaveGames on Windows; elsewhere
 (the game under Proton or Wine) give it with --saves, e.g. <Steam library>/steamapps/compatdata/
 678960/pfx/drive_c/users/steamuser/AppData/Local/CodeVein/Saved/SaveGames. The standard sets the
-project relies on are listed in docs/dev-setup.md.
+project relies on are listed in README.md, "Test saves".
 """
 
 import argparse

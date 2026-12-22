@@ -49,7 +49,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task test` | runs the tests (the tools', for now) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host and prints the reply |
-| `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` ([docs/dev-setup.md](docs/dev-setup.md)) |
+| `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |
 | `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
 | `task game-copy GAME_DIR=<install folder>` | copies the exe and paks into `local/game/` for static work |
 
@@ -85,13 +85,43 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
    again and the new build takes effect without restarting the game.
 4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
-   `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`
-   (`HOST_PORT=<host>:<port>` for another address).
+   `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
+   The host only listens on localhost; from another machine, forward the port
+   (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 
-Saves are in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\`: back them up before testing anything
-that writes to one (`task save-backup SAVE_SET=<name>` keeps a named copy in `local/saves/`; save
-sets and the standard ones are in [docs/dev-setup.md](docs/dev-setup.md)), and play offline (title screen) while testing. Delete `scripts/` and
-`winmm.dll` to uninstall. How releases will be packaged for players is still to be decided.
+Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. How
+releases will be packaged for players is still to be decided.
+
+### Test saves
+
+Saves are in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\` (under Proton:
+`<Steam library>/steamapps/compatdata/678960/pfx/drive_c/users/steamuser/AppData/Local/CodeVein/Saved/SaveGames`).
+Back them up before testing anything that writes to one. Tests start from saves at known points,
+kept as named **save sets** in `local/saves/` (never in git). A set is a copy of the whole
+`SaveGames` folder, the mod's `archipelago` folder included, with a note:
+
+```sh
+task saves                                                # list the sets and their notes
+task save-backup SAVE_SET=new-game NOTE="after character creation"
+task save-restore SAVE_SET=new-game                       # with the game closed
+task save-restore SAVE_SET=_previous                      # undo the last restore
+```
+
+Off Windows, add `SAVE_DIR=<the SaveGames folder>`. Close the game before restoring: it keeps the
+loaded save in memory and writes it back. A restore replaces everything in `SaveGames`, keeping
+what was there as the set `_previous`.
+
+The standard sets, which tests and research refer to by name; make your own from the
+description. A new one is added here with the change that first needs it.
+
+| Set | Story point | Used for |
+|---|---|---|
+| `empty` | no saves (back up and empty `SaveGames`, start the game once, quit at the title screen) | first start, new game, binding a fresh save |
+| `new-game` | the first save after character creation, before leaving the starting area | starting from scratch; the first pickups and Mistle |
+
+Story-stage sets come with the story-order study (R1). They are named after the story symbol
+the save has just reached, lower-case (`reached_st05`, `boss_st02`; [docs/scope.md](docs/scope.md)),
+with `before-` for a save at the Mistle in front of that point (`before-boss_st02`).
 
 Working on the game itself (signatures, static analysis, exploration tools): see
 [research/README.md](research/README.md#studying-the-game).

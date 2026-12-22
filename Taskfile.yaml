@@ -71,7 +71,7 @@ tasks:
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/host.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
 
   saves:
-    desc: List the save sets in local/saves/ (docs/dev-setup.md)
+    desc: List the save sets in local/saves/ (README, "Test saves")
     cmd: '{{.PYTHON}} tools/saves.py list'
 
   save-backup:
