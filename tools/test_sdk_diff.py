@@ -29,7 +29,11 @@ DUMP = "\n".join(
 )
 
 
-def sdk(folder: Path, actor_size: int = 0x38, hide_flags: str = "Final|Native|HasOutParams|Public|BlueprintCallable") -> None:
+def sdk(
+    folder: Path,
+    actor_size: int = 0x38,
+    hide_flags: str = "Final|Native|HasOutParams|Public|BlueprintCallable",
+) -> None:
     def write(name: str, data: list) -> None:
         (folder / name).write_text(json.dumps({"data": data}), encoding="utf-8")
 
@@ -49,10 +53,26 @@ def sdk(folder: Path, actor_size: int = 0x38, hide_flags: str = "Final|Native|Ha
             },
         ],
     )
-    write("StructsInfo.json", [{"FPair": [{"__InheritInfo": []}, {"__MDKClassSize": 8}, {"Values": member(0, 8, 2)}]}])
+    write(
+        "StructsInfo.json",
+        [{"FPair": [{"__InheritInfo": []}, {"__MDKClassSize": 8}, {"Values": member(0, 8, 2)}]}],
+    )
     write(
         "FunctionsInfo.json",
-        [{"AActor": [{"K2_Hide": [["int32", "D", "", []], [[["int32", "D", "", []], "", "Param_Index_0"]], 0xABC, hide_flags]}]}],
+        [
+            {
+                "AActor": [
+                    {
+                        "K2_Hide": [
+                            ["int32", "D", "", []],
+                            [[["int32", "D", "", []], "", "Param_Index_0"]],
+                            0xABC,
+                            hide_flags,
+                        ]
+                    }
+                ]
+            }
+        ],
     )
     write("EnumsInfo.json", [{"ENetMode": [[{"Standalone": 0}, {"NetMode_MAX_0": 1}], "uint8"]}])
 

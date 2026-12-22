@@ -160,8 +160,15 @@ def pair_names(ours: Iterable[str], sdk: Iterable[str], scope: str) -> dict[str,
     pairs = {}
     for name in ours:
         ident = identifier(name)
-        candidates = (name, ident, f"{ident}_0", f"{name}_{scope}", f"Param_{ident}_0",
-                      f"Param_{ident}", identifier(name.rsplit("/", 1)[-1]))
+        candidates = (
+            name,
+            ident,
+            f"{ident}_0",
+            f"{name}_{scope}",
+            f"Param_{ident}_0",
+            f"Param_{ident}",
+            identifier(name.rsplit("/", 1)[-1]),
+        )
         for candidate in candidates:
             if candidate not in left:
                 candidate = folded.get(candidate.casefold(), "")
@@ -267,7 +274,9 @@ def compare(ours: dict[str, Type], sdk: dict[str, Type]) -> Diff:
         if a.size != b.size:
             diff.add("size", f"{name}: {a.size:#x} vs {b.size:#x}")
         scope = name
-        members = {pair_names(a.members, b.members, scope).get(k, k): v for k, v in a.members.items()}
+        members = {
+            pair_names(a.members, b.members, scope).get(k, k): v for k, v in a.members.items()
+        }
         for m in sorted(set(members) | set(b.members)):
             ma, mb = members.get(m), b.members.get(m)
             if not ma or not mb:
