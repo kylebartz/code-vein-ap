@@ -3,8 +3,8 @@
     python -I tools/host.py [--host HOST:PORT] <command> [<argument>...]
 
 The host (game-mod-libs, development builds only) takes one line per connection and answers until
-it closes: `status`, `reload`, `load`, `unload`, `log [lines]` (README, "Running a development
-build"). It listens on 127.0.0.1:27050 by default, on the machine running the game; to reach it
+it closes: `status`, `reload`, `load`, `unload`, `log [lines]`, and passes any other command to
+the mod (README, "Running a development build"). It listens on 127.0.0.1:27050 by default, on the machine running the game; to reach it
 from another machine, forward that port (for example with `ssh -L`) and give --host. Exits 1 if
 the host can't be reached or the reply is an error.
 """
@@ -42,7 +42,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--host", type=address, default=address(DEFAULT), help=f"default: {DEFAULT}"
     )
-    parser.add_argument("command", nargs="+", help="status, reload, load, unload, log [lines]")
+    parser.add_argument(
+        "command", nargs="+", help="status, reload, load, unload, log [lines], or a mod command"
+    )
     args = parser.parse_args(argv)
 
     line = " ".join(args.command)

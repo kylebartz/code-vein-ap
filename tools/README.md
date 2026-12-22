@@ -7,7 +7,7 @@ build, reading paks and assets, extracting names. None of them is part of the mo
 |---|---|---|
 | `frida_bundle.py` | `task frida-bundle SCRIPT=<name>`, `task frida SCRIPT=<name> [PARAMS=<json>]` | bundles a script from `frida/` with the engine helper and the signatures into `local/frida/<name>.js`; `task frida` also attaches it to the running game (below, "Frida scripts") |
 | `game_files.py` | `task game-id GAME_DIR=<install>`, `task game-copy GAME_DIR=<install>` | prints the build of an install (from the exe's SHA-256); copies the exe and paks into `local/game/` with a `VERSION` file |
-| `host.py` | `task host -- <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`) and prints the reply; exits 1 on an error reply or no connection |
+| `host.py` | `task host -- <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`; anything else goes to the mod, e.g. `engine`) and prints the reply; exits 1 on an error reply or no connection |
 | `saves.py` | `task saves`, `task save-backup SAVE_SET=<name> [NOTE=…]`, `task save-restore SAVE_SET=<name>` (`SAVE_DIR=` off Windows) | lists, makes and restores named copies of the `SaveGames` folder in `local/saves/`; a restore keeps what it replaced as `_previous` (README, "Test saves") |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build. Exits 1 if any fails |
 

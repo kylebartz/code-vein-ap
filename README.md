@@ -48,7 +48,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task fmt` | formats C++ (clang-format), Nix (alejandra) and Python (ruff); needs Nix |
 | `task test` | runs the tests (the tools', for now) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
-| `task host -- <command>` | sends a command to the running game's hot-reload host and prints the reply |
+| `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
 | `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |
 | `task frida SCRIPT=boot` | on the PC with the game: from the title screen to the most recent save offline, no input; `trace` and `inspect` watch and read the engine ([`tools/README.md`](tools/README.md), "Frida scripts") |
 | `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
@@ -87,6 +87,8 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
 4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
    `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
+   Any other command goes to the mod: `engine` finds and checks the engine's entry points again
+   and replies with the build and their addresses.
    The host only listens on localhost; from another machine, forward the port
    (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 

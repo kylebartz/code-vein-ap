@@ -40,7 +40,7 @@ endif()
 include(FetchContent)
 FetchContent_Declare(game-mod-libs
   GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-  GIT_TAG 5a78d85f1764ccd62b3311a462fc8bfa6b07aa71)
+  GIT_TAG 0b0c679516448049afc7ebd74c3544f7873460c5)
 set(GML_HOT_RELOAD ON)
 set(GML_ARCHIPELAGO ON)
 FetchContent_MakeAvailable(game-mod-libs)
