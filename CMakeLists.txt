@@ -64,6 +64,10 @@ option(CODE_VEIN_AP_DEV "Install the hot-reload host and debug symbols (developm
 set(scripts_dir CodeVein/Binaries/Win64/scripts)
 install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
 if(CODE_VEIN_AP_DEV)
+  # Development diagnostics and commands (src/dev/).
+  target_sources(code-vein-ap PRIVATE src/dev/diagnostics.cpp)
+  target_compile_definitions(code-vein-ap PRIVATE CVAP_DEV)
+  target_link_libraries(code-vein-ap PRIVATE dbghelp)
   install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
   gml_install_hot_reload_host(DESTINATION ${scripts_dir} NAME hot-reload-host.asi
                               MOD code-vein-ap.dll PORT 27050)

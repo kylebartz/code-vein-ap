@@ -34,7 +34,8 @@ std::thread waiter;
 std::atomic<bool> stopping{false};
 std::atomic<bool> has_ticked{false};
 std::atomic<std::uintptr_t> hooked_target{0};
-std::atomic<DWORD> game_thread_id{0};
+std::atomic<DWORD> thread_id{0};
+std::atomic<std::uint64_t> ticks{0};
 TickFn original_tick;
 
 void run_queued() {
@@ -58,7 +59,8 @@ void run_queued() {
 }
 
 void tick_detour(void* self, float delta_seconds, bool idle_mode) {
-  game_thread_id = GetCurrentThreadId();
+  thread_id = GetCurrentThreadId();
+  ++ticks;
   if (!has_ticked.exchange(true)) {
     gml::mod::host().info("game thread: first engine tick (thread %lu)", GetCurrentThreadId());
   }
@@ -137,10 +139,12 @@ void stop_game_thread() {
 }
 
 bool ticked() { return has_ticked; }
+std::uint64_t tick_count() { return ticks; }
+unsigned long game_thread_id() { return thread_id; }
 
 bool run_on_game_thread(const std::function<void()>& fn, unsigned timeout_ms) {
   if (!hooked_target || stopping) return false;
-  if (GetCurrentThreadId() == game_thread_id) {  // already there: waiting would never end
+  if (GetCurrentThreadId() == thread_id) {  // already there: waiting would never end
     fn();
     return true;
   }

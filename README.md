@@ -98,6 +98,27 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
 Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. How
 releases will be packaged for players is still to be decided.
 
+### Hangs and crashes
+
+Development builds watch for both and say so in the host's log:
+
+- **A hang:** if the game thread doesn't tick for 15 s, the mod logs its stack (`watchdog: the
+  game thread … hasn't ticked`) and writes a minidump to `scripts/code-vein-ap-dumps/`. It logs
+  again when the game ticks again, so a long load shows up as a stall that ended.
+- **A crash:** the mod logs any access violation (or similar fault) with the thread and its
+  stack (`exception 0xC0000005 …`). These are first-chance: one the game handles itself is
+  logged too. If nothing handles it, the game's own crash handler writes `UE4Minidump.dmp` and
+  `CodeVein.log` to a new folder in `%LOCALAPPDATA%\CodeVein\Saved\Crashes\`, and the game log's
+  `LogWindows: Error` lines have the callstack. The game's CrashReportClient window then offers
+  to send a report: close it without sending.
+
+Stack lines read `module+offset`. The game exe has no symbols and loads at `0x140000000`, so an
+exe frame is an address to look up in Ghidra. Open a dump in WinDbg (or
+`cdb -z <file>`). Point it at `scripts/` for the mod's PDB (`.sympath+ <scripts folder>`), then
+use `.ecxr; k` for a crash, or `~~[<thread id>]s; k` for the game thread of a hang (the log
+gives its id). `task host -- hang <seconds>` and `task host -- crash` cause one of each on the
+game thread, to check that this works.
+
 ### Test saves
 
 Saves are in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\` (under Proton:

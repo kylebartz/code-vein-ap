@@ -4,6 +4,7 @@
 #include <psapi.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -12,6 +13,9 @@
 #include <string_view>
 
 #include "build/build.hpp"
+#ifdef CVAP_DEV
+#include "dev/diagnostics.hpp"
+#endif
 #include "ue/dump.hpp"
 #include "ue/game_thread.hpp"
 #include "ue/ue.hpp"
@@ -140,6 +144,24 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
     reply.text(text.c_str());
     return true;
   }
+#ifdef CVAP_DEV
+  // Deliberate failures, to test the diagnostics: `hang <seconds>` blocks the game thread,
+  // `crash` writes to address 0 on it (the game crashes).
+  if (line.substr(0, 5) == "hang ") {
+    const int seconds = std::atoi(std::string(line.substr(5)).c_str());
+    if (seconds <= 0 || seconds > 120) return reply.text("error: hang 1 to 120 (seconds)\n"), true;
+    const bool ran = cvap::ue::run_on_game_thread(
+        [seconds] { Sleep(static_cast<DWORD>(seconds) * 1000); }, (seconds + 10) * 1000u);
+    reply.print(ran ? "the game thread slept %d s\n" : "error: the game thread didn't run it\n",
+                seconds);
+    return true;
+  }
+  if (line == "crash") {
+    host.error("crash: writing to address 0 on the game thread, as asked");
+    cvap::ue::run_on_game_thread([] { *static_cast<volatile int*>(nullptr) = 1; }, 10000);
+    return reply.text("error: the game thread didn't run it\n"), true;
+  }
+#endif
   if (line == "player") {
     show_player(host, reply);
     return true;
@@ -162,6 +184,9 @@ bool on_init(gml::mod::Host& host) {
   cvap::build::check_engine(host, engine);
   cvap::ue::set_globals({engine.gnames, engine.guobjectarray, engine.process_event_slot});
   cvap::ue::start_game_thread(host, engine.engine_tick_slot);
+#ifdef CVAP_DEV
+  cvap::dev::start_diagnostics(host);
+#endif
   host.on_command(&on_command);
   return true;
 }
@@ -169,6 +194,9 @@ bool on_init(gml::mod::Host& host) {
 void on_shutdown() {
   // Stops the thread waiting for the engine and fails queued work. The host removes the hooks
   // (the tick hook too) after this returns.
+#ifdef CVAP_DEV
+  cvap::dev::stop_diagnostics();
+#endif
   cvap::ue::stop_game_thread();
   is_dying_hooked = 0;
 }
