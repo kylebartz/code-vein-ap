@@ -23,14 +23,15 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 
 - **Linux or macOS**: [Nix](https://nixos.org/download) with flakes. `nix develop` (or
   [direnv](https://direnv.net/), via `.envrc`) gives a shell with everything: clang-cl, lld-link,
-  CMake, Ninja, [Task](https://taskfile.dev), and Microsoft's CRT and Windows SDK. The SDK is
+  CMake, Ninja, [Task](https://taskfile.dev), Python, and Microsoft's CRT and Windows SDK. The SDK is
   downloaded under the [Microsoft Visual Studio
   license](https://visualstudio.microsoft.com/license-terms/mt644918/), which using the shell
   accepts (see `flake.nix`). Without Nix, `xwin --accept-license splat
   --preserve-ms-arch-notation` makes the same SDK layout; point `WINSDK_DIR` at its output.
 - **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
   [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
-  Visual Studio developer prompt.
+  Visual Studio developer prompt. The tools in `tools/` also need Python 3.11 or newer
+  (`winget install Python.Python.3.13`).
 - **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
 
 ### Commands
@@ -42,7 +43,13 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task build` | development build (preset `cross`, or `msvc` on Windows; override with `PRESET=`) |
 | `task release` | release build: the mod alone, without the hot-reload host and its command port |
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
-| `task fmt` | formats C++ (clang-format) and Nix (needs Nix) |
+| `task fmt` | formats C++ (clang-format), Nix (alejandra) and Python (ruff); needs Nix |
+| `task test` | runs the tests (the tools', for now) |
+| `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
+| `task game-copy GAME_DIR=<install folder>` | copies the exe and paks into `local/game/` for static work |
+
+The `game-*` tasks run the scripts in [`tools/`](tools/README.md), which work on the game's files
+(read-only) for research and data extraction.
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.

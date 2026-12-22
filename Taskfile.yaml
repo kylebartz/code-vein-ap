@@ -5,8 +5,10 @@ version: "3"
 vars:
   # Development preset: msvc on Windows (from a Visual Studio developer prompt), cross elsewhere.
   PRESET: '{{.PRESET | default (eq OS "windows" | ternary "msvc" "cross")}}'
-  # The Code Vein install folder (steamapps/common/CODE VEIN), for `task deploy`.
-  GAME_DIR: "{{.GAME_DIR}}"
+  # GAME_DIR, given on the command line: the Code Vein install folder (steamapps/common/CODE VEIN),
+  # for `task deploy` and the game-* tools.
+  # Python 3.11+ for tools/ (tools/README.md), run isolated.
+  PYTHON: '{{.PYTHON | default (eq OS "windows" | ternary "python" "python3")}} -I'
 
 tasks:
   default:
@@ -22,7 +24,7 @@ tasks:
     cmd: cmake --workflow --preset {{.PRESET}}-release
 
   fmt:
-    desc: Format C++ and Nix sources (needs Nix)
+    desc: Format C++, Nix and Python sources (needs Nix)
     cmd: nix fmt
 
   deploy:
@@ -39,3 +41,21 @@ tasks:
           test -f "{{.GAME_DIR}}/CodeVein/Binaries/Win64/winmm.dll"
           || echo "No loader yet: install Ultimate ASI Loader (x64) as CodeVein/Binaries/Win64/winmm.dll (README)"
         silent: true
+
+  test:
+    desc: Run the tests (tools/)
+    cmd: '{{.PYTHON}} -m unittest discover -s tools -t tools'
+
+  game-id:
+    desc: Print the build of a Code Vein install (GAME_DIR=<install folder>)
+    requires:
+      vars: [GAME_DIR]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/game_files.py" identify "{{.GAME_DIR}}"'
+
+  game-copy:
+    desc: Copy a Code Vein install's exe and paks into local/game/ (GAME_DIR=<install folder>)
+    requires:
+      vars: [GAME_DIR]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/game_files.py" copy "{{.GAME_DIR}}"'

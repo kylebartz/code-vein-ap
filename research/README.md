@@ -21,7 +21,8 @@ write-up). Every finding names the build it was checked on.
 
 **Game files for static work.** Copy the exe and `CodeVein/Content/Paks/*.pak` into
 `local/game/`, keeping that layout, and write the version and the exe's SHA-256 into
-`local/game/VERSION`.
+`local/game/VERSION`: `task game-copy GAME_DIR=<install folder>` does both (`task game-id` only
+names the build). Known builds are listed in `tools/game_files.py`.
 
 **Before opening the exe** (details in `prior-art.md`):
 

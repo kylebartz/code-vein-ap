@@ -19,3 +19,4 @@
 *.idb
 *.gpr
 *.rep/
+__pycache__/

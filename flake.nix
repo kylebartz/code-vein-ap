@@ -24,21 +24,25 @@
           cmake
           ninja
           go-task # task: the commands in Taskfile.yaml
+          python3 # tools/
+          ruff # formats tools/ (nix fmt)
         ];
         # read by cmake/clang-cl-cross.cmake
         WINSDK_DIR = pkgs.windows.sdk;
       };
     });
 
-    # `nix fmt`: clang-format (the dev shell's, so versions match) for C/C++, alejandra for Nix
+    # `nix fmt`: clang-format (the dev shell's, so versions match) for C/C++, alejandra for Nix,
+    # ruff for Python
     formatter = forAll (pkgs:
       pkgs.writeShellApplication {
         name = "fmt";
-        runtimeInputs = [pkgs.llvmPackages.clang-unwrapped pkgs.alejandra];
+        runtimeInputs = [pkgs.llvmPackages.clang-unwrapped pkgs.alejandra pkgs.ruff];
         text = ''
           cd "$(git rev-parse --show-toplevel)"
           git ls-files -z -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
           git ls-files -z -- '*.nix' | xargs -0 -r alejandra -q
+          git ls-files -z -- '*.py' | xargs -0 -r ruff format -q
         '';
       });
   };

@@ -6,7 +6,8 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
 ## Commands
 
 `task build`, `task release`, `task deploy GAME_DIR=<install folder>` and `task fmt` (README,
-"Development"). Run `task fmt` before committing C++ or Nix changes. Nothing in the repo runs the
+"Development"); the tools' tasks are in `tools/README.md`. Run `task fmt` before committing C++,
+Nix or Python changes. Nothing in the repo runs the
 game: testing a change in the game needs a Windows install of Code Vein (README, "Running a
 development build").
 
@@ -24,6 +25,8 @@ development build").
 
 - `src/`: the client mod, `code-vein-ap.dll`. It exports the hot-reload contract (game-mod-libs) via
   `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
+- `tools/`: Python scripts on the game's files (read-only, output under `local/`), each with a
+  task; `tools/README.md` has the rules a tool follows.
 - `docs/tracking.md`: how work and knowledge are recorded (issues, labels, research notes and
   their status).
 - `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla
