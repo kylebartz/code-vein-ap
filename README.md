@@ -14,7 +14,8 @@ The project has two halves:
 
 Code Vein runs on a modified Unreal Engine 4.18, so engine internals (GObjects, FName,
 ProcessEvent) are located with our own signatures rather than off-the-shelf UE tooling.
-Findings live in [`research/`](research/).
+Findings live in [`research/`](research/); what the randomizer will do, and in what order, is in
+[`docs/scope.md`](docs/scope.md).
 
 ## Building
 
@@ -59,6 +60,17 @@ Copy the contents of `build/<preset>/stage/` into the game folder (`steamapps/co
 with the loader installed as above. Delete `scripts/` (and the loader) to uninstall.
 
 How releases will be packaged for players is still to be decided.
+
+The full development setup (the dev loop, the command port, game files for static analysis,
+exploration tools) is in [docs/dev-setup.md](docs/dev-setup.md).
+
+## Contributing
+
+Work is tracked as [GitHub issues](https://github.com/kylebartz/code-vein-ap/issues) grouped by
+milestone; [docs/tracking.md](docs/tracking.md) explains how to pick one, claim it and record what
+you find. The plan is [docs/scope.md](docs/scope.md), progress is
+[docs/coverage.md](docs/coverage.md), and what is known about the game is the research map in
+[research/README.md](research/README.md). AGENTS.md's "Start here" is the short version.
 
 ## Repository rules
 

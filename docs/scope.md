@@ -1,0 +1,715 @@
+# Scope
+
+What the Code Vein Archipelago randomizer is meant to be, what it randomizes, and what has to be
+built for it. Written 2026-12-22 from the research in [`research/`](../research/) (notably
+[prior-art.md](../research/prior-art.md)) and game-mod-libs' Archipelago
+[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md).
+
+This is the plan, not a record: when a decision here changes, change this file. Open questions
+are marked **Decide** and listed together at the end; settled ones are under
+[Decided](#decided).
+
+## The end goal
+
+A player adds Code Vein to an Archipelago multiworld like any supported game:
+
+1. They generate a seed with our **apworld** (`codevein.apworld`), choosing options in a YAML.
+2. They install the **client mod** into the Steam game, start a new game, and connect to the
+   room from inside the game.
+3. Every pickup, chest, boss, vestige restoration, NPC gift and shop slot is a **check**. Taking
+   one sends whatever the seed put there: possibly another player's item. The vanilla item is not
+   given.
+4. Items for this world arrive from anywhere in the multiworld and are given to the character
+   with an in-game notice. Progression items (boss Seals, keys, maps, access items) gate the
+   world, so the player depends on the multiworld.
+5. Reaching the goal (by default, beating the final boss) is reported to the server.
+
+**Aim: as randomized as the game allows without breaking it.** The world order is as open as the
+story-order study ([below](#how-open-can-the-world-be)) shows to be safe. Anything the study shows
+breaks the game stays vanilla, or becomes an option clearly marked as risky.
+
+It has to be correct the way the library defines it: no lost checks, no item given twice, saves
+bound to one slot, offline play that catches up later. The mod is the whole client; there is no
+separate Python client to run.
+
+### v1 (first public release)
+
+- The base game, Steam build 1.53.93354 (the current one), single player, multiplayer off.
+- Checks: ground items, chests, bosses (kills and rewards), vestige pickups and restorations,
+  NPC gifts and quests (missable ones marked), shops; options for Mistles, areas reached, gift
+  purchases.
+- Randomized: everything those checks hold in vanilla, Blood Codes, and the progression items the
+  mod adds (boss Seals; access and Mistle items if the study allows them).
+- Logic: vanilla area order with boss Seals as the floor; open order where the study allows it.
+- The Depths (option, on by default).
+- Goals: defeat the final boss, or every boss (boss rush). DeathLink both ways, as an option.
+- Partner off by default (option), online play disabled, auto-equip (option).
+- The game's own notices and UI wherever possible, Archipelago item icons, an ImGui overlay for
+  the rest (connecting, status).
+
+### Later
+
+In rough order: entrance randomization (if the study allows it), the three Tower of Trials DLCs,
+ending-specific goals, weapon upgrade scaling, traps (v2), gift mastery checks, Microsoft Store
+build, more native UI (shop lists, dialogs, menus) in place of the overlay. Each gets its own
+section here before work starts.
+
+### Not planned
+
+- Online co-op or matchmaking while connected to Archipelago ([Multiplayer](#multiplayer)).
+- Enemy or boss randomization. Clanzion's Party Randomizer 2 already does it, as a pak mod;
+  compatibility with it is a "maybe later", not a goal.
+- Consoles, and anything that redistributes game files.
+
+## What is a check (locations)
+
+A **location** is a place in the game that holds one thing once. Each has a stable Archipelago
+ID, a name, a region and an access rule, and the mod recognizes it by a **game key**: something
+the game itself records when the location is taken, so detection survives game updates and
+doesn't depend on coordinates.
+
+The game gives us most keys for free (co-op mod findings, prior-art):
+
+- **Progress flags** in `UGameProgressFlagTable` (`BoolMap`, `ValMap`, ~2,000 entries), written
+  through `UAppSaveManager::SetGameProgress`: story symbols (`Boss_St02`, `Reached_St05`, …),
+  item and weapon pickups (`IAF_…`, `WAF_…`), vestiges (`IAF_BloodCrystal_…`).
+- **Per-object hold state**: each placed `AFieldTriggerItemBase` saves whether it was taken in its
+  own `HoldState`, under its `HoldStateFlagName` (bool or int), with `bGetItem` at run time.
+
+So a location's key is a flag name or a placed object's hold-state identity, whichever the game
+uses for it. M1 settles which, per kind. One hook on the flag setter plus a hook on the
+hold-state write detect almost every check; the type-specific hooks below give context (which
+actor, which vanilla item) and are needed for suppression, not for detection.
+
+### Kinds
+
+| Kind | Game object | Detect | Count | Default |
+|---|---|---|---|---|
+| Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state / pickup flag; `ProcessInputButtonEvent` | ~500 | on |
+| Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` / `SpawnContents` | ~67 | on |
+| Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | ~72 incl. minibosses and Depths | on |
+| Vestige pickup | ground item, `IAF_BloodCrystal_…` | as ground items | ~77 | on |
+| Vestige restoration | Io's restoration (`RestoreItem`: consume parts, give, set memory symbols) | its flags / `RestoreItem` | one per restorable vestige | on |
+| NPC gift / quest | scenario scripts (Home Base talks, side quests) | progress flag | ~37 | on, missable ones off |
+| Shop slot | Coco, Murasame, Shang ([Shops](#shops)) | purchase | to count | on |
+| Gift purchase | a gift learned at a Mistle ([Gifts](#blood-codes-and-gifts)) | the code's gift state | hundreds | off |
+| Area reached | `Reached_St…` story flags | progress flag | ~15 | off |
+| Mistle | `CheckPointBase` activation; Bloodsprings | its open/save event | to count | off |
+| Depths | the above, inside the 12 Depths | as above | ~217 of the totals above | on (`include_depths`) |
+| Enemy drops | `UDropItemComponent` | n/a | | **not checks** (random, repeatable) |
+
+Counts are rough: from the community Manual (771 locations in all), until our own tables replace
+them. Gift mastery and level milestones are possible later kinds (grindy: off if ever added).
+
+### Names and groups
+
+Location names follow the Dark Souls III world's style:
+**`<area>: <vanilla item> - <where>`**, with a short area abbreviation and a few landmarks per area
+so the descriptions stay short: `RCU: Heavy Axe - first chest`, `HP: Eagle Key - enemy near the
+locked lever`, `HB: Queenslayer - Louis`. The abbreviations (RCU, RCC, DUT, HP, COSB, ROFS, AC,
+COFF, COS, CS, PGO, PGC, GSB, HB for Home Base, and one per Depth) and landmarks are documented on
+the apworld's locations page, as DS3 does. Quest locations are named for the first point the item
+can be had without ending the quest.
+
+Location **groups**, for YAML options like `exclude_locations` and `priority_locations`, as in
+DS3: Prominent, Progression (vanilla key items), Boss Rewards, Miniboss Rewards, Vestiges,
+Restorations, Shops, NPC Gifts, Missable, Depths, and one per area.
+
+### Rules
+
+- **Missable** locations (quest steps that close, ending-dependent rewards, anything that can be
+  lost for good) are **in the pool**, marked `missable` in the table and in the Missable group.
+  What may go there is `missable_location_behavior`, as DS3 does it: `forbid_useful` (default:
+  filler only), `allow_useful`, `do_not_randomize` (vanilla item). Later, an `allow_progression`
+  value, for players who accept the risk. Every missable location records why it's missable, so
+  the list stays reviewed (in [coverage.md](coverage.md)).
+- A location that depends on story choices gets the logic of its earliest safe point; if no point
+  is safe it is missable.
+- When the server says a location is collected (in another save, or by `!collect`), the mod marks
+  it taken on load (the flag, or the hold state plus its save event, as the co-op mod does), so it
+  doesn't reappear: the spec's `collected()` rule.
+
+## What is randomized (items)
+
+| Class | Items |
+|---|---|
+| Progression | boss Seals; area access and Mistle items (if open order); real keys (Eagle Key, Rusted Sluice Key, Moss-Covered Key, Ornate Key, Shoddy Key, …); Depths maps and keys; Regen Activation/Extension Factors; Successor vestiges (for ending goals); shop and facility unlocks (option) |
+| Useful | weapons, Blood Veils, Blood Codes, vestige parts and cores, gift unlocks (option), upgrade materials (Queen Iron, Steel, Titanium, …) |
+| Filler | consumables (cartridges, tonics, vaccines), Loss Shards (haze), Blood Beads, trading items |
+| Traps | later: an ambush, a status effect, losing held haze |
+
+- Each game item maps to a game **article** (`UArticleBase` subclasses: `UItemArticleBase`,
+  `UWeaponArticleBase`, `UBloodCodeArticleBase`, `UJinkakuArticleBase` for veils,
+  `UKetsugiArticleBase` for gifts), plus a count. Weapons and veils always arrive at **+0** in v1;
+  an option to scale them to the area they came from is post-v1.
+- Items the mod invents (Seals, access, shop tiers) are **mod state**, not game articles: the mod
+  derives them from the items the save has received (`received_items()`), so they roll back with
+  the save and need no inventory slot.
+- **Unique items are granted idempotently** ("make sure the player has X"), as the spec asks: key
+  items, maps, Blood Codes, vestiges, gift unlocks; Regen factors, if the game stores them as a
+  count, are set from the items received, never added to.
+- Starting gear: vanilla by default; `randomize_starting_gear` (option) randomizes the starting
+  Blood Code, weapon and veil.
+
+### Blood Codes and gifts
+
+How it works in vanilla: a Blood Code gives stats, an equipment class and a list of **gifts**
+(skills, `UKetsugiArticleBase`). A gift is learned at a Mistle for haze once its code is owned;
+some gifts are locked until a **vestige** of that code is restored by Io at Home Base (vestiges
+come in parts: a Core and Parts A–D). Using a gift enough **masters** it, so it can be used with
+other codes too.
+
+What we randomize:
+
+- **Blood Codes** are items, in the pool by default. Their vanilla sources (bosses' memories, NPCs,
+  vestige cores) become checks; the scripted grant is suppressed. Suppression after a memory is
+  the risky part (the co-op mod: the boss's code is granted only after the memory, and
+  `AcquireBloodCode` fails during cutscenes). Every source is tracked in [coverage.md](coverage.md)
+  until it is reliably blocked.
+- **Vestige parts and cores** are items; each **restoration** at Io is a check (it can only happen
+  once the parts were received, so it chains naturally).
+- **Gift unlocks** (option `randomize_gifts`): each gift is an item, "Gift: Blood Sacrifice". A
+  gift whose item hasn't arrived can't be learned (the mod hides or greys it in the gift list).
+  Receiving it either makes it learnable (`gift_unlock: purchasable`, keeps the haze economy) or
+  learns it outright (`gift_unlock: learned`).
+- **Gift purchases** (option `gift_checks`, off): learning each gift the first time is a check,
+  like a shop. Hundreds of locations, so off by default; with it on, the haze economy becomes part
+  of progression.
+
+### Auto-equip
+
+Option `auto_equip` (as in the Dark Souls III world): a received item that can be equipped is
+equipped at once, so each seed plays with whatever the multiworld hands over.
+
+- Which kinds is a set: `weapons`, `veils`, `blood_codes` (any combination; empty = off).
+- A weapon goes into the **main** weapon slot (`auto_equip_weapon_slot: main | sub | alternate`);
+  a veil replaces the veil; a Blood Code becomes the active code.
+- Only **Live and Found** items equip. A catch-up batch (joining late, loading a save) equips
+  nothing, or the whole binge would swap gear dozens of times; its summary says so.
+- It applies at the item's normal safe point (not loading, not in a cutscene, menu or mid-attack).
+  If the game refuses (a requirement the active code doesn't meet), the item stays in the
+  inventory and the notice says why.
+- Equipping is a side effect, never part of what was received: the item is applied
+  (`mark_applied`) whether or not the equip worked, and nothing is ever unequipped by the mod.
+- Gifts are not equipped (their palette is the player's); a later `gifts` kind could fill an empty
+  palette slot.
+
+### Shops
+
+| Vendor | Sells (vanilla) | How stock grows |
+|---|---|---|
+| Coco (Home Base) | consumables, materials; limited stock | story progress; trading points (~500 for unlimited Ichor Blends) |
+| Murasame (Home Base) | weapons, Blood Veils; upgrades | items the player has **found** are added (some) |
+| Shang | trades Old-World Materials for trading items | |
+
+Shops in v1, behind `shop_checks` (on):
+
+- Each **shop slot** holding a limited or unique entry becomes a check: buying it once sends its
+  item. Unlimited consumables stay vanilla. Once bought, the slot goes back to its **vanilla
+  stock**, so no consumable disappears from the game. (An option to sell nothing instead may come
+  later.)
+- Prices: option `shop_prices`.
+  - `vanilla` (default): the slot keeps the price of the vanilla entry it replaced.
+  - `by_category`: as the Dark Souls III randomizer does it (its `PermutationWriter.Price`). A
+    slot's price is a random pick among the vanilla prices of the placed item's category (weapons,
+    veils, consumables, materials, …). Progression items are priced by how late in the game they
+    are found (DS3: 500 to ~6,700 souls, ±50%, halved for non-key items, rounded). Items of other
+    games take the category of the vanilla item they replaced.
+- Opening a shop calls `hint_locations()` for its slots, so their receivers learn where their
+  items are (spec: MAY).
+- What a slot holds is shown in the overlay while the shop is open (item, receiving player,
+  progression flag). Writing it into the shop's own list is the later native UI.
+- **Shop tiers as items** (option `shop_unlocks`): "Progressive Coco Stock",
+  "Progressive Murasame Stock" replace the story steps that grow the stock; slots of a tier stay
+  hidden until it is received.
+- Murasame's "found items join the stock" must follow what the save *received*, not the vanilla
+  item of a location taken (which suppression must not unlock). M1 finds what drives it
+  (probably the `WAF_` flag, or the article's acquired state).
+
+Coco's trading points, Shang's trades and Murasame's upgrades are later candidates (trading
+milestones as checks).
+
+## Progression and logic
+
+### What the logic uses
+
+| Gate | Enforced by | Default |
+|---|---|---|
+| **Boss Seals**: every story boss's mist wall needs its Seal | the mod blocks the mist wall and says which Seal is missing | on (decided) |
+| Real keys, Depths maps and keys | the game itself | always |
+| Regen count: later regions need a number of Regen Activation/Extension Factors ([below](#regen-logic)) | logic only | `regen_logic: normal` (`strict`, `off`) |
+| **Area access items** ("Access: Crown of Sand") | the mod blocks the area's Mistles in the teleport menu and its entry points | if the study allows it |
+| **Mistle items** ("Mistle: Artifice Tower"): teleport to a Mistle never activated | the mod adds it to the teleport list | if the study allows it |
+| Shop tiers, gift unlocks | the mod hides entries | options |
+| Level cap ("Progressive Level Cap": no leveling past N until received) | the mod blocks the level-up | option, off |
+
+Every gate the mod enforces needs the same four things: a blocking point (a hook), a notice that
+names the missing item, live unblocking when the item arrives mid-session, and a check that the
+block can't trap the player (a Mistle or Home Base is always reachable).
+
+Boss Seals are the floor: since bosses drive the story, Seals alone make every later area depend
+on the multiworld, with no change to story order. They need one hook (the boss area's entry) and
+no story-flag edits. Seals are for story bosses only; the Depths are gated by their maps.
+
+### Regen logic
+
+The game's heals are **Regeneration** charges, and two pickups improve them: **Regen Activation
+Factors** and **Regen Extension Factors** (between them, more uses and more healing per use; which
+does which is to confirm in M1). There are 17 in the base game, spread along the story. A
+vanilla player reaches Crown of Sand with most of them; a randomized one could arrive with none,
+which makes later areas brutal without being impossible. `regen_logic` makes the factors
+progression items and tells the generator how many a region may expect:
+
+- `strict`: a region needs **every** factor a vanilla player would have collected before it.
+- `normal` (default): a region needs **about two thirds** of them, rounded down (the ratio is
+  tuned in play-tests). For comparison, the Manual asks for 1 (Howling Pit), 2 (Dried-Up
+  Trenches), 4 (Cathedral), then 6, 8, 10 … up to all 17 for the last area, which is close to
+  `strict`.
+- `off`: factors are ordinary useful items; any region may come first.
+
+The counts come from the table (each factor's vanilla location gives its region), so they don't
+need hand-tuning per area. Regions here are areas; with `open_mistles` they are the sub-regions
+between Mistles.
+
+### How open can the world be
+
+Vanilla Code Vein is mostly linear. The world is **one persistent map** (`/Game/Maps/MainGame`)
+with streamed stage sublevels; Home Base is a separate map. A Mistle teleport isn't travel but a
+fresh spawn at any `(FieldID, PointIndex)` (`RequestPlayerSpawnToCheckPoint`), so the mod can put
+the player anywhere. What stops arbitrary order is **story state**: ~200 ordered story symbols
+(`DT_ProgressSymbol`'s MainProgress rows), from which each area's `ScenarioProgressLoader` picks
+its layout (NPCs, bosses, doors, fog walls), plus cutscenes that move the player and set flags.
+
+Evidence that some out-of-order play survives:
+
+- Speedrunners skip parts of the game: an early Cathedral of Sacred Blood skip, an "Ornate Key and
+  Shoddy Key skip", and routes that skip Memories of the Player and the final journey.
+- The co-op mod sets story flags on a guest's world at run time (`SetGameProgress`, then
+  `ScenarioProgressLoader:ReloadProgress`) and the world follows, in its limited tests.
+- In the Manual's regions, Ruined City Center already branches (to Dried-Up Trenches and the
+  Howling Pit), and every Depths map opens its Depth at any time.
+
+**The story-order study (R1)** decides how far to go. It is research, done before the logic is
+written, and recorded in `research/story-order.md`:
+
+1. **Static**: decompile every story and scenario asset and list which progress symbols each one
+   checks (`CheckGameProgress`) and sets (`SetGameProgress`), with what arguments. The co-op mod's
+   story-audit pipeline (`storyscan` → `storydump` → `storyrisk`) does exactly this. The result
+   is a graph per area: the symbols read when it loads, the symbols its events set, which
+   transitions are cutscene-driven.
+2. **Dynamic**: with dev commands (teleport to a Mistle, set a flag, reload progress), enter each
+   area at several story stages and record: does it load, are its NPCs, boss and doors right, does
+   the boss fight finish and set its flag, does its outro and memory play, does the next area still
+   work, does the ending still trigger.
+3. **Classify** each area, and each Mistle within it:
+   - **free**: can be entered at any point;
+   - **flags**: works if the mod first sets the symbols it reads (safe, known set);
+   - **ordered**: depends on earlier story events in ways the mod can't fake; stays in order.
+
+What that buys, in steps (each an option, each only as far as the study allows):
+
+| `world_order` | What it means |
+|---|---|
+| `vanilla` | story order, Seals gate bosses. Always available. |
+| `open_areas` | after the prologue, every **free**/**flags** area is reachable once its Access item is received, through Home Base's teleport. The mod sets the area's symbols on first entry. **ordered** areas keep their place. |
+| `open_mistles` | as above, plus Mistle items: start any area at any Mistle received, so areas can be played "backwards" from their end. Logic models each area as sub-regions between Mistles, with one-way shortcuts. |
+
+### Entrance randomization
+
+Possible in principle, and a stretch goal after `open_areas`. Transitions between stages are
+streaming boundaries inside one map, and the mod can intercept the player crossing one and spawn
+them at another area's entry (`RequestPlayerTeleport` / a Mistle spawn). That is the same mechanism
+as `open_areas`, so it is safe exactly where the study says areas are **free** or **flags**.
+Cheaper variants come first:
+
+1. **Mistle shuffle**: each Mistle's teleport destination is shuffled (with `open_mistles`).
+2. **Area entrance shuffle**: each stage-to-stage boundary leads to another area's entry.
+3. Door-level shuffle within areas: not planned (too many one-way and scripted doors).
+
+## Goal
+
+Option `goal`, both in v1:
+
+- `final_boss` (default): defeat the final boss (its defeat flag).
+- `all_bosses` (boss rush): defeat every story boss; with `include_depths`, every Depths boss too.
+  The overlay shows how many are left.
+
+Either is reported with `goal()`. Both rest on the boss defeat flags, which Seals need anyway.
+Later, once their flags are known: a specific ending (Heirs, To Eternity, Dweller in the Dark,
+which depend on how many Successors' vestiges are restored), "restore N vestiges", "defeat N
+bosses".
+
+## Partner and multiplayer
+
+### Partner
+
+Option `partner`, default **`none`** (decided): no AI partner in the field. The game supports
+this already: a partner can be dismissed ("Stop Partnering" at Home Base, or at a Mistle) and
+guides say no area forces one. The mod dismisses the partner when a save loads and blocks choosing
+one, with a notice.
+Why: a partner fights, draws aggro and revives the player, which makes difficulty logic
+(Regen counts, level cap) meaningless, and partner scenes are more story to keep consistent.
+
+- `vanilla`: the game's own behaviour.
+- `passive` (later, if wanted): the partner follows and talks but doesn't fight or revive. Needs AI
+  changes, so not v1.
+
+R1 also checks for story segments that force a partner (they would get the partner back for that
+segment only).
+
+### Multiplayer
+
+Not an option: **online play is disabled while the mod runs on an Archipelago save**. Co-op hands
+items and story flags between two saves, and the library binds a save to one slot. The mod
+chooses offline at the title screen (`TitleMenuUIComponent:SetSelectedAppNetworkMode`) and
+refuses distress signals and joining, with a notice. As a guard, it reads `AppSessionManager`'s
+rescue-signal state, and while that isn't idle it applies no items and makes no checks. The
+Archipelago connection itself is the mod's own socket and is unaffected.
+
+### DeathLink
+
+Option `death_link`, both directions:
+
+- **Sending**: when the player's death is final, the mod sends a death (`bounce` with the
+  DeathLink tag, the cause in the message). With a partner or in co-op, the game first puts a
+  downed player into a revivable "dying" state (`CharacterHelper:IsDying`) before the death is
+  decided; with no partner nobody can revive, so solo that state (if the game uses it at all) always
+  ends in death. The mod sends at the decision
+  (the death sequence: `DeathComponent::Multicast_MigrationToDeath`), never at being downed, so
+  a death is sent once, and only if it really happened. M1 confirms the solo sequence.
+- **Receiving**: the player dies at once, through the game's own death path
+  (`CharacterHelper:RequestTryExecuteDeath`), skipping the dying state: haze dropped, respawn at
+  the last Mistle, as for any death. If the player is in a cutscene, loading or a menu, the death
+  waits for the next safe point.
+- The mod drops its own echoes, and a death it received is never sent back.
+
+## Quality of life
+
+The mod may carry small fixes so players need fewer other mods. Each is a client setting (in the
+config file and overlay, not the YAML: they don't change the seed), off unless it's harmless, and
+credited to where it came from. Candidates, none decided:
+
+- **Ultrawide and FOV** from [CodeVeinFix](https://github.com/PolarWizard/CodeVeinFix) (MIT):
+  remove the pillarbox, set the aspect ratio, correct the FOV. Three signatures and a mid-hook; if
+  CodeVeinFix itself is installed, the mod leaves these off and says so.
+- **Skip the title logos** (the co-op mod's `BP_TitleCreditUIComponent:Close`).
+- Others as players ask, each its own short entry here first.
+
+These ride on the same packaging question as the mod itself ([Decide](#decide) 1).
+
+## The apworld (`apworld/`)
+
+Plain Archipelago world in Python, built to the "adding games" guide.
+
+- `items.py`, `locations.py`, `regions.py`, `rules.py`, `options.py`, `__init__.py`, web docs and a
+  setup guide.
+- It **reads the shared data tables** (below); it does not hand-copy IDs.
+- Options (v1): `goal` (`final_boss`, `all_bosses`), `world_order`, `boss_seals`, `regen_logic`,
+  `include_depths`, `shop_checks`, `shop_prices`, `shop_unlocks`, `randomize_gifts`, `gift_unlock`,
+  `gift_checks`, `mistle_checks`, `area_checks`, `randomize_starting_gear`, `level_cap`,
+  `partner`, `auto_equip`, `auto_equip_weapon_slot`, `missable_location_behavior`,
+  `excluded_location_behavior` (as DS3), `death_link`, plus Archipelago's standard ones (local and
+  non-local items, start inventory, exclusions, priority). Post-v1: `weapon_upgrade_scaling`,
+  traps, lock equipment (DS3 pairs it with auto-equip), selling nothing after a shop purchase.
+- `slot_data`: everything the mod needs to enforce the seed, with a format version: the options
+  that change behaviour in the game, the data version the seed was made with (so the mod can
+  refuse a seed it doesn't understand), and the seed's choices (shuffled destinations, if any).
+- Tests with Archipelago's world test framework: every location reachable in every option set, no
+  item missing, no gate unreachable.
+
+## The client mod (`src/`)
+
+### Systems it touches
+
+| System | What the mod does | Known entry points (prior-art) |
+|---|---|---|
+| Engine core | find GObjects, the FName pool, `ProcessEvent`; call UFunctions by name; read properties by reflected offset | `ProcessEvent` is vtable index `0x3F` (Dumper-7 SDK); no ASLR, but Denuvo relocated function bodies behind 5-byte `jmp`s |
+| Game state | the player pawn and its components, the game instance, whether a save is loaded, title vs field, loading, cutscene, menus open | `BP_Player_C` components (notes-2025), `CharacterHelper` |
+| Save | which slot is loaded, new game vs continue, the save write, where saves live | `UAppSaveManager` (`SaveASync`, `SetGameProgress`); `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\<account>\` |
+| Progress flags | read and set story/`IAF_`/`WAF_` flags; watch them change; reapply to the world | `UGameProgressFlagTable` (`BoolMap`, `ValMap`); `ScenarioProgressLoader:ReloadProgress` |
+| Checks | detect every location kind | flag setter; hold-state write; `FieldTriggerBase::ProcessInputButtonEvent`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
+| Vanilla suppression | stop the vanilla item at a randomized location, keep the pickup's animation and flag | `ItemComponent::RPCServer_GainItem` path; chest `SpawnItemInfos`; boss reward lists; scripted Blood Code grants |
+| Granting | give any article, count and upgrade level; Blood Codes; vestiges; gifts; haze | `CharacterHelper::GetItemOrWeaponOrJinkaku`, `UpdateWeaponInventoryInfo`, `UpdateJinkakuInventoryInfo`, `AcquireBloodCode`, `UpdateAllBloodCodeStatus`, `HumanContextComponent::Client_AddExp` |
+| Equipment | equip a weapon (main/sub slot), veil or Blood Code (auto-equip) | `WeaponComponent`, `JinkakuComponent`, `BloodCodeComponent` on the player (notes-2025); the functions to find |
+| Gates | block boss mist walls, teleport entries, area entries, shop and gift entries, level-ups | `ABossAreaBase` entry, `CheckPointUIComponent` teleport list, shop and gift UIs (to find) |
+| Travel | teleport to a Mistle or a point; detect stage boundaries | `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)`, `CharacterHelper::RequestPlayerTeleport` |
+| Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
+| Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
+| Death | detect the player's death; kill the player | `DeathComponent::Multicast_MigrationToDeath`; `CharacterHelper::RequestTryExecuteDeath` / `SetHealth` |
+| Rendering/UI | draw the overlay; show game-style notices | DX11 `Present`; the game's pickup message (`UpdateWeaponInventoryInfo` shows one) |
+
+Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on
+this game, and hooks on some functions Blueprints call (conversations, `IsAuthorization`,
+`CheckGameProgress`) froze it, while native detours of the same functions were stable. Touching
+actors still loading caused the `BitArrayIndex` assert. `ItemComponent::RPCClient_GainItem`
+crashes with a weapon article.
+
+### Internal structure (interfaces to build)
+
+```
+src/
+  mod.cpp            on_init / on_shutdown: wires the layers, nothing else
+  build/             build detection (Steam vs Store), signatures, save path: the one place for
+                     anything build-specific (AGENTS.md)
+  ue/                engine layer, game-agnostic: FName, UObject iteration (with the load guard),
+                     find class/function, call UFunction, property offsets by reflection,
+                     ProcessEvent observer, game-thread task queue
+  cv/                Code Vein facts: player, inventory, articles, flags, hold states, saves,
+                     triggers, chests, boss areas, shops, gifts, equipment, travel, partner, online,
+                     death;
+                     typed wrappers over ue/
+  ap/                the integration: owns the gml::archipelago Client, maps locations and items,
+                     runs the per-tick item budget, stores the binding, enforces gates, DeathLink
+  ui/                overlay (connect form, status, held items, pending checks, shop contents,
+                     messages) and game-native notices
+  dev/               development commands (give, set flag, teleport, reload progress, kill, dump);
+                     not in release builds
+  data/              generated from the shared tables: location table, item table
+```
+
+The contracts between them:
+
+- **`ue`** knows nothing about Code Vein. It finds native functions through reflection (a
+  `UFunction`'s native pointer, found by name in GObjects), so only GObjects, the FName pool and
+  `ProcessEvent` need byte signatures: this is what keeps the mod working across builds. It's a
+  candidate to move into game-mod-libs once it works.
+- **`cv` → `ap`: events**, game thread only: `SaveLoaded{slot, binding text}`, `SaveUnloaded`,
+  `NewGame`, `SaveWriting` (the moment to store the binding), `FlagSet{name}`,
+  `LocationTaken{game key, vanilla article}`, `ShopOpened{vendor, slots}`, `EnteringArea`,
+  `PlayerDied`, `SafePoint{kind}`.
+- **`ap` → `cv`: commands**: `grant(article, count, level)`, `ensure_unique(article)`,
+  `equip(article, slot)`,
+  `mark_taken(location)` (collected locations), `suppress(location)`,
+  `gate(kind, target, missing item)`, `teleport(field, point)`, `set_story(symbols)`,
+  `kill_player()`, `notify(text, style)`.
+- **Item application** follows the spec: pull `pending_items()` at safe points only (not loading,
+  not in a cutscene or menu, player alive), within a budget per tick; held with a reason when it
+  can't apply; catch-up batches summarized once.
+- **Hot reload** (AGENTS.md): the Archipelago client's socket is reopened in `on_init`; state that
+  must survive a reload (the binding of the loaded save, the overlay's settings) lives in
+  `host.state<T>()` as plain data.
+
+### Save binding (to research first)
+
+The spec wants the binding stored **inside the game's save**, written in the same save write as
+the items' effects. Options, in order of preference:
+
+1. A field in the save the game already serializes and doesn't interpret, if one exists (an
+   unused `FString`, a custom name).
+2. Our own data added to the save object at serialization time (hook the save write).
+3. A sidecar file beside the save, written in the same save hook. Allowed, but the spec requires
+   documenting that a crash can put the two out of step.
+
+The progress-flag table (`ValMap` holds numbers) could carry N, but not the whole binding (seed,
+slot name, held list, pickups). Which option is decided after researching the save format
+(decided: research first, in M4).
+
+The check log and caches go in an `archipelago` folder beside the save folder, as the spec
+recommends (`%LOCALAPPDATA%\CodeVein\Saved\SaveGames\archipelago\`). Before the mod first writes
+to a save, it copies the save folder to a backup (the co-op mod's rule, and a cheap safety net).
+
+### UI
+
+**Native first.** Whatever the player sees should look like Code Vein wherever the game has a way
+to show it. An ImGui overlay covers the rest in v1, and each release should move something from
+the overlay into the game's own UI. Every UI surface is listed with where it lives today and where
+it should end up:
+
+| What | v1 | Target |
+|---|---|---|
+| Item received, check sent ("Sent Hookshot to Alice") | the game's pickup message, with an Archipelago icon for other games' items | same |
+| Gate notices ("The mist won't part: you need the Seal of …") | the game's own message or dialog | same |
+| What a shop slot holds | overlay panel beside the shop | the shop's own list: AP item name and icon in the slot, its receiver in the description |
+| AP items in the inventory and on pickups | n/a (other games' items never enter the inventory) | the pickup prompt names the item ("Hookshot for Alice") |
+| Bind prompt, rollback notice, re-sync preview | overlay | the game's dialog (`DialogBase`; the co-op mod warns that hooking its decision froze the game, so drive it, don't hook it) |
+| Connection state, pending checks, held items, boss-rush progress | overlay | a page or panel in the game's menu |
+| Server messages (`PrintJSON`) | overlay log, filtered and rate-limited | the game's notification feed |
+| Connect form (server, slot, password) | overlay, plus a config file | title-screen menu entry with the game's text input |
+
+- **Overlay**: Dear ImGui on the game's D3D11 swap chain, hooked through the host. Toggled by a
+  key; never needed to play once connected.
+- **A config file** holds the same settings, so the mod can connect without the overlay.
+
+How native text gets in: the game shows articles (name, icon, description) everywhere. The DS3
+randomizer adds synthetic item rows for other games' items (one shared icon, the name per item);
+the equivalent here is a **synthetic article** made at run time (a copy of a harmless article
+with our name, description and icon) or added through a data-table pak. Which one works is a
+research item for M4; it decides how far native UI can go.
+
+### Archipelago item icons
+
+Items of other games need an image wherever the game shows one (pickup message, shop slot,
+prompt). Decided: icons **based on the Archipelago logo**, drawn in the game's item-icon style
+and settled **case by case**, starting from existing Archipelago images. Variants:
+
+- by **classification**: progression, useful, filler, trap (the flags `lookup()` gives);
+- by **kind of check** where the game's own icon would say more: shop slot, vestige, boss reward.
+
+Sources and their terms, checked in Archipelago `9694ed35`:
+
+- `data/icon.png` (the app icon) has no license of its own, so the repository's MIT license
+  covers it: the baseline to start from.
+- `WebHostLib/static/static/branding/` (the website logos) is "Copyright 2022 LegendaryLinux
+  (Chris Wilson). All rights reserved": not usable without permission.
+
+Every image in `assets/` records its source and license next to it (`assets/README.md`).
+
+### Native assets: run time first, pak where needed
+
+Native UI needs game objects that don't exist in vanilla: articles for other games' items, our
+icons as textures, perhaps data-table rows (shop entries). Two ways to get them in, and the rule for
+choosing:
+
+1. **Made at run time** (preferred): the mod copies a harmless article and sets its name,
+   description and icon; it creates textures from the PNGs in `assets/` (embedded in the DLL).
+   Everything stays source in git, builds with CMake, and needs nothing from the game at build
+   time.
+2. **A pak** (`~mods/…_P.pak`), only for what run time can't do (a property the game reads only
+   when it loads an asset, say). Pak contents are generated, never committed: their sources are
+   text in git (`pak/`: rows and settings as JSON or TSV, plus the PNGs), and a tool
+   (`tools/pak`) builds the pak from them.
+   - Anything new (textures, new tables) is generated from those sources alone, so **CI can build
+     it** and attach it to a release.
+   - Anything that patches a vanilla asset (a row added to the game's own table, as Ishtar and
+     QueenIO do) needs that asset, which can't be in git or CI. Such a pak is built on the
+     contributor's machine from their own game install (`tools/pak --game <path>`), or the mod
+     applies the same change at run time instead. Prefer the run-time change.
+   - Cooking with the UE 4.18 editor (cvmodtool's way) is the last resort: it's tens of GB and
+     can't run in CI. Writing assets directly (UAssetAPI or CUE4Parse's writer, or our own for the
+     few types we need) keeps the tool small.
+
+M4 finds out how far run time goes; this section then records what, if anything, needs a pak.
+
+## Shared data: one source of truth
+
+Location and item tables live in the repository as text (`data/locations.tsv`,
+`data/items.tsv` or similar), with explicit, **append-only** Archipelago IDs:
+
+- location: ID, name, region, kind, game key (flag name or hold-state identity), vanilla item,
+  flags (missable, Depths, DLC, shop);
+- item: ID, name, class, game article path (or mod item), count, unique or not;
+- areas and Mistles: FieldID, PointIndex, the story symbols an area needs (from R1).
+
+The apworld reads them; the mod's `data/` is generated from them at build time. Neither half
+hand-copies an ID. They hold names and identifiers only (as every apworld does), never asset
+dumps. That is within the repository rule on "anything generated from game binaries"
+(decided).
+
+Building them takes **tooling** (`tools/`, Python, read-only on a game install the user points
+it at):
+
+- a pak reader and asset parser that list every placed `FieldTriggerItem`, chest, boss area,
+  Mistle and shop entry with its article, flag or hold-state name;
+- the game's English text (`.locres`) for item names;
+- the story audit for R1;
+- play-throughs that record each check's key through the mod's own log, to confirm the static
+  list.
+
+Names and regions are curated by hand, starting from the Manual's 771 descriptive names.
+
+## Reusing the co-op mod's work
+
+[eight8pac/codevein-coop](https://github.com/eight8pac/codevein-coop) (MIT) is the deepest public
+work on this game. What we take:
+
+| Take | What it is | How |
+|---|---|---|
+| Story audit pipeline | `storyscan` → `storydump` → `storyrisk` → `storycatalog`: every story asset's native calls with arguments | basis for R1 |
+| Pak and asset readers | `pakv4.py`, `kismetdump.py` (Blueprint bytecode decompiler for 4.18), `bpnames`, `bpnativecalls`, `bpcallargs`, `bpgrep` | basis for the table tooling |
+| Data decoders | `progresssymbols.py` (`DT_ProgressSymbol`), `locres.py` (game text) | story line, item names |
+| Exe scanners | `natreg.py` (native function name → exec thunk), `findcallers`, `findlea`, `findwrites64`, `scanoff`, `vtfind`; headless Ghidra scripts | finding functions and fields |
+| Crash tools | `minidump.py`, `threadstacks.c`; their freeze watchdog | debugging |
+| Load guard | skip objects with loading or pending-destroy flags when iterating | in `ue/` from the start |
+| First-tick wait | no object lookups before the engine's first tick | in `ue/` |
+| Pickup state | `HoldState` + `HoldStateFlagName`, `SetBooldata` + `HoldStateEvent_OnNotifySave` to mark an item taken | `mark_taken` |
+| Story application | `SetGameProgress` then `ScenarioProgressLoader:ReloadProgress` | `set_story` |
+| Flag journal | CoopProgress's observer (rewards, flag diffs, load detection, story position) | the M1 observer's design |
+| Drop-style spawn | `BeginDeferredActorSpawnFromClass`, `SetDropItem(true)`, `FinishSpawningActor` | spawning pickups if we need visible AP items |
+| Dev shortcuts | auto-continue past the title (`BP_TitleCreditUIComponent:Close`, `RequestContinue`), test commands (give, kill, teleport, census) | `dev/` |
+| Save backup | copy saves before the first write | the save layer |
+| Pitfalls | `HookLoadMap`, Blueprint-called hooks freezing, `RPCClient_GainItem` with weapons, `AcquireBloodCode` in cutscenes | design rules |
+
+What we don't take: UE4SS and Lua at run time, fixed addresses (CoopNative pins Steam 1.53.93354
+and checks 16 bytes per target; we find functions by reflection and signature), the session code.
+
+The tools are scripts with paths hard-coded for its author's machine. Decided: try CUE4Parse
+first for levels and data tables (it reads tagged properties fully), use the co-op mod's Kismet
+decompiler for story scripts, and write our own `tools/` where that is easier to use and fits
+better, keeping their MIT copyright notice in files derived from theirs.
+
+## Milestones
+
+Each ends with something that runs in the game or answers a question.
+
+| # | Deliverable | Proves |
+|---|---|---|
+| M0 | Engine layer: signatures for GObjects, FName, `ProcessEvent`; functions by reflection; object dump; load guard; checked against the live game and the Dumper-7 SDK | we can see and drive the game |
+| M1 | Observer and dev commands: log every flag and hold-state change, pickup, chest, boss reward, restoration, purchase and death with its key; give, set flag, teleport, reload progress; play Ruined City Underground | the detection model holds |
+| R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
+| M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
+| M3 | Library wired: config-file connect, save binding stored, checks logged offline, items pulled at safe points, against a local server and a scripted second player | correctness, end to end, with stand-in tables |
+| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced; synthetic articles researched | the core randomizer loop |
+| M5 | Tables, tooling and apworld for the main game, `world_order: vanilla`; both goals; one full seed played | **first playable** |
+| M6 | Overlay UI, shop panel, native notices with the AP icons | usable by players |
+| M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink | v1 complete |
+| M8 | `open_areas`, then `open_mistles`, as far as R1 allows | the open world |
+| — | Packaging and release (loader choice still open, AGENTS.md) | |
+
+R1 can run beside M2–M5: it needs only M1's dev commands.
+
+## Decided
+
+2026-12-22 unless dated otherwise.
+
+- **Boss Seals** gate every story boss, as the floor of the logic. Story bosses only.
+- **As open as safe**: the world order goes as far as the story-order study allows; entrance
+  randomization is wanted if the study makes it possible.
+- **Shops and gifts are in scope** as checks and items. Gifts as items off by default; receiving
+  one makes it purchasable.
+- **Blood Codes** in the pool by default. Every vanilla source is to be blocked reliably; any that
+  isn't yet is tracked in [coverage.md](coverage.md) until it is.
+- **No partner** by default (`partner: none`).
+- **Multiplayer disabled** on Archipelago saves.
+- **Auto-equip** off by default; on covers weapons, veils and Blood Codes.
+- **Shops**: a bought slot returns to its vanilla stock (selling nothing: a later option). Prices
+  are an option: the slot's vanilla price by default, or DS3's price-by-category.
+- **Weapons and veils at +0** in v1; upgrade scaling is post-v1.
+- **Starting gear vanilla** by default.
+- **Missable locations are in the pool**, marked missable and tracked; `missable_location_behavior`
+  as in DS3 (filler only by default). Allowing important items there is a later option.
+- **Goals**: `final_boss` and `all_bosses` (boss rush), both in v1.
+- **DeathLink** both ways: a final death is sent (not being downed); a received death kills at
+  once through the game's death path.
+- **Traps** out of v1; a v2 candidate.
+- **Location names** in the Dark Souls III style (`RCU: Heavy Axe - first chest`), with DS3-like
+  location groups.
+- **Save binding**: research the save format first (before M3, which stores the binding).
+- **Shared tables** of names and identifiers are allowed in the repository; never asset dumps.
+- **UI native first**: the game's own notices and UI wherever possible, ImGui for the rest, and a
+  path that moves the overlay's parts into the game's UI over time. Other games' items get
+  Archipelago icons, with variants.
+- **UE4SS** is a development tool only, never a runtime dependency.
+- **Tooling**: try CUE4Parse for levels and data tables, the co-op mod's Kismet decompiler for
+  story scripts; our own tools where they are easier to use and fit better.
+- **Engine layer** starts in this repository; moving it to game-mod-libs is separate work.
+- **Icons** are based on the Archipelago logo, settled case by case, starting from existing
+  Archipelago images whose license allows it ([icons](#archipelago-item-icons)).
+- **Native assets**: made at run time where possible; a pak only where needed, generated from
+  sources in git by our tool, built in CI when it needs no game files ([native
+  assets](#native-assets-run-time-first-pak-where-needed)).
+
+## Decide
+
+1. **Release packaging** (deferred, 2026-12-22). What players install beside `code-vein-ap.dll`,
+   since the mod is loaded by something else. The lean is **our own loader**: we ship a small
+   `winmm.dll` proxy that loads only our mod, and the mod absorbs what CodeVeinFix does plus other
+   QoL ([Quality of life](#quality-of-life)), so players need nothing else. Not settled. The
+   alternatives:
+   - ship **Ultimate ASI Loader** (`winmm.dll`, x64) with the mod as an `.asi` in `scripts/`: what
+     development uses, and lets the mod sit beside other ASI mods (CodeVeinFix);
+   - a **launcher** that starts the game and injects the mod: no files in the game folder, but
+     another program to run and more antivirus noise.
+
+   Our own `winmm.dll` would collide with any other mod's `winmm.dll` (including Ultimate ASI
+   Loader), so it should forward to, or load, a chained proxy if one is present. The mod itself
+   stays loader-agnostic either way (AGENTS.md). Needed before the first public release.

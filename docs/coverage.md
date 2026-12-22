@@ -1,0 +1,75 @@
+# Coverage
+
+What the mod handles today, kind by kind, and every exception. The scope
+([scope.md](scope.md)) says what we want; this file says how far we are. Update it in the same
+change that moves a row.
+
+The rule: **every vanilla source of an item is reliably blocked, or it is listed here as an
+exception with its reason.** Nothing is left vanilla silently. A location whose vanilla item can't
+be blocked yet is either left out of the pool or set to `do_not_randomize` by the apworld, and it
+stays listed below until it's fixed.
+
+Status words: **—** not started, **wip**, **done** (works in a played seed), **n/a**.
+
+## Location kinds
+
+| Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |
+|---|---|---|---|---|---|
+| Ground item | — | — | — | n/a | |
+| Chest | — | — | — | n/a | |
+| Boss reward | — | — | — | n/a | four reward lists per area (prior-art) |
+| Boss kill | — | n/a | — | n/a | also feeds Seals and `all_bosses` |
+| Vestige pickup | — | — | — | n/a | |
+| Vestige restoration | — | — | — | n/a | |
+| Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |
+| NPC gift / quest | — | — | — | n/a | |
+| Shop slot | — | — | — | — | slot returns to vanilla stock after purchase |
+| Murasame "found joins stock" | — | — | n/a | n/a | must follow received items, not taken locations |
+| Gift purchase | — | — | — | n/a | option, off |
+| Area reached | — | n/a | — | n/a | option, off |
+| Mistle / Bloodspring | — | n/a | — | n/a | option, off |
+| Depths (all of the above) | — | — | — | n/a | |
+
+## Item kinds
+
+| Kind | Grant | Idempotent | Auto-equip | Notes |
+|---|---|---|---|---|
+| Consumable, material | — | n/a (counted) | n/a | |
+| Weapon (+0) | — | n/a | — | |
+| Blood Veil | — | n/a | — | |
+| Blood Code | — | — | — | |
+| Vestige part / core | — | — | n/a | |
+| Gift unlock | — | — | n/a | option |
+| Key item, Depths map / key | — | — | n/a | |
+| Regen factor | — | — | n/a | set from received count if the game stores a count |
+| Haze (Loss Shards) | — | n/a | n/a | |
+| Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
+| Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |
+
+## Gates
+
+| Gate | Block | Notice | Unblocks live | Can't trap | Notes |
+|---|---|---|---|---|---|
+| Boss Seal | — | — | — | — | |
+| Area access | — | — | — | — | if R1 allows |
+| Mistle item | — | — | — | — | if R1 allows |
+| Shop tier | — | — | — | — | option |
+| Gift unlock | — | — | — | — | option |
+| Level cap | — | — | — | — | option |
+| Partner off | — | — | n/a | — | |
+| Online off | — | — | n/a | — | |
+
+## Exceptions
+
+Vanilla sources not blocked yet, and why. Empty until the first kind is worked on.
+
+| Location / source | What stays vanilla | Why | Plan |
+|---|---|---|---|
+
+## Missable locations
+
+Kept in the pool and marked missable (`missable_location_behavior`). This list is the reviewed
+record; the location table's `missable` column is generated from it or checked against it.
+
+| Location | Why it can be missed | Since |
+|---|---|---|

@@ -3,10 +3,37 @@
 Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an apworld
 (`apworld/`, planned). Read README.md first; it covers building.
 
+## Start here
+
+Everything needed to contribute is in this repository and its GitHub issues; assume no other
+context.
+
+1. Read README.md (what this is, building), [docs/tracking.md](docs/tracking.md) (how work is
+   picked, claimed and recorded) and [docs/dev-setup.md](docs/dev-setup.md) (a game to test on,
+   the tools, the dev loop).
+2. Take a **ready** issue (tracking.md, "Picking work"), or the one you were given if it is ready,
+   and claim it. Read its comments first: earlier sessions leave their trail there.
+3. Before working on a topic, read its row in the research map (`research/README.md`) and its
+   note; before a feature, its part of [docs/scope.md](docs/scope.md).
+4. Record what you learned or changed **in the same commit as the work**: the research note and
+   its map row, the coverage row, the scope if a decision changed. Work isn't done until then.
+5. Commit straight to `main` for now (a pull-request process comes later): `git pull --rebase`
+   before pushing, messages in the past tense like the history ("Added …"), and `Closes #<n>` in
+   the commit that finishes an issue.
+6. The game can only be tested where it is installed, and a test machine may be shared: take and
+   release it as tracking.md says, and prefer work that doesn't need the game.
+
 ## Layout
 
 - `src/`: the client mod, `code-vein-ap.dll`. It exports the hot-reload contract (game-mod-libs) via
   `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
+- `docs/tracking.md`: how work is tracked (GitHub issues by milestone, the research map in
+  `research/README.md`, coverage) and how sessions claim work and share a test machine. Follow it.
+- `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla
+  source not blocked yet, and the missable locations. Update it with the change that moves a row.
+- `docs/scope.md`: what the randomizer is meant to be (checks, items, logic, the mod's systems and
+  interfaces, milestones) and the decisions still open. Read it before starting a feature; update
+  it when a decision changes.
 - `research/`: reverse-engineering findings as text (notes, symbol names, signatures). This is
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
 - `local/` (gitignored): game binary copies, Ghidra projects, generated SDKs, dumps.

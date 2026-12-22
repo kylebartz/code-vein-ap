@@ -3,7 +3,74 @@
 - `notes-2025.txt`: original notes from the 2025 attempt (class names, item/pickup/chest/drop
   call flows observed by hooking ProcessEvent, player components, goals). Verbatim.
 - `prior-skeleton.md`: what the 2025 client skeleton depended on.
-- `prior-art.md`: existing community tools and findings, and what our old IDA database held.
+- `prior-art.md`: existing Code Vein mods and tools (native mods, the co-op mod's findings, SDK
+  dump, Archipelago Manual) and what our old IDA database held.
 
 Planned: `symbols.json` (named functions/types, importable into Ghidra) and signatures for the
 engine entry points (GObjects, FName pool, ProcessEvent).
+
+## Research map
+
+Every topic the scope ([docs/scope.md](../docs/scope.md)) depends on, and how far we know it.
+Statuses and how to update this table: [docs/tracking.md](../docs/tracking.md#research-status).
+"Co-op" is the co-op mod's findings and "Manual" the Archipelago Manual, both in `prior-art.md`.
+"Issue" is the GitHub issue working on it (`#20`–`#24` are the planning issues of M4–M8, split
+later).
+
+### Engine
+
+| Topic | Status | Known so far | Open | Needed by | Issue |
+|---|---|---|---|---|---|
+| GObjects, FName pool signatures | none | | everything | M0 | #1 |
+| `ProcessEvent` | third-party | vtable index `0x3F` (Dumper-7 SDK) | signature, check live | M0 | #1 |
+| Native function pointers via reflection | none | | `UFunction` layout on this 4.18 | M0 | #3 |
+| Exe layout (Denuvo stubs, no ASLR, no RTTI) | third-party | co-op | whether signatures land in stubs or bodies | M0 | #1 |
+| Object iteration safety (load guard, first tick) | third-party | co-op: which flags to skip | | M0 | #2 |
+| Game-thread hook for a task queue | none | | which tick to hook | M0 | #4 |
+| D3D11 `Present` (overlay) | none | | | M6 | #22 |
+
+### Game
+
+| Topic | Status | Known so far | Open | Needed by | Issue |
+|---|---|---|---|---|---|
+| Player pawn and components | partial | component list (notes-2025) | how to find the current pawn reliably; respawn makes a new one | M1 | #7 |
+| Progress flags (`UGameProgressFlagTable`, `SetGameProgress`) | third-party | co-op: BoolMap/ValMap, `IAF_`/`WAF_`, story symbols | the setter's native hook point | M1 | #6 |
+| Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state | M1 | #6, #9 |
+| Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState` | suppression point | M1/M4 | #7 |
+| Boss areas and rewards | third-party | co-op: `MulticastGainRewards`, reward lists, phases | defeat flag per boss | M1 | #7 |
+| Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
+| Item granting | third-party | co-op: `GetItemOrWeaponOrJinkaku`, `Update…InventoryInfo`, `AcquireBloodCode`, `Client_AddExp` | upgrade level, counts, notices | M2 | #14 |
+| Blood Code grants after memories | third-party | co-op: granted after the memory, fails in cutscenes | how to suppress reliably | M4 | #20 |
+| Vestige restoration | third-party | co-op: `RestoreItem` steps | detecting it as a check | M1 | #7 |
+| Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
+| Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
+| Regen factors | none | | how the game stores them | M1 | #10 |
+| Shops (stock data, purchase, UI; Murasame found-stock) | none | guides only (prior-art) | everything | M7 | #23 |
+| Mistles and teleport | third-party | co-op: `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` | activation event, teleport list UI | M1/M8 | #8 |
+| Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
+| Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
+| Death (solo) | third-party | co-op: dying state, death paths | the solo sequence; DeathLink kill path | M1/M7 | #10 |
+| Save format and binding storage | none | co-op: save path (Steam), `SaveASync` | format, a place for the binding | M3 | #17 |
+| Story order (R1) | none | speedrun skips exist (prior-art) | static graph, dynamic tests | R1 | #11, #12, #13 |
+| Notices and dialogs (pickup message, `DialogBase`) | partial | co-op: pickup message from `Update…InventoryInfo` | showing our own text | M6 | #22 |
+| Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |
+| Microsoft Store build | none | | install, save path, binary | later | |
+
+### Data and tooling
+
+| Topic | Status | Known so far | Open | Needed by | Issue |
+|---|---|---|---|---|---|
+| Pak format | third-party | co-op: v4, no encryption, zlib | | M5 | #21 |
+| Level placements (items, chests, bosses, Mistles, shops) | none | | extraction with CUE4Parse | M5 | #21 |
+| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types | article table layout | M5 | #21 |
+| `DT_ProgressSymbol` (story line) | third-party | co-op: `main_progress.txt`, 195 symbols | | R1 | #11 |
+| Location list and names | partial | Manual: 771 locations, regions | our IDs, DS3-style names | M5 | #9, #21 |
+| Building paks from sources | none | | writer choice (UAssetAPI, CUE4Parse, own) | if needed | #21 |
+
+### Archipelago
+
+| Topic | Status | Known so far | Open | Needed by | Issue |
+|---|---|---|---|---|---|
+| Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
+| Dark Souls III world (reference) | verified | options, names, missables, shop prices (scope) | | M5 | |
+| Archipelago logo and image terms | verified | `data/icon.png` MIT; website branding all rights reserved (scope) | | M6 | |
