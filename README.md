@@ -112,13 +112,21 @@ Off Windows, add `SAVE_DIR=<the SaveGames folder>`. Close the game before restor
 loaded save in memory and writes it back. A restore replaces everything in `SaveGames`, keeping
 what was there as the set `_previous`.
 
+**Turn off Steam Cloud for Code Vein on the test PC** (Properties, General, "Keep game's saves in
+the Steam Cloud"). With it on, Steam puts the cloud's saves back when the game starts, so a
+restored set doesn't stay restored. With it off, the cloud copy is left as it was.
+
+Continue loads the most recent save, so with a set holding one save, `task frida SCRIPT=boot`
+(on the PC with the game, Offline; `tools/README.md`) goes from launch into that save with no
+input.
+
 The standard sets, which tests and research refer to by name; make your own from the
 description. A new one is added here with the change that first needs it.
 
 | Set | Story point | Used for |
 |---|---|---|
-| `empty` | no saves (back up and empty `SaveGames`, start the game once, quit at the title screen) | first start, new game, binding a fresh save |
-| `new-game` | the first save after character creation, before leaving the starting area | starting from scratch; the first pickups and Mistle |
+| `empty` | no saves at all (empty `SaveGames`, start the game once, quit at the title screen). The game asks to accept the terms of use again, since that is kept in `CommonData` | the very first start |
+| `new-game` | one save, slot 0: the game's own first save after character creation, at the start of the prologue before moving. Made from a `CommonData` that had accepted the terms and no `GameData` files: Offline, New, any name, default appearance, Confirm; the game saves as the prologue starts; quit there | starting from scratch; the first pickups and Mistle; binding a fresh save |
 
 Story-stage sets come with the story-order study (R1). They are named after the story symbol
 the save has just reached, lower-case (`reached_st05`, `boss_st02`; [docs/scope.md](docs/scope.md)),
