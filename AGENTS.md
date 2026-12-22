@@ -6,7 +6,7 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
 ## Layout
 
 - `src/`: the client mod, `code-vein-ap.dll`. It exports the hot-reload contract (game-mod-libs) via
-  `MHR_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
+  `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
 - `research/`: reverse-engineering findings as text (notes, symbol names, signatures). This is
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
 - `local/` (gitignored): game binary copies, Ghidra projects, generated SDKs, dumps.

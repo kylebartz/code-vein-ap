@@ -1,13 +1,13 @@
-// code-vein-ap: the client mod. A DLL exporting the hot-reload contract (mhr_mod_init and
-// mhr_mod_shutdown), so whatever loads it may also unload and reload it while the game runs.
+// code-vein-ap: the client mod. A DLL exporting the hot-reload contract (gml_mod_init and
+// gml_mod_shutdown), so whatever loads it may also unload and reload it while the game runs.
 #include <windows.h>
 #include <psapi.h>
 
-#include <mhr/mod.hpp>
+#include <gml/mod.hpp>
 
 namespace {
 
-bool on_init(mhr::Host& host) {
+bool on_init(gml::mod::Host& host) {
   host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
             GetCurrentProcessId());
 
@@ -25,4 +25,4 @@ void on_shutdown() {
 
 }  // namespace
 
-MHR_MOD(on_init, on_shutdown)
+GML_MOD(on_init, on_shutdown)

@@ -10,18 +10,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # static CRT: the DLLs depend on nothing the game folder doesn't already have
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-# game-mod-libs, for its hot-reload library: the contract the mod exports (mhr::sdk), and the host
+# game-mod-libs, for its hot-reload library: the contract the mod exports (gml::mod), and the host
 # that loads the mod and reloads it while the game runs (development installs). To work on both
 # projects at once, configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
 include(FetchContent)
 FetchContent_Declare(game-mod-libs
   GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-  GIT_TAG 8612342238c27a08e88b2769199474c10dbb5f5c)
+  GIT_TAG a9c4681b71acc5bff57f3cc38ec787a07f3c6568)
 set(GML_HOT_RELOAD ON)
+set(GML_ARCHIPELAGO OFF)
 FetchContent_MakeAvailable(game-mod-libs)
 
 add_library(code-vein-ap SHARED src/mod.cpp)
-target_link_libraries(code-vein-ap PRIVATE mhr::sdk)
+target_link_libraries(code-vein-ap PRIVATE gml::mod)
 target_compile_definitions(code-vein-ap PRIVATE
   WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE
   CVAP_VERSION="${PROJECT_VERSION}"
@@ -29,9 +30,9 @@ target_compile_definitions(code-vein-ap PRIVATE
 target_compile_options(code-vein-ap PRIVATE /W4 /utf-8)
 
 # `cmake --install` lays files out as they go into the game folder (the stage). For development,
-# Ultimate ASI Loader (installed separately, e.g. as winmm.dll) loads scripts/mhr-host.asi, which
+# Ultimate ASI Loader (installed separately, e.g. as winmm.dll) loads scripts/hot-reload-host.asi, which
 # loads code-vein-ap.dll. The loader only loads .asi files, so it never loads the mod directly.
 set(scripts_dir CodeVein/Binaries/Win64/scripts)
 install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
 install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
-mhr_install_host(DESTINATION ${scripts_dir} NAME mhr-host.asi MOD code-vein-ap.dll)
+gml_install_hot_reload_host(DESTINATION ${scripts_dir} NAME hot-reload-host.asi MOD code-vein-ap.dll)

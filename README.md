@@ -40,14 +40,14 @@ Format with `nix fmt`; `.clangd` points clangd at the cross build's `compile_com
 ### Installing (development)
 
 The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contract
-(`mhr_mod_init`, `mhr_mod_shutdown`) and nothing else. During development it is loaded like this:
+(`gml_mod_init`, `gml_mod_shutdown`) and nothing else. During development it is loaded like this:
 
 1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (x64), installed as
    `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`. (Its `xinput1_3.dll`
    build crashes this game: the game looks XInput functions up by ordinal.)
-2. `scripts/mhr-host.asi`, the hot-reload host from game-mod-libs, loads `scripts/code-vein-ap.dll` and reloads
+2. `scripts/hot-reload-host.asi`, the hot-reload host from game-mod-libs, loads `scripts/code-vein-ap.dll` and reloads
    it whenever the file changes, so a rebuilt mod takes effect without restarting the game.
-   It logs to `scripts/mhr-host.log` (the mod's messages included) and takes commands on
+   It logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes commands on
    `127.0.0.1:27050`.
 
 Copy the contents of `build/<preset>/stage/` into the game folder (`steamapps/common/CODE VEIN`),
