@@ -59,9 +59,10 @@ std::string where(std::uintptr_t address) {
     wchar_t path[MAX_PATH];
     const DWORD n = GetModuleFileNameW(module, path, MAX_PATH);
     const std::wstring file = std::filesystem::path(std::wstring(path, n)).filename().wstring();
-    std::snprintf(text, sizeof text, "%ls+0x%llX (%p)", file.c_str(),
-                  static_cast<unsigned long long>(address - reinterpret_cast<std::uintptr_t>(module)),
-                  reinterpret_cast<void*>(address));
+    std::snprintf(
+        text, sizeof text, "%ls+0x%llX (%p)", file.c_str(),
+        static_cast<unsigned long long>(address - reinterpret_cast<std::uintptr_t>(module)),
+        reinterpret_cast<void*>(address));
   } else {
     std::snprintf(text, sizeof text, "%p", reinterpret_cast<void*>(address));
   }
@@ -94,8 +95,9 @@ std::string write_minidump(const char* reason) {
   HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                             FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return {};
-  const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
-                                               MiniDumpWithIndirectlyReferencedMemory);
+  const auto type =
+      static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
+                                 MiniDumpWithIndirectlyReferencedMemory);
   const BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type, nullptr,
                                     nullptr, nullptr);
   CloseHandle(file);
@@ -141,7 +143,8 @@ void watch() {
     if (now_ticks != last) {
       if (stalled) {
         const auto s = std::chrono::duration_cast<std::chrono::seconds>(now - last_change).count();
-        host->info("watchdog: the game thread ticks again, after %lld s", static_cast<long long>(s));
+        host->info("watchdog: the game thread ticks again, after %lld s",
+                   static_cast<long long>(s));
       }
       last = now_ticks;
       last_change = now;
@@ -203,7 +206,8 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS* info) {
     const auto address = reinterpret_cast<std::uintptr_t>(record->ExceptionAddress);
     if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
       host.error("exception 0x%08lX (access violation, %s %p) at %s on thread %lu%s; its stack:",
-                 record->ExceptionCode, record->ExceptionInformation[0] == 1 ? "writing" : "reading",
+                 record->ExceptionCode,
+                 record->ExceptionInformation[0] == 1 ? "writing" : "reading",
                  reinterpret_cast<void*>(record->ExceptionInformation[1]), where(address).c_str(),
                  GetCurrentThreadId(),
                  GetCurrentThreadId() == ue::game_thread_id() ? " (the game thread)" : "");
@@ -214,8 +218,9 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS* info) {
     Stack stack;
     unwind(*info->ContextRecord, stack);
     log_stack(host, stack);
-    host.error("(first-chance: if nothing handles it, the game crashes and UE writes the minidump "
-               "to its Saved/Crashes folder)");
+    host.error(
+        "(first-chance: if nothing handles it, the game crashes and UE writes the minidump "
+        "to its Saved/Crashes folder)");
   }
   --in_handler;
   return EXCEPTION_CONTINUE_SEARCH;
