@@ -40,9 +40,9 @@
         runtimeInputs = [pkgs.llvmPackages.clang-unwrapped pkgs.alejandra pkgs.ruff];
         text = ''
           cd "$(git rev-parse --show-toplevel)"
-          git ls-files -z -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
-          git ls-files -z -- '*.nix' | xargs -0 -r alejandra -q
-          git ls-files -z -- '*.py' | xargs -0 -r ruff format -q
+          git ls-files -z --cached --others --exclude-standard -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
+          git ls-files -z --cached --others --exclude-standard -- '*.nix' | xargs -0 -r alejandra -q
+          git ls-files -z --cached --others --exclude-standard -- '*.py' | xargs -0 -r ruff format -q
         '';
       });
   };

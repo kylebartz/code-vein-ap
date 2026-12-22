@@ -138,7 +138,7 @@ Off Windows, add `SAVE_DIR=<the SaveGames folder>`. Close the game before restor
 loaded save in memory and writes it back. A restore replaces everything in `SaveGames`, keeping
 what was there as the set `_previous`.
 
-**Turn off Steam Cloud for Code Vein on the test PC** (Properties, General, "Keep game's saves in
+**Turn off Steam Cloud for Code Vein on the PC you test on** (Properties, General, "Keep game's saves in
 the Steam Cloud"). With it on, Steam puts the cloud's saves back when the game starts, so a
 restored set doesn't stay restored. With it off, the cloud copy is left as it was.
 
