@@ -1,5 +1,7 @@
 # Code Vein Archipelago
 
+[![CI](https://github.com/kylebartz/code-vein-ap/actions/workflows/ci.yml/badge.svg)](https://github.com/kylebartz/code-vein-ap/actions/workflows/ci.yml)
+
 An [Archipelago](https://archipelago.gg) multiworld randomizer for
 [Code Vein](https://store.steampowered.com/app/678960/CODE_VEIN/) (PC, Steam).
 
@@ -50,6 +52,10 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 
 The `game-*` tasks run the scripts in [`tools/`](tools/README.md), which work on the game's files
 (read-only) for research and data extraction.
+
+CI (`.github/workflows/ci.yml`) runs the tests, the formatting check and both presets with
+warnings as errors on every push to `main` and every pull request: on Linux in the dev shell, and
+on Windows with MSVC, Python 3.11 and Task.
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.
