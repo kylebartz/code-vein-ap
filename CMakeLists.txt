@@ -16,7 +16,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 include(FetchContent)
 FetchContent_Declare(game-mod-libs
   GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-  GIT_TAG a9c4681b71acc5bff57f3cc38ec787a07f3c6568)
+  GIT_TAG 4c353fd491938aef9c8fcdc389d618bb2e051ebf)
 set(GML_HOT_RELOAD ON)
 set(GML_ARCHIPELAGO OFF)
 FetchContent_MakeAvailable(game-mod-libs)
@@ -30,9 +30,15 @@ target_compile_definitions(code-vein-ap PRIVATE
 target_compile_options(code-vein-ap PRIVATE /W4 /utf-8)
 
 # `cmake --install` lays files out as they go into the game folder (the stage). For development,
-# Ultimate ASI Loader (installed separately, e.g. as winmm.dll) loads scripts/hot-reload-host.asi, which
-# loads code-vein-ap.dll. The loader only loads .asi files, so it never loads the mod directly.
+# Ultimate ASI Loader (installed separately, e.g. as winmm.dll) loads scripts/hot-reload-host.asi,
+# which loads code-vein-ap.dll. The loader only loads .asi files, so it never loads the mod
+# directly. Release builds (the *-release presets) leave the host out: it is a development tool,
+# with a command port any local program can use.
+option(CODE_VEIN_AP_DEV "Install the hot-reload host and debug symbols (development builds)" ON)
 set(scripts_dir CodeVein/Binaries/Win64/scripts)
 install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
-install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
-gml_install_hot_reload_host(DESTINATION ${scripts_dir} NAME hot-reload-host.asi MOD code-vein-ap.dll)
+if(CODE_VEIN_AP_DEV)
+  install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
+  gml_install_hot_reload_host(DESTINATION ${scripts_dir} NAME hot-reload-host.asi
+                              MOD code-vein-ap.dll PORT 27050)
+endif()

@@ -30,6 +30,9 @@ both stage the result under `build/<preset>/stage/`, laid out like the game fold
   Without Nix, `xwin --accept-license splat --preserve-ms-arch-notation` makes the same SDK
   layout; point `WINSDK_DIR` at its output.
 
+Those are development builds: they include the hot-reload host (below). `msvc-release` and
+`cross-release` build the mod alone, without the host and its command port, for distribution.
+
 The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
 `CMakeLists.txt`). Its hot-reload library provides the contract the mod exports, and the host
 that reloads it during development. To work on both at once, configure with

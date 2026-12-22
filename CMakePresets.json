@@ -1,6 +1,10 @@
 {
   "version": 6,
-  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "base",
@@ -17,34 +21,127 @@
       "name": "msvc",
       "inherits": "base",
       "displayName": "Windows: MSVC (run from a Visual Studio developer prompt)",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" },
-      "cacheVariables": { "CMAKE_C_COMPILER": "cl", "CMAKE_CXX_COMPILER": "cl" }
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl"
+      }
     },
     {
       "name": "cross",
       "inherits": "base",
       "displayName": "Linux/macOS: clang-cl cross build (run in the Nix dev shell)",
-      "condition": { "type": "notEquals", "lhs": "${hostSystemName}", "rhs": "Windows" },
+      "condition": {
+        "type": "notEquals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
       "toolchainFile": "${sourceDir}/cmake/clang-cl-cross.cmake"
+    },
+    {
+      "name": "msvc-release",
+      "inherits": "msvc",
+      "displayName": "msvc, release: the mod alone, no hot-reload host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CODE_VEIN_AP_DEV": "OFF"
+      }
+    },
+    {
+      "name": "cross-release",
+      "inherits": "cross",
+      "displayName": "cross, release: the mod alone, no hot-reload host",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CODE_VEIN_AP_DEV": "OFF"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "msvc", "configurePreset": "msvc", "targets": ["install"] },
-    { "name": "cross", "configurePreset": "cross", "targets": ["install"] }
+    {
+      "name": "msvc",
+      "configurePreset": "msvc",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "cross",
+      "configurePreset": "cross",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "msvc-release",
+      "configurePreset": "msvc-release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "cross-release",
+      "configurePreset": "cross-release",
+      "targets": [
+        "install"
+      ]
+    }
   ],
   "workflowPresets": [
     {
       "name": "msvc",
       "steps": [
-        { "type": "configure", "name": "msvc" },
-        { "type": "build", "name": "msvc" }
+        {
+          "type": "configure",
+          "name": "msvc"
+        },
+        {
+          "type": "build",
+          "name": "msvc"
+        }
       ]
     },
     {
       "name": "cross",
       "steps": [
-        { "type": "configure", "name": "cross" },
-        { "type": "build", "name": "cross" }
+        {
+          "type": "configure",
+          "name": "cross"
+        },
+        {
+          "type": "build",
+          "name": "cross"
+        }
+      ]
+    },
+    {
+      "name": "msvc-release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "msvc-release"
+        },
+        {
+          "type": "build",
+          "name": "msvc-release"
+        }
+      ]
+    },
+    {
+      "name": "cross-release",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "cross-release"
+        },
+        {
+          "type": "build",
+          "name": "cross-release"
+        }
       ]
     }
   ]
