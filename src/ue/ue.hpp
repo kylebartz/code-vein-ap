@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace cvap::ue {
 
@@ -20,6 +21,7 @@ using Object = std::uintptr_t;  // a UObject*, 0 for none
 struct Globals {
   void** gnames = nullptr;        // FName::GetNames()'s static; null until the first name
   void* guobjectarray = nullptr;  // the FUObjectArray
+  int process_event_slot = 0;     // UObject::ProcessEvent's vtable slot
 };
 void set_globals(const Globals& globals);
 
@@ -35,6 +37,7 @@ Object class_of(Object object);
 std::string object_name(Object object);  // NamePrivate
 std::string class_name(Object object);   // its class's name
 std::string path(Object object);         // Outer.Outer:Name as the engine prints paths
+Object outer(Object object);
 
 // The object array: every slot, including empty ones and objects the load guard skips.
 int object_count();
@@ -67,5 +70,39 @@ Object super_class(Object cls);
 bool is_a(Object object, Object cls);      // the object's class is cls or derives from it
 Object find_class(std::string_view name);  // by short name ("GameEngine"), 0 if none
 bool is_default_object(Object object);     // a class default object (Default__X)
+Object default_object(Object cls);         // the class's default object, 0 if none
+Object find_instance(Object cls);          // the first object that is_a cls and isn't a default
+
+// Reflection: a struct's (class's, function's) own fields, not its super's.
+struct Property {
+  Object field = 0;
+  std::string name;
+  std::string type;         // the property's class: IntProperty, ObjectProperty, …
+  int offset = 0;           // in the object, or in a function's parameters
+  int size = 0;             // ElementSize
+  std::uint64_t flags = 0;  // EPropertyFlags (CPF_Parm 0x80, CPF_ReturnParm 0x400)
+};
+std::vector<Property> properties(Object structure);
+int property_offset(Object structure, std::string_view name);  // own or inherited; -1 if none
+
+// Functions. A UFunction's layout is not stock 4.18 (research/engine.md).
+Object find_function(std::string_view name);  // "Class:Function", inherited ones too; 0 if none
+struct FunctionInfo {
+  std::uint32_t flags = 0;    // EFunctionFlags (FUNC_Native 0x400, FUNC_Static 0x2000)
+  int parms_size = 0;         // the parameter block's size
+  int return_offset = -1;     // the return value's offset in it, -1 without one
+  std::uintptr_t native = 0;  // a native function's exec thunk, its jmp stubs followed; else 0
+};
+FunctionInfo function_info(Object function);
+
+// Calls a UFunction through the object's ProcessEvent, as Blueprints do: params points to the
+// function's parameter block (parms_size bytes, parameters at their offsets), and the return
+// value is written into it. A static function is called on its class's default object. Game
+// thread only.
+void call(Object object, Object function, void* params);
+
+// The function a chain of 5-byte jmp stubs (Denuvo's, at original function addresses) leads to.
+// A hooked function starts with a jmp too: follow before hooking, not after.
+std::uintptr_t follow_jmps(std::uintptr_t address);
 
 }  // namespace cvap::ue

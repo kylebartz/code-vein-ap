@@ -129,6 +129,7 @@ bool find_engine(const gml::mod::Host& host, Engine& engine) {
   engine.gnames = reinterpret_cast<void**>(find(host, image, sig::gnames));
   engine.guobjectarray = reinterpret_cast<void*>(find(host, image, sig::guobjectarray));
   engine.process_event = reinterpret_cast<void*>(find(host, image, sig::process_event));
+  engine.process_event_slot = static_cast<int>(kProcessEventSlot);
   engine.engine_tick_slot = kEngineTickSlot;
   return engine.gnames && engine.guobjectarray && engine.process_event;
 }

@@ -28,6 +28,7 @@ struct Engine {
   // UObject::ProcessEvent(UFunction*, void* params): its body (vtable slot 0x3F holds a stub
   // that jumps here).
   void* process_event = nullptr;
+  int process_event_slot = 0;  // its vtable slot: calls go through it (AActor overrides it)
   // The vtable slot of the engine object's Tick(float DeltaSeconds, bool bIdleMode): the hook for
   // the game thread (ue/game_thread.hpp). Not found by signature: the slot of this build.
   int engine_tick_slot = 0;

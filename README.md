@@ -88,8 +88,9 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
    `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
    Any other command goes to the mod: `engine` finds and checks the engine's entry points again
-   and replies with the build and their addresses; `classes` lists every class (on the game
-   thread, so only once a save is loading or loaded: the engine doesn't tick at the title).
+   and replies with the build and their addresses; `classes` lists every class, and `player`
+   names the player pawn and calls `CharacterHelper:IsDying` on it (both on the game thread, so
+   only once a save is loading or loaded: the engine doesn't tick at the title).
    The host only listens on localhost; from another machine, forward the port
    (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 

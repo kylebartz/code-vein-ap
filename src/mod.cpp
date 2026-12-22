@@ -3,6 +3,10 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include <atomic>
+#include <cstring>
+#include <vector>
+
 #include <gml/mod.hpp>
 #include <string>
 #include <string_view>
@@ -40,6 +44,65 @@ void list_classes(const gml::mod::Reply& reply) {
   reply.text(lines.c_str());
 }
 
+// The native IsDying, found by reflection and hooked by `player`: counts the calls the game makes.
+using ExecFn = void (*)(cvap::ue::Object context, void* stack, void* result);
+ExecFn original_is_dying = nullptr;
+std::atomic<unsigned> is_dying_calls{0};
+std::uintptr_t is_dying_hooked = 0;
+
+void is_dying_detour(cvap::ue::Object context, void* stack, void* result) {
+  ++is_dying_calls;
+  original_is_dying(context, stack, result);
+}
+
+// `player`: the player pawn, and CharacterHelper:IsDying called on it by name through
+// ProcessEvent, its native thunk hooked to count calls (the call itself is one of them).
+void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
+  namespace ue = cvap::ue;
+  if (!ue::ticked()) return reply.text("error: the engine hasn't ticked yet (load a save)\n");
+  ue::Object function = 0;
+  ue::FunctionInfo info;
+  // Finding the function and its native thunk: on the game thread, then hooked from here.
+  ue::run_on_game_thread(
+      [&] {
+        function = ue::find_function("CharacterHelper:IsDying");
+        if (function) info = ue::function_info(function);
+      },
+      30000);
+  if (!function || !info.native) return reply.text("error: no native CharacterHelper:IsDying\n");
+  if (!is_dying_hooked) {
+    if (!host.hook(reinterpret_cast<void*>(info.native), &is_dying_detour, &original_is_dying)) {
+      return reply.text("error: hooking IsDying's native function failed\n");
+    }
+    is_dying_hooked = info.native;
+  }
+  const unsigned before = is_dying_calls;
+  std::string player = "None";
+  bool called = false, dying = false;
+  const bool ran = ue::run_on_game_thread(
+      [&] {
+        const ue::Object helper = ue::find_class("CharacterHelper");
+        const ue::Object pawn = ue::find_instance(ue::find_class("BP_Player_C"));
+        if (!helper || !pawn) return;
+        player = ue::path(pawn);
+        const int target = ue::property_offset(function, "target");
+        if (target < 0 || info.return_offset < 0) return;
+        std::vector<unsigned char> params(info.parms_size);
+        std::memcpy(params.data() + target, &pawn, sizeof pawn);
+        ue::call(ue::default_object(helper), function, params.data());
+        dying = params[info.return_offset] != 0;
+        called = true;
+      },
+      30000);
+  if (!ran) return reply.text("error: the game thread didn't run it\n");
+  reply.print("player %s\n", player.c_str());
+  if (!called) return reply.text("error: no player pawn (or IsDying's parameters changed)\n");
+  reply.print("CharacterHelper:IsDying(player) = %s\n", dying ? "true" : "false");
+  reply.print("native IsDying at %p hooked: %u call(s) during this one, %u since the hook\n",
+              reinterpret_cast<void*>(is_dying_hooked), is_dying_calls - before,
+              static_cast<unsigned>(is_dying_calls));
+}
+
 // Development commands, sent through the hot-reload host's port (`task host -- <command>`).
 // They run on the host's thread; anything touching game objects goes to the game thread.
 bool on_command(std::string_view line, const gml::mod::Reply& reply) {
@@ -64,6 +127,10 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
     list_classes(reply);
     return true;
   }
+  if (line == "player") {
+    show_player(host, reply);
+    return true;
+  }
   return false;
 }
 
@@ -80,7 +147,7 @@ bool on_init(gml::mod::Host& host) {
   // later checks them against the live engine.
   if (!cvap::build::find_engine(host, engine)) return true;  // logged; nothing else can work
   cvap::build::check_engine(host, engine);
-  cvap::ue::set_globals({engine.gnames, engine.guobjectarray});
+  cvap::ue::set_globals({engine.gnames, engine.guobjectarray, engine.process_event_slot});
   cvap::ue::start_game_thread(host, engine.engine_tick_slot);
   host.on_command(&on_command);
   return true;
@@ -90,6 +157,7 @@ void on_shutdown() {
   // Stops the thread waiting for the engine and fails queued work. The host removes the hooks
   // (the tick hook too) after this returns.
   cvap::ue::stop_game_thread();
+  is_dying_hooked = 0;
 }
 
 }  // namespace

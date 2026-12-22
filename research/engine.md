@@ -153,7 +153,8 @@ world, which grow until the garbage collector runs).
 
 ## Reflection layouts
 
-What the Frida helper (`tools/frida/ue.js`) reads. Stock 4.18 except `UFunction`:
+What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/ue.hpp`) read. Stock 4.18
+except `UFunction`:
 
 - `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38.
 - `UProperty`: `ElementSize` +0x34, `PropertyFlags` +0x38 (`CPF_Parm` 0x80, `CPF_ReturnParm`
@@ -166,6 +167,30 @@ What the Frida helper (`tools/frida/ue.js`) reads. Stock 4.18 except `UFunction`
 `AppSaveManager:Load(WorldContextObject, SlotId)` with 2 parameters, 12 bytes, no return;
 `BaseUIComponent:Close(bAborted, bForced) -> bool` with the return at 2; `EAppNetworkMode` read
 as `Online` 0, `Offline` 1).
+
+## Calling and hooking functions found by reflection
+
+**Calls** go through the object's vtable slot `0x3F`, not the `ProcessEvent` body: `AActor`
+overrides it, as in stock UE (slot `0x3F` of `Default__Actor`, `Default__Pawn`, `Default__BP_Player_C`
+and `Default__PlayerController` holds `0x141AF9090`; `Default__Object`'s holds the stub
+`0x140E9DFA0` to `ProcessEvent`). A static function (`FUNC_Static` `0x2000`, e.g. every
+`CharacterHelper` function: flags `0x14022401`) is called on its class's default object. The
+parameter block is `ParmsSize` bytes, each parameter at its property's offset, the return value
+at `ReturnValueOffset`.
+
+**Native functions:** `Func` (+0xB0) of a `FUNC_Native` (`0x400`) function is its exec thunk,
+`void(UObject* Context, FFrame& Stack, void* Result)`, reached through a Denuvo jmp stub: hook
+the body the stub jumps to. A call through `ProcessEvent` runs the thunk once.
+
+On Steam 1.53.93354: `CharacterHelper:IsDying(target: Object) -> bool` has 2 parameters, 9
+bytes, the return at 8; its `Func` is the stub `0x140A6C800` to `0x147D7C160`. The player pawn
+in the prologue is `/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_Tutorial_C_0`
+(a subclass of `BP_Player_C`).
+
+**Status:** verified (live: the mod's `player` command finds `CharacterHelper:IsDying` by name,
+hooks its thunk through the host, calls it on the player pawn through `ProcessEvent` and reads
+`false`; the hook saw exactly the one call per command, so the game doesn't call `IsDying` while
+nobody is dying; the host removed both hooks on hot reload and the mod hooked them again).
 
 ## Boot path
 

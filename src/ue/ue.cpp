@@ -14,7 +14,11 @@ constexpr std::size_t kNamesNumElements = 0x400, kNameEntryText = 0x10;
 constexpr std::size_t kObjObjects = 0x10, kObjNum = 0x1C, kObjItemSize = 0x18, kObjItemFlags = 8;
 constexpr std::size_t kObjectFlags = 0x08, kObjectClass = 0x10, kObjectName = 0x18,
                       kObjectOuter = 0x20;
-constexpr std::size_t kStructSuper = 0x30;
+constexpr std::size_t kFieldNext = 0x28, kStructSuper = 0x30, kStructChildren = 0x38;
+constexpr std::size_t kPropertyElementSize = 0x34, kPropertyFlags = 0x38, kPropertyOffset = 0x44;
+// UFunction, not stock: found with tools/frida/inspect.js and checked against known signatures.
+constexpr std::size_t kFunctionFlags = 0x88, kFunctionParmsSize = 0x8E,
+                      kFunctionReturnOffset = 0x90, kFunctionNative = 0xB0;
 
 // EObjectFlags and EInternalObjectFlags (4.18) of objects being loaded or destroyed: the co-op
 // mod's load guard (research/prior-art.md).
@@ -86,6 +90,8 @@ std::string name(std::int32_t index, std::int32_t number) {
   return out;
 }
 
+Object outer(Object object) { return object ? read<Object>(object + kObjectOuter) : 0; }
+
 Object class_of(Object object) { return object ? read<Object>(object + kObjectClass) : 0; }
 
 std::string object_name(Object object) {
@@ -100,12 +106,12 @@ std::string path(Object object) {
   if (!object) return "None";
   // As UObjectBaseUtility::GetPathName: the outer's path, then ':' if the outer is not a package
   // but its own outer is (a subobject of a top-level object), else '.'.
-  const Object outer = read<Object>(object + kObjectOuter);
-  if (!outer) return object_name(object);
-  const Object outer_outer = read<Object>(outer + kObjectOuter);
+  const Object parent = outer(object);
+  if (!parent) return object_name(object);
+  const Object grandparent = outer(parent);
   const bool subobject =
-      class_name(outer) != "Package" && outer_outer && class_name(outer_outer) == "Package";
-  return path(outer) + (subobject ? ":" : ".") + object_name(object);
+      class_name(parent) != "Package" && grandparent && class_name(grandparent) == "Package";
+  return path(parent) + (subobject ? ":" : ".") + object_name(object);
 }
 
 int object_count() {
@@ -160,6 +166,95 @@ Object find_class(std::string_view name) {
 
 bool is_default_object(Object object) {
   return object && (read<std::int32_t>(object + kObjectFlags) & kRfClassDefaultObject);
+}
+
+Object default_object(Object cls) {
+  Object found = 0;
+  for_each_object([&](Object object) {
+    if (class_of(object) == cls && is_default_object(object)) found = object;
+    return !found;
+  });
+  return found;
+}
+
+Object find_instance(Object cls) {
+  Object found = 0;
+  for_each_object([&](Object object) {
+    if (!is_default_object(object) && is_a(object, cls)) found = object;
+    return !found;
+  });
+  return found;
+}
+
+namespace {
+
+bool is_property(Object field) {
+  const std::string type = class_name(field);
+  return type.size() > 8 && type.compare(type.size() - 8, 8, "Property") == 0;
+}
+
+bool is_function(Object field) {
+  const std::string type = class_name(field);
+  return type == "Function" || type == "DelegateFunction";
+}
+
+}  // namespace
+
+std::vector<Property> properties(Object structure) {
+  std::vector<Property> out;
+  for (Object f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
+    if (!is_property(f)) continue;
+    out.push_back({f, object_name(f), class_name(f), read<std::int32_t>(f + kPropertyOffset),
+                   read<std::int32_t>(f + kPropertyElementSize),
+                   read<std::uint64_t>(f + kPropertyFlags)});
+  }
+  return out;
+}
+
+int property_offset(Object structure, std::string_view name) {
+  for (Object s = structure; s; s = super_class(s)) {
+    for (const Property& p : properties(s)) {
+      if (p.name == name) return p.offset;
+    }
+  }
+  return -1;
+}
+
+Object find_function(std::string_view name) {
+  const std::size_t colon = name.find(':');
+  if (colon == std::string_view::npos) return 0;
+  const std::string_view function = name.substr(colon + 1);
+  for (Object c = find_class(name.substr(0, colon)); c; c = super_class(c)) {
+    for (Object f = read<Object>(c + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
+      if (is_function(f) && object_name(f) == function) return f;
+    }
+  }
+  return 0;
+}
+
+FunctionInfo function_info(Object function) {
+  FunctionInfo info;
+  info.flags = read<std::uint32_t>(function + kFunctionFlags);
+  info.parms_size = read<std::uint16_t>(function + kFunctionParmsSize);
+  const auto ret = read<std::uint16_t>(function + kFunctionReturnOffset);
+  info.return_offset = ret == 0xFFFF ? -1 : ret;
+  const auto native = read<std::uintptr_t>(function + kFunctionNative);
+  if (native && (info.flags & 0x400)) info.native = follow_jmps(native);
+  return info;
+}
+
+void call(Object object, Object function, void* params) {
+  using ProcessEvent = void (*)(Object, Object, void*);
+  const auto vtable = read<std::uintptr_t>(object);
+  const auto process_event = read<ProcessEvent>(vtable + 8 * g.process_event_slot);
+  process_event(object, function, params);
+}
+
+std::uintptr_t follow_jmps(std::uintptr_t address) {
+  for (int i = 0; i < 3 && read<std::uint8_t>(address) == 0xE9; ++i) {
+    address = address + 5 + read<std::int32_t>(address + 1);
+  }
+  return address;
 }
 
 }  // namespace cvap::ue

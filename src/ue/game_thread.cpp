@@ -6,7 +6,6 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <cstring>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -37,16 +36,6 @@ std::atomic<bool> has_ticked{false};
 std::atomic<std::uintptr_t> hooked_target{0};
 std::atomic<DWORD> game_thread_id{0};
 TickFn original_tick;
-
-std::uintptr_t follow_jmp(std::uintptr_t address) {
-  // The 5-byte jmp stubs Denuvo leaves at original function addresses.
-  for (int i = 0; i < 3 && *reinterpret_cast<const std::uint8_t*>(address) == 0xE9; ++i) {
-    std::int32_t rel;
-    std::memcpy(&rel, reinterpret_cast<const void*>(address + 1), sizeof rel);
-    address = address + 5 + rel;
-  }
-  return address;
-}
 
 void run_queued() {
   for (;;) {
@@ -100,7 +89,7 @@ void wait_and_hook(int tick_slot) {
       if (const Object engine = find_engine_object()) {
         const auto vtable = *reinterpret_cast<const std::uintptr_t*>(engine);
         const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtable + 8 * tick_slot);
-        const std::uintptr_t target = follow_jmp(slot);
+        const std::uintptr_t target = follow_jmps(slot);
         if (host.hook(reinterpret_cast<void*>(target), &tick_detour, &original_tick)) {
           hooked_target = target;
           host.info("game thread: hooked %s's Tick (vtable slot 0x%X: %p, body %p)",
