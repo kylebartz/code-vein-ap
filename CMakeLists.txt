@@ -10,6 +10,29 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # static CRT: the DLLs depend on nothing the game folder doesn't already have
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# Reproducible builds: the same commit gives the same bytes in any folder, so a release can be
+# checked by rebuilding it, and a host built in another checkout can be deployed into a running game.
+# Set before FetchContent so that game-mod-libs' targets (the hot-reload host) get them too.
+# - /Brepro: no timestamps in objects; the link derives the PE timestamp and PDB GUID from a hash
+#   of the output (lld-link: of the PDB too). /PDBALTPATH records only the PDB's file name instead
+#   of its absolute path; debuggers find it next to the DLL. clang-cl and lld-link set MSVC too.
+# - clang-cl: keep the build's absolute paths out of the debug info (that hash includes it). The
+#   linker needs an absolute base for relative paths; /pdbsourcepath gives a fixed one.
+# Types in anonymous namespaces still differ by folder: both compilers name them after a hash of the
+# source file's absolute path. Code that must be reproducible keeps its types in named namespaces.
+if(MSVC)
+  add_compile_options(/Brepro)
+  add_link_options(/Brepro "/PDBALTPATH:%_PDB%")
+endif()
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  add_compile_options("/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=."
+                      "/clang:-ffile-prefix-map=${CMAKE_BINARY_DIR}=build"
+                      "/clang:-fdebug-compilation-dir=."
+                      # only where there is debug info: elsewhere clang warns it's unused
+                      "$<$<CONFIG:Debug,RelWithDebInfo>:/clang:-gno-codeview-command-line>")
+  add_link_options("/pdbsourcepath:C:/src")
+endif()
+
 # game-mod-libs: its hot-reload library (the contract the mod exports, gml::mod, and the host that
 # loads the mod and reloads it while the game runs, for development installs) and its Archipelago
 # client (gml::archipelago). To work on both projects at once, configure with
