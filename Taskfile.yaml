@@ -64,3 +64,30 @@ tasks:
       vars: [GAME_DIR]
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/game_files.py" copy "{{.GAME_DIR}}"'
+
+  host:
+    desc: Send a command to the hot-reload host and print the reply (task host -- status; HOST_PORT=host:port)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/host.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
+
+  saves:
+    desc: List the save sets in local/saves/ (docs/dev-setup.md)
+    cmd: '{{.PYTHON}} tools/saves.py list'
+
+  save-backup:
+    desc: Copy the current saves into a set (SAVE_SET=<name> NOTE=<text>; SAVE_DIR=<SaveGames folder> off Windows)
+    requires:
+      vars: [SAVE_SET]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: >-
+      {{.PYTHON}} "{{.ROOT_DIR}}/tools/saves.py" {{if .SAVE_DIR}}--saves {{shellQuote .SAVE_DIR}} {{end}}backup
+      {{shellQuote .SAVE_SET}} --note {{shellQuote (.NOTE | default "")}} {{.CLI_ARGS}}
+
+  save-restore:
+    desc: Replace the current saves with a set, with the game closed (SAVE_SET=<name>; SAVE_DIR= off Windows)
+    requires:
+      vars: [SAVE_SET]
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: >-
+      {{.PYTHON}} "{{.ROOT_DIR}}/tools/saves.py" {{if .SAVE_DIR}}--saves {{shellQuote .SAVE_DIR}} {{end}}restore
+      {{shellQuote .SAVE_SET}}

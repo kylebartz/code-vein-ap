@@ -1,0 +1,66 @@
+"""Send one command to the hot-reload host's port and print its reply.
+
+    python -I tools/host.py [--host HOST:PORT] <command> [<argument>...]
+
+The host (game-mod-libs, development builds only) takes one line per connection and answers until
+it closes: `status`, `reload`, `load`, `unload`, `log [lines]` (README, "Running a development
+build"). It listens on 127.0.0.1:27050 by default, on the machine running the game; to reach it
+from another machine, forward that port (for example with `ssh -L`) and give --host. Exits 1 if
+the host can't be reached or the reply is an error.
+"""
+
+import argparse
+import socket
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("needs Python 3.11 or newer")
+
+DEFAULT = "127.0.0.1:27050"
+# `reload` waits for the old mod to stop and the new one to start; don't give up before that.
+TIMEOUT = 60.0
+
+
+def address(text: str) -> tuple[str, int]:
+    host, sep, port = text.rpartition(":")
+    if not sep or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise argparse.ArgumentTypeError(f"not host:port: {text!r}")
+    return host.strip("[]"), int(port)
+
+
+def send(where: tuple[str, int], line: str, timeout: float = TIMEOUT) -> str:
+    with socket.create_connection(where, timeout=timeout) as s:
+        s.sendall(line.encode("utf-8") + b"\n")
+        chunks = []
+        while chunk := s.recv(65536):
+            chunks.append(chunk)
+    return b"".join(chunks).decode("utf-8", "replace")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--host", type=address, default=address(DEFAULT), help=f"default: {DEFAULT}"
+    )
+    parser.add_argument("command", nargs="+", help="status, reload, load, unload, log [lines]")
+    args = parser.parse_args(argv)
+
+    line = " ".join(args.command)
+    if "\n" in line or "\r" in line:
+        parser.error("a command is one line")
+    host, port = args.host
+    try:
+        reply = send(args.host, line)
+    except OSError as e:
+        print(
+            f"cannot reach the hot-reload host at {host}:{port}: {e}\n"
+            "Is the game running with a development build deployed (task deploy)?",
+            file=sys.stderr,
+        )
+        return 1
+    sys.stdout.write(reply if reply.endswith("\n") or not reply else reply + "\n")
+    return 1 if reply.startswith("error:") else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

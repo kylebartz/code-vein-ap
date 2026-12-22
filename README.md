@@ -48,6 +48,8 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task fmt` | formats C++ (clang-format), Nix (alejandra) and Python (ruff); needs Nix |
 | `task test` | runs the tests (the tools', for now) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
+| `task host -- <command>` | sends a command to the running game's hot-reload host and prints the reply |
+| `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` ([docs/dev-setup.md](docs/dev-setup.md)) |
 | `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
 | `task game-copy GAME_DIR=<install folder>` | copies the exe and paks into `local/game/` for static work |
 
@@ -83,10 +85,12 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
    again and the new build takes effect without restarting the game.
 4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
-   `status`, `reload`, `load`, `unload` and `log [lines]`.
+   `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`
+   (`HOST_PORT=<host>:<port>` for another address).
 
 Saves are in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\`: back them up before testing anything
-that writes to one, and play offline (title screen) while testing. Delete `scripts/` and
+that writes to one (`task save-backup SAVE_SET=<name>` keeps a named copy in `local/saves/`; save
+sets and the standard ones are in [docs/dev-setup.md](docs/dev-setup.md)), and play offline (title screen) while testing. Delete `scripts/` and
 `winmm.dll` to uninstall. How releases will be packaged for players is still to be decided.
 
 Working on the game itself (signatures, static analysis, exploration tools): see

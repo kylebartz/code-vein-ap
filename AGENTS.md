@@ -27,6 +27,8 @@ development build").
   `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
 - `tools/`: Python scripts on the game's files (read-only, output under `local/`), each with a
   task; `tools/README.md` has the rules a tool follows.
+- `docs/dev-setup.md`: testing in the game: the host's command port and the named test save
+  sets (the standard ones are listed there).
 - `docs/tracking.md`: how work and knowledge are recorded (issues, labels, research notes and
   their status).
 - `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla

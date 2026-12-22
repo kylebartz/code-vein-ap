@@ -1,0 +1,73 @@
+"""Tests for host.py against a fake hot-reload host on a loopback port: `task test`."""
+
+import contextlib
+import io
+import socket
+import threading
+import unittest
+
+import host
+
+
+class FakeHost:
+    """Answers one connection the way the hot-reload host does: one line in, a reply, close."""
+
+    def __init__(self, reply: bytes) -> None:
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = self.listener.getsockname()[1]
+        self.received = b""
+        self.thread = threading.Thread(target=self.serve, args=(reply,))
+        self.thread.start()
+
+    def serve(self, reply: bytes) -> None:
+        with self.listener, self.listener.accept()[0] as client:
+            while b"\n" not in self.received:
+                chunk = client.recv(256)
+                if not chunk:
+                    break
+                self.received += chunk
+            client.sendall(reply)
+
+    def join(self) -> None:
+        self.thread.join(5)
+
+
+def run(*argv: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = host.main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class HostTest(unittest.TestCase):
+    def test_sends_one_line_and_prints_the_reply(self) -> None:
+        fake = FakeHost(b"line 1\nline 2\n")
+        code, out, _ = run("--host", f"127.0.0.1:{fake.port}", "log", "2")
+        fake.join()
+        self.assertEqual(fake.received, b"log 2\n")
+        self.assertEqual((code, out), (0, "line 1\nline 2\n"))
+
+    def test_error_reply_fails(self) -> None:
+        fake = FakeHost(b"error: unknown command; commands: status\n")
+        code, out, _ = run("--host", f"127.0.0.1:{fake.port}", "nope")
+        fake.join()
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("error:"))
+
+    def test_unreachable(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as s:
+            port = s.getsockname()[1]
+        code, out, err = run("--host", f"127.0.0.1:{port}", "status")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("cannot reach the hot-reload host", err)
+
+    def test_address(self) -> None:
+        self.assertEqual(host.address("localhost:27050"), ("localhost", 27050))
+        self.assertEqual(host.address("[::1]:1"), ("::1", 1))
+        for bad in ["27050", "host:", ":1", "host:0", "host:x"]:
+            with self.assertRaises(Exception, msg=bad):
+                host.address(bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
