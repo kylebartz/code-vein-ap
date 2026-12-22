@@ -9,6 +9,48 @@
 Planned: `symbols.json` (named functions/types, importable into Ghidra) and signatures for the
 engine entry points (GObjects, FName pool, ProcessEvent).
 
+## Studying the game
+
+Findings come from the game's own files and from the running game. Neither is ever committed:
+work on copies in the ignored `local/` folder and record what you find here as text.
+
+**The build.** Steam, version 1.53.93354, the only one targeted so far. Its exe,
+`CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe`, has SHA-256
+`8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172` (from the co-op mod's
+write-up). Every finding names the build it was checked on.
+
+**Game files for static work.** Copy the exe and `CodeVein/Content/Paks/*.pak` into
+`local/game/`, keeping that layout, and write the version and the exe's SHA-256 into
+`local/game/VERSION`.
+
+**Before opening the exe** (details in `prior-art.md`):
+
+- No ASLR: the image always loads at its preferred base, so addresses are stable within one
+  build. Record findings as signatures or reflection paths anyway
+  ([tracking](../docs/tracking.md#research-notes)).
+- Denuvo moved many function bodies: the original address often holds a 5-byte `jmp` into a
+  large `.code` section of ordinary compiler output. Follow the jump; match signatures on the
+  body, not the stub.
+- No RTTI: name classes through UE reflection (an object dump) rather than the exe.
+- A full disassembler auto-analysis of this exe takes long; analysing the functions you need is
+  usually enough.
+
+**Exploration tools.** None are part of the mod; use them to find things, then record the
+finding here.
+
+- Object dump / SDK: [Dumper-7](https://github.com/Encryqed/Dumper-7) supports UE 4.18; write
+  its output to `local/`. A public dump exists
+  ([RoeanAigis/CodeVein-SDK](https://github.com/RoeanAigis/CodeVein-SDK); `ProcessEvent` is
+  vtable index `0x3F`).
+- UE4SS (live object browser, Lua console): v3.0.1 `experimental-latest` works with
+  `HookLoadMap = 0` in `UE4SS-settings.ini` (`1` crashes at the first map travel). Hooks on
+  Blueprint-defined functions don't register, and Lua hooks on some functions Blueprints call
+  froze the game: explore with it, don't design around its hooks. Remove it before testing the
+  mod.
+- Cheat Engine tables with signatures for health, Ichor and inventory exist (`prior-art.md`).
+- The co-op mod's tools (`eight8pac/codevein-coop`, `tools/`, MIT): a pak reader, a Blueprint
+  bytecode decompiler, exe scanners, a minidump reader.
+
 ## Research map
 
 Every topic the scope ([docs/scope.md](../docs/scope.md)) depends on, and how far we know it.

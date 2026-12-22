@@ -3,32 +3,29 @@
 Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an apworld
 (`apworld/`, planned). Read README.md first; it covers building.
 
-## Start here
+## Commands
 
-Everything needed to contribute is in this repository and its GitHub issues; assume no other
-context.
+`task build`, `task release`, `task deploy GAME_DIR=<install folder>` and `task fmt` (README,
+"Development"). Run `task fmt` before committing C++ or Nix changes. Nothing in the repo runs the
+game: testing a change in the game needs a Windows install of Code Vein (README, "Running a
+development build").
 
-1. Read README.md (what this is, building), [docs/tracking.md](docs/tracking.md) (how work is
-   picked, claimed and recorded) and [docs/dev-setup.md](docs/dev-setup.md) (a game to test on,
-   the tools, the dev loop).
-2. Take a **ready** issue (tracking.md, "Picking work"), or the one you were given if it is ready,
-   and claim it. Read its comments first: earlier sessions leave their trail there.
-3. Before working on a topic, read its row in the research map (`research/README.md`) and its
-   note; before a feature, its part of [docs/scope.md](docs/scope.md).
-4. Record what you learned or changed **in the same commit as the work**: the research note and
-   its map row, the coverage row, the scope if a decision changed. Work isn't done until then.
-5. Commit straight to `main` for now (a pull-request process comes later): `git pull --rebase`
-   before pushing, messages in the past tense like the history ("Added …"), and `Closes #<n>` in
-   the commit that finishes an issue.
-6. The game can only be tested where it is installed, and a test machine may be shared: take and
-   release it as tracking.md says, and prefer work that doesn't need the game.
+## Conventions
+
+- Work is tracked in GitHub issues; [docs/tracking.md](docs/tracking.md) has the conventions
+  (labels, `Depends on:` lines, research note format, research status).
+- Before working on a topic, read its row in the research map (`research/README.md`) and its
+  note; before a feature, its part of [docs/scope.md](docs/scope.md).
+- A change records what it learned or moved: the research note and its map row, the coverage
+  row, the scope if a decision changed. Commit messages are in the past tense like the history
+  ("Added …").
 
 ## Layout
 
 - `src/`: the client mod, `code-vein-ap.dll`. It exports the hot-reload contract (game-mod-libs) via
   `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
-- `docs/tracking.md`: how work is tracked (GitHub issues by milestone, the research map in
-  `research/README.md`, coverage) and how sessions claim work and share a test machine. Follow it.
+- `docs/tracking.md`: how work and knowledge are recorded (issues, labels, research notes and
+  their status).
 - `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla
   source not blocked yet, and the missable locations. Update it with the change that moves a row.
 - `docs/scope.md`: what the randomizer is meant to be (checks, items, logic, the mod's systems and
@@ -36,6 +33,7 @@ context.
   it when a decision changes.
 - `research/`: reverse-engineering findings as text (notes, symbol names, signatures). This is
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
+- `Taskfile.yaml`: the common commands, thin wrappers over the CMake presets.
 - `local/` (gitignored): game binary copies, Ghidra projects, generated SDKs, dumps.
 
 ## Archipelago

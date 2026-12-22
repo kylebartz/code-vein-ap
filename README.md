@@ -17,60 +17,74 @@ ProcessEvent) are located with our own signatures rather than off-the-shelf UE t
 Findings live in [`research/`](research/); what the randomizer will do, and in what order, is in
 [`docs/scope.md`](docs/scope.md).
 
-## Building
+## Development
 
-The mod is a Windows x64 DLL built with the MSVC ABI. CMake presets cover two ways to build it;
-both stage the result under `build/<preset>/stage/`, laid out like the game folder.
+### Requirements
 
-- **Windows** (`msvc`), from a Visual Studio 2022 developer prompt:
-  `cmake --workflow --preset msvc`
-- **Linux or macOS** (`cross`): clang-cl and lld-link against Microsoft's CRT and Windows SDK.
-  The Nix dev shell (`nix develop`, or direnv) provides all of it; it downloads the SDK under the
-  [Microsoft Visual Studio license](https://visualstudio.microsoft.com/license-terms/mt644918/),
-  which using the shell accepts (see `flake.nix`). Then: `cmake --workflow --preset cross`
-  Without Nix, `xwin --accept-license splat --preserve-ms-arch-notation` makes the same SDK
-  layout; point `WINSDK_DIR` at its output.
+- **Linux or macOS**: [Nix](https://nixos.org/download) with flakes. `nix develop` (or
+  [direnv](https://direnv.net/), via `.envrc`) gives a shell with everything: clang-cl, lld-link,
+  CMake, Ninja, [Task](https://taskfile.dev), and Microsoft's CRT and Windows SDK. The SDK is
+  downloaded under the [Microsoft Visual Studio
+  license](https://visualstudio.microsoft.com/license-terms/mt644918/), which using the shell
+  accepts (see `flake.nix`). Without Nix, `xwin --accept-license splat
+  --preserve-ms-arch-notation` makes the same SDK layout; point `WINSDK_DIR` at its output.
+- **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
+  [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
+  Visual Studio developer prompt.
+- **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
 
-Those are development builds: they include the hot-reload host (below). `msvc-release` and
-`cross-release` build the mod alone, without the host and its command port, for distribution.
+### Commands
+
+`task` lists them; each wraps CMake, so the CMake presets work just as well without Task.
+
+| Command | Does |
+|---|---|
+| `task build` | development build (preset `cross`, or `msvc` on Windows; override with `PRESET=`) |
+| `task release` | release build: the mod alone, without the hot-reload host and its command port |
+| `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
+| `task fmt` | formats C++ (clang-format) and Nix (needs Nix) |
+
+Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
+clangd at the cross build's `compile_commands.json`.
 
 The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
 `CMakeLists.txt`). Its hot-reload library provides the contract the mod exports, and the host
 that reloads it during development. Its Archipelago library is the mod's client: connection,
 saves, items and checks, following the rules in its
-[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To work on both at once, configure with
+[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To
+work on both at once, configure with
 `-DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your game-mod-libs checkout>`.
 
-Format with `nix fmt`; `.clangd` points clangd at the cross build's `compile_commands.json`.
-
-### Installing (development)
+### Running a development build
 
 The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contract
 (`gml_mod_init`, `gml_mod_shutdown`) and nothing else. During development it is loaded like this:
 
-1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) (x64), installed as
-   `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`. (Its `xinput1_3.dll`
-   build crashes this game: the game looks XInput functions up by ordinal.)
-2. `scripts/hot-reload-host.asi`, the hot-reload host from game-mod-libs, loads `scripts/code-vein-ap.dll` and reloads
-   it whenever the file changes, so a rebuilt mod takes effect without restarting the game.
-   It logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes commands on
-   `127.0.0.1:27050`.
+1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64),
+   installed once as `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`.
+   (Its `xinput1_3.dll` build crashes this game: the game looks XInput functions up by ordinal.)
+2. `task deploy GAME_DIR=".../steamapps/common/CODE VEIN"` installs `scripts/hot-reload-host.asi`
+   (the hot-reload host from game-mod-libs) and `scripts/code-vein-ap.dll`.
+3. Start the game. The host loads the mod, and reloads it whenever the file changes: deploy
+   again and the new build takes effect without restarting the game.
+4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
+   commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
+   `status`, `reload`, `load`, `unload` and `log [lines]`.
 
-Copy the contents of `build/<preset>/stage/` into the game folder (`steamapps/common/CODE VEIN`),
-with the loader installed as above. Delete `scripts/` (and the loader) to uninstall.
+Saves are in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\`: back them up before testing anything
+that writes to one, and play offline (title screen) while testing. Delete `scripts/` and
+`winmm.dll` to uninstall. How releases will be packaged for players is still to be decided.
 
-How releases will be packaged for players is still to be decided.
-
-The full development setup (the dev loop, the command port, game files for static analysis,
-exploration tools) is in [docs/dev-setup.md](docs/dev-setup.md).
+Working on the game itself (signatures, static analysis, exploration tools): see
+[research/README.md](research/README.md#studying-the-game).
 
 ## Contributing
 
 Work is tracked as [GitHub issues](https://github.com/kylebartz/code-vein-ap/issues) grouped by
-milestone; [docs/tracking.md](docs/tracking.md) explains how to pick one, claim it and record what
-you find. The plan is [docs/scope.md](docs/scope.md), progress is
-[docs/coverage.md](docs/coverage.md), and what is known about the game is the research map in
-[research/README.md](research/README.md). AGENTS.md's "Start here" is the short version.
+milestone. [docs/tracking.md](docs/tracking.md) describes the conventions: issue labels and
+dependencies, how findings and progress are recorded. The plan is [docs/scope.md](docs/scope.md),
+progress is [docs/coverage.md](docs/coverage.md), and what is known about the game is the
+research map in [research/README.md](research/README.md).
 
 ## Repository rules
 

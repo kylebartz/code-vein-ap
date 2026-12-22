@@ -23,6 +23,7 @@
           llvmPackages.bintools-unwrapped # lld-link, llvm-rc, llvm-mt
           cmake
           ninja
+          go-task # task: the commands in Taskfile.yaml
         ];
         # read by cmake/clang-cl-cross.cmake
         WINSDK_DIR = pkgs.windows.sdk;

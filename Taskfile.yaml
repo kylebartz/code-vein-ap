@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+# Common commands; `task` lists them. Each is a thin wrapper over CMake, so plain CMake works too.
+version: "3"
+
+vars:
+  # Development preset: msvc on Windows (from a Visual Studio developer prompt), cross elsewhere.
+  PRESET: '{{.PRESET | default (eq OS "windows" | ternary "msvc" "cross")}}'
+  # The Code Vein install folder (steamapps/common/CODE VEIN), for `task deploy`.
+  GAME_DIR: "{{.GAME_DIR}}"
+
+tasks:
+  default:
+    silent: true
+    cmd: task --list
+
+  build:
+    desc: Build the development preset (PRESET=cross|msvc), staged under build/<preset>/stage
+    cmd: cmake --workflow --preset {{.PRESET}}
+
+  release:
+    desc: Build the release preset (no hot-reload host)
+    cmd: cmake --workflow --preset {{.PRESET}}-release
+
+  fmt:
+    desc: Format C++ and Nix sources (needs Nix)
+    cmd: nix fmt
+
+  deploy:
+    desc: Install the staged build into a Code Vein folder (GAME_DIR=<install folder>)
+    deps: [build]
+    requires:
+      vars: [GAME_DIR]
+    preconditions:
+      - sh: test -f "{{.GAME_DIR}}/CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe"
+        msg: "GAME_DIR is not a Code Vein install: {{.GAME_DIR}}"
+    cmds:
+      - cmake -E copy_directory "build/{{.PRESET}}/stage" "{{.GAME_DIR}}"
+      - cmd: >-
+          test -f "{{.GAME_DIR}}/CodeVein/Binaries/Win64/winmm.dll"
+          || echo "No loader yet: install Ultimate ASI Loader (x64) as CodeVein/Binaries/Win64/winmm.dll (README)"
+        silent: true
