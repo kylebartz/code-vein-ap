@@ -11,6 +11,28 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
   the source of truth; disassembler databases are rebuilt from it, never the other way round.
 - `local/` (gitignored): game binary copies, Ghidra projects, generated SDKs, dumps.
 
+## Archipelago
+
+- The mod's Archipelago client is game-mod-libs' `gml::archipelago` (fetched by CMake; turned
+  on, not yet linked or used). Read its `archipelago/SPEC.md` before writing client code:
+  Part 1 is what the library enforces (save binding, which items a save has received, checks,
+  rollback), Part 2 is what the mod must do. The library decides correctness; the mod decides
+  everything the player sees. Don't re-implement or work around its rules here: if one doesn't
+  fit Code Vein, change the library (with a reason) instead.
+- `research/archipelago-client.md` is the design input that led to the library. Where it and
+  the specification disagree, the specification wins.
+
+## Decisions
+
+- Targets: the mod must support more than one build of the game (e.g. Steam and the Microsoft
+  Store/Xbox PC version: different binaries, install and save locations). Detect the build at
+  run time and find code by signature; keep anything build-specific in one place. Only the
+  Steam version is worked on and tested for now.
+- Releases never include the hot-reload host (it opens a command port): they are built with the
+  `*-release` presets (`CODE_VEIN_AP_DEV=OFF`).
+- The mod stays loader-agnostic. Development uses Ultimate ASI Loader as `winmm.dll` (its
+  `xinput1_3.dll` build crashes the game); how releases are packaged is not decided.
+
 ## Rules
 
 - Never commit game binaries or anything generated from them (Dumper-7 SDK output, databases).

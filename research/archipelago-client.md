@@ -1,5 +1,11 @@
 # Archipelago client core: design input
 
+> **Superseded.** This is the research that led to game-mod-libs' Archipelago library. The
+> library's `archipelago/SPEC.md` is what was decided, and differs from this in places: notably,
+> received items are tracked as an applied count plus a list of held items, not by strict order
+> (conclusion 1 below), and own-world items are granted at pickup. Where they disagree, the
+> specification wins.
+
 Design input for a shared C++ "AP client core" used by every in-game Archipelago mod (Code Vein
 first). Researched 2026-12-21 from primary sources. Code references are permalinks to the
 commits read:

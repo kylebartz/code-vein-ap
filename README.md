@@ -35,7 +35,9 @@ Those are development builds: they include the hot-reload host (below). `msvc-re
 
 The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
 `CMakeLists.txt`). Its hot-reload library provides the contract the mod exports, and the host
-that reloads it during development. To work on both at once, configure with
+that reloads it during development. Its Archipelago library is the mod's client: connection,
+saves, items and checks, following the rules in its
+[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To work on both at once, configure with
 `-DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your game-mod-libs checkout>`.
 
 Format with `nix fmt`; `.clangd` points clangd at the cross build's `compile_commands.json`.
