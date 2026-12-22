@@ -23,16 +23,16 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
           gc-max-store-size-linux: 8G
-      - name: Build (cross)
-        run: nix develop -c task build
-      - name: Build (cross-release)
-        run: nix develop -c task release
       - name: Test
         run: nix develop -c task test
       - name: Check formatting
         run: |
           nix fmt
           git diff --exit-code || { echo "::error::Not formatted: run task fmt"; exit 1; }
+      - name: Build (cross)
+        run: nix develop -c task build
+      - name: Build (cross-release)
+        run: nix develop -c task release
 
   windows:
     runs-on: windows-latest
@@ -43,10 +43,10 @@ jobs:
         with:
           python-version: "3.11"
       - uses: go-task/setup-task@v2
+      - name: Test
+        run: task test
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Build (msvc)
         run: task build
       - name: Build (msvc-release)
         run: task release
-      - name: Test
-        run: task test
