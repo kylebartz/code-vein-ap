@@ -70,6 +70,11 @@ tasks:
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/host.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
 
+  sdk-diff:
+    desc: Compare the mod's type dump (task host -- -o local/dump/types.txt dump) with a Dumper-7 SDK in local/sdk/ (DUMP=, SDK= to choose)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/sdk_diff.py" {{if .DUMP}}"{{.DUMP}}"{{end}} {{if .SDK}}"{{.SDK}}"{{end}}'
+
   saves:
     desc: List the save sets in local/saves/ (README, "Test saves")
     cmd: '{{.PYTHON}} tools/saves.py list'

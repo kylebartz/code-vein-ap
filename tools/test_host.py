@@ -3,8 +3,10 @@
 import contextlib
 import io
 import socket
+import tempfile
 import threading
 import unittest
+from pathlib import Path
 
 import host
 
@@ -53,6 +55,16 @@ class HostTest(unittest.TestCase):
         fake.join()
         self.assertEqual(code, 1)
         self.assertTrue(out.startswith("error:"))
+
+    def test_output_writes_the_reply_to_a_file(self) -> None:
+        fake = FakeHost("class\t/Script/Ünïcode\n".encode())
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "sub/dump.txt"
+            code, out, _ = run("--host", f"127.0.0.1:{fake.port}", "-o", str(path), "dump")
+            fake.join()
+            self.assertEqual(code, 0)
+            self.assertEqual(path.read_text(encoding="utf-8"), "class\t/Script/Ünïcode\n")
+            self.assertIn("1 lines written", out)
 
     def test_unreachable(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as s:

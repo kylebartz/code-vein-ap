@@ -1,17 +1,19 @@
 """Send one command to the hot-reload host's port and print its reply.
 
-    python -I tools/host.py [--host HOST:PORT] <command> [<argument>...]
+    python -I tools/host.py [--host HOST:PORT] [-o FILE] <command> [<argument>...]
 
 The host (game-mod-libs, development builds only) takes one line per connection and answers until
 it closes: `status`, `reload`, `load`, `unload`, `log [lines]`, and passes any other command to
 the mod (README, "Running a development build"). It listens on 127.0.0.1:27050 by default, on the machine running the game; to reach it
 from another machine, forward that port (for example with `ssh -L`) and give --host. Exits 1 if
-the host can't be reached or the reply is an error.
+the host can't be reached or the reply is an error. -o writes the reply to a file (UTF-8)
+instead, e.g. the mod's `dump` for tools/sdk_diff.py.
 """
 
 import argparse
 import socket
 import sys
+from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
@@ -42,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--host", type=address, default=address(DEFAULT), help=f"default: {DEFAULT}"
     )
+    parser.add_argument("-o", "--output", type=Path, help="write the reply to this file")
     parser.add_argument(
         "command", nargs="+", help="status, reload, load, unload, log [lines], or a mod command"
     )
@@ -60,7 +63,13 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    sys.stdout.write(reply if reply.endswith("\n") or not reply else reply + "\n")
+    text = reply if reply.endswith("\n") or not reply else reply + "\n"
+    if args.output and not reply.startswith("error:"):
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(text, encoding="utf-8", newline="\n")
+        print(f"{len(text.splitlines())} lines written to {args.output}")
+    else:
+        sys.stdout.write(text)
     return 1 if reply.startswith("error:") else 0
 
 

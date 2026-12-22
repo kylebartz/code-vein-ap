@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <cstring>
+#include <utility>
 
 namespace cvap::ue {
 
@@ -14,8 +15,12 @@ constexpr std::size_t kNamesNumElements = 0x400, kNameEntryText = 0x10;
 constexpr std::size_t kObjObjects = 0x10, kObjNum = 0x1C, kObjItemSize = 0x18, kObjItemFlags = 8;
 constexpr std::size_t kObjectFlags = 0x08, kObjectClass = 0x10, kObjectName = 0x18,
                       kObjectOuter = 0x20;
-constexpr std::size_t kFieldNext = 0x28, kStructSuper = 0x30, kStructChildren = 0x38;
-constexpr std::size_t kPropertyElementSize = 0x34, kPropertyFlags = 0x38, kPropertyOffset = 0x44;
+constexpr std::size_t kFieldNext = 0x28, kStructSuper = 0x30, kStructChildren = 0x38,
+                      kStructPropertiesSize = 0x40, kStructMinAlignment = 0x44;
+constexpr std::size_t kPropertyArrayDim = 0x30, kPropertyElementSize = 0x34, kPropertyFlags = 0x38,
+                      kPropertyOffset = 0x44;
+constexpr std::size_t kBoolByteOffset = 0x71, kBoolFieldMask = 0x73;
+constexpr std::size_t kEnumNames = 0x40;  // TArray<TPair<FName, int64>>
 // UFunction, not stock: found with tools/frida/inspect.js and checked against known signatures.
 constexpr std::size_t kFunctionFlags = 0x88, kFunctionParmsSize = 0x8E,
                       kFunctionReturnOffset = 0x90, kFunctionNative = 0xB0;
@@ -200,13 +205,47 @@ bool is_function(Object field) {
 
 }  // namespace
 
+int struct_size(Object structure) { return read<std::int32_t>(structure + kStructPropertiesSize); }
+int struct_alignment(Object structure) {
+  return read<std::int32_t>(structure + kStructMinAlignment);
+}
+
 std::vector<Property> properties(Object structure) {
   std::vector<Property> out;
   for (Object f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
     if (!is_property(f)) continue;
-    out.push_back({f, object_name(f), class_name(f), read<std::int32_t>(f + kPropertyOffset),
-                   read<std::int32_t>(f + kPropertyElementSize),
-                   read<std::uint64_t>(f + kPropertyFlags)});
+    Property p{f,
+               object_name(f),
+               class_name(f),
+               read<std::int32_t>(f + kPropertyOffset),
+               read<std::int32_t>(f + kPropertyElementSize),
+               read<std::int32_t>(f + kPropertyArrayDim),
+               read<std::uint64_t>(f + kPropertyFlags)};
+    if (p.type == "BoolProperty") {
+      p.offset += read<std::uint8_t>(f + kBoolByteOffset);
+      p.bit_mask = read<std::uint8_t>(f + kBoolFieldMask);
+    }
+    out.push_back(std::move(p));
+  }
+  return out;
+}
+
+std::vector<Object> functions(Object structure) {
+  std::vector<Object> out;
+  for (Object f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
+    if (is_function(f)) out.push_back(f);
+  }
+  return out;
+}
+
+std::vector<EnumValue> enum_values(Object enumeration) {
+  std::vector<EnumValue> out;
+  const auto data = read<std::uintptr_t>(enumeration + kEnumNames);
+  const int count = read<std::int32_t>(enumeration + kEnumNames + 8);
+  for (int i = 0; data && i < count; ++i) {
+    const std::uintptr_t pair = data + 16 * static_cast<std::size_t>(i);
+    out.push_back({name(read<std::int32_t>(pair), read<std::int32_t>(pair + 4)),
+                   read<std::int64_t>(pair + 8)});
   }
   return out;
 }
@@ -225,8 +264,8 @@ Object find_function(std::string_view name) {
   if (colon == std::string_view::npos) return 0;
   const std::string_view function = name.substr(colon + 1);
   for (Object c = find_class(name.substr(0, colon)); c; c = super_class(c)) {
-    for (Object f = read<Object>(c + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
-      if (is_function(f) && object_name(f) == function) return f;
+    for (Object f : functions(c)) {
+      if (object_name(f) == function) return f;
     }
   }
   return 0;
@@ -238,8 +277,8 @@ FunctionInfo function_info(Object function) {
   info.parms_size = read<std::uint16_t>(function + kFunctionParmsSize);
   const auto ret = read<std::uint16_t>(function + kFunctionReturnOffset);
   info.return_offset = ret == 0xFFFF ? -1 : ret;
-  const auto native = read<std::uintptr_t>(function + kFunctionNative);
-  if (native && (info.flags & 0x400)) info.native = follow_jmps(native);
+  info.func = read<std::uintptr_t>(function + kFunctionNative);
+  if (info.func && (info.flags & 0x400)) info.native = follow_jmps(info.func);
   return info;
 }
 

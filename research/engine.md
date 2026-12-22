@@ -156,9 +156,12 @@ world, which grow until the garbage collector runs).
 What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/ue.hpp`) read. Stock 4.18
 except `UFunction`:
 
-- `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38.
-- `UProperty`: `ElementSize` +0x34, `PropertyFlags` +0x38 (`CPF_Parm` 0x80, `CPF_ReturnParm`
-  0x400), `Offset_Internal` +0x44; `UBoolProperty`'s `FieldMask` +0x72.
+- `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38, `PropertiesSize`
+  +0x40, `MinAlignment` +0x44.
+- `UProperty`: `ArrayDim` +0x30, `ElementSize` +0x34, `PropertyFlags` +0x38 (u64; `CPF_Parm`
+  0x80, `CPF_ReturnParm` 0x400), `Offset_Internal` +0x44. `UBoolProperty`: `FieldSize` +0x70,
+  `ByteOffset` +0x71, `ByteMask` +0x72, `FieldMask` +0x73; a bitfield bool's byte is
+  `Offset_Internal + ByteOffset` (e.g. `Actor.bNetLoadOnClient` at `0x8C + 1`, bit `0x02`).
 - `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
   (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
 - `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
@@ -166,7 +169,41 @@ except `UFunction`:
 **Status:** verified (live: hexdumps of three functions against their known parameters, e.g.
 `AppSaveManager:Load(WorldContextObject, SlotId)` with 2 parameters, 12 bytes, no return;
 `BaseUIComponent:Close(bAborted, bForced) -> bool` with the return at 2; `EAppNetworkMode` read
-as `Online` 0, `Offline` 1).
+as `Online` 0, `Offline` 1; the type dump below, against the Dumper-7 SDK).
+
+## Type dump against the Dumper-7 SDK
+
+The mod's `dump` command writes every class, struct and enum the load guard lets through, with
+sizes, properties, functions and parameters, as reflection reads them (format in
+`tools/sdk_diff.py`); `task sdk-diff` compares it with the Dumpspace JSON of
+[RoeanAigis/CodeVein-SDK](https://github.com/RoeanAigis/CodeVein-SDK) (Dumper-7, dumped at the
+title screen in 2025-01). It takes about 110 ms on the game thread and 8 MB.
+
+On Steam 1.53.93354, dumped in the prologue (`new-game` save): 3844 classes, 1646 structs, 947
+enums, 17406 functions. Of what both have:
+
+- **The same:** all 5202 supers; all 22165 members' offsets, sizes, array sizes and bits; all
+  15289 functions' flags, parameters and `Func` addresses (RVAs, e.g. `CharacterHelper:IsDying`
+  `0xA6C800` in both); all 944 enums' values. So the SDK is of this build, and both the mod's
+  reflection and Dumper-7 read the layouts above the same way.
+- **Sizes, 62 of 5202, all Dumper-7's choices:** it rounds a Blueprint class's
+  `PropertiesSize` up to 8 (`0x31` → `0x38`), and gives a native class whose subclasses start
+  inside its tail padding that start as its size (`AnimInstance`: `PropertiesSize` `0x3C0`,
+  `MinAlignment` 16; its subclasses' first members are at `0x3B8`, the SDK's size). Use
+  `PropertiesSize` for an instance's size, member offsets for layouts.
+- **Names Dumper-7 changes** (the tool pairs them): `_0` on a clash (`PF_MAX` → `PF_MAX_0`,
+  `Name` → `Name_0`), `Param_<name>_0` for a parameter named like a type (`Index`),
+  `UberGraphFrame_<class>`, characters C++ can't have (`Create Bullet Event`), a leading digit
+  spelled out (`98` → `Nine8`), the part after a `/` of a function name, an `E` before an enum
+  named without one, and `HasOutParams` for `FUNC_HasOutParms` (`0x400000`). An FName keeps the
+  case it was first made with, so `debug` in one session is `Debug` in another.
+- **Only in one:** 276 classes and 4 structs only in the dump, all Blueprint content loaded in
+  the prologue (cinematics, AI, UI widgets); 18 classes and a struct only in the SDK, the title
+  screen's (`BP_TitleMenuUIComponent_C`, `WDT_EULA…`). Every native (`/Script/`) type is in both.
+
+The SDK also gives `OFFSET_GWORLD` `0x3F2B4B0` (RVA): a lead for `GWorld`, not checked.
+
+**Status:** verified (live dump, compared as above).
 
 ## Calling and hooking functions found by reflection
 
@@ -235,5 +272,6 @@ Anything that reads names or objects must wait for the engine (#2, #4).
 
 - Not compared with UE4SS's own scans (patternsleuth): they find these globals on this exe, but
   by which patterns hasn't been looked at. Not needed while ours hold.
-- `AActor::ProcessEvent` may override slot `0x3F` for actors; it would call
-  `UObject::ProcessEvent`, so a hook on the body still sees every call. Not checked.
+- `AActor::ProcessEvent` overrides slot `0x3F` for actors (`0x141AF9090`, "Calling and hooking
+  functions found by reflection"); it is expected to call `UObject::ProcessEvent`, so a hook on
+  the body still sees every call, but that hasn't been checked.

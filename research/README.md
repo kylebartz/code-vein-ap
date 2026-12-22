@@ -72,6 +72,7 @@ later).
 | Exe layout (Denuvo stubs, no ASLR, no RTTI) | verified | [engine.md](engine.md): stubs in `.xtls` jump to bodies in `.code`, re-encoded (no stock MSVC signatures); signatures go on bodies | RTTI not rechecked | M0 | #1 |
 | Object iteration safety (load guard, first tick) | verified | [engine.md](engine.md): the co-op flag set, dumps through a loading screen without an assert | | M0 | #2 |
 | Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
+| Type dump vs the Dumper-7 SDK | verified | [engine.md](engine.md): the mod's `dump` against the public SDK: every member offset, function flag and address the same; sizes differ only by Dumper-7's rounding | | M0 | #5 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |
 
 ### Game

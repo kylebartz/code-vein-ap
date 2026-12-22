@@ -12,6 +12,7 @@
 #include <string_view>
 
 #include "build/build.hpp"
+#include "ue/dump.hpp"
 #include "ue/game_thread.hpp"
 #include "ue/ue.hpp"
 
@@ -125,6 +126,18 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
   }
   if (line == "classes") {
     list_classes(reply);
+    return true;
+  }
+  if (line == "dump") {
+    // Every type, for tools/sdk_diff.py (README, "Development").
+    if (!cvap::ue::ticked()) {
+      return reply.text("error: the engine hasn't ticked yet (load a save)\n"), true;
+    }
+    std::string text;
+    if (!cvap::ue::run_on_game_thread([&] { text = cvap::ue::dump_types(); }, 60000)) {
+      return reply.text("error: the game thread didn't run it\n"), true;
+    }
+    reply.text(text.c_str());
     return true;
   }
   if (line == "player") {

@@ -46,7 +46,7 @@ set(GML_ARCHIPELAGO ON)
 FetchContent_MakeAvailable(game-mod-libs)
 
 add_library(code-vein-ap SHARED src/mod.cpp src/build/build.cpp src/build/scan.cpp src/ue/ue.cpp
-            src/ue/game_thread.cpp)
+            src/ue/game_thread.cpp src/ue/dump.cpp)
 target_include_directories(code-vein-ap PRIVATE src)
 target_link_libraries(code-vein-ap PRIVATE gml::mod)
 target_compile_definitions(code-vein-ap PRIVATE

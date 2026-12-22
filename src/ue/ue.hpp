@@ -74,26 +74,40 @@ Object default_object(Object cls);         // the class's default object, 0 if n
 Object find_instance(Object cls);          // the first object that is_a cls and isn't a default
 
 // Reflection: a struct's (class's, function's) own fields, not its super's.
+int struct_size(Object structure);  // PropertiesSize: the instance size, a function's ParmsSize
+int struct_alignment(Object structure);  // MinAlignment
 struct Property {
   Object field = 0;
   std::string name;
-  std::string type;         // the property's class: IntProperty, ObjectProperty, …
-  int offset = 0;           // in the object, or in a function's parameters
-  int size = 0;             // ElementSize
-  std::uint64_t flags = 0;  // EPropertyFlags (CPF_Parm 0x80, CPF_ReturnParm 0x400)
+  std::string type;  // the property's class: IntProperty, ObjectProperty, …
+  int offset = 0;    // in the object, or in a function's parameters (a bool's: its byte)
+  int size = 0;      // ElementSize
+  int array_dim = 1;
+  std::uint64_t flags = 0;    // EPropertyFlags (CPF_Parm 0x80, CPF_ReturnParm 0x400)
+  std::uint8_t bit_mask = 0;  // a BoolProperty's bit in its byte (0xFF for a whole bool)
 };
 std::vector<Property> properties(Object structure);
+std::vector<Object> functions(Object structure);
 int property_offset(Object structure, std::string_view name);  // own or inherited; -1 if none
 
 // Functions. A UFunction's layout is not stock 4.18 (research/engine.md).
 Object find_function(std::string_view name);  // "Class:Function", inherited ones too; 0 if none
 struct FunctionInfo {
-  std::uint32_t flags = 0;    // EFunctionFlags (FUNC_Native 0x400, FUNC_Static 0x2000)
-  int parms_size = 0;         // the parameter block's size
-  int return_offset = -1;     // the return value's offset in it, -1 without one
+  std::uint32_t flags = 0;  // EFunctionFlags (FUNC_Native 0x400, FUNC_Static 0x2000)
+  int parms_size = 0;       // the parameter block's size
+  int return_offset = -1;   // the return value's offset in it, -1 without one
+  std::uintptr_t func =
+      0;  // Func as stored: the exec thunk's stub (ProcessInternal's if not native)
   std::uintptr_t native = 0;  // a native function's exec thunk, its jmp stubs followed; else 0
 };
 FunctionInfo function_info(Object function);
+
+// An enum's names and values.
+struct EnumValue {
+  std::string name;  // as stored: "EAppNetworkMode::Online" for an enum class
+  std::int64_t value = 0;
+};
+std::vector<EnumValue> enum_values(Object enumeration);
 
 // Calls a UFunction through the object's ProcessEvent, as Blueprints do: params points to the
 // function's parameter block (parms_size bytes, parameters at their offsets), and the return

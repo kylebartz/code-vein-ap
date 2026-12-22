@@ -14,7 +14,8 @@ const L = {
   funcFlags: 0x88, funcNumParms: 0x8c, funcParmsSize: 0x8e, funcReturnOffset: 0x90, funcNative: 0xb0,
   enumNames: 0x40,
   propArrayDim: 0x30, propElementSize: 0x34, propFlags: 0x38, propOffset: 0x44,
-  boolFieldMask: 0x72,
+  // UBoolProperty: FieldSize 0x70, ByteOffset 0x71, ByteMask 0x72, FieldMask 0x73.
+  boolByteOffset: 0x71, boolFieldMask: 0x73,
 };
 // EInternalObjectFlags: Unreachable, PendingKill.
 const SKIP_ITEM_FLAGS = (1 << 28) | (1 << 29);
@@ -140,9 +141,11 @@ const ue = (() => {
     for (let p = s.add(L.structChildren).readPointer(); !p.isNull(); p = p.add(L.fieldNext).readPointer()) {
       const type = className(p);
       if (!type.endsWith('Property')) continue;
+      // A bool's offset is the byte holding its bit (as the mod's ue::properties).
+      const byte = type === 'BoolProperty' ? p.add(L.boolByteOffset).readU8() : 0;
       out.push({
         name: objName(p), type, obj: p,
-        offset: p.add(L.propOffset).readS32(), size: p.add(L.propElementSize).readS32(),
+        offset: p.add(L.propOffset).readS32() + byte, size: p.add(L.propElementSize).readS32(),
         flags: p.add(L.propFlags).readU64(),
       });
     }
