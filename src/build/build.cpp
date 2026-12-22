@@ -16,34 +16,23 @@ constexpr Build kBuilds[] = {
     {"Steam 1.53.93354", 0x5EB8B83C, 0x161E5000},
 };
 
-// A signature and how to get from its match to the address it is for.
+// A signature and how to get from its match to the address it is for (signatures.inc).
+enum class Resolve { none, rip32 };
 struct Signature {
   const char* name;
   const char* pattern;
-  // >= 0: the match + `insn` is an instruction with a rip-relative operand (disp32 at `disp_at`,
-  // `length` bytes long), and the address is its target. -1: the address is the match itself.
-  int insn;
-  int disp_at;
-  int length;
+  int offset;
+  Resolve resolve;
 };
 
-// Steam 1.53.93354 (research/engine.md). Denuvo re-encoded the bodies in .code, so these differ
-// from signatures for an MSVC build of UE 4.18.
-constexpr Signature kGNames = {
-    "GNames (FName::GetNames)",
-    "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 38 05 ?? ?? ?? ?? 48 89 5C 24 20 "
-    "74 ?? FF 15 ?? ?? ?? ?? 3B 05 ?? ?? ?? ?? 0F 94 D0 84 C0 75 ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? "
-    "?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 "
-    "?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 08 04 00 00 E8",
-    4, 3, 7};
-constexpr Signature kGUObjectArray = {"GUObjectArray (UObjectBase::AddObject)",
-                                      "45 31 C0 48 8D 0D ?? ?? ?? ?? 48 89 DA E8 ?? ?? ?? ?? 31 F6",
-                                      3, 3, 7};
-constexpr Signature kProcessEvent = {
-    "UObject::ProcessEvent",
-    "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ?? "
-    "48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C",
-    -1, 0, 0};
+namespace sig {
+#define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
+  constexpr Signature name = {description, pattern, offset, Resolve::resolve};
+#define CVAP_EXPECT(name, build, rva)
+#include "build/signatures.inc"
+#undef CVAP_SIGNATURE
+#undef CVAP_EXPECT
+}  // namespace sig
 
 std::uintptr_t find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
   Pattern pattern;
@@ -56,8 +45,8 @@ std::uintptr_t find(const gml::mod::Host& host, const Image& image, const Signat
     host.error("signature %s: %s", sig.name, hits.empty() ? "not found" : "more than one match");
     return 0;
   }
-  const std::uintptr_t address =
-      sig.insn < 0 ? hits[0] : rip_target(hits[0] + sig.insn, sig.disp_at, sig.length);
+  const std::uintptr_t at = hits[0] + sig.offset;
+  const std::uintptr_t address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
   host.info("signature %s: match at %p, address %p", sig.name, reinterpret_cast<void*>(hits[0]),
             reinterpret_cast<void*>(address));
   return address;
@@ -135,9 +124,9 @@ bool find_engine(const gml::mod::Host& host, Engine& engine) {
         nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
   }
   const Image image = Image::main_module();
-  engine.gnames = reinterpret_cast<void**>(find(host, image, kGNames));
-  engine.guobjectarray = reinterpret_cast<void*>(find(host, image, kGUObjectArray));
-  engine.process_event = reinterpret_cast<void*>(find(host, image, kProcessEvent));
+  engine.gnames = reinterpret_cast<void**>(find(host, image, sig::gnames));
+  engine.guobjectarray = reinterpret_cast<void*>(find(host, image, sig::guobjectarray));
+  engine.process_event = reinterpret_cast<void*>(find(host, image, sig::process_event));
   return engine.gnames && engine.guobjectarray && engine.process_event;
 }
 

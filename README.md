@@ -47,6 +47,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
 | `task fmt` | formats C++ (clang-format), Nix (alejandra) and Python (ruff); needs Nix |
 | `task test` | runs the tests (the tools', for now) |
+| `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task game-id GAME_DIR=<install folder>` | prints which build of the game an install is |
 | `task game-copy GAME_DIR=<install folder>` | copies the exe and paks into `local/game/` for static work |
 

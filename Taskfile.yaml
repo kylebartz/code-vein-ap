@@ -46,6 +46,11 @@ tasks:
     desc: Run the tests (tools/)
     cmd: '{{.PYTHON}} -m unittest discover -s tools -t tools'
 
+  sigscan:
+    desc: Check the mod's signatures against a game exe without the game (GAME_DIR=<folder>, default local/game)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/sigscan.py" {{if .GAME_DIR}}"{{.GAME_DIR}}"{{end}}'
+
   game-id:
     desc: Print the build of a Code Vein install (GAME_DIR=<install folder>)
     requires:

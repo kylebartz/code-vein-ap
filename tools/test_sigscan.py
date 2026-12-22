@@ -1,0 +1,92 @@
+"""Tests for sigscan.py on a made-up PE image, and on the mod's real signature file: `task test`."""
+
+import struct
+import unittest
+import unittest.mock
+
+import sigscan
+
+TEXT_RVA, TEXT_RAW = 0x1000, 0x400
+DATA_RVA, DATA_RAW = 0x2000, 0x600
+
+
+def image(code: bytes, data: bytes = b"") -> bytes:
+    """A PE32+ image with an executable .text (code) and a data section."""
+    pe = 0x40
+    opt_size = 0xF0
+    out = bytearray(0x800)
+    out[0:2] = b"MZ"
+    struct.pack_into("<I", out, 0x3C, pe)
+    out[pe : pe + 4] = b"PE\0\0"
+    struct.pack_into("<HH12xH2x", out, pe + 4, 0x8664, 2, opt_size)
+    table = pe + 24 + opt_size
+    for i, (name, rva, raw, flags) in enumerate(
+        [(b".text", TEXT_RVA, TEXT_RAW, 0x60000020), (b".data", DATA_RVA, DATA_RAW, 0xC0000040)]
+    ):
+        struct.pack_into("<8sIIII12xI", out, table + 40 * i, name, 0x200, rva, 0x200, raw, flags)
+    out[TEXT_RAW : TEXT_RAW + len(code)] = code
+    out[DATA_RAW : DATA_RAW + len(data)] = data
+    return bytes(out)
+
+
+def sig(pattern: str, offset: int = 0, resolve: str = "none", **expect: int) -> str:
+    lines = [f'CVAP_SIGNATURE(s, "a signature", "{pattern}", {offset}, {resolve})']
+    lines += [f'CVAP_EXPECT(s, "{build}", {rva:#x})' for build, rva in expect.items()]
+    return "\n".join(lines)
+
+
+def run(img: bytes, text: str) -> sigscan.Result:
+    (result,) = sigscan.scan(img, sigscan.parse(text))
+    return result
+
+
+class SigscanTest(unittest.TestCase):
+    def test_match_and_resolve(self) -> None:
+        # lea rcx, [rip + 0x0FF0] at .text+0x10: the target is 0x1010 + 7 + 0x0FF0 = 0x2007.
+        code = bytes(0x10) + bytes.fromhex("48 8D 0D F0 0F 00 00 C3")
+        r = run(image(code), sig("48 8D 0D ?? ?? ?? ?? C3"))
+        self.assertEqual([rva for _, rva in r.matches], [0x1010])
+        self.assertEqual(r.resolved, 0x1010)
+        r = run(image(code), sig("48 8D 0D ?? ?? ?? ?? C3", 3, "rip32"))
+        self.assertEqual(r.resolved, 0x2007)
+        self.assertEqual(r.matches[0][0].name, ".text")
+
+    def test_counts_only_executable_sections(self) -> None:
+        r = run(image(b"\xaa\xbb", data=b"\xaa\xbb"), sig("AA BB"))
+        self.assertEqual(len(r.matches), 1)
+        r = run(image(b"\xcc\xdd", data=b"\xcc\xdd"), sig("AA BB"))
+        self.assertEqual(r.matches, [])
+
+    def test_overlapping_matches_count(self) -> None:
+        r = run(image(b"\xaa\xaa\xaa"), sig("AA AA"))
+        self.assertEqual(len(r.matches), 2)
+        self.assertIsNone(r.resolved)
+
+    def test_report(self) -> None:
+        img = image(b"\x90\xaa\xbb")
+        good = sigscan.scan(img, sigscan.parse(sig("AA BB", **{"Build 1": 0x1001})))
+        bad = sigscan.scan(img, sigscan.parse(sig("AA BB", **{"Build 1": 0x1234})))
+        with unittest.mock.patch("builtins.print"):
+            self.assertTrue(sigscan.report(good, "Build 1"))
+            self.assertFalse(sigscan.report(bad, "Build 1"))
+            self.assertTrue(sigscan.report(bad, "another build"))
+
+    def test_rejects_bad_files(self) -> None:
+        for text in [
+            sig("AA ZZ"),
+            sig(""),
+            sig("AA", resolve="rip64"),
+            sig("AA") + "\n" + sig("BB"),
+            'CVAP_EXPECT(t, "Build 1", 0x10)',
+        ]:
+            with self.assertRaises(ValueError, msg=text):
+                sigscan.parse(text)
+
+    def test_mod_signatures_parse(self) -> None:
+        sigs = sigscan.parse(sigscan.SIGNATURES.read_text(encoding="utf-8"))
+        self.assertEqual([s.name for s in sigs], ["gnames", "guobjectarray", "process_event"])
+        self.assertTrue(all(s.expect for s in sigs))
+
+
+if __name__ == "__main__":
+    unittest.main()

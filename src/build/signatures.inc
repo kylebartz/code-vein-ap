@@ -1,0 +1,25 @@
+// The mod's byte signatures: the one list both the mod (build.cpp) and tools/sigscan.py read.
+// Findings and how each was found: research/engine.md. Check them without the game with
+// `task sigscan` (tools/README.md).
+//
+// CVAP_SIGNATURE(name, "description", "pattern", offset, resolve)
+//   name: a C identifier, the field it is for. description: what the log calls it.
+//   pattern: hex bytes, ?? for any byte. It must match exactly once in the exe's executable
+//   sections. The address is match + offset (resolve none), or the target of the rel32 at
+//   match + offset, read as the last field of its instruction (resolve rip32).
+// CVAP_EXPECT(name, "build", rva): where the address was on a build it was checked on, relative
+//   to the image base. Only sigscan reads it; the mod finds everything by signature.
+//
+// One macro call per line: sigscan reads them with a regex.
+
+// Steam 1.53.93354. Denuvo re-encoded the bodies in .code, so these differ from signatures for an
+// MSVC build of UE 4.18. The first 31 bytes of gnames also match four other lazy-singleton getters.
+CVAP_SIGNATURE(gnames, "GNames (FName::GetNames)", "48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 38 05 ?? ?? ?? ?? 48 89 5C 24 20 74 ?? FF 15 ?? ?? ?? ?? 3B 05 ?? ?? ?? ?? 0F 94 D0 84 C0 75 ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 08 04 00 00 E8", 7, rip32)
+CVAP_EXPECT(gnames, "Steam 1.53.93354", 0x42959A8)
+
+CVAP_SIGNATURE(guobjectarray, "GUObjectArray (UObjectBase::AddObject)", "45 31 C0 48 8D 0D ?? ?? ?? ?? 48 89 DA E8 ?? ?? ?? ?? 31 F6", 6, rip32)
+CVAP_EXPECT(guobjectarray, "Steam 1.53.93354", 0x429EC40)
+
+// The body in .code; vtable slot 0x3F holds a jmp stub to it.
+CVAP_SIGNATURE(process_event, "UObject::ProcessEvent", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C", 0, none)
+CVAP_EXPECT(process_event, "Steam 1.53.93354", 0x9F35790)

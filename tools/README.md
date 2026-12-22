@@ -6,6 +6,7 @@ build, reading paks and assets, extracting names. None of them is part of the mo
 | Tool | Task | Does |
 |---|---|---|
 | `game_files.py` | `task game-id GAME_DIR=<install>`, `task game-copy GAME_DIR=<install>` | prints the build of an install (from the exe's SHA-256); copies the exe and paks into `local/game/` with a `VERSION` file |
+| `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build. Exits 1 if any fails |
 
 Run a tool through its task, or directly with `python -I tools/<tool>.py --help` (`python3` on
 Linux and macOS).
@@ -28,8 +29,9 @@ Python 3.11 or newer, nothing else. The Nix dev shell has it; on Windows, the
   needed (then say so here and in the tool's help). Use `pathlib`, open text with an explicit
   `encoding`, and don't shell out to Unix tools: it must run on Windows without Nix.
 - **Run isolated** (`python -I`): no user site-packages, no `PYTHON*` variables, and the script's
-  folder is not on the import path. So a tool is one file for now; how tools share code is
-  decided when two of them need to.
+  folder is not on the import path. A tool that uses another one's code puts its own folder
+  on the path first (`sys.path.insert(0, <this file's folder>)`) and imports it by name, as
+  `sigscan.py` does with `game_files.py`; never the current folder.
 - **A task for each tool** in `Taskfile.yaml` (run from the caller's folder, so relative paths
   work), listed in the table above.
 - **Help and errors.** `argparse` with a one-line description; exit with a message, not a
