@@ -23,7 +23,7 @@ PAKS = Path("CodeVein/Content/Paks")
 
 # SHA-256 of the exe -> build. Only the Steam build is targeted so far (AGENTS.md, "Decisions").
 KNOWN_BUILDS = {
-    # From the co-op mod's write-up (research/prior-art.md); not yet checked by us.
+    # Checked against the Steam install (research/engine.md).
     "8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172": "Steam 1.53.93354",
 }
 

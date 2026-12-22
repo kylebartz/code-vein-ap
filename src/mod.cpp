@@ -5,6 +5,8 @@
 
 #include <gml/mod.hpp>
 
+#include "build/build.hpp"
+
 namespace {
 
 bool on_init(gml::mod::Host& host) {
@@ -15,6 +17,11 @@ bool on_init(gml::mod::Host& host) {
   if (GetModuleInformation(GetCurrentProcess(), GetModuleHandleW(nullptr), &game, sizeof game)) {
     host.info("game image at %p, %lu bytes", game.lpBaseOfDll, game.SizeOfImage);
   }
+
+  // The engine's entry points. On the first load the engine may not have started yet; a reload
+  // later checks them against the live engine.
+  cvap::build::Engine engine;
+  if (cvap::build::find_engine(host, engine)) cvap::build::check_engine(host, engine);
   return true;
 }
 

@@ -5,9 +5,10 @@
 - `prior-skeleton.md`: what the 2025 client skeleton depended on.
 - `prior-art.md`: existing Code Vein mods and tools (native mods, the co-op mod's findings, SDK
   dump, Archipelago Manual) and what our old IDA database held.
+- `engine.md`: the exe's layout (Denuvo stubs and re-encoded bodies), and the signatures and
+  layouts of GObjects, the FName pool and ProcessEvent.
 
-Planned: `symbols.json` (named functions/types, importable into Ghidra) and signatures for the
-engine entry points (GObjects, FName pool, ProcessEvent).
+Planned: `symbols.json` (named functions/types, importable into Ghidra).
 
 ## Studying the game
 
@@ -16,8 +17,9 @@ work on copies in the ignored `local/` folder and record what you find here as t
 
 **The build.** Steam, version 1.53.93354, the only one targeted so far. Its exe,
 `CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe`, has SHA-256
-`8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172` (from the co-op mod's
-write-up). Every finding names the build it was checked on.
+`8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172` (checked on our install;
+the mod tells builds apart by the PE header, `engine.md`). Every finding names the build it was
+checked on.
 
 **Game files for static work.** Copy the exe and `CodeVein/Content/Paks/*.pak` into
 `local/game/`, keeping that layout, and write the version and the exe's SHA-256 into
@@ -64,10 +66,10 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| GObjects, FName pool signatures | none | | everything | M0 | #1 |
-| `ProcessEvent` | third-party | vtable index `0x3F` (Dumper-7 SDK) | signature, check live | M0 | #1 |
+| GObjects, FName pool signatures | verified | [engine.md](engine.md): signatures, stock 4.18 layouts, checked live | | M0 | #1 |
+| `ProcessEvent` | verified | [engine.md](engine.md): body signature, vtable `0x3F` stub, hooked live | whether `AActor` overrides the slot | M0 | #1 |
 | Native function pointers via reflection | none | | `UFunction` layout on this 4.18 | M0 | #3 |
-| Exe layout (Denuvo stubs, no ASLR, no RTTI) | third-party | co-op | whether signatures land in stubs or bodies | M0 | #1 |
+| Exe layout (Denuvo stubs, no ASLR, no RTTI) | verified | [engine.md](engine.md): stubs in `.xtls` jump to bodies in `.code`, re-encoded (no stock MSVC signatures); signatures go on bodies | RTTI not rechecked | M0 | #1 |
 | Object iteration safety (load guard, first tick) | third-party | co-op: which flags to skip | | M0 | #2 |
 | Game-thread hook for a task queue | none | | which tick to hook | M0 | #4 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |

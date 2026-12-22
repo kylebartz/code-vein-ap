@@ -1,0 +1,136 @@
+# Engine
+
+The engine's entry points (GObjects, the FName pool, `ProcessEvent`), the layouts behind them,
+and what Denuvo did to the exe. The signatures are in `src/build/build.cpp`; the mod logs each
+match and checks it against the live engine (`check_engine`).
+
+All of this was checked on **Steam 1.53.93354** (exe SHA-256
+`8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172`, PE time stamp `5EB8B83C`,
+SizeOfImage `161E5000`), 2026-12-22. Addresses are notes for this build only.
+
+## The exe
+
+- **Sections are renamed.** `.xtls` (RVA `0x1000`, `0x2C34200` bytes) is the original `.text`,
+  `.xdata` the read-only data, `.xpdata` the data; `.code` (RVA `0x4958000`, `0x11820C0C` bytes)
+  holds the function bodies. The real `.text` is `0x9000` bytes. Status: verified (PE headers).
+- **Bodies are in `.code`, plain on disk.** Most original function addresses in `.xtls` hold a
+  5-byte `jmp rel32` to the body. Static analysis of the file works without dumping the process,
+  and the running image's `.code` matches it (the mod's scans find the same bytes). Status:
+  verified (disassembly, live scan).
+- **Denuvo re-encoded the bodies.** Register moves use the other opcode direction
+  (`48 89 CB mov rbx, rcx` where MSVC emits `48 8B D9`; `48 31 E8 xor rax, rbp` for `48 33 C5`),
+  so signatures written for an MSVC build of UE 4.18 don't match: the usual UE4 `ProcessEvent`
+  pattern ending `48 33 C5 48 89 85 ?? ?? ?? ?? 8B 41 0C` has no match here. **Signatures go on
+  the bodies, in this encoding.** A build without Denuvo (e.g. the Microsoft Store one) will need
+  its own set; `src/build/` is where they go. Status: verified (disassembly).
+- **`check()` asserts are compiled in** (the shipping build keeps `checkf` calls with file and
+  line), which makes many functions easy to tell apart by their line constants. Status: verified.
+- **Build detection**: by the PE header's `TimeDateStamp` and `SizeOfImage` (read from the
+  loaded image, no file hashing); the mod logs an unknown build and tries the known signatures.
+- The image loads at `0x140000000` (no ASLR, as the co-op mod found). Status: verified (live).
+- The executable sections (execute flag) are `.xtls`, `.code`, `.text1` and `.link`; `.text` and
+  `.xtext` are marked code but not executable. Scanning them for the three signatures takes
+  ~170 ms at startup.
+
+## GNames (the FName pool)
+
+**What:** `FName::GetNames()`'s static pointer, a `TStaticIndirectArrayThreadSafeRead<FNameEntry,
+2*1024*1024, 16384>*`, created on first use. Only `GetNames` reads it (every other user calls the
+function), so the signature is on `GetNames` itself.
+
+**Signature** (start of `GetNames`; the pointer is the `mov rax, [rip+…]` at +4, disp at +7):
+
+```
+48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 38 05 ?? ?? ?? ?? 48 89 5C 24 20
+74 ?? FF 15 ?? ?? ?? ?? 3B 05 ?? ?? ?? ?? 0F 94 D0 84 C0 75 ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ??
+?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ??
+?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? B9 08 04 00 00 E8
+```
+
+The first 31 bytes are a lazy-singleton shape shared by four other functions; the
+`mov ecx, 0x408` (the array's size) makes it unique. Body `0x1496B6920` (stub `0x140CBB6B0`),
+pointer `0x1442959A8`.
+
+**Layout** (stock 4.18): chunk pointers at +0, 128 of them; `NumElements` at +0x400,
+`NumChunks` at +0x404; 16384 entries per chunk. `FNameEntry`: `Index` at +0 (`index << 1 |
+bIsWide`), `HashNext` at +8, the text at +0x10 (ANSI, or UTF-16 when wide). An `FName` is
+`ComparisonIndex`, `Number` (8 bytes).
+
+**Status:** verified (decompile of `GetNames` and `FName::GetDisplayNameEntry`; live: 357,035
+names at the title screen, name 0 `None`, 1 `ByteProperty`, 2 `IntProperty`, … in stock order).
+
+The co-op mod's `FName::ToString` at `0x140CC92D0` (stub → `0x1496D2920`) is that function
+(`GetDisplayNameEntry` + `AppendNameToString`, `Number` handled); we don't need it, since the
+pool can be read directly.
+
+## GUObjectArray
+
+**What:** the global `FUObjectArray`.
+
+**Signature** (in `UObjectBase::AddObject`: `lea rcx, GUObjectArray; mov rdx, rbx; call
+FUObjectArray::AllocateUObjectIndex`; the `lea` at +3, disp at +6):
+
+```
+45 31 C0 48 8D 0D ?? ?? ?? ?? 48 89 DA E8 ?? ?? ?? ?? 31 F6
+```
+
+Without the trailing `31 F6` it matches two other call sites (other globals). Match
+`0x149F68838`, GUObjectArray `0x14429EC40`. Found from `AllocateUObjectIndex` (body
+`0x149F6CCE0`, stub `0x140EB1260`), which references "Unable to add more objects to disregard
+for GC pool".
+
+**Layout** (stock 4.18, no chunking): `ObjFirstGCIndex` +0, `ObjLastNonGCIndex` +4,
+`MaxObjectsNotConsideredByGC` +8, `OpenForDisregardForGC` +0xC, `ObjObjects`
+(`FFixedUObjectArray`) at +0x10: `Objects` +0x10, `MaxElements` +0x18, `NumElements` +0x1C.
+`FUObjectItem` is 0x18 bytes, the object first. `UObject`: vtable +0, `ObjectFlags` +8,
+`InternalIndex` +0xC, `ClassPrivate` +0x10, `NamePrivate` +0x18, `OuterPrivate` +0x20.
+
+**Status:** verified (decompile of `AllocateUObjectIndex`; live: 333,184 objects of 2,097,152 at
+the title screen; first GC index `0xDB2C`; object 0 `/Script/CoreUObject` (a package, no outer),
+1 `Object`, 2 `Interface`, 3 `/Script/Extensions`, each with `InternalIndex` equal to its slot;
+`ProcessEvent` checks its object's index against `NumElements` at +0x1C).
+
+## ProcessEvent
+
+**What:** `UObject::ProcessEvent(UFunction* Function, void* Parms)`, vtable slot `0x3F` (as in
+the Dumper-7 SDK). The slot holds a stub (`0x140E9DFA0`) that jumps to the body; hook the body.
+
+**Signature** (the body's start):
+
+```
+40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ??
+48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C
+```
+
+Without the last 11 bytes (`mov [rbp+…], rax; movsxd rbx, [rcx+0xC]`) it matches 8 functions
+with the same prologue. Body `0x149F35790`.
+
+**Status:** verified (live: slot `0x3F` of UPackage's and UClass's vtables (`0x1430E4048`,
+`0x1430B6960`) holds the stub that jumps to the match; a Frida hook on the body saw 22,765 calls
+in 3 s at the title screen, the second argument always a `UFunction` (class `Function`):
+`ReceiveTick` 18,039, `SetColorAndOpacity` 1,954, `SetRenderTransform` 930, `Tick` 360, …).
+
+## Evidence
+
+The mod's log at the title screen (dev build, after a hot reload):
+
+```
+mod  game build: Steam 1.53.93354
+mod  signature GNames (FName::GetNames): match at 00000001496B6920, address 00000001442959A8
+mod  signature GUObjectArray (UObjectBase::AddObject): match at 0000000149F68838, address 000000014429EC40
+mod  signature UObject::ProcessEvent: match at 0000000149F35790, address 0000000149F35790
+mod  check: names at 0000000003700080, 357035 of them, name 0 is "None"
+mod  check: 333184 objects (room for 2097152), object 0 is /Script/CoreUObject
+mod  check: vtable slot 0x3F holds 0000000140E9DFA0, which jumps to ProcessEvent
+```
+
+On the first load (when the loader starts the mod, before the engine has run) the signatures
+match but the name pool is still null: `check: no names yet (the engine has not started)`.
+Anything that reads names or objects must wait for the engine (#2, #4).
+
+## Open
+
+- Not compared with UE4SS's own scans (patternsleuth): they find these globals on this exe, but
+  by which patterns hasn't been looked at. Not needed while ours hold.
+- `AActor::ProcessEvent` may override slot `0x3F` for actors; it would call
+  `UObject::ProcessEvent`, so a hook on the body still sees every call. Not checked.
