@@ -68,10 +68,10 @@ later).
 |---|---|---|---|---|---|
 | GObjects, FName pool signatures | verified | [engine.md](engine.md): signatures, stock 4.18 layouts, checked live | | M0 | #1 |
 | `ProcessEvent` | verified | [engine.md](engine.md): body signature, vtable `0x3F` stub, hooked live | whether `AActor` overrides the slot | M0 | #1 |
-| Native function pointers via reflection | none | | `UFunction` layout on this 4.18 | M0 | #3 |
+| Native function pointers via reflection | partial | [engine.md](engine.md): `UFunction` layout (not stock: `Func` at `0xB0`), checked with Frida | the mod doesn't use it yet | M0 | #3 |
 | Exe layout (Denuvo stubs, no ASLR, no RTTI) | verified | [engine.md](engine.md): stubs in `.xtls` jump to bodies in `.code`, re-encoded (no stock MSVC signatures); signatures go on bodies | RTTI not rechecked | M0 | #1 |
-| Object iteration safety (load guard, first tick) | third-party | co-op: which flags to skip | | M0 | #2 |
-| Game-thread hook for a task queue | none | | which tick to hook | M0 | #4 |
+| Object iteration safety (load guard, first tick) | verified | [engine.md](engine.md): the co-op flag set, dumps through a loading screen without an assert | | M0 | #2 |
+| Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |
 
 ### Game

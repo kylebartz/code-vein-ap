@@ -75,6 +75,8 @@ constexpr int kNamesPerChunk = 16384;
 constexpr std::size_t kNamesNumElements = 0x400, kNameEntryText = 0x10;
 constexpr std::size_t kObjObjects = 0x10, kObjMax = 0x18, kObjNum = 0x1C, kObjItemSize = 0x18;
 constexpr std::size_t kObjectName = 0x18, kProcessEventSlot = 0x3F;
+// UEngine::Tick's vtable slot (UAppGameEngine overrides it and calls UGameEngine::Tick).
+constexpr int kEngineTickSlot = 0x4D;
 
 // The text of name `index`, or false if it can't be read. ASCII names only (enough to check).
 bool name_text(const Engine& engine, int index, char* out, std::size_t size) {
@@ -127,6 +129,7 @@ bool find_engine(const gml::mod::Host& host, Engine& engine) {
   engine.gnames = reinterpret_cast<void**>(find(host, image, sig::gnames));
   engine.guobjectarray = reinterpret_cast<void*>(find(host, image, sig::guobjectarray));
   engine.process_event = reinterpret_cast<void*>(find(host, image, sig::process_event));
+  engine.engine_tick_slot = kEngineTickSlot;
   return engine.gnames && engine.guobjectarray && engine.process_event;
 }
 

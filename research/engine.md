@@ -112,6 +112,45 @@ with the same prologue. Body `0x149F35790`.
 in 3 s at the title screen, the second argument always a `UFunction` (class `Function`):
 `ReceiveTick` 18,039, `SetColorAndOpacity` 1,954, `SetRenderTransform` 930, `Tick` 360, …).
 
+## Game thread: the engine's Tick
+
+**What:** the per-frame hook for work on the game thread (`src/ue/game_thread.cpp`): the engine
+object's `Tick(float DeltaSeconds, bool bIdleMode)`, **vtable slot `0x4D`**. The engine object is
+`/Engine/Transient.AppGameEngine_0`, class `AppGameEngine` (the game's subclass of `GameEngine`);
+the mod finds it in GObjects (the first non-default object that is a `GameEngine`) and hooks the
+body its slot leads to. No byte signature: the slot is the build's (`src/build/build.cpp`).
+
+On Steam 1.53.93354: `Default__GameEngine`'s slot `0x4D` holds stub `0x141DD8120` to
+`UGameEngine::Tick` at `0x14EBE3C20` (the address the co-op mod hooks, `prior-art.md`).
+`AppGameEngine` overrides the slot (stub `0x1406909A0`, body `0x146922CF0`), and its body calls
+`UGameEngine::Tick` 22 bytes in (return address `0x146922D06`); either is called once a frame on
+the game thread.
+
+**At the title screen the engine doesn't tick.** The hook is in place 10 s after the game starts
+(when the engine object exists), but the first call comes when a save starts loading (Continue);
+the game log's frame counter stays `[0]` until then, although `ProcessEvent` runs thousands of
+times a second for the title's UI. Work for the game thread queued at the title waits until a
+save loads; title-screen features need another hook (not looked for yet).
+
+**Status:** verified (live: the vtable slots above with Frida; Frida's count of calls to
+`UGameEngine::Tick`, 120 in 2 s, all from `AppGameEngine::Tick`; the mod's hook ran queued work on
+every tick from the Continue loading screen on, and survived three hot reloads in a row).
+
+## Load guard
+
+**What:** objects the engine is still building or tearing down, which the mod skips when it
+iterates GObjects (`src/ue/ue.hpp`, `for_each_object`): object flags (`UObject+0x08`)
+`RF_NeedInitialization | RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects |
+RF_BeginDestroyed | RF_FinishDestroyed` (`0x200 | 0x400 | 0x1000 | 0x2000 | 0x8000 | 0x10000`),
+or internal flags (`FUObjectItem+0x08`) `Async | AsyncLoading | Unreachable | PendingKill`
+(bits 26 to 29). The co-op mod's set: touching such objects from the game thread caused the
+engine's "BitArrayIndex" assert while areas loaded (`prior-art.md`).
+
+**Status:** verified (live: a dump of every class on the game thread once every 0.7 s, from game
+start through the title, the Continue loading screen and into the world, 79 dumps, no assert or
+error in the game log; the guard left out up to 667 objects during the load, and 5 to 34 in the
+world, which grow until the garbage collector runs).
+
 ## Reflection layouts
 
 What the Frida helper (`tools/frida/ue.js`) reads. Stock 4.18 except `UFunction`:
