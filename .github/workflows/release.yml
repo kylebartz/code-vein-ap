@@ -1,7 +1,7 @@
 # Builds the release preset in the Nix dev shell (the reproducible build: README, "Releases") and
 # publishes it: a version tag (v1.2.3) makes a GitHub release, a push to main replaces the rolling
-# `dev` pre-release. The zip holds the release stage and SHA256SUMS its checksums; a build
-# provenance attestation is added where GitHub offers it (public repositories). Actions are pinned
+# `dev` pre-release. The zip holds the release stage and SHA256SUMS its checksums, with a build
+# provenance attestation (GitHub offers them for public repositories only, hence the condition). Actions are pinned
 # to a commit, with the release in a comment.
 name: Release
 

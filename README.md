@@ -187,10 +187,9 @@ the zip and each file in it. Until the packaging is decided ([scope.md](docs/sco
 zip holds the mod alone: it needs a loader that provides the hot-reload contract (for now, the
 development setup above), and there is nothing to play yet.
 
-**Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the zip. Once the
-repository is public, each release also has a build provenance attestation (GitHub offers them
-only for public repositories): `gh attestation verify code-vein-ap-<version>.zip --repo
-kylebartz/code-vein-ap`. Builds are reproducible, so anyone can rebuild a tag and compare:
+**Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the zip, and
+`gh attestation verify code-vein-ap-<version>.zip --repo kylebartz/code-vein-ap` checks its build
+provenance attestation: that the Release workflow built it from the tag. Builds are reproducible, so anyone can rebuild a tag and compare:
 
 ```sh
 git checkout v1.2.3
