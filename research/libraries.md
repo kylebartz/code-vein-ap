@@ -23,8 +23,8 @@ then MSVC.
 | Errors | **`std::expected<T, E>`** with `[[nodiscard]]`; no fallback type needed | #40 |
 | Win32 RAII | **our own minimal wrappers** (a handle, a scope exit), not WIL | #40, when first needed |
 | Instruction decoding | **keep the hand-coded helpers**; Zydis when a signature needs more | none yet |
-| Hooking backend | **recommendation: safetyhook, with a guard for short functions** (maintainer's decision) | game-mod-libs#8 |
-| Logging | **`std::format`-style, checked at compile time**, opt-in in game-mod-libs; printf format attributes meanwhile | game-mod-libs#8, then #40 |
+| Hooking backend | **safetyhook, with a guard for short functions** (the maintainer's decision) | game-mod-libs#8, then #45 |
+| Logging | **`std::format`-style, checked at compile time** (`GML_MOD_FORMAT`) | game-mod-libs#8, then #45 |
 | Tests | **doctest**, in both repositories | #42, game-mod-libs#8 |
 | Data tables | **generated C++ at build time** from `data/*.tsv`, by a CMake script | #21 (M5) |
 
@@ -102,10 +102,17 @@ cost: Zydis' amalgamated source supports none of its `ZYDIS_DISABLE_*` switches 
 without the formatter or the encoder), so it comes whole: the probe DLL is 634,880 B against
 91,648 B with the hand-coded helpers (+543 KB; MSVC: 632,832 B against 104,448 B).
 
-## Hooking backend: safetyhook, with a guard (recommendation)
+## Hooking backend: safetyhook, with a guard
 
-**Recommendation** (the maintainer decides; a change would land in game-mod-libs' host):
-move game-mod-libs' host to safetyhook, and have the host
+**Done** (#45, 2026-12-23): game-mod-libs' host moved to safetyhook with the guard
+(game-mod-libs 1a64f12), and to freeing a trampoline only once no thread can be in it (adfc864);
+the mod is pinned past both. In the live game (Steam 1.53.93354) the Tick hook went in from the
+waiter thread while the game ran, every development command and all eight in-game suites passed,
+four hot reloads each unhooked and rehooked Tick without a fault (and the
+`player` command's `IsDying` hook went in and came out with one), and `hang` and
+`crash` still wrote their stack, minidump and exception log.
+
+**Recommendation** (as made, and taken): move game-mod-libs' host to safetyhook, and have the host
 refuse a hook whose patch would run past the function's end into other code: it asks
 `RtlLookupFunctionEntry` for the function's extent and compares it with the bytes safetyhook
 replaced (`InlineHook::original_bytes()`), allowing only `int3`/`nop`/zero padding beyond it. The
@@ -164,6 +171,12 @@ mod's side) and adds the style as an opt-in (`GML_MOD_FORMAT`), so existing prin
 building; its printf members get format attributes, which clang checks. The mod switches when
 game-mod-libs has it (game-mod-libs#8), in one change; #40's typed handles then get `std::formatter`s
 so they log as themselves.
+
+**Done** (#45, 2026-12-23): `GML_MOD_FORMAT` is on `cvap_options`, so every file of the mod and
+its tests logs the one way; addresses log as `{:016X}`, the text MSVC's `%p` gave. The dev
+layer's `snprintf` and `swprintf` went to `std::format` too, so `cppcoreguidelines-pro-type-vararg`
+is on with no findings (it was 38 findings of debt). The release DLL (cross-release, clang-cl) is
+439,808 B.
 
 **Evidence:**
 

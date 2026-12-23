@@ -57,7 +57,7 @@ include(FetchContent)
 FetchContent_Declare(
     game-mod-libs
     GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-    GIT_TAG 0b0c679516448049afc7ebd74c3544f7873460c5
+    GIT_TAG b225a50a285599e1a82c2a9db8adade8a87a0a98
     SYSTEM
 )
 set(GML_HOT_RELOAD ON)

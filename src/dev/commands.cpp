@@ -14,7 +14,6 @@
 
 #include "base/entry.hpp"
 #include "base/error.hpp"
-#include "base/memory.hpp"
 #include "build/build.hpp"
 #include "dev/game_tests.hpp"
 #include "dev/registry.hpp"
@@ -43,16 +42,16 @@ static Result<void> show_engine(const Call& call) {
   } else if (found) {
     state = "found, but the live check failed (see `log`)";
   }
-  if (!checked) host.error("%s", checked.error().message.c_str());
+  if (!checked) host.error("{}", checked.error().message);
 
   const build::Engine engine = found.value_or(build::Engine{});
   reply.print(
-      "build %s\ngnames %p\nguobjectarray %p\nprocess_event %p\n%s\n%s\n",
-      build != nullptr ? build->name : "unknown", memory::pointer(engine.gnames),
-      memory::pointer(engine.guobjectarray), memory::pointer(engine.process_event), state,
+      "build {}\ngnames {:016X}\nguobjectarray {:016X}\nprocess_event {:016X}\n{}\n{}\n",
+      build != nullptr ? build->name : "unknown", engine.gnames, engine.guobjectarray,
+      engine.process_event, state,
       ue::ticked() ? "the engine ticks (game-thread hook in place)" : "no engine tick seen yet");
 
-  if (!found) host.error("%s", found.error().message.c_str());
+  if (!found) host.error("{}", found.error().message);
   return {};
 }
 
@@ -75,7 +74,7 @@ static Result<void> list_classes(const Call& call) {
       30s);
   if (!ran) return ran;
 
-  call.reply().print("%d classes; the load guard left out %d objects\n", classes, skipped);
+  call.reply().print("{} classes; the load guard left out {} objects\n", classes, skipped);
   call.reply().text(lines.c_str());
   return {};
 }
@@ -141,12 +140,11 @@ static Result<void> show_player(const Call& call) {
       30s);
   if (!ran) return ran;
 
-  reply.print("player %s\n", player.c_str());
+  reply.print("player {}\n", player);
   if (!dying) return std::unexpected(dying.error());
-  reply.print("CharacterHelper:IsDying(player) = %s\n", *dying ? "true" : "false");
-  reply.print("native IsDying at %p hooked: %u call(s) during this one, %u since the hook\n",
-              memory::pointer(IsDyingHook::target()), is_dying_calls - before,
-              static_cast<unsigned>(is_dying_calls));
+  reply.print("CharacterHelper:IsDying(player) = {}\n", *dying);
+  reply.print("native IsDying at {:016X} hooked: {} call(s) during this one, {} since the hook\n",
+              IsDyingHook::target(), is_dying_calls - before, is_dying_calls.load());
   return {};
 }
 
@@ -157,7 +155,7 @@ static Result<void> hang(const Call& call) {
       std::chrono::seconds(seconds + 10));
   if (!ran) return ran;
 
-  call.reply().print("the game thread slept %d s\n", seconds);
+  call.reply().print("the game thread slept {} s\n", seconds);
   return {};
 }
 

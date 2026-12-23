@@ -9,9 +9,8 @@
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cwchar>
 #include <filesystem>
+#include <format>
 #include <mutex>
 #include <optional>
 #include <stop_token>
@@ -65,26 +64,21 @@ void unwind(CONTEXT context, Stack& stack) {
 // module+offset (address), for the log.
 std::string where(Address address) {
   HMODULE module = nullptr;
-  std::array<char, MAX_PATH + 64> text{};
   if (GetModuleHandleExW(
           GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-          memory::pointer<const wchar_t>(address), &module) != 0) {
-    std::array<wchar_t, MAX_PATH> path{};
-    const DWORD n = GetModuleFileNameW(module, path.data(), MAX_PATH);
-    const std::wstring file =
-        std::filesystem::path(std::wstring(path.data(), n)).filename().wstring();
-    std::snprintf(text.data(), text.size(), "%ls+0x%llX (%p)", file.c_str(),
-                  static_cast<unsigned long long>(address - memory::address(module)),
-                  memory::pointer(address));
-  } else {
-    std::snprintf(text.data(), text.size(), "%p", memory::pointer(address));
+          memory::pointer<const wchar_t>(address), &module) == 0) {
+    return std::format("{:016X}", address);
   }
-  return text.data();
+
+  std::array<wchar_t, MAX_PATH> path{};
+  const DWORD n = GetModuleFileNameW(module, path.data(), MAX_PATH);
+  const std::string file = std::filesystem::path(std::wstring(path.data(), n)).filename().string();
+  return std::format("{}+0x{:X} ({:016X})", file, address - memory::address(module), address);
 }
 
 void log_stack(const gml::mod::Host& host, const Stack& stack) {
   for (std::size_t i = 0; i < stack.count; ++i) {
-    host.error("  #%02zu %s", i, where(stack.frames[i]).c_str());
+    host.error("  #{:02} {}", i, where(stack.frames[i]));
   }
 }
 
@@ -104,10 +98,9 @@ std::string write_minidump(const char* reason) {
 
   SYSTEMTIME t;
   GetLocalTime(&t);
-  std::array<wchar_t, 96> name{};
-  std::swprintf(name.data(), name.size(), L"%04u%02u%02u-%02u%02u%02u-%S.dmp", t.wYear, t.wMonth,
-                t.wDay, t.wHour, t.wMinute, t.wSecond, reason);
-  const std::filesystem::path path = folder / name.data();
+  const std::filesystem::path path =
+      folder / std::format("{:04}{:02}{:02}-{:02}{:02}{:02}-{}.dmp", t.wYear, t.wMonth, t.wDay,
+                           t.wHour, t.wMinute, t.wSecond, reason);
 
   const win32::Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                        FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -158,8 +151,7 @@ void watch(const std::stop_token& stop) {
     if (now_ticks != last) {
       if (stalled) {
         const auto s = std::chrono::duration_cast<std::chrono::seconds>(now - last_change).count();
-        host->info("watchdog: the game thread ticks again, after %lld s",
-                   static_cast<long long>(s));
+        host->info("watchdog: the game thread ticks again, after {} s", s);
       }
       last = now_ticks;
       last_change = now;
@@ -175,19 +167,19 @@ void watch(const std::stop_token& stop) {
     lock.unlock();
     Stack stack;
     if (game_thread_stack(stack)) {
-      host->error("watchdog: the game thread (%lu) hasn't ticked for %d s; its stack:",
+      host->error("watchdog: the game thread ({}) hasn't ticked for {} s; its stack:",
                   ue::game_thread_id(), kStallSeconds);
       log_stack(*host, stack);
     } else {
-      host->error("watchdog: the game thread hasn't ticked for %d s (its stack couldn't be read)",
+      host->error("watchdog: the game thread hasn't ticked for {} s (its stack couldn't be read)",
                   kStallSeconds);
     }
 
     const std::string dump = write_minidump("stall");
     if (dump.empty()) {
-      host->error("watchdog: writing a minidump failed (error %lu)", GetLastError());
+      host->error("watchdog: writing a minidump failed (error {})", GetLastError());
     } else {
-      host->error("watchdog: minidump written to %s", dump.c_str());
+      host->error("watchdog: minidump written to {}", dump);
     }
     lock.lock();
   }
@@ -222,15 +214,14 @@ void log_exception(const EXCEPTION_POINTERS& info) {
     const gml::mod::Host& host = gml::mod::host();
     const Address address = memory::address(record->ExceptionAddress);
     if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
-      host.error("exception 0x%08lX (access violation, %s %p) at %s on thread %lu%s; its stack:",
-                 record->ExceptionCode,
-                 record->ExceptionInformation[0] == 1 ? "writing" : "reading",
-                 memory::pointer(record->ExceptionInformation[1]), where(address).c_str(),
-                 GetCurrentThreadId(),
-                 GetCurrentThreadId() == ue::game_thread_id() ? " (the game thread)" : "");
+      host.error(
+          "exception 0x{:08X} (access violation, {} {:016X}) at {} on thread {}{}; its stack:",
+          record->ExceptionCode, record->ExceptionInformation[0] == 1 ? "writing" : "reading",
+          record->ExceptionInformation[1], where(address), GetCurrentThreadId(),
+          GetCurrentThreadId() == ue::game_thread_id() ? " (the game thread)" : "");
     } else {
-      host.error("exception 0x%08lX at %s on thread %lu; its stack:", record->ExceptionCode,
-                 where(address).c_str(), GetCurrentThreadId());
+      host.error("exception 0x{:08X} at {} on thread {}; its stack:", record->ExceptionCode,
+                 where(address), GetCurrentThreadId());
     }
 
     Stack stack;
@@ -258,8 +249,8 @@ void start_diagnostics(const gml::mod::Host& host) {
       [](const std::stop_token& stop) noexcept { entry::run("watchdog", [&] { watch(stop); }); });
   handler = AddVectoredExceptionHandler(0, &on_exception);  // last: after the game's own
 
-  host.info("diagnostics: freeze watchdog (%d s) and exception log on; dumps go to %s",
-            kStallSeconds, dump_folder().string().c_str());
+  host.info("diagnostics: freeze watchdog ({} s) and exception log on; dumps go to {}",
+            kStallSeconds, dump_folder().string());
 }
 
 void stop_diagnostics() {

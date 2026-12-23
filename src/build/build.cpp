@@ -65,8 +65,7 @@ Result<Address> find(const gml::mod::Host& host, const Image& image, const Signa
 
   const Address at = hits[0] + static_cast<Address>(sig.offset);
   const Address address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
-  host.info("signature %s: match at %p, address %p", sig.name, memory::pointer(hits[0]),
-            memory::pointer(address));
+  host.info("signature {}: match at {:016X}, address {:016X}", sig.name, hits[0], address);
   return address;
 }
 
@@ -139,7 +138,7 @@ Result<void> check_names(const gml::mod::Host& host, const Engine& engine, Addre
     return fail(std::format("check: names at {:016X}, but name 0 is not \"None\"", names));
   }
 
-  host.info("check: names at %p, %d of them, name 0 is \"None\"", memory::pointer(names),
+  host.info("check: names at {:016X}, {} of them, name 0 is \"None\"", names,
             read<int>(names + kNamesNumElements));
   return {};
 }
@@ -153,7 +152,7 @@ Result<void> check_objects(const gml::mod::Host& host, const Engine& engine, Add
     return fail(std::format("check: object 0 ({:016X}) is not /Script/CoreUObject", object0));
   }
 
-  host.info("check: %d objects (room for %d), object 0 is %s", num, max, text->c_str());
+  host.info("check: {} objects (room for {}), object 0 is {}", num, max, *text);
   return {};
 }
 
@@ -169,7 +168,7 @@ Result<void> check_process_event(const gml::mod::Host& host, const Engine& engin
                             slot, body));
   }
 
-  host.info("check: vtable slot 0x3F holds %p, which jumps to ProcessEvent", memory::pointer(slot));
+  host.info("check: vtable slot 0x3F holds {:016X}, which jumps to ProcessEvent", slot);
   return {};
 }
 
@@ -195,15 +194,14 @@ const Build* detect() {
 
 Result<Engine> find_engine(const gml::mod::Host& host) {
   const Image image = main_module();
-  host.info("game image at %p, %lu bytes", memory::pointer(image.base),
-            static_cast<unsigned long>(image.size));
+  host.info("game image at {:016X}, {} bytes", image.base, image.size);
 
   if (const Build* build = detect()) {
-    host.info("game build: %s", build->name);
+    host.info("game build: {}", build->name);
   } else {
     const IMAGE_NT_HEADERS64 nt = main_module_headers().headers;
     host.error(
-        "unknown game build (exe time stamp %08lx, image size %08lx): trying the known "
+        "unknown game build (exe time stamp {:08x}, image size {:08x}): trying the known "
         "signatures",
         nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage);
   }

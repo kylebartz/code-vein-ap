@@ -43,7 +43,7 @@ void on_tick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
   thread_id = GetCurrentThreadId();
   ++ticks;
   if (!has_ticked.exchange(true)) {
-    gml::mod::host().info("game thread: first engine tick (thread %lu)", GetCurrentThreadId());
+    gml::mod::host().info("game thread: first engine tick (thread {})", GetCurrentThreadId());
   }
   queue.run_queued();
 }
@@ -81,9 +81,8 @@ Result<void> wait_and_hook(const std::stop_token& stop, int tick_slot) {
         return fail(std::format("hooking the engine's Tick: {}", hooked.error().message));
       }
 
-      host.info("game thread: hooked %s's Tick (vtable slot 0x%X: %p, body %p)",
-                class_name(engine).c_str(), tick_slot, memory::pointer(slot),
-                memory::pointer(target));
+      host.info("game thread: hooked {}'s Tick (vtable slot 0x{:X}: {:016X}, body {:016X})",
+                class_name(engine), tick_slot, slot, target);
       return {};
     }
 

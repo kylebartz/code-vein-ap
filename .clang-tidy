@@ -26,8 +26,7 @@ Checks: >-
   -readability-function-size,
   -readability-identifier-length,
   -readability-magic-numbers,
-  -cppcoreguidelines-avoid-non-const-global-variables,
-  -cppcoreguidelines-pro-type-vararg
+  -cppcoreguidelines-avoid-non-const-global-variables
 # Disabled, with the reason:
 # - bugprone-easily-swappable-parameters: flags every (address, size) pair; the typed handles of
 #   the engine layer (docs/standards/game-memory.md) are the real fix where it matters.
@@ -58,9 +57,7 @@ Checks: >-
 # - readability-identifier-length: short names in small scopes (i, p, f) read fine; naming is
 #   judged at the call site (docs/standards/naming.md).
 #
-# Debt, with the findings counted when it was recorded and the change that fixes them:
-# - cppcoreguidelines-pro-type-vararg (38, 2026-12-22): the host's printf-style logging (gml::mod);
-#   on when it is type-checked (game-mod-libs#8, research/libraries.md).
+# Debt, with the findings counted when it was recorded and the change that fixes them: none.
 WarningsAsErrors: "*"
 HeaderFilterRegex: "src/.*"
 SystemHeaders: false

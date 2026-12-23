@@ -23,13 +23,13 @@ namespace cvap {
 // commands. On the first load the engine may not have started yet; a reload later checks the
 // entry points against the live engine.
 static Result<void> start(const gml::mod::Host& host) {
-  host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
+  host.info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.generation(),
             GetCurrentProcessId());
 
   const Result<build::Engine> engine = build::find_engine(host);
   if (!engine) return std::unexpected(engine.error());  // nothing else can work
   if (const Result<bool> checked = build::check_engine(host, *engine); !checked) {
-    host.error("%s", checked.error().message.c_str());  // the mod carries on: it may still work
+    host.error("{}", checked.error().message);  // the mod carries on: it may still work
   }
 
   ue::set_globals({.gnames = engine->gnames,

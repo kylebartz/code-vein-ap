@@ -106,7 +106,7 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| Libraries and language level | verified | [libraries.md](libraries.md): C++23, `std::expected`, own Win32 wrappers, hand-coded decoding, doctest, generated tables, `std::format` logging; MinHook vs safetyhook on the exe's 213,849 functions and at run time | hooking backend: the maintainer's decision | Code quality | #36 |
+| Libraries and language level | verified | [libraries.md](libraries.md): C++23, `std::expected`, own Win32 wrappers, hand-coded decoding, doctest, generated tables, `std::format` logging (applied, #45); MinHook vs safetyhook on the exe's 213,849 functions and at run time; safetyhook applied and checked in the game (#45) | | Code quality | #36 |
 | Pak format | third-party | co-op: v4, no encryption, zlib | | M5 | #21 |
 | Level placements (items, chests, bosses, Mistles, shops) | none | | extraction with CUE4Parse | M5 | #21 |
 | Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types | article table layout | M5 | #21 |

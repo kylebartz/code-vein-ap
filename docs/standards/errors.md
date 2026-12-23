@@ -21,8 +21,8 @@ One convention for the whole mod:
   it. Inner functions return the error; they don't also log it. Facts found along the way
   (`signature gnames: match at …`) are logged with `host.info` where they're found: that is
   progress, not an error.
-- **Log through the host** (`host.info`, `host.error`), never to files or `printf` of the mod's
-  own. Dev diagnostics write minidumps, which are not logs.
+- **Log through the host** (`host.info`, `host.error`, `std::format`-style and checked at compile
+  time), never to files or `printf` of the mod's own. Dev diagnostics write minidumps, which are not logs.
 - **Repeated failures have one helper**: "the engine hasn't ticked yet", "the game thread didn't
   run it within N s" and "the mod is stopping" are made once, in `run_on_game_thread`, which
   every caller gets them from; not a string per command.

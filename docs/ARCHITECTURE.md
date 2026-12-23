@@ -104,6 +104,7 @@ Fetched by CMake (`CMakeLists.txt`), pinned to a commit:
 
 - [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
   contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
-  development installs. Its Archipelago client (`gml::archipelago`) is built but not linked yet.
+  development installs. The mod logs `std::format`-style (`GML_MOD_FORMAT`, on `cvap_options`),
+  checked at compile time. Its Archipelago client (`gml::archipelago`) is built but not linked yet.
 - doctest (tests only).
-- MinHook, through game-mod-libs' host (the mod hooks only through `host.hook`).
+- safetyhook, through game-mod-libs' host (the mod hooks only through `host.hook`).

@@ -5,7 +5,7 @@
 namespace cvap::entry::detail {
 
 void log_failure(const char* what, const char* message) noexcept {
-  gml::mod::host().error("%s: %s", what, message);
+  gml::mod::host().error("{}: {}", what, message);
 }
 
 }  // namespace cvap::entry::detail
