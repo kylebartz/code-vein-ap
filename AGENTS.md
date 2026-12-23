@@ -82,8 +82,8 @@ Open a page when its "read when" applies. A justified exception is marked
 | Game objects on the game thread, in the types; threads are `std::jthread`, joined before unload ([threads](docs/standards/threads.md)) | touching game objects, starting a thread | game-thread token (#40); banned functions (#39) |
 | Errors in the result type, `[[nodiscard]]`, logged once through the host ([errors](docs/standards/errors.md)) | writing a fallible function or a log line | warnings as errors; banned printf/file writes (#39) |
 | Start in `on_init`, undo in `on_shutdown`; hook only through `host.hook`; reload state is plain data in `host.state<T>()` ([hot-reload](docs/standards/hot-reload.md)) | adding a hook, thread, handler, socket or global state | `static_assert` in `host.state`; live check after a reload |
-| A layer uses only the layers ARCHITECTURE.md allows | adding an include across folders | CMake targets per layer (#37) |
-| Formatting | always | clang-format, ruff, alejandra (`task fmt`, CI) |
+| A layer uses only the layers ARCHITECTURE.md allows | adding an include across folders | CMake targets per layer |
+| Formatting | always | clang-format, gersemi, ruff, alejandra (`task fmt`, CI) |
 | Build-specific code and every signature live in `build/`; signatures, not raw offsets | finding code or data in the exe | `task sigscan`; [research notes](docs/tracking.md#research-notes) |
 | Engine layouts are checked against the live game, not stock UE 4.18 source | adding an offset or layout | in-game tests (#42); [comments](docs/standards/comments.md) (source cited) |
 | No game files or anything made from them in git; no one developer's setup (README, "Repository rules") | adding files, paths or tooling | `.gitignore` (`local/`); review |

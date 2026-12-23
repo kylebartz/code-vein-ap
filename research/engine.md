@@ -139,7 +139,7 @@ every tick from the Continue loading screen on, and survived three hot reloads i
 ## Load guard
 
 **What:** objects the engine is still building or tearing down, which the mod skips when it
-iterates GObjects (`src/ue/ue.hpp`, `for_each_object`): object flags (`UObject+0x08`)
+iterates GObjects (`src/ue/include/ue/ue.hpp`, `for_each_object`): object flags (`UObject+0x08`)
 `RF_NeedInitialization | RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects |
 RF_BeginDestroyed | RF_FinishDestroyed` (`0x200 | 0x400 | 0x1000 | 0x2000 | 0x8000 | 0x10000`),
 or internal flags (`FUObjectItem+0x08`) `Async | AsyncLoading | Unreachable | PendingKill`
@@ -153,7 +153,7 @@ world, which grow until the garbage collector runs).
 
 ## Reflection layouts
 
-What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/ue.hpp`) read. Stock 4.18
+What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/include/ue/ue.hpp`) read. Stock 4.18
 except `UFunction`:
 
 - `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38, `PropertiesSize`

@@ -15,19 +15,22 @@ set(CMAKE_CXX_COMPILER_TARGET x86_64-pc-windows-msvc)
 
 set(sdk "$ENV{WINSDK_DIR}")
 if(NOT IS_DIRECTORY "${sdk}/crt/include" OR NOT IS_DIRECTORY "${sdk}/sdk/include/um")
-  message(FATAL_ERROR "WINSDK_DIR must point at a splatted MSVC CRT and Windows SDK (got '${sdk}'); use the Nix dev shell or `xwin splat`")
+    message(
+        FATAL_ERROR
+        "WINSDK_DIR must point at a splatted MSVC CRT and Windows SDK (got '${sdk}'); use the Nix dev shell or `xwin splat`"
+    )
 endif()
 
 set(flags "")
 foreach(dir crt/include sdk/include/ucrt sdk/include/um sdk/include/shared)
-  string(APPEND flags " /imsvc \"${sdk}/${dir}\"")
+    string(APPEND flags " /imsvc \"${sdk}/${dir}\"")
 endforeach()
 set(CMAKE_C_FLAGS_INIT "${flags}")
 set(CMAKE_CXX_FLAGS_INIT "${flags}")
 
 set(libpaths "")
 foreach(dir crt/lib/x64 sdk/lib/um/x64 sdk/lib/ucrt/x64)
-  string(APPEND libpaths " /libpath:\"${sdk}/${dir}\"")
+    string(APPEND libpaths " /libpath:\"${sdk}/${dir}\"")
 endforeach()
 set(CMAKE_EXE_LINKER_FLAGS_INIT "${libpaths}")
 set(CMAKE_SHARED_LINKER_FLAGS_INIT "${libpaths}")

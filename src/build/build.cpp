@@ -29,7 +29,7 @@ namespace sig {
 #define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
   constexpr Signature name = {description, pattern, offset, Resolve::resolve};
 #define CVAP_EXPECT(name, build, rva)
-#include "build/signatures.inc"
+#include "signatures.inc"
 #undef CVAP_SIGNATURE
 #undef CVAP_EXPECT
 }  // namespace sig
@@ -68,6 +68,22 @@ T read(std::uintptr_t address) {
   T value;
   std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof value);
   return value;
+}
+
+// The game's main module.
+Image main_module() {
+  Image image;
+  auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
+  image.base = reinterpret_cast<std::uintptr_t>(dos);
+  auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.base + dos->e_lfanew);
+  image.size = nt->OptionalHeader.SizeOfImage;
+  const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
+  for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
+    if (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+      image.code.push_back({image.base + section->VirtualAddress, section->Misc.VirtualSize});
+    }
+  }
+  return image;
 }
 
 // Engine layouts, stock UE 4.18 and checked in the live game (research/engine.md).
@@ -125,7 +141,7 @@ bool find_engine(const gml::mod::Host& host, Engine& engine) {
         "signatures",
         nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
   }
-  const Image image = Image::main_module();
+  const Image image = main_module();
   engine.gnames = reinterpret_cast<void**>(find(host, image, sig::gnames));
   engine.guobjectarray = reinterpret_cast<void*>(find(host, image, sig::guobjectarray));
   engine.process_event = reinterpret_cast<void*>(find(host, image, sig::process_event));

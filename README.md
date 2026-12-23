@@ -45,7 +45,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task build` | development build (preset `cross`, or `msvc` on Windows; override with `PRESET=`) |
 | `task release` | release build: the mod alone, without the hot-reload host and its command port |
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
-| `task fmt` | formats C++ (clang-format), Nix (alejandra) and Python (ruff); needs Nix |
+| `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra) and Python (ruff); needs Nix |
 | `task test` | runs the tests (the tools', for now) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
@@ -57,9 +57,16 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 The `game-*` tasks run the scripts in [`tools/`](tools/README.md), which work on the game's files
 (read-only) for research and data extraction.
 
-CI (`.github/workflows/ci.yml`) runs the tests, the formatting check and both presets with
-warnings as errors on every push to `main` and every pull request: on Linux in the dev shell, and
-on Windows with MSVC, Python 3.11 and Task.
+The CMake presets: `cross` (Linux, macOS) and `msvc` (Windows) are development builds, where a
+warning stays a warning; `cross-strict` and `msvc-strict` are the same with warnings (the
+compiler's and CMake's) as errors; `cross-release` and `msvc-release` are strict release builds;
+`native` (Linux, macOS) builds the layers' portable parts with the host's compiler, for their
+tests. `cmake --workflow --preset <name>` configures and builds one. CMake files are formatted
+with gersemi (`task fmt`).
+
+CI (`.github/workflows/ci.yml`) runs the tests, the formatting check and the strict, release and
+native presets on every push to `main` and every pull request: on Linux in the dev shell, and on
+Windows with MSVC, Python 3.11 and Task.
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.

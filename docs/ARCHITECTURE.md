@@ -7,8 +7,12 @@ file changes with the code that changes the structure. Rules for writing the cod
 
 ## Layers
 
-The mod is one DLL, `code-vein-ap.dll`, made of layers. Each layer is a folder of `src/` and may
-use only the layers listed for it. Every layer may use the C++ standard library and Win32.
+The mod is one DLL, `code-vein-ap.dll`, made of layers. Each layer is a folder of `src/` and a
+static library (`cvap::<layer>`, made by `cvap_layer` in `cmake/options.cmake`) that links only
+the layers listed for it. A layer's public headers are in `src/<layer>/include/<layer>/`, included
+as `"<layer>/file.hpp"`, so including a layer it may not use fails to compile. Every layer may use
+the C++ standard library and Win32. On Linux and macOS, the `native` preset builds only the
+layers' portable sources (for tests).
 
 | Layer | Is | May use | Built into |
 |---|---|---|---|
@@ -26,16 +30,18 @@ host and the deliberate-failure commands (`hang`, `crash`).
 
 ## Modules
 
+Paths under `src/`; a header `x/y.hpp` is in `src/x/include/x/`.
+
 | File | Does |
 |---|---|
-| `src/mod.cpp` | `GML_MOD(on_init, on_shutdown)`; finds and checks the engine, starts the game thread and (dev) the diagnostics, registers the command handler; the commands `engine`, `classes`, `dump`, `player`, and in dev builds `hang` and `crash`; the `player` command's hook on `CharacterHelper:IsDying` |
-| `src/build/build.hpp`, `.cpp` | the known builds (by PE header), `find_engine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `check_engine` against the live engine |
-| `src/build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
-| `src/build/scan.hpp`, `.cpp` | the main module's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
-| `src/ue/ue.hpp`, `.cpp` | names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `call` through `ProcessEvent` |
-| `src/ue/game_thread.hpp`, `.cpp` | the hook on the engine object's `Tick` and the queue of work run there (`run_on_game_thread`) |
-| `src/ue/dump.hpp`, `.cpp` | the type dump for `tools/sdk_diff.py` |
-| `src/dev/diagnostics.hpp`, `.cpp` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
+| `src/mod.cpp` (target `code-vein-ap`) | `GML_MOD(on_init, on_shutdown)`; finds and checks the engine, starts the game thread and (dev) the diagnostics, registers the command handler; the commands `engine`, `classes`, `dump`, `player`, and in dev builds `hang` and `crash`; the `player` command's hook on `CharacterHelper:IsDying` |
+| `build/build.hpp`, `build.cpp` | the known builds (by PE header), the main module's sections, `find_engine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `check_engine` against the live engine |
+| `build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
+| `build/scan.hpp`, `scan.cpp` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
+| `ue/ue.hpp`, `ue.cpp` (portable) | names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `call` through `ProcessEvent` |
+| `ue/game_thread.hpp`, `game_thread.cpp` | the hook on the engine object's `Tick` and the queue of work run there (`run_on_game_thread`) |
+| `ue/dump.hpp`, `dump.cpp` | the type dump for `tools/sdk_diff.py` |
+| `dev/diagnostics.hpp`, `diagnostics.cpp` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
 
 ## Threads
 

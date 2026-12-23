@@ -1,26 +1,9 @@
 #include "build/scan.hpp"
 
-#include <windows.h>
-
 #include <cstdlib>
 #include <cstring>
 
 namespace cvap::build {
-
-Image Image::main_module() {
-  Image image;
-  auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
-  image.base = reinterpret_cast<std::uintptr_t>(dos);
-  auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.base + dos->e_lfanew);
-  image.size = nt->OptionalHeader.SizeOfImage;
-  const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
-  for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
-    if (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) {
-      image.code.push_back({image.base + section->VirtualAddress, section->Misc.VirtualSize});
-    }
-  }
-  return image;
-}
 
 bool Pattern::parse(const char* text) {
   bytes.clear();

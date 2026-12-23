@@ -40,15 +40,13 @@ jobs:
         run: |
           nix fmt
           git diff --exit-code || { echo "::error::Not formatted: run task fmt"; exit 1; }
-      # Configuring first sets warnings as errors in the cache; the preset's workflow keeps it.
-      - name: Build (cross)
-        run: |
-          nix develop -c cmake --preset cross -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          nix develop -c task build
+      # The strict presets: warnings (ours and CMake's) are errors.
+      - name: Build (cross-strict)
+        run: nix develop -c cmake --workflow --preset cross-strict
       - name: Build (cross-release)
-        run: |
-          nix develop -c cmake --preset cross-release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          nix develop -c task release
+        run: nix develop -c cmake --workflow --preset cross-release
+      - name: Build and test (native)
+        run: nix develop -c cmake --workflow --preset native
       - name: Save the Nix store
         if: always() && steps.nix-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
@@ -69,11 +67,7 @@ jobs:
       - name: Test
         run: task test
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-      - name: Build (msvc)
-        run: |
-          cmake --preset msvc -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          task build
+      - name: Build (msvc-strict)
+        run: cmake --workflow --preset msvc-strict
       - name: Build (msvc-release)
-        run: |
-          cmake --preset msvc-release -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-          task release
+        run: cmake --workflow --preset msvc-release

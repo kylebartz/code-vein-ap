@@ -1,0 +1,2 @@
+# ue/: the engine layer, game-agnostic (docs/ARCHITECTURE.md).
+cvap_layer(ue SOURCES ue.cpp WINDOWS_SOURCES game_thread.cpp dump.cpp USES gml::mod)

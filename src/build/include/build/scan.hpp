@@ -8,7 +8,7 @@
 
 namespace cvap::build {
 
-// The game's image as loaded: its base and executable sections.
+// An image as loaded: its base and executable sections.
 struct Image {
   std::uintptr_t base = 0;
   std::uint32_t size = 0;
@@ -17,8 +17,6 @@ struct Image {
     std::size_t size;
   };
   std::vector<Section> code;
-
-  static Image main_module();
 };
 
 // "48 8B 05 ?? ?? ?? ??": hex bytes, "??" for any byte. Returns false for a malformed pattern.

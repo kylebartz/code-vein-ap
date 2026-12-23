@@ -1,7 +1,5 @@
 #include "ue/ue.hpp"
 
-#include <windows.h>
-
 #include <cstring>
 #include <utility>
 
