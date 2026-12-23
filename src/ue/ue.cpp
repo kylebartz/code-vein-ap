@@ -60,6 +60,7 @@ void append_utf8(std::string& out, std::u16string_view text) {
         text[i + 1] < 0xE000) {
       c = 0x10000 + ((c - 0xD800) << 10) + (text[++i] - 0xDC00);
     }
+
     if (c < 0x80) {
       out += static_cast<char>(c);
     } else if (c < 0x800) {
@@ -100,12 +101,14 @@ std::string name(std::int32_t index, std::int32_t number) {
   const auto chunk = read<Address>(names + scaled(index / kNamesPerChunk, 8));
   const Address entry = chunk != 0 ? read<Address>(chunk + scaled(index % kNamesPerChunk, 8)) : 0;
   if (entry == 0) return {};
+
   std::string out;
   if ((read<std::int32_t>(entry) & 1) != 0) {
     append_utf8(out, memory::read_u16string(entry + kNameEntryText));
   } else {
     out = memory::read_string(entry + kNameEntryText);
   }
+
   if (number > 0) out += "_" + std::to_string(number - 1);
   return out;
 }
@@ -272,6 +275,7 @@ std::vector<PropertyInfo> properties(Struct structure) {
                    .size = read<std::int32_t>(at + kPropertyElementSize),
                    .array_dim = read<std::int32_t>(at + kPropertyArrayDim),
                    .flags = read<std::uint64_t>(at + kPropertyFlags)};
+
     if (p.type == "BoolProperty") {
       p.offset += read<std::uint8_t>(at + kBoolByteOffset);
       p.bit_mask = read<std::uint8_t>(at + kBoolFieldMask);
@@ -293,6 +297,7 @@ std::vector<EnumValue> enum_values(Enum enumeration) {
   std::vector<EnumValue> out;
   const auto data = read<Address>(enumeration.address() + kEnumNames);
   const int count = read<std::int32_t>(enumeration.address() + kEnumNames + 8);
+
   for (int i = 0; data != 0 && i < count; ++i) {
     const Address pair = data + scaled(i, 16);
     out.push_back({.name = name(read<std::int32_t>(pair), read<std::int32_t>(pair + 4)),
@@ -314,6 +319,7 @@ Function find_function(GameThread game_thread, std::string_view name) {
   const std::size_t colon = name.find(':');
   if (colon == std::string_view::npos) return {};
   const std::string_view function = name.substr(colon + 1);
+
   for (Class c = find_class(game_thread, name.substr(0, colon)); c; c = super_class(c)) {
     for (const Function f : functions(c)) {
       if (object_name(f) == function) return f;

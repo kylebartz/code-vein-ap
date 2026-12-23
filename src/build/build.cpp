@@ -56,11 +56,13 @@ Result<Address> find(const gml::mod::Host& host, const Image& image, const Signa
   Pattern pattern;
   if (!pattern.parse(sig.pattern))
     return fail(std::format("signature {}: malformed pattern", sig.name));
+
   const auto hits = scan(image, pattern, 2);
   if (hits.size() != 1) {
     return fail(std::format("signature {}: {}", sig.name,
                             hits.empty() ? "not found" : "more than one match"));
   }
+
   const Address at = hits[0] + static_cast<Address>(sig.offset);
   const Address address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
   host.info("signature %s: match at %p, address %p", sig.name, memory::pointer(hits[0]),
@@ -87,6 +89,7 @@ Headers main_module_headers() {
 Image main_module() {
   const Headers h = main_module_headers();
   Image image{.base = h.base, .size = h.headers.OptionalHeader.SizeOfImage, .code = {}};
+
   // The section table follows the optional header (IMAGE_FIRST_SECTION).
   const Address sections = h.nt + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) +
                            h.headers.FileHeader.SizeOfOptionalHeader;
@@ -118,12 +121,14 @@ std::optional<std::string> name_text(const Engine& engine, int index) {
   if (!names || index < 0) return std::nullopt;
   const std::optional<int> count = memory::try_read<int>(*names + kNamesNumElements);
   if (!count || index >= *count) return std::nullopt;
+
   const std::optional<Address> chunk =
       memory::try_read<Address>(*names + (8 * static_cast<std::size_t>(index / kNamesPerChunk)));
   if (!chunk) return std::nullopt;
   const std::optional<Address> entry =
       memory::try_read<Address>(*chunk + (8 * static_cast<std::size_t>(index % kNamesPerChunk)));
   if (!entry) return std::nullopt;
+
   const std::optional<int> flags = memory::try_read<int>(*entry);
   if (!flags || (*flags & 1) != 0) return std::nullopt;
   return memory::try_read_string(*entry + kNameEntryText, kMaxNameLength);
@@ -133,6 +138,7 @@ Result<void> check_names(const gml::mod::Host& host, const Engine& engine, Addre
   if (name_text(engine, 0) != "None") {
     return fail(std::format("check: names at {:016X}, but name 0 is not \"None\"", names));
   }
+
   host.info("check: names at %p, %d of them, name 0 is \"None\"", memory::pointer(names),
             read<int>(names + kNamesNumElements));
   return {};
@@ -146,6 +152,7 @@ Result<void> check_objects(const gml::mod::Host& host, const Engine& engine, Add
   if (object0 == 0 || text != "/Script/CoreUObject") {
     return fail(std::format("check: object 0 ({:016X}) is not /Script/CoreUObject", object0));
   }
+
   host.info("check: %d objects (room for %d), object 0 is %s", num, max, text->c_str());
   return {};
 }
@@ -161,6 +168,7 @@ Result<void> check_process_event(const gml::mod::Host& host, const Engine& engin
     return fail(std::format("check: vtable slot 0x3F holds {:016X} (to {:016X}), not ProcessEvent",
                             slot, body));
   }
+
   host.info("check: vtable slot 0x3F holds %p, which jumps to ProcessEvent", memory::pointer(slot));
   return {};
 }
@@ -189,6 +197,7 @@ Result<Engine> find_engine(const gml::mod::Host& host) {
   const Image image = main_module();
   host.info("game image at %p, %lu bytes", memory::pointer(image.base),
             static_cast<unsigned long>(image.size));
+
   if (const Build* build = detect()) {
     host.info("game build: %s", build->name);
   } else {
@@ -198,6 +207,7 @@ Result<Engine> find_engine(const gml::mod::Host& host) {
         "signatures",
         nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage);
   }
+
   const Result<Address> gnames = find(host, image, kSignatures.gnames);
   const Result<Address> guobjectarray = find(host, image, kSignatures.guobjectarray);
   const Result<Address> process_event = find(host, image, kSignatures.process_event);
@@ -206,6 +216,7 @@ Result<Engine> find_engine(const gml::mod::Host& host) {
     if (!*found) missing += (missing.empty() ? "" : "; ") + found->error().message;
   }
   if (!missing.empty()) return fail(missing);
+
   return Engine{.gnames = *gnames,
                 .guobjectarray = *guobjectarray,
                 .process_event = *process_event,

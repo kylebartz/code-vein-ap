@@ -18,6 +18,7 @@ using memory::Address;
 bool Pattern::parse(const char* text) {
   bytes.clear();
   any.clear();
+
   const std::string_view rest(text);
   for (std::size_t i = 0; i < rest.size();) {
     if (rest[i] == ' ') {
@@ -54,6 +55,7 @@ std::vector<Address> scan(const Image& image, const Pattern& pattern, std::size_
   std::vector<Address> hits;
   const std::size_t n = pattern.bytes.size();
   const std::byte first{pattern.bytes[0]};  // never a wildcard (parse): find the candidates
+
   for (const Image::Section& section : image.code) {
     if (section.size < n) continue;
     const std::span<const std::byte> data = memory::view(section.start, section.size);

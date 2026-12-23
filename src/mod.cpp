@@ -25,15 +25,18 @@ namespace cvap {
 static Result<void> start(const gml::mod::Host& host) {
   host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
             GetCurrentProcessId());
+
   const Result<build::Engine> engine = build::find_engine(host);
   if (!engine) return std::unexpected(engine.error());  // nothing else can work
   if (const Result<bool> checked = build::check_engine(host, *engine); !checked) {
     host.error("%s", checked.error().message.c_str());  // the mod carries on: it may still work
   }
+
   ue::set_globals({.gnames = engine->gnames,
                    .guobjectarray = engine->guobjectarray,
                    .process_event_slot = engine->process_event_slot});
   ue::start_game_thread(host, engine->engine_tick_slot);
+
 #ifdef CVAP_DEV
   dev::start_diagnostics(host);
   dev::start_commands(host);

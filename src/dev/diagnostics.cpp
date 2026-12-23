@@ -101,15 +101,18 @@ std::string write_minidump(const char* reason) {
   std::error_code ec;
   const std::filesystem::path folder = dump_folder();
   std::filesystem::create_directories(folder, ec);
+
   SYSTEMTIME t;
   GetLocalTime(&t);
   std::array<wchar_t, 96> name{};
   std::swprintf(name.data(), name.size(), L"%04u%02u%02u-%02u%02u%02u-%S.dmp", t.wYear, t.wMonth,
                 t.wDay, t.wHour, t.wMinute, t.wSecond, reason);
   const std::filesystem::path path = folder / name.data();
+
   const win32::Handle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                        FILE_ATTRIBUTE_NORMAL, nullptr));
   if (!file) return {};
+
   const auto type =
       static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
                                  MiniDumpWithIndirectlyReferencedMemory);
@@ -131,6 +134,7 @@ bool game_thread_stack(Stack& stack) {
                  ue::game_thread_id()));
   if (!thread || SuspendThread(thread.get()) == static_cast<DWORD>(-1)) return false;
   const win32::ScopeExit resume([&] { ResumeThread(thread.get()); });
+
   CONTEXT context{};
   context.ContextFlags = CONTEXT_FULL;
   if (GetThreadContext(thread.get(), &context) == 0) return false;
@@ -145,10 +149,12 @@ void watch(const std::stop_token& stop) {
   Clock::time_point last_change = Clock::now();
   bool stalled = false;
   std::unique_lock lock(mutex);
+
   while (!wake.wait_for(lock, stop, std::chrono::milliseconds(500), [] { return false; }) &&
          !stop.stop_requested()) {
     const std::uint64_t now_ticks = ue::tick_count();
     const Clock::time_point now = Clock::now();
+
     if (now_ticks != last) {
       if (stalled) {
         const auto s = std::chrono::duration_cast<std::chrono::seconds>(now - last_change).count();
@@ -160,9 +166,11 @@ void watch(const std::stop_token& stop) {
       stalled = false;
       continue;
     }
+
     if (stalled || !ue::ticked() || now - last_change < std::chrono::seconds(kStallSeconds)) {
       continue;
     }
+
     stalled = true;  // once per stall
     lock.unlock();
     Stack stack;
@@ -174,6 +182,7 @@ void watch(const std::stop_token& stop) {
       host->error("watchdog: the game thread hasn't ticked for %d s (its stack couldn't be read)",
                   kStallSeconds);
     }
+
     const std::string dump = write_minidump("stall");
     if (dump.empty()) {
       host->error("watchdog: writing a minidump failed (error %lu)", GetLastError());
@@ -223,6 +232,7 @@ void log_exception(const EXCEPTION_POINTERS& info) {
       host.error("exception 0x%08lX at %s on thread %lu; its stack:", record->ExceptionCode,
                  where(address).c_str(), GetCurrentThreadId());
     }
+
     Stack stack;
     unwind(*info.ContextRecord, stack);
     log_stack(host, stack);
@@ -247,6 +257,7 @@ void start_diagnostics(const gml::mod::Host& host) {
   watchdog = std::jthread(
       [](const std::stop_token& stop) noexcept { entry::run("watchdog", [&] { watch(stop); }); });
   handler = AddVectoredExceptionHandler(0, &on_exception);  // last: after the game's own
+
   host.info("diagnostics: freeze watchdog (%d s) and exception log on; dumps go to %s",
             kStallSeconds, dump_folder().string().c_str());
 }
@@ -256,8 +267,10 @@ void stop_diagnostics() {
     RemoveVectoredExceptionHandler(handler);
     handler = nullptr;
   }
+
   // A handler call already in progress finishes before the mod's code goes away.
   while (in_handler != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+
   watchdog.request_stop();
   if (watchdog.joinable()) watchdog.join();
 }

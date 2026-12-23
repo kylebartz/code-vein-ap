@@ -80,12 +80,14 @@ static Outcome engine_found(const Call& call) {
 // Name 0 is None, and the first object is /Script/CoreUObject (stock UE 4.18).
 static Outcome names(const Call& /*call*/) {
   CVAP_REQUIRE("name 0", std::string("None"), ue::name(0));
+
   return on_game_thread([](ue::GameThread game_thread) -> Outcome {
     ue::Object first;
     ue::for_each_object(game_thread, [&](ue::Object object) {
       first = object;
       return false;
     });
+
     CVAP_REQUIRE("the first object's path", std::string("/Script/CoreUObject"), ue::path(first));
     return passed();
   });
@@ -101,6 +103,7 @@ static Outcome classes(const Call& /*call*/) {
     if (!object || !game_engine || !app_game_engine) {
       return fail("Object, GameEngine or AppGameEngine not found");
     }
+
     CVAP_REQUIRE("AppGameEngine's super", std::string("GameEngine"),
                  ue::object_name(ue::super_class(app_game_engine)));
     CVAP_REQUIRE("Object's size", 0x28, ue::struct_size(object));
@@ -116,11 +119,13 @@ static Outcome functions(const Call& /*call*/) {
   return on_game_thread([](ue::GameThread game_thread) -> Outcome {
     const ue::Function function = ue::find_function(game_thread, "CharacterHelper:IsDying");
     if (!function) return fail("CharacterHelper:IsDying not found");
+
     const ue::FunctionInfo info = ue::function_info(function);
     CVAP_REQUIRE("IsDying's flags", std::uint32_t{0x14022401}, info.flags);
     CVAP_REQUIRE("IsDying's parameter size", 9, info.parms_size);
     CVAP_REQUIRE("IsDying's return offset", 8, info.return_offset);
     if (info.native == 0) return fail("IsDying has no native thunk");
+
     const build::Build* build = build::detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
       const memory::Address image = memory::address(GetModuleHandleW(nullptr));
@@ -137,14 +142,17 @@ static Outcome call_function(const Call& /*call*/) {
     const ue::Class library = ue::find_class(game_thread, "KismetMathLibrary");
     const ue::Object default_object = ue::default_object(game_thread, library);
     if (!add || !default_object) return fail("KismetMathLibrary:Add_IntInt not found");
+
     ue::Params params(add);
     if (const Result<void> a = params.set("A", std::int32_t{2}); !a)
       return std::unexpected(a.error());
     if (const Result<void> b = params.set("B", std::int32_t{3}); !b)
       return std::unexpected(b.error());
+
     ue::call(game_thread, default_object, params);
     const Result<std::int32_t> sum = params.return_value<std::int32_t>();
     if (!sum) return std::unexpected(sum.error());
+
     CVAP_REQUIRE("Add_IntInt(2, 3)", std::int32_t{5}, *sum);
     return passed();
   });
@@ -153,6 +161,7 @@ static Outcome call_function(const Call& /*call*/) {
 // The tick hook runs queued work on the game thread, once a tick.
 static Outcome tick(const Call& /*call*/) {
   if (!ue::game_thread_ready()) return skipped("the engine hasn't ticked yet (load a save)");
+
   const std::uint64_t before = ue::tick_count();
   unsigned long ran_on = 0;
   for (int i = 0; i < 2; ++i) {
@@ -160,6 +169,7 @@ static Outcome tick(const Call& /*call*/) {
         ue::run_on_game_thread([&](ue::GameThread) { ran_on = GetCurrentThreadId(); }, 30s);
     if (!ran) return std::unexpected(ran.error());
   }
+
   CVAP_REQUIRE("the thread the work ran on", ue::game_thread_id(), ran_on);
   if (ue::tick_count() <= before) return fail("the tick count didn't move");
   return passed();
@@ -170,10 +180,12 @@ static Outcome reload(const Call& call) {
   if (call.host().generation() == 0) {
     return skipped("no hot reload yet (task game-test reloads first)");
   }
+
   if (const Result<void> ready = ue::game_thread_ready(); !ready) {
     return fail(
         std::format("after reload {}: {}", call.host().generation(), ready.error().message));
   }
+
   return ue::run_on_game_thread([](ue::GameThread) {}, 30s).transform([] { return passed(); });
 }
 
@@ -203,6 +215,7 @@ Result<void> run_game_tests(const Call& call) {
       out += std::format("pass {}\n", suite.name);
     }
   }
+
   call.reply().text(out.c_str());
   return {};
 }

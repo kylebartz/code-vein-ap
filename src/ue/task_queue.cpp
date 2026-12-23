@@ -50,8 +50,10 @@ void TaskQueue::run_queued() {
       if (task->state != TaskState::queued) continue;  // abandoned by a caller that gave up
       task->state = TaskState::running;
     }
+
     const bool ok =
         entry::run("game thread: queued work", [&] { task->fn(GameThreadAccess::token()); });
+
     {
       const std::scoped_lock lock(mutex_);
       task->state = ok ? TaskState::done : TaskState::failed;
@@ -71,13 +73,16 @@ Result<void> TaskQueue::run(const std::function<void(GameThread)>& fn,
     }
     return {};
   }
+
   auto task = std::make_shared<Task>();
   task->fn = fn;
   queue_.push_back(task);
+
   changed_.wait_for(lock, timeout, [&] { return finished(task->state); });
   if (task->state == TaskState::queued) task->state = TaskState::abandoned;
   // Once it runs it uses the caller's references: wait for it to finish whatever the timeout.
   changed_.wait(lock, [&] { return task->state != TaskState::running; });
+
   switch (task->state) {
     case TaskState::done:
       return {};

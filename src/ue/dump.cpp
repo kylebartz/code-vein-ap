@@ -36,6 +36,7 @@ std::string dump_types(GameThread game_thread) {
   const memory::Address image = memory::address(GetModuleHandleW(nullptr));
   std::string out;
   out.reserve(16 << 20);
+
   for_each_object(game_thread, [&](Object object) {
     if (is_default_object(object)) return true;
     if (const Struct type = as_struct(object)) {
@@ -43,6 +44,7 @@ std::string dump_types(GameThread game_thread) {
       line(out, "{}\t{}\t{}\t{}\t0x{:X}\t0x{:X}", is_class(type) ? "class" : "struct", path(type),
            class_name(type), super ? path(super) : "-", as_unsigned(struct_size(type)),
            as_unsigned(struct_alignment(type)));
+
       for (const PropertyInfo& p : properties(type)) dump_property(out, "prop", p);
       for (const Function f : functions(type)) {
         const FunctionInfo info = function_info(f);

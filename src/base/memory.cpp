@@ -20,6 +20,7 @@ bool readable_in_process(Address address, std::size_t size) {
   if (address == 0) return false;
   MEMORY_BASIC_INFORMATION info;
   if (VirtualQuery(pointer(address), &info, sizeof info) == 0) return false;
+
   constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
                               PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
   const Address end = memory::address(info.BaseAddress) + info.RegionSize;
@@ -36,6 +37,7 @@ bool readable_in_process(Address address, std::size_t size) {
 template <typename Char>
 std::basic_string<Char> read_text(Address address) {
   if (!fake) return std::basic_string<Char>(pointer<const Char>(address));
+
   std::basic_string<Char> out;
   for (;; address += sizeof(Char)) {
     const auto c = read<Char>(address);

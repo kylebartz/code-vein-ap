@@ -55,15 +55,19 @@ TEST_CASE("run stops an exception and logs it") {
 TEST_CASE("a command handler replies its error, and says whether it knew the command") {
   test::use_fake_host();
   const auto handler = &entry::command<&known>;
+
   Collected ok;
   CHECK(handler("ok", ok.reply()));
   CHECK(ok.text == "done\n");
+
   Collected failed;
   CHECK(handler("fails", failed.reply()));
   CHECK(failed.text == "error: it failed\n");
+
   Collected unknown;
   CHECK_FALSE(handler("other", unknown.reply()));
   CHECK(unknown.text.empty());
+
   Collected thrown;
   CHECK(handler("throws", thrown.reply()));
   CHECK(thrown.text == "error: the command failed (see `log`)\n");

@@ -54,6 +54,7 @@ TEST_CASE("names come from the pool, with the number as a suffix") {
   Engine e;
   const int game_engine = e.fake.name("GameEngine");
   const int wide = e.fake.wide_name(u"Grüße€");
+
   CHECK(ue::started());
   CHECK(ue::name(0) == "None");
   CHECK(ue::name(game_engine) == "GameEngine");
@@ -84,11 +85,13 @@ TEST_CASE("an object's name, class and path as the engine prints them") {
   const Address player_class = f.make_class("BP_Player_C", f.object_class());
   const Address player = f.object("BP_Player_C", player_class, level);
   f.memory().write<std::int32_t>(player + FakeEngine::kObjectName + 4, 1);  // Number 1: _0
+
   CHECK(ue::path(ue::Object(player)) ==
         "/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_C_0");
   CHECK(ue::path(ue::Object(c.game_engine)) == "/Script/Engine.GameEngine");
   CHECK(ue::object_name(ue::Object(player)) == "BP_Player_C_0");
   CHECK(ue::class_name(ue::Object(player)) == "BP_Player_C");
+
   CHECK(ue::object_name(ue::Object()) == "None");
   CHECK(ue::path(ue::Object()) == "None");
 }
@@ -99,21 +102,25 @@ TEST_CASE("classes, their supers, and what an object is") {
   const Address engine = f.object("AppGameEngine", c.app_game_engine);
   const Address default_engine = f.object("Default__AppGameEngine", c.app_game_engine,
                                           c.engine_package, FakeEngine::kRfClassDefaultObject);
+
   on_game_thread([&](ue::GameThread game_thread) {
     const ue::Class game_engine = ue::find_class(game_thread, "GameEngine");
     CHECK(game_engine.address() == c.game_engine);
     CHECK_FALSE(ue::find_class(game_thread, "NoSuchClass"));
     CHECK_FALSE(ue::find_class(game_thread, "AppGameEngine_C"));
+
     CHECK(ue::is_class(game_engine));
     CHECK_FALSE(ue::is_class(ue::Object(engine)));
     CHECK(ue::as_class(ue::Object(engine)) == ue::Class());
     CHECK(ue::super_class(ue::Class(c.app_game_engine)) == game_engine);
     CHECK(ue::is_a(ue::Object(engine), game_engine));
     CHECK_FALSE(ue::is_a(ue::Object(c.engine_package), game_engine));
+
     CHECK(ue::find_instance(game_thread, game_engine).address() == engine);
     CHECK(ue::default_object(game_thread, ue::Class(c.app_game_engine)).address() ==
           default_engine);
     CHECK(ue::is_default_object(ue::Object(default_engine)));
+
     CHECK(ue::struct_size(game_engine) == 0x50);
     CHECK(ue::struct_alignment(game_engine) == 8);
   });
@@ -127,12 +134,14 @@ TEST_CASE("the load guard leaves out objects being loaded or destroyed") {
   const Address dying =
       f.object("Dying", c.game_engine, 0, 0, FakeEngine::kIfPendingKill);  // the item's flags
   const Address live = f.object("Live", c.game_engine);
+
   on_game_thread([&](ue::GameThread game_thread) {
     std::vector<Address> seen;
     const int skipped = ue::for_each_object(game_thread, [&](ue::Object object) {
       seen.push_back(object.address());
       return true;
     });
+
     CHECK(skipped == 2);
     CHECK(std::ranges::find(seen, loading) == seen.end());
     CHECK(std::ranges::find(seen, dying) == seen.end());
@@ -173,6 +182,7 @@ TEST_CASE("properties, with a bitfield bool's byte and bit") {
   CHECK(properties[1].name == "bNetLoadOnClient");
   CHECK(properties[1].offset == 0x8D);
   CHECK(properties[1].bit_mask == 0x02);
+
   CHECK(ue::properties(ue::Struct(pawn)).empty());                 // own fields only
   CHECK(ue::property_offset(ue::Struct(pawn), "Health") == 0x30);  // inherited
   CHECK(ue::property_offset(ue::Struct(pawn), "Mana") == -1);
@@ -190,6 +200,7 @@ TEST_CASE("an enum's names and values") {
   f.memory().write<std::int64_t>(pairs + 24, 1);
   f.memory().write(enumeration + FakeEngine::kEnumNames, pairs);
   f.memory().write<std::int32_t>(enumeration + FakeEngine::kEnumNames + 8, 2);
+
   CHECK(ue::as_enum(ue::Object(enumeration)));
   const std::vector<ue::EnumValue> values = ue::enum_values(ue::Enum(enumeration));
   REQUIRE(values.size() == 2);
@@ -231,12 +242,14 @@ TEST_CASE("a function by Class:Function, and what reflection says of it") {
     CHECK(ue::find_function(game_thread, "PlayerCharacterHelper:IsDying") == function);
     CHECK_FALSE(ue::find_function(game_thread, "CharacterHelper:IsAlive"));
     CHECK_FALSE(ue::find_function(game_thread, "IsDying"));
+
     const ue::FunctionInfo info = ue::function_info(function);
     CHECK(info.flags == 0x14022401);
     CHECK(info.parms_size == 9);
     CHECK(info.return_offset == 8);
     CHECK(info.func == d.stub);
     CHECK(info.native == d.stub + 5 + 0x1000);
+
     REQUIRE(ue::functions(ue::Struct(d.helper)).size() == 1);
     CHECK(ue::functions(ue::Struct(subclass)).empty());
   });
@@ -246,17 +259,21 @@ TEST_CASE("a function's parameters are set by name, and checked") {
   const IsDying d;
   ue::Params params{ue::Function(d.function)};
   CHECK(params.bytes().size() == 9);
+
   const ue::Object pawn(0x7FF6'1234'5678);
   REQUIRE(params.set("target", pawn));
   std::uint64_t written = 0;
   std::memcpy(&written, params.bytes().data(), 8);
   CHECK(written == 0x7FF6'1234'5678);
+
   const Result<void> unknown = params.set("victim", pawn);
   REQUIRE_FALSE(unknown);
   CHECK(unknown.error().message == "IsDying has no parameter victim");
+
   const Result<void> too_big = params.set("ReturnValue", std::uint64_t{1});
   REQUIRE_FALSE(too_big);
   CHECK(too_big.error().message == "IsDying's parameter ReturnValue is 1 bytes, not 8");
+
   params.bytes()[8] = std::byte{1};
   CHECK(params.return_value<bool>() == Result<bool>(true));
 }
@@ -273,15 +290,19 @@ TEST_CASE("only parameters are set, and only with a value that fits") {
   f.property(add, "B", int_property, 4, 4, 0x80);
   f.property(add, "ReturnValue", int_property, 8, 4, 0x480);
   f.property(add, "Temp", int_property, 12, 4, 0);
+
   ue::Params params{ue::Function(add)};
   REQUIRE(params.set("A", std::int32_t{2}));
   REQUIRE(params.set("B", std::int32_t{3}));
+
   const Result<void> local = params.set("Temp", std::int32_t{1});
   REQUIRE_FALSE(local);
   CHECK(local.error().message == "Add_IntInt has no parameter Temp");
+
   const Result<void> wide = params.set("A", std::int64_t{2});  // fits the block, not the parameter
   REQUIRE_FALSE(wide);
   CHECK(wide.error().message == "Add_IntInt's parameter A is 4 bytes, not 8");
+
   std::int32_t b = 0;
   std::memcpy(&b, params.bytes().subspan(4).data(), 4);
   CHECK(b == 3);
@@ -312,9 +333,11 @@ TEST_CASE("a call goes through the object's ProcessEvent vtable slot") {
   const Address helper_default = d.fake.object("Default__CharacterHelper", d.helper);
   d.fake.memory().write(helper_default, vtable);
   ue::Params params{ue::Function(d.function)};
+
   on_game_thread([&](ue::GameThread game_thread) {
     ue::call(game_thread, ue::Object(helper_default), params);
   });
+
   CHECK(called.object == helper_default);
   CHECK(called.function == d.function);
   CHECK(called.params == params.bytes().data());
@@ -328,6 +351,7 @@ TEST_CASE("jmp stubs are followed, at most three") {
     memory.write<std::uint8_t>(at, 0xE9);
     memory.write<std::int32_t>(at + 1, 0);
   }
+
   CHECK(ue::follow_jmps(code + 15) == code + 20);
   CHECK(ue::follow_jmps(code) == code + 15);  // the fourth is left alone
   CHECK(ue::follow_jmps(code + 20) == code + 20);

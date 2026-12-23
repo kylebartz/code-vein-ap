@@ -40,6 +40,7 @@ void use_fake_host() {
   raw.hook = &hook;
   raw.unhook = &unhook;
   raw.state = &state;
+
   gml::mod::detail::instance = gml::mod::Host(raw);
   logged().clear();
 }

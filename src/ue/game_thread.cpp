@@ -54,6 +54,7 @@ using TickHook = entry::Hook<void (*)(void* self, float delta_seconds, bool idle
 Object find_engine_object(GameThread game_thread) {
   const Class game_engine = find_class(game_thread, "GameEngine");
   if (!game_engine) return {};
+
   Object engine;
   for_each_object(game_thread, [&](Object object) {
     if (!is_class(object) && !is_default_object(object) && is_a(object, game_engine)) {
@@ -69,19 +70,23 @@ Object find_engine_object(GameThread game_thread) {
 Result<void> wait_and_hook(const std::stop_token& stop, int tick_slot) {
   const gml::mod::Host& host = gml::mod::host();
   const GameThread search = GameThreadAccess::token();  // the documented exception
+
   while (!stop.stop_requested()) {
     if (const Object engine = started() ? find_engine_object(search) : Object()) {
       const auto vtable = memory::read<Address>(engine.address());
       const auto slot = memory::read<Address>(vtable + (8 * static_cast<std::size_t>(tick_slot)));
       const Address target = follow_jmps(slot);
+
       if (const Result<void> hooked = TickHook::install(host, target); !hooked) {
         return fail(std::format("hooking the engine's Tick: {}", hooked.error().message));
       }
+
       host.info("game thread: hooked %s's Tick (vtable slot 0x%X: %p, body %p)",
                 class_name(engine).c_str(), tick_slot, memory::pointer(slot),
                 memory::pointer(target));
       return {};
     }
+
     std::unique_lock lock(waiter_mutex);
     waiter_wake.wait_for(lock, stop, std::chrono::milliseconds(250), [] { return false; });
   }

@@ -26,6 +26,7 @@ FakeEngine::FakeEngine(FakeMemory& memory)
   memory_.write(names_, chunk_);  // chunk 0
   memory_.write(array_ + kObjObjects, items_);
   name("None");  // name 0, as in the engine
+
   // Object 0 is the package /Script/CoreUObject, of class Package, whose class is Class (its own
   // class): the chain the mod follows to find Class. In this order, after name 0.
   // NOLINTBEGIN(cppcoreguidelines-prefer-member-initializer) -- they must follow name 0
@@ -70,6 +71,7 @@ memory::Address FakeEngine::object(std::string_view name, memory::Address cls,
   memory_.write(at + kObjectClass, cls);
   memory_.write<std::int32_t>(at + kObjectName, this->name(name));
   memory_.write(at + kObjectOuter, outer);
+
   const memory::Address item = items_ + (kObjItemSize * static_cast<std::size_t>(objects_count_));
   memory_.write(item, at);
   memory_.write(item + kObjItemFlags, internal_flags);
@@ -100,6 +102,7 @@ memory::Address FakeEngine::property(memory::Address owner, std::string_view nam
   memory_.write(at + kPropertyElementSize, size);
   memory_.write(at + kPropertyFlags, flags);
   memory_.write(at + kPropertyOffset, offset);
+
   append_field(owner, at);
   return at;
 }
@@ -113,6 +116,7 @@ memory::Address FakeEngine::function(memory::Address owner, std::string_view nam
   memory_.write(at + kFunctionParmsSize, parms_size);
   memory_.write(at + kFunctionReturnOffset, return_offset);
   memory_.write(at + kFunctionNative, func);
+
   append_field(owner, at);
   return at;
 }

@@ -59,6 +59,7 @@ Result<Arguments> parse(const Command& command, std::vector<std::string_view> wo
   if (words.size() != command.arguments.size() + 1) {
     return fail(std::format("usage: {}", usage(command)));
   }
+
   for (std::size_t i = 0; i < command.arguments.size(); ++i) {
     const Argument& argument = command.arguments[i];
     if (argument.kind != Argument::Kind::integer) continue;
@@ -68,6 +69,7 @@ Result<Arguments> parse(const Command& command, std::vector<std::string_view> wo
                               argument.min, argument.max));
     }
   }
+
   words.erase(words.begin());
   return Arguments(std::move(words));
 }
@@ -75,6 +77,7 @@ Result<Arguments> parse(const Command& command, std::vector<std::string_view> wo
 std::string help(std::span<const Command> commands) {
   std::size_t width = 0;
   for (const Command& command : commands) width = std::max(width, usage(command).size());
+
   std::string out(kHelpTitle);
   out += '\n';
   for (const Command& command : commands) {
@@ -92,15 +95,19 @@ Result<bool> dispatch(std::span<const Command> commands, std::string_view line,
     reply.text(help(commands).c_str());
     return true;
   }
+
   const auto command = std::ranges::find(commands, words[0], &Command::name);
   if (command == commands.end()) return false;
+
   const Result<Arguments> arguments = parse(*command, std::move(words));
   if (!arguments) return std::unexpected(arguments.error());
+
   if (command->needs_game_thread) {
     if (const Result<void> ready = game_thread_ready(); !ready) {
       return std::unexpected(ready.error());
     }
   }
+
   const Result<void> done = command->run(Call(host, *arguments, reply));
   if (!done) return std::unexpected(done.error());
   return true;

@@ -47,13 +47,16 @@ TEST_CASE("a scan finds every match in the code, at most the limit") {
   constexpr std::array<std::uint8_t, 12> kCode = {0x90, 0x48, 0x8B, 0x05, 0x11, 0x22,
                                                   0x48, 0x8B, 0x0D, 0x48, 0x8B, 0x05};
   const build::Image image = image_of(fake, kCode);
+
   build::Pattern pattern;
   REQUIRE(pattern.parse("48 8B 05"));
   CHECK(build::scan(image, pattern) ==
         std::vector<memory::Address>{image.base + 1, image.base + 9});
   CHECK(build::scan(image, pattern, 1) == std::vector<memory::Address>{image.base + 1});
+
   REQUIRE(pattern.parse("48 8B ?? 11"));
   CHECK(build::scan(image, pattern) == std::vector<memory::Address>{image.base + 1});
+
   REQUIRE(pattern.parse("8B 05 11 22 33"));
   CHECK(build::scan(image, pattern).empty());
 }
@@ -72,6 +75,7 @@ TEST_CASE("rip-relative targets are from the instruction's end") {
   constexpr std::array<std::uint8_t, 14> kCode = {0x48, 0x8B, 0x05, 0x10, 0x00, 0x00, 0x00,
                                                   0x48, 0x8D, 0x0D, 0xE0, 0xFF, 0xFF, 0xFF};
   const memory::Address at = image_of(fake, kCode).base;
+
   CHECK(build::rip_target(at, 3, 7) == at + 7 + 0x10);
   CHECK(build::rip_target(at + 7, 3, 7) == at + 14 - 0x20);
 }
@@ -82,6 +86,7 @@ TEST_CASE("a jmp stub is followed once; anything else is the function itself") {
   constexpr std::array<std::uint8_t, 11> kCode = {0xE9, 0x00, 0x01, 0x00, 0x00, 0xE9,
                                                   0xF6, 0xFF, 0xFF, 0xFF, 0xC3};
   const memory::Address at = image_of(fake, kCode).base;
+
   CHECK(build::follow_jmp(at) == at + 5 + 0x100);
   CHECK(build::follow_jmp(at + 5) == at);
   CHECK(build::follow_jmp(at + 10) == at + 10);

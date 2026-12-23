@@ -42,6 +42,7 @@ TEST_CASE("text reads stop at the terminator") {
   const memory::Address at = fake.allocate(64);
   fake.write_string(at, "/Script/CoreUObject");
   fake.write_u16string(at + 32, u"Grüße");
+
   CHECK(memory::read_string(at) == "/Script/CoreUObject");
   CHECK(memory::read_u16string(at + 32) == u"Grüße");
   CHECK(memory::try_read_string(at, 7) == std::optional<std::string>("/Script"));

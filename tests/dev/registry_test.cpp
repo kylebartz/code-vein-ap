@@ -100,9 +100,11 @@ TEST_CASE("wrong arguments get the usage, and the command doesn't run") {
     CHECK(calls.empty());
     return result.error().message;
   };
+
   CHECK(error("hang") == "usage: hang <seconds>");
   CHECK(error("hang 2 3") == "usage: hang <seconds>");
   CHECK(error("engine now") == "usage: engine");
+
   CHECK(error("hang 0") == "hang <seconds>: <seconds> is an integer from 1 to 120");
   CHECK(error("hang 121") == "hang <seconds>: <seconds> is an integer from 1 to 120");
   CHECK(error("hang 2s") == "hang <seconds>: <seconds> is an integer from 1 to 120");
@@ -115,6 +117,7 @@ TEST_CASE("a command that needs the game thread waits for it to be ready") {
   REQUIRE_FALSE(refused);
   CHECK(refused.error().message == "the engine hasn't ticked yet");
   CHECK(calls.empty());
+
   CHECK(send("engine", out, &not_ready) == Result<bool>(true));  // it doesn't need it
 }
 

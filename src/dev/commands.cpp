@@ -32,9 +32,11 @@ using namespace std::chrono_literals;
 static Result<void> show_engine(const Call& call) {
   const gml::mod::Host& host = call.host();
   const gml::mod::Reply& reply = call.reply();
+
   const build::Build* build = build::detect();
   const Result<build::Engine> found = build::find_engine(host);
   const Result<bool> checked = found ? build::check_engine(host, *found) : Result<bool>(false);
+
   const char* state = "not all found (see `log`)";
   if (found && checked && *checked) {
     state = "checked against the live engine";
@@ -42,12 +44,14 @@ static Result<void> show_engine(const Call& call) {
     state = "found, but the live check failed (see `log`)";
   }
   if (!checked) host.error("%s", checked.error().message.c_str());
+
   const build::Engine engine = found.value_or(build::Engine{});
   reply.print(
       "build %s\ngnames %p\nguobjectarray %p\nprocess_event %p\n%s\n%s\n",
       build != nullptr ? build->name : "unknown", memory::pointer(engine.gnames),
       memory::pointer(engine.guobjectarray), memory::pointer(engine.process_event), state,
       ue::ticked() ? "the engine ticks (game-thread hook in place)" : "no engine tick seen yet");
+
   if (!found) host.error("%s", found.error().message.c_str());
   return {};
 }
@@ -56,6 +60,7 @@ static Result<void> list_classes(const Call& call) {
   std::string lines;
   int classes = 0;
   int skipped = 0;
+
   const Result<void> ran = ue::run_on_game_thread(
       [&](ue::GameThread game_thread) {
         skipped = ue::for_each_object(game_thread, [&](ue::Object object) {
@@ -69,6 +74,7 @@ static Result<void> list_classes(const Call& call) {
       },
       30s);
   if (!ran) return ran;
+
   call.reply().print("%d classes; the load guard left out %d objects\n", classes, skipped);
   call.reply().text(lines.c_str());
   return {};
@@ -97,6 +103,7 @@ static Result<void> show_player(const Call& call) {
   const gml::mod::Reply& reply = call.reply();
   ue::Function function;
   ue::FunctionInfo info;
+
   // Finding the function and its native thunk: on the game thread, then hooked from here.
   const Result<void> found = ue::run_on_game_thread(
       [&](ue::GameThread game_thread) {
@@ -106,9 +113,11 @@ static Result<void> show_player(const Call& call) {
       30s);
   if (!found) return found;
   if (!function || info.native == 0) return fail("no native CharacterHelper:IsDying");
+
   if (const Result<void> hooked = IsDyingHook::install(call.host(), info.native); !hooked) {
     return fail(std::format("hooking IsDying's native function: {}", hooked.error().message));
   }
+
   const unsigned before = is_dying_calls;
   std::string player = "None";
   Result<bool> dying = fail("no player pawn");
@@ -118,17 +127,20 @@ static Result<void> show_player(const Call& call) {
         const ue::Object pawn =
             ue::find_instance(game_thread, ue::find_class(game_thread, "BP_Player_C"));
         if (!helper || !pawn) return;
+
         player = ue::path(pawn);
         ue::Params params(function);
         if (const Result<void> set = params.set("target", pawn); !set) {
           dying = std::unexpected(set.error());
           return;
         }
+
         ue::call(game_thread, ue::default_object(game_thread, helper), params);
         dying = params.return_value<bool>();
       },
       30s);
   if (!ran) return ran;
+
   reply.print("player %s\n", player.c_str());
   if (!dying) return std::unexpected(dying.error());
   reply.print("CharacterHelper:IsDying(player) = %s\n", *dying ? "true" : "false");
@@ -144,6 +156,7 @@ static Result<void> hang(const Call& call) {
       [seconds](ue::GameThread) { Sleep(static_cast<DWORD>(seconds) * 1000); },
       std::chrono::seconds(seconds + 10));
   if (!ran) return ran;
+
   call.reply().print("the game thread slept %d s\n", seconds);
   return {};
 }
