@@ -76,6 +76,12 @@ if(CVAP_SANITIZE)
       INTERFACE -fsanitize=${sanitizers} -fno-sanitize-recover=all -fno-omit-frame-pointer
     )
     target_link_options(cvap_options INTERFACE -fsanitize=${sanitizers})
+    # Nix's strictoverflow hardening adds -fno-strict-overflow, which makes signed overflow defined
+    # and so silently turns off UBSan's check for it; this turns it back on (checked: a test
+    # program's INT_MAX + 1 passed under -fsanitize=undefined without it, and stops with it).
+    if("undefined" IN_LIST CVAP_SANITIZE)
+      target_compile_options(cvap_options INTERFACE -fstrict-overflow)
+    endif()
   endif()
 endif()
 if(CVAP_COVERAGE)
