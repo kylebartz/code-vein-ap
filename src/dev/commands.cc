@@ -36,6 +36,8 @@ static Result<void> ShowEngine(const Call& call) {
   const build::Build* build = build::Detect();
   const Result<build::Engine> found = build::FindEngine(host);
   const Result<bool> checked = found ? build::CheckEngine(host, *found) : Result<bool>(false);
+  if (!found) host.Error("{}", found.error().message);
+  if (!checked) host.Error("{}", checked.error().message);
 
   const char* state = "not all found (see `log`)";
   if (found && checked && *checked) {
@@ -43,7 +45,6 @@ static Result<void> ShowEngine(const Call& call) {
   } else if (found) {
     state = "found, but the live check failed (see `log`)";
   }
-  if (!checked) host.Error("{}", checked.error().message);
 
   const build::Engine engine = found.value_or(build::Engine{});
   reply.Print(
@@ -51,8 +52,6 @@ static Result<void> ShowEngine(const Call& call) {
       build != nullptr ? build->name : "unknown", engine.gnames, engine.guobjectarray,
       engine.process_event, state,
       ue::Ticked() ? "the engine ticks (game-thread hook in place)" : "no engine tick seen yet");
-
-  if (!found) host.Error("{}", found.error().message);
   return {};
 }
 
