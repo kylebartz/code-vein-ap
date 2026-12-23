@@ -31,13 +31,13 @@ engine, check it, start the game thread", or all of them are offsets and reads, 
 globals and start the game thread; in dev builds, the diagnostics and the commands.
 
 ```cpp
-host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
+host.info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.generation(),
           GetCurrentProcessId());
 
 const Result<build::Engine> engine = build::find_engine(host);
 if (!engine) return std::unexpected(engine.error());  // nothing else can work
 if (const Result<bool> checked = build::check_engine(host, *engine); !checked) {
-  host.error("%s", checked.error().message.c_str());  // the mod carries on: it may still work
+  host.error("{}", checked.error().message);  // the mod carries on: it may still work
 }
 
 ue::set_globals({.gnames = engine->gnames,
