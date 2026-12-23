@@ -21,7 +21,7 @@
 #include <string_view>
 #include <thread>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/entry.h"
 #include "base/memory.h"
@@ -111,7 +111,7 @@ std::string Where(Address address) {
 
 void LogStack(const gml::mod::Host& host, const Stack& stack) {
   for (std::size_t i = 0; const Address frame : std::span(stack.frames).first(stack.count)) {
-    host.error("  #{:02} {}", i++, Where(frame));
+    host.Error("  #{:02} {}", i++, Where(frame));
   }
 }
 
@@ -178,7 +178,7 @@ bool GameThreadStack(Stack& stack) {
 }
 
 void Watch(const std::stop_token& stop) {
-  const gml::mod::Host* host = &gml::mod::host();
+  const gml::mod::Host* host = &gml::mod::CurrentHost();
   using Clock = std::chrono::steady_clock;
   uint64_t last = ue::TickCount();
   Clock::time_point last_change = Clock::now();
@@ -194,7 +194,7 @@ void Watch(const std::stop_token& stop) {
     if (now_ticks != last) {
       if (stalled) {
         const auto s = std::chrono::duration_cast<std::chrono::seconds>(now - last_change).count();
-        host->info("watchdog: the game thread ticks again, after {} s", s);
+        host->Info("watchdog: the game thread ticks again, after {} s", s);
       }
       last = now_ticks;
       last_change = now;
@@ -210,19 +210,19 @@ void Watch(const std::stop_token& stop) {
     lock.unlock();
     Stack stack;
     if (GameThreadStack(stack)) {
-      host->error("watchdog: the game thread ({}) hasn't ticked for {} s; its stack:",
+      host->Error("watchdog: the game thread ({}) hasn't ticked for {} s; its stack:",
                   ue::GameThreadId(), kStallSeconds);
       LogStack(*host, stack);
     } else {
-      host->error("watchdog: the game thread hasn't ticked for {} s (its stack couldn't be read)",
+      host->Error("watchdog: the game thread hasn't ticked for {} s (its stack couldn't be read)",
                   kStallSeconds);
     }
 
     const std::string dump = WriteMinidump("stall");
     if (dump.empty()) {
-      host->error("watchdog: writing a minidump failed (error {})", GetLastError());
+      host->Error("watchdog: writing a minidump failed (error {})", GetLastError());
     } else {
-      host->error("watchdog: minidump written to {}", dump);
+      host->Error("watchdog: minidump written to {}", dump);
     }
     lock.lock();
   }
@@ -254,23 +254,23 @@ void LogException(const EXCEPTION_POINTERS& info) {
   // A stack overflow leaves too little stack to format a log line: only count it.
   if (CrashLike(record->ExceptionCode) && logged++ < kMaxExceptionLogs &&
       record->ExceptionCode != EXCEPTION_STACK_OVERFLOW) {
-    const gml::mod::Host& host = gml::mod::host();
+    const gml::mod::Host& host = gml::mod::CurrentHost();
     const Address address = memory::AddressOf(record->ExceptionAddress);
     if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
-      host.error(
+      host.Error(
           "exception 0x{:08X} (access violation, {} {:016X}) at {} on thread {}{}; its stack:",
           record->ExceptionCode, record->ExceptionInformation[0] == 1 ? "writing" : "reading",
           record->ExceptionInformation[1], Where(address), GetCurrentThreadId(),
           GetCurrentThreadId() == ue::GameThreadId() ? " (the game thread)" : "");
     } else {
-      host.error("exception 0x{:08X} at {} on thread {}; its stack:", record->ExceptionCode,
+      host.Error("exception 0x{:08X} at {} on thread {}; its stack:", record->ExceptionCode,
                  Where(address), GetCurrentThreadId());
     }
 
     Stack stack;
     Unwind(*info.ContextRecord, stack);
     LogStack(host, stack);
-    host.error(
+    host.Error(
         "(first-chance: if nothing handles it, the game crashes and UE writes the minidump "
         "to its Saved/Crashes folder)");
   }
@@ -292,7 +292,7 @@ void StartDiagnostics(const gml::mod::Host& host) {
       [](const std::stop_token& stop) noexcept { entry::Run("watchdog", [&] { Watch(stop); }); });
   handler = AddVectoredExceptionHandler(0, &OnException);  // last: after the game's own
 
-  host.info("diagnostics: freeze watchdog ({} s) and exception log on; dumps go to {}",
+  host.Info("diagnostics: freeze watchdog ({} s) and exception log on; dumps go to {}",
             kStallSeconds, ToUtf8(DumpFolder()));
 }
 

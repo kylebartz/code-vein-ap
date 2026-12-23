@@ -1,5 +1,5 @@
 ---
-rule: The mod can be unloaded and reloaded at any moment while the game runs; everything it starts in OnInit it undoes in OnShutdown, and state that must survive lives in `host.state<T>()` as plain data.
+rule: The mod can be unloaded and reloaded at any moment while the game runs; everything it starts in OnInit it undoes in OnShutdown, and state that must survive lives in `host.State<T>()` as plain data.
 read-when: Adding a hook, thread, handler, socket, patch or global state, or anything in OnInit and OnShutdown.
 ---
 
@@ -11,9 +11,9 @@ while the game keeps running. After `OnShutdown` returns, the mod's code and glo
 *   **Start in `OnInit`, stop in `OnShutdown`.** Threads are stopped *and joined*
     (`threads`). Exception handlers, callbacks and anything the game or Windows holds a pointer to
     are removed, and in-flight calls into them have left before `OnShutdown` returns.
-*   **Hook only through the host** (`host.hook`). The host removes its hooks after `OnShutdown`,
+*   **Hook only through the host** (`host.Hook`). The host removes its hooks after `OnShutdown`,
     waiting for calls inside them to leave. Anything patched by hand is undone in `OnShutdown`.
-*   **State that must survive a reload** lives in `host.state<T>(name)`: plain, trivially copyable
+*   **State that must survive a reload** lives in `host.State<T>(name)`: plain, trivially copyable
     data, with no pointers into the mod's own code or globals (they change on reload). If `T`'s
     layout changes, give it a new name.
 *   **Everything else starts fresh.** Globals are re-initialised on load, so `OnInit` must not
@@ -41,5 +41,5 @@ and does `OnShutdown` wait for it?*
 *   Passes: `StartDiagnostics` adds a vectored handler; `StopDiagnostics` removes it and waits for
     `in_handler` to reach 0, then joins the watchdog.
 *   Fails: a `std::thread` member of a global object, joined by its destructor at DLL unload.
-*   Fails: `host.state<Session>("session")` where `Session` holds a `std::string` or a function
+*   Fails: `host.State<Session>("session")` where `Session` holds a `std::string` or a function
     pointer.

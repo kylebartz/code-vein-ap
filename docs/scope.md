@@ -490,7 +490,7 @@ The contracts between them:
     can't apply; catch-up batches summarized once.
 *   **Hot reload** (AGENTS.md): the Archipelago client's socket is reopened in `OnInit`; state that
     must survive a reload (the binding of the loaded save, the overlay's settings) lives in
-    `host.state<T>()` as plain data.
+    `host.State<T>()` as plain data.
 
 ### Save binding (to research first)
 

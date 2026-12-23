@@ -8,7 +8,7 @@
 
 #include <expected>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/entry.h"
 #include "base/error.h"
@@ -26,13 +26,13 @@ namespace cvap {
 // commands. On the first load the engine may not have started yet; a reload later checks the
 // entry points against the live engine.
 static Result<void> Start(const gml::mod::Host& host) {
-  host.info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.generation(),
+  host.Info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.Generation(),
             GetCurrentProcessId());
 
   const Result<build::Engine> engine = build::FindEngine(host);
   if (!engine) return std::unexpected(engine.error());  // nothing else can work
   if (const Result<bool> checked = build::CheckEngine(host, *engine); !checked) {
-    host.error("{}", checked.error().message);  // the mod carries on: it may still work
+    host.Error("{}", checked.error().message);  // the mod carries on: it may still work
   }
 
   ue::SetGlobals({.gnames = engine->gnames,

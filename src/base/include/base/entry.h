@@ -7,7 +7,7 @@
 //
 // - Run(what, logic): the body of an entry function written by hand (OnInit, a thread's
 //   function, the exception handler).
-// - Command<Handle>: a command handler for host.on_command.
+// - Command<Handle>: a command handler for host.OnCommand.
 // - Hook<Fn, Observe>: a hook on a game function, whose detour runs Observe and then always the
 //   original.
 #ifndef SRC_BASE_INCLUDE_BASE_ENTRY_H_
@@ -21,7 +21,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 #include "base/memory.h"
@@ -59,7 +59,7 @@ bool Run(const char* what, Fn&& logic) noexcept {
   return false;
 }
 
-// A handler for host.on_command around Handle(line, reply), which returns whether it knew the
+// A handler for host.OnCommand around Handle(line, reply), which returns whether it knew the
 // command. Its error is the reply: "error: <message>".
 template <auto Handle>
 bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
@@ -67,13 +67,13 @@ bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
   const bool ok = Run("command", [&]() -> Result<void> {
     const Result<bool> handled = Handle(line, reply);
     if (!handled) {
-      reply.text(std::format("error: {}\n", handled.error().message).c_str());
+      reply.Text(std::format("error: {}\n", handled.error().message).c_str());
       return {};
     }
     known = *handled;
     return {};
   });
-  if (!ok) reply.text("error: the command failed (see `log`)\n");
+  if (!ok) reply.Text("error: the command failed (see `log`)\n");
   return known;
 }
 
@@ -91,7 +91,7 @@ class Hook<Ret (*)(Args...), Observe> {
   // Hooks `target` through the host (once: a second call is a no-op).
   [[nodiscard]] static Result<void> Install(const gml::mod::Host& host, memory::Address target) {
     if (target_ != 0) return {};
-    if (!host.hook<Fn>(memory::Pointer(target), &Detour, &original_)) {
+    if (!host.Hook<Fn>(memory::Pointer(target), &Detour, &original_)) {
       return Fail(std::format("hooking {:016X} failed", target));
     }
     target_ = target;

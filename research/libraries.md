@@ -23,7 +23,7 @@ can be rebuilt. Sizes are Release builds, clang-cl then MSVC.
 | Win32 RAII | **our own minimal wrappers** (a handle, a scope exit), not WIL | #40, when first needed |
 | Instruction decoding | **keep the hand-coded helpers**; Zydis when a signature needs more | none yet |
 | Hooking backend | **safetyhook, with a guard for short functions** (the maintainer's decision) | game-mod-libs#8, then #45 |
-| Logging | **`std::format`-style, checked at compile time** (`GML_MOD_FORMAT`) | game-mod-libs#8, then #45 |
+| Logging | **`std::format`-style, checked at compile time** (gml::mod's only style since 0.3.0) | game-mod-libs#8, then #45 |
 | Tests | **doctest**, in both repositories | #42, game-mod-libs#8 |
 | Data tables | **generated C++ at build time** from `data/*.tsv`, by a CMake script | #21 (M5) |
 
@@ -177,6 +177,9 @@ its tests logs the one way; addresses log as `{:016X}`, the text MSVC's `%p` gav
 layer's `snprintf` and `swprintf` went to `std::format` too, so `cppcoreguidelines-pro-type-vararg`
 is on with no findings (it was 38 findings of debt). The release DLL (cross-release, clang-cl) is
 439,808 B.
+
+game-mod-libs 0.3.0 (862c7b1, game-mod-libs#24) removed the printf mode: `std::format` is its only
+style, so the mod no longer defines `GML_MOD_FORMAT`.
 
 **Evidence:**
 

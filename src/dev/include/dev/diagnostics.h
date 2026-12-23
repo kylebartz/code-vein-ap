@@ -14,7 +14,7 @@
 #ifndef SRC_DEV_INCLUDE_DEV_DIAGNOSTICS_H_
 #define SRC_DEV_INCLUDE_DEV_DIAGNOSTICS_H_
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 namespace cvap::dev {
 

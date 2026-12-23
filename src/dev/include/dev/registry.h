@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 

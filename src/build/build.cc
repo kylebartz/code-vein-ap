@@ -15,7 +15,7 @@
 #include <string_view>
 #include <utility>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 #include "base/memory.h"
@@ -70,7 +70,7 @@ Result<Address> Find(const gml::mod::Host& host, const Image& image, const Signa
 
   const Address at = hits[0] + static_cast<Address>(sig.offset);
   const Address address = sig.resolve == Resolve::kRip32 ? RipTarget(at, 0, 4) : at;
-  host.info("signature {}: match at {:016X}, address {:016X}", sig.name, hits[0], address);
+  host.Info("signature {}: match at {:016X}, address {:016X}", sig.name, hits[0], address);
   return address;
 }
 
@@ -148,7 +148,7 @@ Result<void> CheckNames(const gml::mod::Host& host, const Engine& engine, Addres
     return Fail(std::format("check: names at {:016X}, but name 0 is not \"None\"", names));
   }
 
-  host.info("check: names at {:016X}, {} of them, name 0 is \"None\"", names,
+  host.Info("check: names at {:016X}, {} of them, name 0 is \"None\"", names,
             Read<int>(names + kNamesNumElements));
   return {};
 }
@@ -162,7 +162,7 @@ Result<void> CheckObjects(const gml::mod::Host& host, const Engine& engine, Addr
     return Fail(std::format("check: object 0 ({:016X}) is not /Script/CoreUObject", object0));
   }
 
-  host.info("check: {} objects (room for {}), object 0 is {}", num, max, *text);
+  host.Info("check: {} objects (room for {}), object 0 is {}", num, max, *text);
   return {};
 }
 
@@ -177,7 +177,7 @@ Result<void> CheckProcessEvent(const gml::mod::Host& host, const Engine& engine,
                             slot, body));
   }
 
-  host.info("check: vtable slot 0x3F holds {:016X}, which jumps to ProcessEvent", slot);
+  host.Info("check: vtable slot 0x3F holds {:016X}, which jumps to ProcessEvent", slot);
   return {};
 }
 
@@ -203,13 +203,13 @@ const Build* Detect() {
 
 Result<Engine> FindEngine(const gml::mod::Host& host) {
   const Image image = MainModule();
-  host.info("game image at {:016X}, {} bytes", image.base, image.size);
+  host.Info("game image at {:016X}, {} bytes", image.base, image.size);
 
   if (const Build* build = Detect()) {
-    host.info("game build: {}", build->name);
+    host.Info("game build: {}", build->name);
   } else {
     const IMAGE_NT_HEADERS64 nt = MainModuleHeaders().headers;
-    host.error(
+    host.Error(
         "unknown game build (exe time stamp {:08x}, image size {:08x}): trying the known "
         "signatures",
         nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage);
@@ -234,7 +234,7 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
 Result<bool> CheckEngine(const gml::mod::Host& host, const Engine& engine) {
   const Address names = memory::TryRead<Address>(engine.gnames).value_or(0);
   if (names == 0) {
-    host.info("check: no names yet (the engine has not started)");
+    host.Info("check: no names yet (the engine has not started)");
     return false;
   }
   if (Result<void> checked = CheckNames(host, engine, names); !checked) {

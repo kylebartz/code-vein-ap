@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 
@@ -95,7 +95,7 @@ Result<bool> Dispatch(std::span<const Command> commands, std::string_view line,
   std::vector<std::string_view> words = Split(line);
   if (words.empty()) return false;
   if (words.size() == 1 && words[0] == "help") {
-    reply.text(Help(commands).c_str());
+    reply.Text(Help(commands).c_str());
     return true;
   }
 

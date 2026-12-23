@@ -5,9 +5,6 @@ add_library(cvap_options INTERFACE)
 # C++23 for std::expected (research/libraries.md, #36).
 target_compile_features(cvap_options INTERFACE cxx_std_23)
 target_compile_definitions(cvap_options INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
-# GML_MOD_FORMAT: gml::mod logs std::format-style, checked at compile time, in every file of the
-# mod and its tests alike (research/libraries.md, "Logging").
-target_compile_definitions(cvap_options INTERFACE GML_MOD_FORMAT)
 # CVAP_DEV: the development-only parts (the dev layer, the game-thread check: docs/ARCHITECTURE.md).
 if(CODE_VEIN_AP_DEV)
   target_compile_definitions(cvap_options INTERFACE CVAP_DEV)

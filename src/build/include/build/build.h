@@ -8,7 +8,7 @@
 
 #include <cstdint>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 #include "base/memory.h"

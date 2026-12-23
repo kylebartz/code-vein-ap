@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // A host for the tests: what the mod logs goes into a list the test can read
-// (gml::mod::host() is this host in every test program).
+// (gml::mod::CurrentHost() is this host in every test program).
 #ifndef TESTS_SUPPORT_FAKE_HOST_H_
 #define TESTS_SUPPORT_FAKE_HOST_H_
 

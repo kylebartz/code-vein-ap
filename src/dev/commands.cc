@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/entry.h"
 #include "base/error.h"
@@ -43,16 +43,16 @@ static Result<void> ShowEngine(const Call& call) {
   } else if (found) {
     state = "found, but the live check failed (see `log`)";
   }
-  if (!checked) host.error("{}", checked.error().message);
+  if (!checked) host.Error("{}", checked.error().message);
 
   const build::Engine engine = found.value_or(build::Engine{});
-  reply.print(
+  reply.Print(
       "build {}\ngnames {:016X}\nguobjectarray {:016X}\nprocess_event {:016X}\n{}\n{}\n",
       build != nullptr ? build->name : "unknown", engine.gnames, engine.guobjectarray,
       engine.process_event, state,
       ue::Ticked() ? "the engine ticks (game-thread hook in place)" : "no engine tick seen yet");
 
-  if (!found) host.error("{}", found.error().message);
+  if (!found) host.Error("{}", found.error().message);
   return {};
 }
 
@@ -75,8 +75,8 @@ static Result<void> ListClasses(const Call& call) {
       std::chrono::seconds(30));
   if (!ran) return ran;
 
-  call.Reply().print("{} classes; the load guard left out {} objects\n", classes, skipped);
-  call.Reply().text(lines.c_str());
+  call.Reply().Print("{} classes; the load guard left out {} objects\n", classes, skipped);
+  call.Reply().Text(lines.c_str());
   return {};
 }
 
@@ -86,7 +86,7 @@ static Result<void> Dump(const Call& call) {
       ue::RunOnGameThread([&](ue::GameThread game_thread) { text = ue::DumpTypes(game_thread); },
                           std::chrono::seconds(60));
   if (!ran) return ran;
-  call.Reply().text(text.c_str());
+  call.Reply().Text(text.c_str());
   return {};
 }
 
@@ -139,10 +139,10 @@ static Result<void> ShowPlayer(const Call& call) {
       std::chrono::seconds(30));
   if (!ran) return ran;
 
-  reply.print("player {}\n", player);
+  reply.Print("player {}\n", player);
   if (!dying) return std::unexpected(dying.error());
-  reply.print("CharacterHelper:IsDying(player) = {}\n", *dying);
-  reply.print("native IsDying at {:016X} hooked: {} call(s) during this one, {} since the hook\n",
+  reply.Print("CharacterHelper:IsDying(player) = {}\n", *dying);
+  reply.Print("native IsDying at {:016X} hooked: {} call(s) during this one, {} since the hook\n",
               IsDyingHook::Target(), is_dying_calls - before, is_dying_calls.load());
   return {};
 }
@@ -154,12 +154,12 @@ static Result<void> Hang(const Call& call) {
                           std::chrono::seconds(seconds + 10));
   if (!ran) return ran;
 
-  call.Reply().print("the game thread slept {} s\n", seconds);
+  call.Reply().Print("the game thread slept {} s\n", seconds);
   return {};
 }
 
 static Result<void> Crash(const Call& call) {
-  call.Host().error("crash: writing to address 0 on the game thread, as asked");
+  call.Host().Error("crash: writing to address 0 on the game thread, as asked");
   const Result<void> ran = ue::RunOnGameThread(
       // NOLINTNEXTLINE(clang-analyzer-core.NullDereference) -- the crash this command is for
       [](ue::GameThread) { *static_cast<volatile int*>(nullptr) = 1; }, std::chrono::seconds(10));
@@ -212,10 +212,10 @@ static constexpr std::array kCommands = {
 };
 
 static Result<bool> Handle(std::string_view line, const gml::mod::Reply& reply) {
-  return Dispatch(kCommands, line, gml::mod::host(), reply, &ue::GameThreadReady);
+  return Dispatch(kCommands, line, gml::mod::CurrentHost(), reply, &ue::GameThreadReady);
 }
 
-void StartCommands(const gml::mod::Host& host) { host.on_command(&entry::Command<&Handle>); }
+void StartCommands(const gml::mod::Host& host) { host.OnCommand(&entry::Command<&Handle>); }
 
 void StopCommands() { IsDyingHook::Forget(); }
 

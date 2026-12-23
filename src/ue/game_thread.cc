@@ -18,7 +18,7 @@
 #include <thread>
 #include <utility>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/entry.h"
 #include "base/error.h"
@@ -57,7 +57,8 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
   thread_id = GetCurrentThreadId();
   ++ticks;
   if (!has_ticked.exchange(true)) {
-    gml::mod::host().info("game thread: first engine tick (thread {})", GetCurrentThreadId());
+    gml::mod::CurrentHost().Info("game thread: first engine tick (thread {})",
+                                 GetCurrentThreadId());
   }
   Objects().queue.RunQueued();
 }
@@ -82,7 +83,7 @@ Object FindEngineObject(GameThread game_thread) {
 // Read-only passes over the object array from this thread until the engine object exists;
 // nothing is called on any object before the first tick.
 Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {
-  const gml::mod::Host& host = gml::mod::host();
+  const gml::mod::Host& host = gml::mod::CurrentHost();
   const GameThread search = GameThreadAccess::Token();  // the documented exception
 
   while (!stop.stop_requested()) {
@@ -95,7 +96,7 @@ Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {
         return Fail(std::format("hooking the engine's Tick: {}", hooked.error().message));
       }
 
-      host.info("game thread: hooked {}'s Tick (vtable slot 0x{:X}: {:016X}, body {:016X})",
+      host.Info("game thread: hooked {}'s Tick (vtable slot 0x{:X}: {:016X}, body {:016X})",
                 ClassName(engine), tick_slot, slot, target);
       return {};
     }

@@ -17,7 +17,7 @@
 #include <functional>
 #include <thread>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 
@@ -33,7 +33,7 @@ class GameThread {
   void Check() const {
 #ifdef CVAP_DEV
     if (std::this_thread::get_id() != made_on_) {
-      gml::mod::host().error("game thread: a GameThread token was used on another thread");
+      gml::mod::CurrentHost().Error("game thread: a GameThread token was used on another thread");
       std::abort();
     }
 #endif

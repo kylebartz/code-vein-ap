@@ -15,7 +15,7 @@
 #include <string_view>
 #include <utility>
 
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 #include "base/memory.h"
@@ -181,13 +181,13 @@ static Outcome Tick(const Call& /*call*/) {
 
 // After a hot reload, the game thread works again (the reload itself is task game-test's).
 static Outcome Reload(const Call& call) {
-  if (call.Host().generation() == 0) {
+  if (call.Host().Generation() == 0) {
     return Skipped("no hot reload yet (task game-test reloads first)");
   }
 
   if (const Result<void> ready = ue::GameThreadReady(); !ready) {
     return Fail(
-        std::format("after reload {}: {}", call.Host().generation(), ready.error().message));
+        std::format("after reload {}: {}", call.Host().Generation(), ready.error().message));
   }
 
   return ue::RunOnGameThread([](ue::GameThread) {}, std::chrono::seconds(30)).transform([] {
@@ -222,7 +222,7 @@ Result<void> RunGameTests(const Call& call) {
     }
   }
 
-  call.Reply().text(out.c_str());
+  call.Reply().Text(out.c_str());
   return {};
 }
 

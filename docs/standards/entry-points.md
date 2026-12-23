@@ -20,7 +20,7 @@ all go through one entry boundary, `src/base/entry` (`base/entry.h`; the list of
     with the error; `OnInit` returns without starting what depends on the failure. No exception,
     no error value and no half-done state crosses back into the game or the host.
 *   **Hooks are declared, not loose globals.** A hook is one type, `entry::Hook<Fn, &observe>`,
-    that owns its target and original pointer, is installed through `host.hook`, and is forgotten
+    that owns its target and original pointer, is installed through `host.Hook`, and is forgotten
     in `OnShutdown` (the host removes it: `hot-reload`). Its detour runs the observer and then the
     original, always; the observer doesn't call the original itself.
 *   **No `DllMain` that does work.** Everything starts from `OnInit`.

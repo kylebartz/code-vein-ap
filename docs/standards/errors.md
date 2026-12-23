@@ -19,9 +19,9 @@ One convention for the whole mod:
     `std::filesystem`) uses the non-throwing overload or catches at the boundary.
 *   **Log once, where the error is handled**: at the entry boundary or the command that replies with
     it. Inner functions return the error; they don't also log it. Facts found along the way
-    (`signature gnames: match at …`) are logged with `host.info` where they're found: that is
+    (`signature gnames: match at …`) are logged with `host.Info` where they're found: that is
     progress, not an error.
-*   **Log through the host** (`host.info`, `host.error`, `std::format`-style and checked at compile
+*   **Log through the host** (`host.Info`, `host.Error`, `std::format`-style and checked at compile
     time), never to files or `printf` of the mod's own. Dev diagnostics write minidumps, which are
     not logs.
 *   **Repeated failures have one helper**: "the engine hasn't ticked yet", "the game thread didn't

@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 
@@ -69,7 +69,7 @@ constexpr std::array kCommands = {
 
 Result<bool> Send(std::string_view line, Collected& out, Result<void> (*game_thread)() = &Ready) {
   calls.clear();
-  return dev::Dispatch(kCommands, line, gml::mod::host(), out.Reply(), game_thread);
+  return dev::Dispatch(kCommands, line, gml::mod::CurrentHost(), out.Reply(), game_thread);
 }
 
 }  // namespace

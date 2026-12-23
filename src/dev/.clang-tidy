@@ -2,4 +2,4 @@
 # files (minidumps): the banned list of the root .clang-tidy without those two.
 InheritParentConfig: true
 CheckOptions:
-  bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.info or host.error,the mod logs through the host (docs/standards/errors.md)"
+  bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.Info or host.Error,the mod logs through the host (docs/standards/errors.md)"

@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "gml/mod.h"
-#include "gml/mod.hpp"
+#include "gml/mod_abi.h"
 
 namespace cvap::test {
 
@@ -44,7 +44,7 @@ void UseFakeHost() {
   raw.unhook = &Unhook;
   raw.state = &State;
 
-  gml::mod::detail::instance = gml::mod::Host(raw);
+  gml::mod::CurrentHost() = gml::mod::Host(raw);
   Logged().clear();
 }
 

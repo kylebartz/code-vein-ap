@@ -33,7 +33,7 @@ Checks: >-
 #   move it into singletons, which are globals by another name. Google's guide allows such state
 #   when it is trivially destructible; what has a destructor is made on first use and never
 #   destroyed (-Wexit-time-destructors, cmake/options.cmake). Hooks are a type's state
-#   (base/entry.h), and what survives a reload is host.state (docs/standards/hot-reload.md).
+#   (base/entry.h), and what survives a reload is host.State (docs/standards/hot-reload.md).
 # - cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: the numbers that matter (game
 #   offsets, slots, flags) are named constants with their source (docs/standards/comments.md); the
 #   rest are bit masks, UTF-8 encoding and sizes, where a name says less than the number.
@@ -60,7 +60,7 @@ CheckOptions:
   # Banned functions, with the replacement in the message. src/dev/.clang-tidy allows sleeps and
   # file writes there; keep its copy of the rest in step. Types clang-tidy can't ban (std::thread,
   # std::ofstream) are banned by tools/source_checks.py.
-  bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.info or host.error,the mod logs through the host (docs/standards/errors.md);^::Sleep$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::std::this_thread::sleep_(for|until)$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::(CreateFile[AW]|fopen|_wfopen|fopen_s|_wfopen_s|freopen)$,host.info or host.error,only the dev diagnostics write files and the mod logs through the host (docs/standards/errors.md)"
+  bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.Info or host.Error,the mod logs through the host (docs/standards/errors.md);^::Sleep$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::std::this_thread::sleep_(for|until)$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::(CreateFile[AW]|fopen|_wfopen|fopen_s|_wfopen_s|freopen)$,host.Info or host.Error,only the dev diagnostics write files and the mod logs through the host (docs/standards/errors.md)"
   # Entry functions: the game or the host calls them, so nothing may escape (entry-points.md). The
   # check covers every noexcept function too, which is what the entry boundary's are; GML_MOD's two
   # exports are not noexcept, so they are named.

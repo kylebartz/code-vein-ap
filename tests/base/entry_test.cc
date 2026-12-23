@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
-#include "gml/mod.hpp"
+#include "gml/mod.h"
 
 #include "base/error.h"
 #include "support/fake_host.h"
@@ -30,7 +30,7 @@ Result<bool> Known(std::string_view line, const gml::mod::Reply& reply) {
   if (line == "fails") return Fail("it failed");
   if (line == "throws") throw std::runtime_error("thrown");
   if (line != "ok") return false;
-  reply.text("done\n");
+  reply.Text("done\n");
   return true;
 }
 
@@ -80,7 +80,7 @@ TEST_CASE("a command handler replies its error, and says whether it knew the com
 TEST_CASE("a hook the host refuses is an error, and stays uninstalled") {
   test::UseFakeHost();  // its Hook() refuses
   using Hook = entry::Hook<int (*)(int), &Observe>;
-  const Result<void> installed = Hook::Install(gml::mod::host(), 0x1000);
+  const Result<void> installed = Hook::Install(gml::mod::CurrentHost(), 0x1000);
   REQUIRE_FALSE(installed);
   CHECK_EQ(installed.error().message, "hooking 0000000000001000 failed");
   CHECK_EQ(Hook::Target(), 0);
