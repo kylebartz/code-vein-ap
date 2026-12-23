@@ -29,16 +29,15 @@ tasks:
 
   fmt-check:
     desc: Fail if a C++, CMake, Nix or Python source isn't formatted, changing nothing (needs Nix)
+    platforms: [linux, darwin]
     cmd: nix fmt -- --check
 
   verify:
     desc: "The gate, run as is by CI: format, lint, strict and release builds, tests, and sigscan if local/game/ (or GAME_DIR=) has the exe"
     cmds:
       - task: fmt-check
-        platforms: [linux, darwin]
       - cmake --workflow --preset {{.PRESET}}-strict
       - task: lint
-        platforms: [linux, darwin]
       - cmake --workflow --preset {{.PRESET}}-release
       - task: test
       - task: sigscan-if-present
