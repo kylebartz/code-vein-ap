@@ -10,82 +10,77 @@ target_compile_definitions(cvap_options INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX U
 target_compile_definitions(cvap_options INTERFACE GML_MOD_FORMAT)
 # CVAP_DEV: the development-only parts (the dev layer, the game-thread check: docs/ARCHITECTURE.md).
 if(CODE_VEIN_AP_DEV)
-    target_compile_definitions(cvap_options INTERFACE CVAP_DEV)
+  target_compile_definitions(cvap_options INTERFACE CVAP_DEV)
 endif()
 
 # Warnings. Each compiler gets its own list for the same intent: conversions that lose data,
 # signedness, shadowing, missing override and virtual destructors, fallthrough, old-style casts,
 # format strings.
-set(cvap_clang_gcc_warnings
-    -Wshadow
-    -Wimplicit-fallthrough
-    -Wold-style-cast
-    -Wnon-virtual-dtor
-    -Woverloaded-virtual
-    -Wextra-semi
-    -Wformat=2
-    -Wnull-dereference
-    -Wconversion
-    -Wsign-conversion # gcc leaves it out of -Wconversion in C++
+set(
+  cvap_clang_gcc_warnings
+  -Wshadow
+  -Wimplicit-fallthrough
+  -Wold-style-cast
+  -Wnon-virtual-dtor
+  -Woverloaded-virtual
+  -Wextra-semi
+  -Wformat=2
+  -Wnull-dereference
+  -Wconversion
+  -Wsign-conversion # gcc leaves it out of -Wconversion in C++
 )
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(
-        cvap_options
-        INTERFACE
-            /W4
-            /permissive-
-            /Zc:__cplusplus
-            /utf-8
-            # headers included with <> (the SDK, dependencies) are not ours: no warnings from them
-            /external:anglebrackets
-            /external:W0
-            /w14242 # conversion, possible loss of data
-            /w14254 # larger bit field to smaller, possible loss of data
-            /w14263 # member function doesn't override a base class virtual function
-            /w14265 # class has virtual functions but a non-virtual destructor
-            /w14287 # unsigned/negative constant mismatch
-            /we4289 # loop variable used outside the loop
-            /w14296 # expression is always true or false
-            /w14311 # pointer truncation
-            /w14545 # expression before comma evaluates to a function missing an argument list
-            /w14546 # function call before comma missing an argument list
-            /w14547 # operator before comma has no effect
-            /w14549 # operator before comma has no effect
-            /w14555 # expression has no effect
-            /w14640 # thread-unsafe static member initialization
-            /w14826 # sign-extending conversion
-            /w14905 # wide string literal cast to LPSTR
-            /w14906 # string literal cast to LPWSTR
-            /w14928 # illegal copy-initialization
-    )
+  target_compile_options(
+    cvap_options
+    INTERFACE
+      /W4
+      /permissive-
+      /Zc:__cplusplus
+      /utf-8
+      # headers included with <> (the SDK, dependencies) are not ours: no warnings from them
+      /external:anglebrackets
+      /external:W0
+      /w14242 # conversion, possible loss of data
+      /w14254 # larger bit field to smaller, possible loss of data
+      /w14263 # member function doesn't override a base class virtual function
+      /w14265 # class has virtual functions but a non-virtual destructor
+      /w14287 # unsigned/negative constant mismatch
+      /we4289 # loop variable used outside the loop
+      /w14296 # expression is always true or false
+      /w14311 # pointer truncation
+      /w14545 # expression before comma evaluates to a function missing an argument list
+      /w14546 # function call before comma missing an argument list
+      /w14547 # operator before comma has no effect
+      /w14549 # operator before comma has no effect
+      /w14555 # expression has no effect
+      /w14640 # thread-unsafe static member initialization
+      /w14826 # sign-extending conversion
+      /w14905 # wide string literal cast to LPSTR
+      /w14906 # string literal cast to LPWSTR
+      /w14928 # illegal copy-initialization
+  )
 elseif(MSVC) # clang-cl
-    target_compile_options(
-        cvap_options
-        INTERFACE /W4 /permissive- /utf-8 ${cvap_clang_gcc_warnings}
-    )
+  target_compile_options(cvap_options INTERFACE /W4 /permissive- /utf-8 ${cvap_clang_gcc_warnings})
 else() # the native build: gcc or clang
-    target_compile_options(
-        cvap_options
-        INTERFACE -Wall -Wextra -Wpedantic ${cvap_clang_gcc_warnings}
-    )
+  target_compile_options(cvap_options INTERFACE -Wall -Wextra -Wpedantic ${cvap_clang_gcc_warnings})
 endif()
 
 # Sanitizers and coverage (CMakeLists.txt): on our targets only, compiled and linked.
 if(CVAP_SANITIZE)
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-        target_compile_options(cvap_options INTERFACE /fsanitize=address)
-    else()
-        list(JOIN CVAP_SANITIZE "," sanitizers)
-        target_compile_options(
-            cvap_options
-            INTERFACE -fsanitize=${sanitizers} -fno-sanitize-recover=all -fno-omit-frame-pointer
-        )
-        target_link_options(cvap_options INTERFACE -fsanitize=${sanitizers})
-    endif()
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    target_compile_options(cvap_options INTERFACE /fsanitize=address)
+  else()
+    list(JOIN CVAP_SANITIZE "," sanitizers)
+    target_compile_options(
+      cvap_options
+      INTERFACE -fsanitize=${sanitizers} -fno-sanitize-recover=all -fno-omit-frame-pointer
+    )
+    target_link_options(cvap_options INTERFACE -fsanitize=${sanitizers})
+  endif()
 endif()
 if(CVAP_COVERAGE)
-    target_compile_options(cvap_options INTERFACE --coverage)
-    target_link_options(cvap_options INTERFACE --coverage)
+  target_compile_options(cvap_options INTERFACE --coverage)
+  target_link_options(cvap_options INTERFACE --coverage)
 endif()
 
 # cvap_layer(<name> SOURCES <portable sources> [WINDOWS_SOURCES <sources>] [USES <layers and
@@ -96,12 +91,12 @@ endif()
 #   linked PUBLIC since its headers may use theirs. WINDOWS_SOURCES are left out of the native
 #   build.
 function(cvap_layer name)
-    cmake_parse_arguments(arg "" "" "SOURCES;WINDOWS_SOURCES;USES" ${ARGN})
-    add_library(cvap_${name} STATIC ${arg_SOURCES})
-    add_library(cvap::${name} ALIAS cvap_${name})
-    if(WIN32)
-        target_sources(cvap_${name} PRIVATE ${arg_WINDOWS_SOURCES})
-    endif()
-    target_include_directories(cvap_${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    target_link_libraries(cvap_${name} PUBLIC ${arg_USES} PRIVATE cvap_options)
+  cmake_parse_arguments(arg "" "" "SOURCES;WINDOWS_SOURCES;USES" ${ARGN})
+  add_library(cvap_${name} STATIC ${arg_SOURCES})
+  add_library(cvap::${name} ALIAS cvap_${name})
+  if(WIN32)
+    target_sources(cvap_${name} PRIVATE ${arg_WINDOWS_SOURCES})
+  endif()
+  target_include_directories(cvap_${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_link_libraries(cvap_${name} PUBLIC ${arg_USES} PRIVATE cvap_options)
 endfunction()

@@ -2,10 +2,10 @@
 # doctest's implementation is compiled once, in cvap_test_main.
 include(FetchContent)
 FetchContent_Declare(
-    doctest
-    GIT_REPOSITORY https://github.com/doctest/doctest.git
-    GIT_TAG 2d0a9359a60c51affe2a9bebb1be1dca47868151 # v2.5.3
-    SYSTEM
+  doctest
+  GIT_REPOSITORY https://github.com/doctest/doctest.git
+  GIT_TAG 2d0a9359a60c51affe2a9bebb1be1dca47868151 # v2.5.3
+  SYSTEM
 )
 set(DOCTEST_NO_INSTALL ON)
 FetchContent_MakeAvailable(doctest)
@@ -15,25 +15,25 @@ target_include_directories(cvap_test_main PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # doctest prints std::string_view through <ostream>, which the MSVC STL's <string_view> lacks.
 target_compile_definitions(cvap_test_main PUBLIC DOCTEST_CONFIG_USE_STD_HEADERS)
 target_link_libraries(
-    cvap_test_main
-    PUBLIC doctest::doctest cvap::base gml::mod
-    PRIVATE cvap_options
+  cvap_test_main
+  PUBLIC doctest::doctest cvap::base gml::mod
+  PRIVATE cvap_options
 )
 
 # cvap_test(<layer> SOURCES <sources> [USES <libraries>]): the test program for one layer.
 function(cvap_test layer)
-    cmake_parse_arguments(arg "" "" "SOURCES;USES" ${ARGN})
-    add_executable(test_${layer} ${arg_SOURCES})
-    target_link_libraries(
-        test_${layer}
-        PRIVATE cvap_test_main cvap::${layer} ${arg_USES} cvap_options
-    )
-    add_test(NAME ${layer} COMMAND test_${layer})
+  cmake_parse_arguments(arg "" "" "SOURCES;USES" ${ARGN})
+  add_executable(test_${layer} ${arg_SOURCES})
+  target_link_libraries(
+    test_${layer}
+    PRIVATE cvap_test_main cvap::${layer} ${arg_USES} cvap_options
+  )
+  add_test(NAME ${layer} COMMAND test_${layer})
 endfunction()
 
 cvap_test(base SOURCES base/memory_test.cpp base/entry_test.cpp)
 cvap_test(build SOURCES build/scan_test.cpp)
 cvap_test(ue SOURCES ue/fake_engine.cpp ue/ue_test.cpp ue/task_queue_test.cpp)
 if(TARGET cvap::dev)
-    cvap_test(dev SOURCES dev/registry_test.cpp)
+  cvap_test(dev SOURCES dev/registry_test.cpp)
 endif()

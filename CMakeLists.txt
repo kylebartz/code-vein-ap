@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.25)
 project(code-vein-ap VERSION 0.1.0 LANGUAGES C CXX)
 
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
-    message(
-        FATAL_ERROR
-        "Build in a folder of its own: cmake --preset <name> (README, \"Development\")"
-    )
+  message(
+    FATAL_ERROR
+    "Build in a folder of its own: cmake --preset <name> (README, \"Development\")"
+  )
 endif()
 
 # On Windows (the msvc and cross presets) this builds the mod. Elsewhere (the native preset) it
@@ -15,7 +15,7 @@ endif()
 # presets). The reproducibility options below are directory-wide on purpose, here and in
 # game-mod-libs; our own options are on targets (cvap_options).
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.5)
-    cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE IGNORE)
+  cmake_diagnostic(SET CMD_NON_TARGET_DIRECTIVE IGNORE)
 endif()
 
 # static CRT: the DLLs depend on nothing the game folder doesn't already have
@@ -34,18 +34,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Types in anonymous namespaces still differ by folder: both compilers name them after a hash of the
 # source file's absolute path. Code that must be reproducible keeps its types in named namespaces.
 if(MSVC)
-    add_compile_options(/Brepro)
-    add_link_options(/Brepro "/PDBALTPATH:%_PDB%")
-    if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        add_compile_options(
-            "/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=."
-            "/clang:-ffile-prefix-map=${CMAKE_BINARY_DIR}=build"
-            "/clang:-fdebug-compilation-dir=."
-            # only where there is debug info: elsewhere clang warns it's unused
-            "$<$<CONFIG:Debug,RelWithDebInfo>:/clang:-gno-codeview-command-line>"
-        )
-        add_link_options("/pdbsourcepath:C:/src")
-    endif()
+  add_compile_options(/Brepro)
+  add_link_options(/Brepro "/PDBALTPATH:%_PDB%")
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    add_compile_options(
+      "/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=."
+      "/clang:-ffile-prefix-map=${CMAKE_BINARY_DIR}=build"
+      "/clang:-fdebug-compilation-dir=."
+      # only where there is debug info: elsewhere clang warns it's unused
+      "$<$<CONFIG:Debug,RelWithDebInfo>:/clang:-gno-codeview-command-line>"
+    )
+    add_link_options("/pdbsourcepath:C:/src")
+  endif()
 endif()
 
 # game-mod-libs: its hot-reload library (the contract the mod exports, gml::mod, and the host that
@@ -55,23 +55,23 @@ endif()
 # once, configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
 include(FetchContent)
 FetchContent_Declare(
-    game-mod-libs
-    GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-    GIT_TAG b225a50a285599e1a82c2a9db8adade8a87a0a98
-    SYSTEM
+  game-mod-libs
+  GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
+  GIT_TAG b225a50a285599e1a82c2a9db8adade8a87a0a98
+  SYSTEM
 )
 set(GML_HOT_RELOAD ON)
 option(
-    CODE_VEIN_AP_DEV
-    "Development build: the dev layer, the hot-reload host and debug symbols"
-    ON
+  CODE_VEIN_AP_DEV
+  "Development build: the dev layer, the hot-reload host and debug symbols"
+  ON
 )
 # The DLL needs Windows; without it (the native and the test presets) only the layers and their
 # tests are built.
 if(WIN32)
-    option(CODE_VEIN_AP_DLL "Build the mod's DLL (Windows only)" ON)
+  option(CODE_VEIN_AP_DLL "Build the mod's DLL (Windows only)" ON)
 else()
-    set(CODE_VEIN_AP_DLL OFF)
+  set(CODE_VEIN_AP_DLL OFF)
 endif()
 # Sanitizers for the layers and the unit tests (the native and msvc-test presets): a list of
 # -fsanitize= values (address, undefined, thread), or address alone with MSVC.
@@ -85,14 +85,14 @@ FetchContent_MakeAvailable(game-mod-libs)
 # "Releases"); empty: the project's version.
 set(CODE_VEIN_AP_VERSION "" CACHE STRING "Version the mod reports; empty for the project's")
 if(CODE_VEIN_AP_VERSION)
-    set(cvap_version "${CODE_VEIN_AP_VERSION}")
+  set(cvap_version "${CODE_VEIN_AP_VERSION}")
 else()
-    set(cvap_version "${PROJECT_VERSION}")
+  set(cvap_version "${PROJECT_VERSION}")
 endif()
 
 include(cmake/options.cmake)
 include(CTest)
 add_subdirectory(src)
 if(BUILD_TESTING)
-    add_subdirectory(tests)
+  add_subdirectory(tests)
 endif()

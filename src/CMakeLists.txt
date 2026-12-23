@@ -4,20 +4,20 @@ add_subdirectory(base)
 add_subdirectory(build)
 add_subdirectory(ue)
 if(CODE_VEIN_AP_DEV)
-    add_subdirectory(dev)
+  add_subdirectory(dev)
 endif()
 if(NOT CODE_VEIN_AP_DLL)
-    return() # the layers alone, for the tests
+  return() # the layers alone, for the tests
 endif()
 
 add_library(code-vein-ap SHARED mod.cpp)
 target_link_libraries(
-    code-vein-ap
-    PRIVATE cvap_options cvap::base cvap::build cvap::ue gml::mod
+  code-vein-ap
+  PRIVATE cvap_options cvap::base cvap::build cvap::ue gml::mod
 )
 target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${cvap_version}")
 if(CODE_VEIN_AP_DEV)
-    target_link_libraries(code-vein-ap PRIVATE cvap::dev)
+  target_link_libraries(code-vein-ap PRIVATE cvap::dev)
 endif()
 
 # `cmake --install` lays files out as they go into the game folder (the stage). For development,
@@ -28,11 +28,11 @@ endif()
 set(scripts_dir CodeVein/Binaries/Win64/scripts)
 install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
 if(CODE_VEIN_AP_DEV)
-    install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
-    gml_install_hot_reload_host(
+  install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
+  gml_install_hot_reload_host(
         DESTINATION ${scripts_dir}
         NAME hot-reload-host.asi
         MOD code-vein-ap.dll
         PORT 27050
-    )
+  )
 endif()
