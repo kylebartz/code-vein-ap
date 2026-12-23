@@ -11,7 +11,7 @@ endif()
 
 add_library(code-vein-ap SHARED mod.cpp)
 target_link_libraries(code-vein-ap PRIVATE cvap_options cvap::build cvap::ue gml::mod)
-target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${cvap_version}")
 if(CODE_VEIN_AP_DEV)
     target_link_libraries(code-vein-ap PRIVATE cvap::dev)
 endif()

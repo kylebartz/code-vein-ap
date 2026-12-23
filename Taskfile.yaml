@@ -20,8 +20,23 @@ tasks:
     cmd: cmake --workflow --preset {{.PRESET}}
 
   release:
-    desc: Build the release preset (no hot-reload host)
-    cmd: cmake --workflow --preset {{.PRESET}}-release
+    desc: Build the release preset (no hot-reload host); VERSION=<version> sets the version it reports
+    cmds:
+      - cmake --preset {{.PRESET}}-release -DCODE_VEIN_AP_VERSION={{shellQuote (.VERSION | default "")}}
+      - cmake --build --preset {{.PRESET}}-release
+
+  package:
+    desc: Build the release and zip its stage with SHA-256 checksums into build/<preset>-release/dist (VERSION=<version>)
+    deps: [release]
+    vars:
+      NAME: 'code-vein-ap-{{.VERSION | default "dev"}}'
+      MTIME:
+        sh: git log -1 --format=%ct
+    env:
+      TZ: UTC
+    cmd: >-
+      cmake -DSTAGE="{{.ROOT_DIR}}/build/{{.PRESET}}-release/stage" -DDIST="{{.ROOT_DIR}}/build/{{.PRESET}}-release/dist"
+      -DNAME={{shellQuote .NAME}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
 
   fmt:
     desc: Format C++, CMake, Nix and Python sources (needs Nix)
@@ -39,7 +54,7 @@ tasks:
       - cmake --workflow --preset {{.PRESET}}-strict
       - task: lint
       - task: source-checks
-      - cmake --workflow --preset {{.PRESET}}-release
+      - task: release
       - task: test
       - task: sigscan-if-present
 

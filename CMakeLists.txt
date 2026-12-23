@@ -74,6 +74,15 @@ option(
     ON
 )
 
+# The version the mod reports (its log's first line). Release builds take it from the tag (README,
+# "Releases"); empty: the project's version.
+set(CODE_VEIN_AP_VERSION "" CACHE STRING "Version the mod reports; empty for the project's")
+if(CODE_VEIN_AP_VERSION)
+    set(cvap_version "${CODE_VEIN_AP_VERSION}")
+else()
+    set(cvap_version "${PROJECT_VERSION}")
+endif()
+
 include(cmake/options.cmake)
 include(CTest)
 add_subdirectory(src)

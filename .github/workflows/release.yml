@@ -1,0 +1,73 @@
+# Builds the release preset in the Nix dev shell (the reproducible build: README, "Releases") and
+# publishes it: a version tag (v1.2.3) makes a GitHub release, a push to main replaces the rolling
+# `dev` pre-release. The zip holds the release stage and SHA256SUMS its checksums; a build
+# provenance attestation is added where GitHub offers it (public repositories). Actions are pinned
+# to a commit, with the release in a comment.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+# One publish at a time per ref; a newer push to main makes an older dev build pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # the release
+      id-token: write # the attestation's signing certificate
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      # The same store cache as CI (ci.yml), which saves it.
+      - name: Restore the Nix store
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=dev-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+            echo "tag=dev" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build and package
+        run: nix develop -c task package VERSION="${{ steps.version.outputs.version }}"
+      - name: Attest build provenance
+        if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            build/cross-release/dist/*.zip
+            build/cross-release/stage/CodeVein/Binaries/Win64/scripts/code-vein-ap.dll
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes="Built from $GITHUB_SHA by the Release workflow. Check it: README, \"Releases\"."
+          if [ "$TAG" = dev ]; then
+            gh release delete dev --cleanup-tag --yes || true
+            gh release create dev build/cross-release/dist/* --prerelease --target "$GITHUB_SHA" \
+              --title "Development build $VERSION" --notes "$notes The latest commit on main; replaced on every push."
+          else
+            prerelease=$([[ "$VERSION" == *-* ]] && echo --prerelease || true)
+            gh release create "$TAG" build/cross-release/dist/* $prerelease --verify-tag \
+              --title "$VERSION" --notes "$notes"
+          fi

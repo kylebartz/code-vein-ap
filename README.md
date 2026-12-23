@@ -43,7 +43,8 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | Command | Does |
 |---|---|
 | `task build` | development build (preset `cross`, or `msvc` on Windows; override with `PRESET=`) |
-| `task release` | release build: the mod alone, without the hot-reload host and its command port |
+| `task release` | release build: the mod alone, without the hot-reload host and its command port (`VERSION=` sets the version it reports) |
+| `task package VERSION=<version>` | the release build zipped with its checksums into `build/<preset>-release/dist/` (below, "Releases") |
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
 | `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra) and Python (ruff); needs Nix |
 | `task verify` | the gate CI runs as is: format check and clang-tidy (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
@@ -169,6 +170,37 @@ with `before-` for a save at the Mistle in front of that point (`before-boss_st0
 
 Working on the game itself (signatures, static analysis, exploration tools): see
 [research/README.md](research/README.md#studying-the-game).
+
+## Releases
+
+The Release workflow (`.github/workflows/release.yml`) builds the release preset in the Nix dev
+shell and publishes it:
+
+- a **version tag** (`git tag v1.2.3 && git push origin v1.2.3`) makes a GitHub release
+  `1.2.3` (a pre-release if the version has a `-`, like `1.2.3-rc.1`); the mod reports the
+  version in its log;
+- every **push to `main`** replaces the `dev` pre-release with a build of that commit
+  (`dev-<commit>`).
+
+Each release has `code-vein-ap-<version>.zip`, laid out like the game folder, and `SHA256SUMS` for
+the zip and each file in it. Until the packaging is decided ([scope.md](docs/scope.md#decide)), the
+zip holds the mod alone: it needs a loader that provides the hot-reload contract (for now, the
+development setup above), and there is nothing to play yet.
+
+**Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the zip. Once the
+repository is public, each release also has a build provenance attestation (GitHub offers them
+only for public repositories): `gh attestation verify code-vein-ap-<version>.zip --repo
+kylebartz/code-vein-ap`. Builds are reproducible, so anyone can rebuild a tag and compare:
+
+```sh
+git checkout v1.2.3
+nix develop -c task package VERSION=1.2.3   # the version without the v
+cat build/cross-release/dist/SHA256SUMS     # the DLL's line matches the release's
+```
+
+The same commit and version give the same DLL in any folder, on any machine with Nix (the dev
+shell pins the compiler and the Windows SDK in `flake.lock`). An MSVC build differs: compare
+cross builds only.
 
 ## Contributing
 
