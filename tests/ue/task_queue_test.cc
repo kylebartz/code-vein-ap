@@ -64,9 +64,9 @@ TEST_CASE("work from many threads runs on the queue's thread, each once") {
     }
   }
 
-  CHECK(runs == 400);
-  CHECK(plain_count == 400);
-  CHECK(ran_on != std::this_thread::get_id());
+  CHECK_EQ(runs, 400);
+  CHECK_EQ(plain_count, 400);
+  CHECK_NE(ran_on, std::this_thread::get_id());
 }
 
 TEST_CASE("work queued with nothing running the queue times out") {
@@ -76,7 +76,7 @@ TEST_CASE("work queued with nothing running the queue times out") {
   const Result<void> result =
       queue.Run([&](ue::GameThread) { ran = true; }, std::chrono::milliseconds(20));
   REQUIRE_FALSE(result);
-  CHECK(result.error().message == "the game thread didn't run it within 20 ms");
+  CHECK_EQ(result.error().message, "the game thread didn't run it within 20 ms");
 
   queue.RunQueued();  // the abandoned work doesn't run later
   CHECK_FALSE(ran);
@@ -108,7 +108,7 @@ TEST_CASE("closing fails the work waiting and refuses more, until opened") {
   }
 
   REQUIRE_FALSE(waiting);
-  CHECK(waiting.error().message == "the mod is stopping");
+  CHECK_EQ(waiting.error().message, "the mod is stopping");
 
   bool ran = false;
   {
@@ -116,7 +116,7 @@ TEST_CASE("closing fails the work waiting and refuses more, until opened") {
     const Result<void> refused =
         queue.Run([&](ue::GameThread) { ran = true; }, std::chrono::seconds(10));
     REQUIRE_FALSE(refused);
-    CHECK(refused.error().message == "the mod is stopping");
+    CHECK_EQ(refused.error().message, "the mod is stopping");
     queue.Open();
     CHECK(queue.Run([](ue::GameThread) {}, std::chrono::seconds(10)));
   }
@@ -135,8 +135,8 @@ TEST_CASE("work that throws fails its caller, and the log says why") {
   }
 
   REQUIRE_FALSE(result);
-  CHECK(result.error().message == "the game thread's work failed (see `log`)");
-  CHECK(test::Logged() == std::vector<std::string>{"error: game thread: queued work: broken"});
+  CHECK_EQ(result.error().message, "the game thread's work failed (see `log`)");
+  CHECK_EQ(test::Logged(), std::vector<std::string>{"error: game thread: queued work: broken"});
 }
 
 }  // namespace cvap

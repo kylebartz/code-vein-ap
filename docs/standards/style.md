@@ -26,23 +26,28 @@ or overrides the guide.
 The maintainer's decisions, and nothing else:
 
 *   **100 columns, not 80**, in every language that has a limit: a declaration with a game type, a
-  `Result<T>` and a parameter or two fits on one line.
+    `Result<T>` and a parameter or two fits on one line.
 *   **C++23, not C++20** (Google: "code should target C++20"): `std::expected` is the error type
-  (`Result<T>`, [errors](errors.md)), here and in game-mod-libs.
-*   **Exceptions are caught where the standard library throws** ([entry-points](entry-points.md)).
-  This is Google's own Windows rule ("Windows Code"): the mod is built with exceptions on so the
-  STL compiles, and no exception of ours is thrown on purpose.
+    (`Result<T>`, [errors](errors.md)), here and in game-mod-libs.
+*   **The entry boundary catches exceptions** ([entry-points](entry-points.md)). Google's
+    "Windows Code" builds with exceptions on so the STL compiles, but writes no handling of its
+    own. The game and the host call in through `entry::Run`, which catches what the STL throws
+    (and anything else) so it never crosses into the game. No exception of ours is thrown on
+    purpose.
+
+What the platform forces, so not a choice:
+
+*   **`<windows.h>` first among the system headers**, not in alphabetical order: the other Windows
+    headers (`<dbghelp.h>`, `<psapi.h>`) use its types without including it (`.clang-format`).
 
 What Google's guide allows and the code uses, so not a departure:
 
-*   An accessor named like its member variable (`Params::function()`, `Call::arguments()`), where
-  the `CamelCase` name would hide a type. Everything else is `CamelCase`.
 *   Windows types (`DWORD`, `HANDLE`) in calls to the Windows API.
 *   Names copied from the game (`ProcessEvent`, `GUObjectArray`) and from the engine's own
-  spelling, since Google keeps a name that follows an existing convention.
+    spelling, since Google keeps a name that follows an existing convention.
 
 Where a tool reads the guide differently from the guide, the tool's configuration says why:
-`CPPLINT.cfg` (doctest's `CHECK`, clang-format's layout) and `.clang-tidy`.
+`CPPLINT.cfg` (clang-format's layout) and `.clang-tidy`.
 
 ## Why
 

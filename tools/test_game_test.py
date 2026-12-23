@@ -1,12 +1,8 @@
 """Tests of game_test.py."""
 
-from pathlib import Path
-import sys
 import unittest
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import game_test  # pylint: disable=wrong-import-position
+import game_test
 
 EXPECTED = ["build", "names", "reload"]
 

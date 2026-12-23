@@ -91,9 +91,8 @@ template <typename T>
 template <typename Fn>
   requires std::is_pointer_v<Fn> && std::is_function_v<std::remove_pointer_t<Fn>>
 [[nodiscard]] Fn Function(Address address) {
-  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr) -- memory
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr) -- memory
   return reinterpret_cast<Fn>(address);
-  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
 }
 
 }  // namespace cvap::memory

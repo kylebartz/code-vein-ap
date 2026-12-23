@@ -3,7 +3,8 @@
 // resting, a menu.
 //   -P '{}'                                    everything except per-frame noise
 //   -P '{"match": "Item|Chest"}'               only Class:Function names matching the regex
-//   -P '{"skip": "UI|Widget", "repeat": 0}'    also leave these out; print every call, not one per 2 s
+//   -P '{"skip": "UI|Widget", "repeat": 0}'    also leave these out, and print every call (not
+//                                              one per 2 s)
 //   -P '{"baseline": 0}'                       don't learn a baseline (see below)
 // Baseline: for the first `baseline` ms (default 3000) nothing is printed; every function called
 // then is taken as background and left out afterwards. Attach, wait for "baseline learned", then

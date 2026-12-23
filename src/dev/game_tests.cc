@@ -45,6 +45,7 @@ static Result<void> Expect(std::string_view what, const T& expected, const T& ac
   return Fail(std::format("{} is {}, not {}", what, actual, expected));
 }
 
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- it returns from the test that uses it
 #define CVAP_REQUIRE(...)                                           \
   if (const Result<void> checked = Expect(__VA_ARGS__); !checked) { \
     return std::unexpected(checked.error());                        \
@@ -70,9 +71,9 @@ static Outcome BuildKnown(const Call& /*call*/) {
 
 // The signatures find the engine's globals, and they check against the live engine.
 static Outcome EngineFound(const Call& call) {
-  const Result<build::Engine> engine = build::FindEngine(call.host());
+  const Result<build::Engine> engine = build::FindEngine(call.Host());
   if (!engine) return std::unexpected(engine.error());
-  const Result<bool> checked = build::CheckEngine(call.host(), *engine);
+  const Result<bool> checked = build::CheckEngine(call.Host(), *engine);
   if (!checked) return std::unexpected(checked.error());
   if (!*checked) return Skipped("the engine hasn't started");
   return Passed();
@@ -180,13 +181,13 @@ static Outcome Tick(const Call& /*call*/) {
 
 // After a hot reload, the game thread works again (the reload itself is task game-test's).
 static Outcome Reload(const Call& call) {
-  if (call.host().generation() == 0) {
+  if (call.Host().generation() == 0) {
     return Skipped("no hot reload yet (task game-test reloads first)");
   }
 
   if (const Result<void> ready = ue::GameThreadReady(); !ready) {
     return Fail(
-        std::format("after reload {}: {}", call.host().generation(), ready.error().message));
+        std::format("after reload {}: {}", call.Host().generation(), ready.error().message));
   }
 
   return ue::RunOnGameThread([](ue::GameThread) {}, std::chrono::seconds(30)).transform([] {
@@ -221,7 +222,7 @@ Result<void> RunGameTests(const Call& call) {
     }
   }
 
-  call.reply().text(out.c_str());
+  call.Reply().text(out.c_str());
   return {};
 }
 

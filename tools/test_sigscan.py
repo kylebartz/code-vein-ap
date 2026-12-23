@@ -29,7 +29,7 @@ def image(code: bytes, data: bytes = b"") -> bytes:
     return bytes(out)
 
 
-def sig(pattern: str, offset: int = 0, resolve: str = "none", **expect: int) -> str:
+def sig(pattern: str, offset: int = 0, resolve: str = "kNone", **expect: int) -> str:
     lines = [f'CVAP_SIGNATURE(s, "a signature", "{pattern}", {offset}, {resolve})']
     lines += [f'CVAP_EXPECT(s, "{build}", {rva:#x})' for build, rva in expect.items()]
     return "\n".join(lines)
@@ -49,7 +49,7 @@ class SigscanTest(unittest.TestCase):
         r = run(image(code), sig("48 8D 0D ?? ?? ?? ?? C3"))
         self.assertEqual([rva for _, rva in r.matches], [0x1010])
         self.assertEqual(r.resolved, 0x1010)
-        r = run(image(code), sig("48 8D 0D ?? ?? ?? ?? C3", 3, "rip32"))
+        r = run(image(code), sig("48 8D 0D ?? ?? ?? ?? C3", 3, "kRip32"))
         self.assertEqual(r.resolved, 0x2007)
         self.assertEqual(r.matches[0][0].name, ".text")
 

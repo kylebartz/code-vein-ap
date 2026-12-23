@@ -176,7 +176,7 @@ struct EnumValue {
 class Params {
  public:
   // A zeroed parameter block for `function`.
-  explicit Params(Function function);
+  explicit Params(ue::Function function);
 
   // Sets a parameter: fails if the function has none of that name or it is smaller than T.
   template <memory::Readable T>
@@ -201,9 +201,8 @@ class Params {
     }
   }
 
-  // An accessor named like its member, as Google's guide allows: Function() would hide the type.
-  // NOLINTNEXTLINE(readability-identifier-naming) -- an accessor, named like its member
-  [[nodiscard]] Function function() const { return function_; }
+  // Inside the class, Function names this accessor, so the type is spelled ue::Function.
+  [[nodiscard]] ue::Function Function() const { return function_; }
   [[nodiscard]] std::span<std::byte> Bytes() { return bytes_; }
 
  private:
@@ -212,7 +211,7 @@ class Params {
                                                             std::size_t size);
   [[nodiscard]] Result<std::span<const std::byte>> ReturnBytes(std::size_t size) const;
 
-  Function function_;
+  ue::Function function_;
   FunctionInfo info_;
   std::vector<std::byte> bytes_;
 };

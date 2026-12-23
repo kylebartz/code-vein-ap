@@ -33,10 +33,21 @@ namespace {
 
 using memory::Address;
 
-TaskQueue queue;
-std::mutex waiter_mutex;  // for the waiter's sleep between searches
-std::condition_variable_any waiter_wake;
-std::jthread waiter;
+// The objects with destructors. Google's guide allows no global that has one, so they are made on
+// first use and never destroyed (one set per load of the DLL): Start and Stop open and close the
+// queue and start and join the waiter, which is all a reload needs.
+struct GameThreadObjects {
+  TaskQueue queue;
+  std::mutex waiter_mutex;  // for the waiter's sleep between searches
+  std::condition_variable_any waiter_wake;
+  std::jthread waiter;
+};
+
+GameThreadObjects& Objects() {
+  static auto& objects = *new GameThreadObjects;
+  return objects;
+}
+
 std::atomic<bool> has_ticked{false};
 std::atomic<DWORD> thread_id{0};
 std::atomic<uint64_t> ticks{0};
@@ -48,7 +59,7 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
   if (!has_ticked.exchange(true)) {
     gml::mod::host().info("game thread: first engine tick (thread {})", GetCurrentThreadId());
   }
-  queue.RunQueued();
+  Objects().queue.RunQueued();
 }
 
 using TickHook = entry::Hook<void (*)(void* self, float delta_seconds, bool idle_mode), &OnTick>;
@@ -89,8 +100,9 @@ Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {
       return {};
     }
 
-    std::unique_lock lock(waiter_mutex);
-    waiter_wake.wait_for(lock, stop, std::chrono::milliseconds(250), [] { return false; });
+    std::unique_lock lock(Objects().waiter_mutex);
+    Objects().waiter_wake.wait_for(lock, stop, std::chrono::milliseconds(250),
+                                   [] { return false; });
   }
   return {};
 }
@@ -103,16 +115,16 @@ Error NotTicked() {
 
 void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot) {
   has_ticked = false;
-  queue.Open();
-  waiter = std::jthread([tick_slot](const std::stop_token& stop) noexcept {
+  Objects().queue.Open();
+  Objects().waiter = std::jthread([tick_slot](const std::stop_token& stop) noexcept {
     entry::Run("game thread", [&] { return WaitAndHook(stop, tick_slot); });
   });
 }
 
 void StopGameThread() {
-  queue.Close();
-  waiter.request_stop();
-  if (waiter.joinable()) waiter.join();
+  Objects().queue.Close();
+  Objects().waiter.request_stop();
+  if (Objects().waiter.joinable()) Objects().waiter.join();
   // The hook stays until the host removes it after OnShutdown (TickHook::Forget). Until then
   // the detour runs a closed queue.
   TickHook::Forget();
@@ -130,7 +142,7 @@ Result<void> GameThreadReady() {
 Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
                              std::chrono::milliseconds timeout) {
   if (const Result<void> ready = GameThreadReady(); !ready) return ready;
-  return queue.Run(fn, timeout);
+  return Objects().queue.Run(fn, timeout);
 }
 
 }  // namespace cvap::ue

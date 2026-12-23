@@ -42,28 +42,19 @@ struct Signature {
   Resolve resolve;
 };
 
-// signatures.inc names a resolve as sigscan.py and the Frida scripts read it; any other word
-// fails to compile.
-consteval Resolve ResolveFromWord(std::string_view word) {
-  if (word == "none") return Resolve::kNone;
-  if (word == "rip32") return Resolve::kRip32;
-  std::unreachable();
-}
-
-// Every signature in signatures.inc, as a field named after what it finds.
+// Every signature in signatures.inc, as a field named after what it finds. The list is shared with
+// tools/sigscan.py and the Frida scripts, so it is an X-macro: one macro call per signature.
 struct Signatures {
-#define CVAP_SIGNATURE(name, description, pattern, offset, resolve) Signature name;
-#define CVAP_EXPECT(name, build, rva)
-#include "signatures.inc"
-#undef CVAP_SIGNATURE
-};
-constexpr Signatures kSignatures = {
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
 #define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
-  .name = {description, pattern, offset, ResolveFromWord(#resolve)},
-#include "signatures.inc"
+  Signature name{description, pattern, offset, Resolve::resolve};
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_EXPECT(name, build, rva)
+#include "build/signatures.inc"
 #undef CVAP_SIGNATURE
 #undef CVAP_EXPECT
 };
+constexpr Signatures kSignatures;
 
 Result<Address> Find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
   Pattern pattern;

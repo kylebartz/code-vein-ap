@@ -7,8 +7,8 @@ vars:
   PRESET: '{{.PRESET | default (eq OS "windows" | ternary "msvc" "cross")}}'
   # GAME_DIR, given on the command line: the Code Vein install folder (steamapps/common/CODE VEIN),
   # for `task deploy` and the game-* tools.
-  # Python 3.11+ for tools/ (tools/README.md), run isolated.
-  PYTHON: '{{.PYTHON | default (eq OS "windows" | ternary "python" "python3")}} -I'
+  # Python 3.11+ for tools/ (tools/README.md), run without the environment (-E -s).
+  PYTHON: '{{.PYTHON | default (eq OS "windows" | ternary "python" "python3")}} -E -s'
   # game-mod-libs as CMake fetched it at the pinned commit, for the checks it shares with us.
   GML_SOURCE: "build/{{.PRESET}}-strict/_deps/game-mod-libs-src"
 
@@ -146,7 +146,8 @@ tasks:
   test:
     desc: "Run the tests: tools/, and the mod's unit tests (native with ASan and UBSan, native-tsan; msvc-test with ASan on Windows)"
     cmds:
-      - '{{.PYTHON}} -m unittest discover -s tools -t tools'
+      # -P: -m would put the current folder on the import path; -t tools puts tools/ there.
+      - '{{.PYTHON}} -P -m unittest discover -s tools -t tools'
       - cmd: cmake --workflow --preset native
         platforms: [linux, darwin]
       - cmd: cmake --workflow --preset native-tsan

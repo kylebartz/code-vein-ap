@@ -32,16 +32,16 @@ FakeEngine::FakeEngine(FakeMemory& memory)
 
   // Object 0 is the package /Script/CoreUObject, of class Package, whose class is Class (its own
   // class): the chain the mod follows to find Class. In this order, after name 0.
-  // NOLINTBEGIN(cppcoreguidelines-prefer-member-initializer) -- they must follow name 0
+  // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer) -- it must follow name 0
   package_ = AddObject("/Script/CoreUObject", 0);
   class_ = AddObject("Class", 0, package_);
   memory_.Write(class_ + kObjectClass, class_);
   package_class_ = AddObject("Package", class_, package_);
   memory_.Write(package_ + kObjectClass, package_class_);
+  // NOLINTNEXTLINE(cppcoreguidelines-prefer-member-initializer) -- it needs class_, set above
   object_ = MakeClass("Object", 0, 0x28, package_);
   memory_.Write(class_ + kStructSuper, object_);
   memory_.Write(package_class_ + kStructSuper, object_);
-  // NOLINTEND(cppcoreguidelines-prefer-member-initializer)
 }
 
 ue::Globals FakeEngine::Globals() const {

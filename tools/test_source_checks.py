@@ -1,12 +1,8 @@
 """Tests of source_checks.py."""
 
-from pathlib import Path
-import sys
 import unittest
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import source_checks  # pylint: disable=wrong-import-position
+import source_checks
 
 
 def check(text: str, path: str = "src/ue/x.cc") -> list[str]:

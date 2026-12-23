@@ -30,10 +30,11 @@
 - name: Compiler warnings
   rule: MSVC /W4 /permissive- and the extra level-4 warnings; clang and gcc -Wall -Wextra with
     -Wshadow, -Wold-style-cast, -Wconversion and the rest; as errors, with CMake's, in the strict,
-    release and native presets; a dropped Result is one ([[nodiscard]])
+    release and native presets; a dropped Result is one ([[nodiscard]]); in the mod's code, clang's
+    -Wexit-time-destructors and -Wglobal-constructors, Google's rule for static storage
   verify: task verify
   implementation: [cmake/options.cmake, CMakePresets.json, src/base/include/base/error.h]
-  pages: [errors]
+  pages: [errors, style]
 
 - name: clang-tidy
   rule: static analysis (bugprone, clang-analyzer, concurrency, cppcoreguidelines, google, misc,
@@ -47,7 +48,7 @@
   rule: Google's linter for its C++ guide (license lines, include guards and order, banned
     headers and constructs), with the categories it misreads filtered and why
   verify: task lint-cpp
-  implementation: [CPPLINT.cfg, src/build/CPPLINT.cfg]
+  implementation: [CPPLINT.cfg]
   pages: [style, comments]
 
 - name: pylint
@@ -141,7 +142,7 @@
   rule: Build-specific code and every signature live in src/build/; signatures, not raw offsets;
     each matches exactly once on the known builds
   verify: task sigscan
-  implementation: [src/build/signatures.inc, tools/sigscan.py]
+  implementation: [src/build/internal/build/signatures.inc, tools/sigscan.py]
   review: docs/tracking.md#research-notes
   read-when: Finding code or data in the exe.
 

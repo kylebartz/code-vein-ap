@@ -11,7 +11,7 @@ clang-tidy's `readability-identifier-naming` and cpplint:
 | Kind | Google's spelling | Here |
 |---|---|---|
 | type, enum, concept, type alias | `CamelCase` | `FunctionInfo`, `GameThread` |
-| function, method | `CamelCase`; an accessor may be named like its member | `FindClass`, `Params::function()` |
+| function, method | `CamelCase`, accessors included | `FindClass`, `Params::Function()` |
 | variable, parameter, struct member | `snake_case` | `object_count`, `parms_size` |
 | class data member | `snake_case_` | `raw_` |
 | constant, enumerator | `kCamelCase` | `kStallSeconds`, `Resolve::kRip32` |

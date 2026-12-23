@@ -1,6 +1,7 @@
 // Engine helper for Frida scripts on Code Vein (UE 4.18, research/engine.md). Not part of the mod:
 // for exploring. tools/frida_bundle.py puts it in front of a script, after SIGNATURES (from
-// src/build/signatures.inc), so the addresses come from the same signatures the mod uses.
+// src/build/internal/build/signatures.inc), so the addresses come from the same signatures the
+// mod uses.
 //
 // Layouts are stock UE 4.18 as checked in the live game (research/engine.md); keep them in step
 // with that note.
@@ -47,7 +48,7 @@ const ue = (() => {
     for (const r of code) hits.push(...Memory.scanSync(r.base, r.size, s.pattern));
     if (hits.length !== 1) throw new Error(`signature ${s.name}: ${hits.length} matches`);
     const at = hits[0].address.add(s.offset);
-    found[s.name] = s.resolve === "rip32" ? at.add(4).add(at.readS32()) : at;
+    found[s.name] = s.resolve === "kRip32" ? at.add(4).add(at.readS32()) : at;
   }
   // exceptions: 'propagate' lets the game's own exception handlers run: with Frida's default
   // ('steal'), some calls failed with "system error" (IsEnableContinue at the title screen).

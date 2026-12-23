@@ -84,14 +84,14 @@ ten handle uses.
 
 ## Instruction decoding: hand-coded until a signature needs more
 
-**Decision:** keep `FollowJmp`/`FollowJmps` and the `rip32` resolve. Take Zydis in the mod when a
+**Decision:** keep `FollowJmp`/`FollowJmps` and the `kRip32` resolve. Take Zydis in the mod when a
 signature needs what they don't do: an immediate after the displacement, or a jump other than
 `E9`.
 
 **Evidence:** the same two helpers on Zydis 4.1 (decoder) are right where the hand-coded rule is
 wrong (a test with code bytes, run natively and on Windows):
 
-*   `C6 05 disp32 imm8` (`mov byte [rip+x], imm`) and `81 3D disp32 imm32`: the `rip32` rule
+*   `C6 05 disp32 imm8` (`mov byte [rip+x], imm`) and `81 3D disp32 imm32`: the `kRip32` rule
     (disp32 is the instruction's last field) is off by the immediate's size; Zydis computes the
     target from the decoded instruction.
 *   `EB` (short `jmp`) and `FF 25` (`jmp [rip+x]`): not followed by hand.

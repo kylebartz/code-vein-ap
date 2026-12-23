@@ -16,6 +16,7 @@ target_link_libraries(
   PRIVATE cvap_options cvap::base cvap::build cvap::ue gml::mod
 )
 target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${cvap_version}")
+target_compile_options(code-vein-ap PRIVATE ${cvap_mod_warnings})
 if(CODE_VEIN_AP_DEV)
   target_link_libraries(code-vein-ap PRIVATE cvap::dev)
 endif()

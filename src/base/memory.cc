@@ -79,9 +79,8 @@ std::optional<std::string> TryReadString(Address address, std::size_t max_length
 }
 
 void* Pointer(Address address) {
-  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr) -- memory
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr) -- memory
   return reinterpret_cast<void*>(address);
-  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast,performance-no-int-to-ptr)
 }
 
 Address AddressOf(const void* pointer) {

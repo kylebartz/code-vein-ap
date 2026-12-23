@@ -49,20 +49,17 @@ class Arguments {
 // What a command gets: the host, its arguments, and the reply to write to.
 class Call {
  public:
-  Call(const gml::mod::Host& host, const Arguments& arguments, const gml::mod::Reply& reply)
+  Call(const gml::mod::Host& host, const dev::Arguments& arguments, const gml::mod::Reply& reply)
       : host_(&host), arguments_(&arguments), reply_(&reply) {}
 
-  // Accessors are named like their members, as Google's guide allows: Arguments() would hide the
-  // type.
-  // NOLINTBEGIN(readability-identifier-naming) -- accessors, named like their members
-  [[nodiscard]] const gml::mod::Host& host() const { return *host_; }
-  [[nodiscard]] const Arguments& arguments() const { return *arguments_; }
-  [[nodiscard]] const gml::mod::Reply& reply() const { return *reply_; }
-  // NOLINTEND(readability-identifier-naming)
+  // Inside the class, Arguments names the accessor, so the type is spelled dev::Arguments.
+  [[nodiscard]] const gml::mod::Host& Host() const { return *host_; }
+  [[nodiscard]] const dev::Arguments& Arguments() const { return *arguments_; }
+  [[nodiscard]] const gml::mod::Reply& Reply() const { return *reply_; }
 
  private:
   const gml::mod::Host* host_;
-  const Arguments* arguments_;
+  const dev::Arguments* arguments_;
   const gml::mod::Reply* reply_;
 };
 

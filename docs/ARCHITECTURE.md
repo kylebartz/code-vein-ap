@@ -43,7 +43,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
 | `base/win32.h` | an owned `HANDLE` and a scope exit |
 | `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `CheckEngine` against the live engine |
-| `build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
+| `build/internal/build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
 | `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
 | `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent` |
 | `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, and `RunOnGameThread`, which queues work for the tick (refused before the first tick) |

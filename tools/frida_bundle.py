@@ -1,12 +1,12 @@
 """Bundle a Frida script with the engine helper and the mod's signatures, ready for `frida -l`.
 
-    python -I tools/frida_bundle.py <script> [-o <file>]
+    python -E -s tools/frida_bundle.py <script> [-o <file>]
 
 <script> is a name from tools/frida/ (`trace`) or a path. The bundle is the signatures from
-src/build/signatures.inc (as SIGNATURES), tools/frida/ue.js, the script, and a footer that calls
-the script's main(params) with frida's -P parameters. It is written to local/frida/<name>.js
-(or -o) and its path printed. Nothing here touches the game; run the bundle with frida on the
-PC with the game (tools/README.md, "Frida scripts").
+src/build/internal/build/signatures.inc (as SIGNATURES), tools/frida/ue.js, the script, and a footer
+that calls the script's main(params) with frida's -P parameters. It is written to
+local/frida/<name>.js (or -o) and its path printed. Nothing here touches the game; run the bundle
+with frida on the PC with the game (tools/README.md, "Frida scripts").
 """
 
 import argparse
@@ -17,9 +17,7 @@ import sys
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sigscan  # pylint: disable=wrong-import-position
+import sigscan
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "tools/frida"

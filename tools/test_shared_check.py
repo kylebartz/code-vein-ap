@@ -1,13 +1,10 @@
 """Tests of shared_check.py."""
 
 from pathlib import Path
-import sys
 import tempfile
 import unittest
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import shared_check  # pylint: disable=wrong-import-position
+import shared_check
 
 
 class SharedCheckTest(unittest.TestCase):

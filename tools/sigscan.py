@@ -1,19 +1,19 @@
 """Check the mod's byte signatures against a game exe, without the game running.
 
-    python -I tools/sigscan.py [<game folder or exe>] [--signatures <file>]
+    python -E -s tools/sigscan.py [<game folder or exe>] [--signatures <file>]
 
-Reads the signatures from src/build/signatures.inc (the file the mod's scanner includes) and
-looks for each one in the exe's executable sections. A signature passes when it matches exactly
-once and, if the file records where it resolved on this exe's build (CVAP_EXPECT), it resolves
-there. The game folder defaults to local/game/ (`task game-copy`). Exits 1 if any fails.
+Reads the signatures from src/build/internal/build/signatures.inc (the file the mod's scanner
+includes) and looks for each one in the exe's executable sections. A signature passes when it
+matches exactly once and, if the file records where it resolved on this exe's build (CVAP_EXPECT),
+it resolves there. The game folder defaults to local/game/ (`task game-copy`). Exits 1 if any fails.
 
 The file's format (one macro call per line; the file's own comment has the details):
 
     CVAP_SIGNATURE(name, "description", "48 8B 05 ?? ?? ?? ??", offset, resolve)
     CVAP_EXPECT(name, "Steam 1.53.93354", 0x1234567)
 
-The result is match + offset (resolve `none`), or the target of the rel32 at match + offset,
-taken as the last field of its instruction (resolve `rip32`). RVAs are relative to the image
+The result is match + offset (resolve `kNone`), or the target of the rel32 at match + offset,
+taken as the last field of its instruction (resolve `kRip32`). RVAs are relative to the image
 base, as in the research notes.
 """
 
@@ -29,19 +29,17 @@ import sys
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import game_files  # pylint: disable=wrong-import-position
+import game_files
 
 REPO = Path(__file__).resolve().parent.parent
-SIGNATURES = REPO / "src/build/signatures.inc"
+SIGNATURES = REPO / "src/build/internal/build/signatures.inc"
 
 SIGNATURE_RE = re.compile(
     r'^\s*CVAP_SIGNATURE\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*,\s*(\w+)\s*\)',
     re.M,
 )
 EXPECT_RE = re.compile(r'^\s*CVAP_EXPECT\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
-RESOLVES = ("none", "rip32")
+RESOLVES = ("kNone", "kRip32")
 
 IMAGE_SCN_CNT_CODE = 0x20
 IMAGE_SCN_MEM_EXECUTE = 0x20000000
@@ -156,7 +154,7 @@ def scan(image: bytes | mmap.mmap, sigs: list[Signature]) -> list[Result]:
         if len(matches) == 1:
             at = matches[0][1] + sig.offset
             try:
-                if sig.resolve == "rip32":
+                if sig.resolve == "kRip32":
                     (rel,) = struct.unpack_from("<i", image, rva_to_file(secs, at))
                     at += 4 + rel
                 result.resolved = at
@@ -198,7 +196,10 @@ def main(argv: list[str] | None = None) -> int:
         help="a game folder (an install or local/game/) or the exe; default: local/game/",
     )  # fmt: skip
     parser.add_argument(
-        "--signatures", type=Path, default=SIGNATURES, help="default: src/build/signatures.inc"
+        "--signatures",
+        type=Path,
+        default=SIGNATURES,
+        help="default: src/build/internal/build/signatures.inc",
     )
     args = parser.parse_args(argv)
 

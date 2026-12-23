@@ -1,8 +1,8 @@
 r"""Back up, restore and list named sets of Code Vein saves, for testing at known points.
 
-    python -I tools/saves.py list
-    python -I tools/saves.py backup <name> [--note TEXT] [--replace]
-    python -I tools/saves.py restore <name>
+    python -E -s tools/saves.py list
+    python -E -s tools/saves.py backup <name> [--note TEXT] [--replace]
+    python -E -s tools/saves.py restore <name>
 
 A set is a copy of the whole SaveGames folder (every account's saves, and the mod's
 `archipelago` folder beside them) in local/saves/<name>/, with a note. Restoring replaces the

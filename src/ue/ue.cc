@@ -356,7 +356,7 @@ FunctionInfo ReadFunctionInfo(Function function) {
   return info;
 }
 
-Params::Params(Function function)
+Params::Params(ue::Function function)
     : function_(function),
       info_(ReadFunctionInfo(function)),
       bytes_(static_cast<std::size_t>(info_.parms_size)) {}
@@ -388,7 +388,7 @@ void Call(GameThread game_thread, Object object, Params& params) {
   const auto vtable = Read<Address>(object.Address());
   const auto process_event =
       memory::Function<ProcessEvent>(Read<Address>(vtable + Scaled(g.process_event_slot, 8)));
-  process_event(object.Address(), params.function().Address(), params.Bytes().data());
+  process_event(object.Address(), params.Function().Address(), params.Bytes().data());
 }
 
 Address FollowJmps(Address address) {

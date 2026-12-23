@@ -65,6 +65,14 @@ else() # the native build: gcc or clang
   target_compile_options(cvap_options INTERFACE -Wall -Wextra -Wpedantic ${cvap_clang_gcc_warnings})
 endif()
 
+# The mod's own code (the layers and the DLL, not the tests, whose doctest registers each case with
+# a global): Google's guide allows a global or static only when it is constant-initialized and
+# trivially destructible. clang checks both; gcc and MSVC have no such warning.
+set(cvap_mod_warnings)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  set(cvap_mod_warnings -Wexit-time-destructors -Wglobal-constructors)
+endif()
+
 # Sanitizers and coverage (CMakeLists.txt): on our targets only, compiled and linked.
 if(CVAP_SANITIZE)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
@@ -110,4 +118,5 @@ function(cvap_layer name)
     PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/internal
   )
   target_link_libraries(cvap_${name} PUBLIC ${arg_USES} PRIVATE cvap_options)
+  target_compile_options(cvap_${name} PRIVATE ${cvap_mod_warnings})
 endfunction()

@@ -1,7 +1,7 @@
 """Identify a Code Vein build, and copy the files for static work into local/game/.
 
-    python -I tools/game_files.py identify <install folder or exe>
-    python -I tools/game_files.py copy <install folder> [<destination>]
+    python -E -s tools/game_files.py identify <install folder or exe>
+    python -E -s tools/game_files.py copy <install folder> [<destination>]
 
 `identify` prints the exe's SHA-256 and the build it belongs to, if known. `copy` copies the exe
 and the paks into <destination> (default: local/game/ in this repository), keeping the install's

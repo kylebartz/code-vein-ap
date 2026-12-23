@@ -9,9 +9,9 @@ import unittest.mock
 import frida_bundle
 
 SIGNATURES = """
-CVAP_SIGNATURE(gnames, "the name pool", "48 8B 05 ?? ?? ?? ??", 3, rip32)
+CVAP_SIGNATURE(gnames, "the name pool", "48 8B 05 ?? ?? ?? ??", 3, kRip32)
 CVAP_EXPECT(gnames, "steam", 0x1000)
-CVAP_SIGNATURE(body, "a function", "40 55 56", 0, none)
+CVAP_SIGNATURE(body, "a function", "40 55 56", 0, kNone)
 """
 
 
@@ -36,9 +36,9 @@ class BundleTest(unittest.TestCase):
                     "name": "gnames",
                     "pattern": "48 8B 05 ?? ?? ?? ??",
                     "offset": 3,
-                    "resolve": "rip32",
+                    "resolve": "kRip32",
                 },
-                {"name": "body", "pattern": "40 55 56", "offset": 0, "resolve": "none"},
+                {"name": "body", "pattern": "40 55 56", "offset": 0, "resolve": "kNone"},
             ],
         )
         helper = text.index("const ue = ")

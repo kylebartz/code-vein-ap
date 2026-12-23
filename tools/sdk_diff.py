@@ -1,6 +1,6 @@
 """Compare the mod's type dump with a Dumper-7 SDK, to check the engine layer's reflection.
 
-    python -I tools/sdk_diff.py [<dump>] [<Dumpspace folder>] [-o <file>]
+    python -E -s tools/sdk_diff.py [<dump>] [<Dumpspace folder>] [-o <file>]
 
 <dump> is the reply of the mod's `dump` command (default local/dump/types.txt); the SDK is the
 Dumpspace folder of a Dumper-7 dump (default: the first one under local/sdk/). Prints a summary

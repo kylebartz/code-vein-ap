@@ -15,9 +15,9 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 | `sdk_diff.py` | `task sdk-diff [DUMP=<file>] [SDK=<Dumpspace folder>]` | compares the mod's type dump (`task host -- -o local/dump/types.txt dump`) with a Dumper-7 SDK's `Dumpspace` JSON (default: the first under `local/sdk/`): types, supers, sizes, member offsets, functions' flags, addresses and parameters, enum values, through Dumper-7's renames. Prints a summary and writes the differences to `local/dump/sdk-diff.txt` |
 | `shared_check.py` | `task source-checks` (in `task verify`) | checks that each file listed in `shared.txt` is byte for byte game-mod-libs' at the pinned commit (the copy CMake fetched); exits 1 on a difference or a missing file |
 | `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for the types clang-tidy can't ban: no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem. The markers (`NOLINT`, `std-exception`) are game-mod-libs' shared check, configured by `markers.toml` |
-| `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build. Exits 1 if any fails |
+| `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/internal/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build. Exits 1 if any fails |
 
-Run a tool through its task, or directly with `python -I tools/<tool>.py --help` (`python3` on
+Run a tool through its task, or directly with `python -E -s tools/<tool>.py --help` (`python3` on
 Linux and macOS).
 
 ## Frida scripts
@@ -34,8 +34,8 @@ against Frida 17). Nothing in the mod depends on it.
 | `inspect.js` | `{"function": "Class:Func"}`, `{"class": "<name>"}`, `{"object": "<path or name>", "props": true}`, `{"enum": "<text>"}`, `{"names": "<text>"}` | a function's parameters and layout (`"raw": true` for its bytes), a class's instances and functions, an object's properties, the enums or functions whose names contain the text |
 
 `frida/ue.js` is the engine helper every bundle starts with: it finds the engine by the mod's own
-signatures (`src/build/signatures.inc`), reads names, objects, properties and enums, and calls
-`UFunction`s through `ProcessEvent`. Two rules for a script:
+signatures (`src/build/internal/build/signatures.inc`), reads names, objects, properties and enums,
+and calls `UFunction`s through `ProcessEvent`. Two rules for a script:
 
 *   **All of a script's JavaScript runs on one thread.** A `ProcessEvent` hook runs on the game
     thread and waits for that thread, so a long loop elsewhere in the script stalls the game. Call
@@ -63,10 +63,10 @@ Python 3.11 or newer, nothing else. The Nix dev shell has it; on Windows, the
 *   **Plain Python on every platform.** The standard library only, unless a dependency is truly
     needed (then say so here and in the tool's help). Use `pathlib`, open text with an explicit
     `encoding`, and don't shell out to Unix tools: it must run on Windows without Nix.
-*   **Run isolated** (`python -I`): no user site-packages, no `PYTHON*` variables, and the script's
-    folder is not on the import path. A tool that uses another one's code puts its own folder
-    on the path first (`sys.path.insert(0, <this file's folder>)`) and imports it by name, as
-    `sigscan.py` does with `game_files.py`; never the current folder.
+*   **Run without the environment** (`python -E -s`): no `PYTHON*` variables and no user
+    site-packages, so a tool runs the same on every machine. Python puts the script's own folder
+    on the import path, never the current one, so a tool imports another by name, as
+    `sigscan.py` imports `game_files.py`.
 *   **A task for each tool** in `Taskfile.yaml` (run from the caller's folder, so relative paths
     work), listed in the table above.
 *   **Help and errors.** `argparse` with a one-line description; exit with a message, not a

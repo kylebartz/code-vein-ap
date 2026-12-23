@@ -1,6 +1,6 @@
 """Check that the files this repository copies from game-mod-libs are the same as there.
 
-    python -I tools/shared_check.py <game-mod-libs folder> [--list FILE] [--root DIR]
+    python -E -s tools/shared_check.py <game-mod-libs folder> [--list FILE] [--root DIR]
 
 The list (default tools/shared.txt) holds one path per line, relative to both repositories; # starts
 a comment. Each file must exist in both and be byte for byte the same (line endings included).

@@ -1,10 +1,10 @@
 # Engine
 
-The engine's entry points (GObjects, the FName pool, `ProcessEvent`), the layouts behind them,
-and what Denuvo did to the exe. The signatures are in `src/build/signatures.inc`, with the RVA
-each resolved to on this build; the mod (`src/build/build.cc`) logs each match and checks it
-against the live engine (`CheckEngine`). `task sigscan` checks them against an exe without the
-game: each matches once, in `.code`, where expected (Steam 1.53.93354, 2026-12-22).
+The engine's entry points (GObjects, the FName pool, `ProcessEvent`), the layouts behind them, and
+what Denuvo did to the exe. The signatures are in `src/build/internal/build/signatures.inc`, with
+the RVA each resolved to on this build; the mod (`src/build/build.cc`) logs each match and checks it
+against the live engine (`CheckEngine`). `task sigscan` checks them against an exe without the game:
+each matches once, in `.code`, where expected (Steam 1.53.93354, 2026-12-22).
 
 All of this was checked on **Steam 1.53.93354** (exe SHA-256
 `8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172`, PE time stamp `5EB8B83C`,

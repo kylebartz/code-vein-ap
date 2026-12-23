@@ -58,13 +58,13 @@ TEST_CASE("names come from the pool, with the number as a suffix") {
   const int wide = e.fake.WideName(u"Grüße€");
 
   CHECK(ue::Started());
-  CHECK(ue::Name(0) == "None");
-  CHECK(ue::Name(game_engine) == "GameEngine");
-  CHECK(ue::Name(game_engine, 1) == "GameEngine_0");  // Number 1 is _0, as the engine prints
-  CHECK(ue::Name(game_engine, 3) == "GameEngine_2");
-  CHECK(ue::Name(wide) ==
-        "Gr\xC3\xBC\xC3\x9F"
-        "e\xE2\x82\xAC");  // UTF-8 by hand
+  CHECK_EQ(ue::Name(0), "None");
+  CHECK_EQ(ue::Name(game_engine), "GameEngine");
+  CHECK_EQ(ue::Name(game_engine, 1), "GameEngine_0");  // Number 1 is _0, as the engine prints
+  CHECK_EQ(ue::Name(game_engine, 3), "GameEngine_2");
+  CHECK_EQ(ue::Name(wide),
+           "Gr\xC3\xBC\xC3\x9F"
+           "e\xE2\x82\xAC");  // UTF-8 by hand
   CHECK(ue::Name(100000).empty());
   CHECK(ue::Name(-1).empty());
 }
@@ -89,14 +89,14 @@ TEST_CASE("an object's name, class and path as the engine prints them") {
   const Address player = f.AddObject("BP_Player_C", player_class, level);
   f.Memory().Write<int32_t>(player + FakeEngine::kObjectName + 4, 1);  // Number 1: _0
 
-  CHECK(ue::Path(ue::Object(player)) ==
-        "/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_C_0");
-  CHECK(ue::Path(ue::Object(c.game_engine)) == "/Script/Engine.GameEngine");
-  CHECK(ue::ObjectName(ue::Object(player)) == "BP_Player_C_0");
-  CHECK(ue::ClassName(ue::Object(player)) == "BP_Player_C");
+  CHECK_EQ(ue::Path(ue::Object(player)),
+           "/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_C_0");
+  CHECK_EQ(ue::Path(ue::Object(c.game_engine)), "/Script/Engine.GameEngine");
+  CHECK_EQ(ue::ObjectName(ue::Object(player)), "BP_Player_C_0");
+  CHECK_EQ(ue::ClassName(ue::Object(player)), "BP_Player_C");
 
-  CHECK(ue::ObjectName(ue::Object()) == "None");
-  CHECK(ue::Path(ue::Object()) == "None");
+  CHECK_EQ(ue::ObjectName(ue::Object()), "None");
+  CHECK_EQ(ue::Path(ue::Object()), "None");
 }
 
 TEST_CASE("classes, their supers, and what an object is") {
@@ -108,23 +108,24 @@ TEST_CASE("classes, their supers, and what an object is") {
 
   OnGameThread([&](ue::GameThread game_thread) {
     const ue::Class game_engine = ue::FindClass(game_thread, "GameEngine");
-    CHECK(game_engine.Address() == c.game_engine);
+    CHECK_EQ(game_engine.Address(), c.game_engine);
     CHECK_FALSE(ue::FindClass(game_thread, "NoSuchClass"));
     CHECK_FALSE(ue::FindClass(game_thread, "AppGameEngine_C"));
 
     CHECK(ue::IsClass(game_engine));
     CHECK_FALSE(ue::IsClass(ue::Object(engine)));
-    CHECK(ue::AsClass(ue::Object(engine)) == ue::Class());
-    CHECK(ue::SuperClass(ue::Class(c.app_game_engine)) == game_engine);
+    CHECK_EQ(ue::AsClass(ue::Object(engine)), ue::Class());
+    CHECK_EQ(ue::SuperClass(ue::Class(c.app_game_engine)), game_engine);
     CHECK(ue::IsA(ue::Object(engine), game_engine));
     CHECK_FALSE(ue::IsA(ue::Object(c.engine_package), game_engine));
 
-    CHECK(ue::FindInstance(game_thread, game_engine).Address() == engine);
-    CHECK(ue::DefaultObject(game_thread, ue::Class(c.app_game_engine)).Address() == default_engine);
+    CHECK_EQ(ue::FindInstance(game_thread, game_engine).Address(), engine);
+    CHECK_EQ(ue::DefaultObject(game_thread, ue::Class(c.app_game_engine)).Address(),
+             default_engine);
     CHECK(ue::IsDefaultObject(ue::Object(default_engine)));
 
-    CHECK(ue::StructSize(game_engine) == 0x50);
-    CHECK(ue::StructAlignment(game_engine) == 8);
+    CHECK_EQ(ue::StructSize(game_engine), 0x50);
+    CHECK_EQ(ue::StructAlignment(game_engine), 8);
   });
 }
 
@@ -144,11 +145,11 @@ TEST_CASE("the load guard leaves out objects being loaded or destroyed") {
       return true;
     });
 
-    CHECK(skipped == 2);
-    CHECK(std::ranges::find(seen, loading) == seen.end());
-    CHECK(std::ranges::find(seen, dying) == seen.end());
-    CHECK(seen.back() == live);
-    CHECK(ue::FindInstance(game_thread, ue::Class(c.game_engine)).Address() == live);
+    CHECK_EQ(skipped, 2);
+    CHECK_EQ(std::ranges::find(seen, loading), seen.end());
+    CHECK_EQ(std::ranges::find(seen, dying), seen.end());
+    CHECK_EQ(seen.back(), live);
+    CHECK_EQ(ue::FindInstance(game_thread, ue::Class(c.game_engine)).Address(), live);
   });
 }
 
@@ -157,7 +158,7 @@ TEST_CASE("iteration stops when the callback says so") {
   OnGameThread([&](ue::GameThread game_thread) {
     int calls = 0;
     ue::ForEachObject(game_thread, [&](ue::Object) { return ++calls < 3; });
-    CHECK(calls == 3);
+    CHECK_EQ(calls, 3);
   });
 }
 
@@ -175,19 +176,19 @@ TEST_CASE("properties, with a bitfield bool's byte and bit") {
   const Address pawn = f.MakeClass("Pawn", actor, 0x400);
 
   const std::vector<ue::PropertyInfo> properties = ue::Properties(ue::Struct(actor));
-  REQUIRE(properties.size() == 2);
-  CHECK(properties[0].name == "Health");
-  CHECK(properties[0].type == "IntProperty");
-  CHECK(properties[0].offset == 0x30);
-  CHECK(properties[0].size == 4);
-  CHECK(properties[0].flags == 0x5);
-  CHECK(properties[1].name == "bNetLoadOnClient");
-  CHECK(properties[1].offset == 0x8D);
-  CHECK(properties[1].bit_mask == 0x02);
+  REQUIRE_EQ(properties.size(), 2);
+  CHECK_EQ(properties[0].name, "Health");
+  CHECK_EQ(properties[0].type, "IntProperty");
+  CHECK_EQ(properties[0].offset, 0x30);
+  CHECK_EQ(properties[0].size, 4);
+  CHECK_EQ(properties[0].flags, 0x5);
+  CHECK_EQ(properties[1].name, "bNetLoadOnClient");
+  CHECK_EQ(properties[1].offset, 0x8D);
+  CHECK_EQ(properties[1].bit_mask, 0x02);
 
-  CHECK(ue::Properties(ue::Struct(pawn)).empty());                // own fields only
-  CHECK(ue::PropertyOffset(ue::Struct(pawn), "Health") == 0x30);  // inherited
-  CHECK(ue::PropertyOffset(ue::Struct(pawn), "Mana") == -1);
+  CHECK(ue::Properties(ue::Struct(pawn)).empty());                 // own fields only
+  CHECK_EQ(ue::PropertyOffset(ue::Struct(pawn), "Health"), 0x30);  // inherited
+  CHECK_EQ(ue::PropertyOffset(ue::Struct(pawn), "Mana"), -1);
 }
 
 TEST_CASE("an enum's names and values") {
@@ -205,11 +206,11 @@ TEST_CASE("an enum's names and values") {
 
   CHECK(ue::AsEnum(ue::Object(enumeration)));
   const std::vector<ue::EnumValue> values = ue::EnumValues(ue::Enum(enumeration));
-  REQUIRE(values.size() == 2);
-  CHECK(values[0].name == "EAppNetworkMode::Online");
-  CHECK(values[0].value == 0);
-  CHECK(values[1].name == "EAppNetworkMode::Offline");
-  CHECK(values[1].value == 1);
+  REQUIRE_EQ(values.size(), 2);
+  CHECK_EQ(values[0].name, "EAppNetworkMode::Online");
+  CHECK_EQ(values[0].value, 0);
+  CHECK_EQ(values[1].name, "EAppNetworkMode::Offline");
+  CHECK_EQ(values[1].value, 1);
 }
 
 namespace {
@@ -240,19 +241,19 @@ TEST_CASE("a function by Class:Function, and what reflection says of it") {
   const Address subclass = d.fake.MakeClass("PlayerCharacterHelper", d.helper);
   OnGameThread([&](ue::GameThread game_thread) {
     const ue::Function function = ue::FindFunction(game_thread, "CharacterHelper:IsDying");
-    CHECK(function.Address() == d.function);
-    CHECK(ue::FindFunction(game_thread, "PlayerCharacterHelper:IsDying") == function);
+    CHECK_EQ(function.Address(), d.function);
+    CHECK_EQ(ue::FindFunction(game_thread, "PlayerCharacterHelper:IsDying"), function);
     CHECK_FALSE(ue::FindFunction(game_thread, "CharacterHelper:IsAlive"));
     CHECK_FALSE(ue::FindFunction(game_thread, "IsDying"));
 
     const ue::FunctionInfo info = ue::ReadFunctionInfo(function);
-    CHECK(info.flags == 0x14022401);
-    CHECK(info.parms_size == 9);
-    CHECK(info.return_offset == 8);
-    CHECK(info.func == d.stub);
-    CHECK(info.native == d.stub + 5 + 0x1000);
+    CHECK_EQ(info.flags, 0x14022401);
+    CHECK_EQ(info.parms_size, 9);
+    CHECK_EQ(info.return_offset, 8);
+    CHECK_EQ(info.func, d.stub);
+    CHECK_EQ(info.native, d.stub + 5 + 0x1000);
 
-    REQUIRE(ue::Functions(ue::Struct(d.helper)).size() == 1);
+    REQUIRE_EQ(ue::Functions(ue::Struct(d.helper)).size(), 1);
     CHECK(ue::Functions(ue::Struct(subclass)).empty());
   });
 }
@@ -260,24 +261,24 @@ TEST_CASE("a function by Class:Function, and what reflection says of it") {
 TEST_CASE("a function's parameters are set by name, and checked") {
   const IsDying d;
   ue::Params params{ue::Function(d.function)};
-  CHECK(params.Bytes().size() == 9);
+  CHECK_EQ(params.Bytes().size(), 9);
 
   const ue::Object pawn(0x7FF6'1234'5678);
   REQUIRE(params.Set("target", pawn));
   uint64_t written = 0;
   std::memcpy(&written, params.Bytes().data(), 8);
-  CHECK(written == 0x7FF6'1234'5678);
+  CHECK_EQ(written, 0x7FF6'1234'5678);
 
   const Result<void> unknown = params.Set("victim", pawn);
   REQUIRE_FALSE(unknown);
-  CHECK(unknown.error().message == "IsDying has no parameter victim");
+  CHECK_EQ(unknown.error().message, "IsDying has no parameter victim");
 
   const Result<void> too_big = params.Set("ReturnValue", uint64_t{1});
   REQUIRE_FALSE(too_big);
-  CHECK(too_big.error().message == "IsDying's parameter ReturnValue is 1 bytes, not 8");
+  CHECK_EQ(too_big.error().message, "IsDying's parameter ReturnValue is 1 bytes, not 8");
 
   params.Bytes()[8] = std::byte{1};
-  CHECK(params.ReturnValue<bool>() == Result<bool>(true));
+  CHECK_EQ(params.ReturnValue<bool>(), Result<bool>(true));
 }
 
 TEST_CASE("only parameters are set, and only with a value that fits") {
@@ -299,15 +300,15 @@ TEST_CASE("only parameters are set, and only with a value that fits") {
 
   const Result<void> local = params.Set("Temp", int32_t{1});
   REQUIRE_FALSE(local);
-  CHECK(local.error().message == "Add_IntInt has no parameter Temp");
+  CHECK_EQ(local.error().message, "Add_IntInt has no parameter Temp");
 
   const Result<void> wide = params.Set("A", int64_t{2});  // fits the block, not the parameter
   REQUIRE_FALSE(wide);
-  CHECK(wide.error().message == "Add_IntInt's parameter A is 4 bytes, not 8");
+  CHECK_EQ(wide.error().message, "Add_IntInt's parameter A is 4 bytes, not 8");
 
   int32_t b = 0;
   std::memcpy(&b, params.Bytes().subspan(4).data(), 4);
-  CHECK(b == 3);
+  CHECK_EQ(b, 3);
 }
 
 namespace {
@@ -340,10 +341,10 @@ TEST_CASE("a call goes through the object's ProcessEvent vtable slot") {
     ue::Call(game_thread, ue::Object(helper_default), params);
   });
 
-  CHECK(called.object == helper_default);
-  CHECK(called.function == d.function);
-  CHECK(called.params == params.Bytes().data());
-  CHECK(params.ReturnValue<bool>() == Result<bool>(true));
+  CHECK_EQ(called.object, helper_default);
+  CHECK_EQ(called.function, d.function);
+  CHECK_EQ(called.params, params.Bytes().data());
+  CHECK_EQ(params.ReturnValue<bool>(), Result<bool>(true));
 }
 
 TEST_CASE("jmp stubs are followed, at most three") {
@@ -354,9 +355,9 @@ TEST_CASE("jmp stubs are followed, at most three") {
     memory.Write<int32_t>(at + 1, 0);
   }
 
-  CHECK(ue::FollowJmps(code + 15) == code + 20);
-  CHECK(ue::FollowJmps(code) == code + 15);  // the fourth is left alone
-  CHECK(ue::FollowJmps(code + 20) == code + 20);
+  CHECK_EQ(ue::FollowJmps(code + 15), code + 20);
+  CHECK_EQ(ue::FollowJmps(code), code + 15);  // the fourth is left alone
+  CHECK_EQ(ue::FollowJmps(code + 20), code + 20);
 }
 
 }  // namespace cvap

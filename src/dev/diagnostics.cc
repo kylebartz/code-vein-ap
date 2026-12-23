@@ -15,6 +15,7 @@
 #include <format>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -45,8 +46,10 @@ struct Stack {
 // the thread may be suspended holding a heap lock. A frame without unwind data is taken as a
 // leaf (its return address on top of the stack).
 void Unwind(CONTEXT context, Stack& stack) {
-  for (stack.count = 0; stack.count < kMaxFrames && context.Rip != 0; ++stack.count) {
-    stack.frames[stack.count] = context.Rip;
+  stack.count = 0;
+  for (Address& frame : stack.frames) {
+    if (context.Rip == 0) return;
+    frame = context.Rip;
     DWORD64 base = 0;
     PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
     if (function != nullptr) {
@@ -56,10 +59,11 @@ void Unwind(CONTEXT context, Stack& stack) {
                        &establisher, nullptr);
     } else {
       const std::optional<DWORD64> return_address = memory::TryRead<DWORD64>(context.Rsp);
-      if (!return_address) break;
+      if (!return_address) return;
       context.Rip = *return_address;
       context.Rsp += 8;
     }
+    ++stack.count;
   }
 }
 
@@ -106,8 +110,8 @@ std::string Where(Address address) {
 }
 
 void LogStack(const gml::mod::Host& host, const Stack& stack) {
-  for (std::size_t i = 0; i < stack.count; ++i) {
-    host.error("  #{:02} {}", i, Where(stack.frames[i]));
+  for (std::size_t i = 0; const Address frame : std::span(stack.frames).first(stack.count)) {
+    host.error("  #{:02} {}", i++, Where(frame));
   }
 }
 
@@ -132,9 +136,11 @@ std::string WriteMinidump(const char* reason) {
                                        FILE_ATTRIBUTE_NORMAL, nullptr));
   if (!file) return {};
 
-  const auto type =
-      static_cast<MINIDUMP_TYPE>(MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules |
-                                 MiniDumpWithIndirectlyReferencedMemory);
+  // MINIDUMP_TYPE is a flag set the Win32 API combines with |, though no enumerator holds the sum.
+  constexpr int kFlags =
+      MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules | MiniDumpWithIndirectlyReferencedMemory;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- Win32 flags, combined
+  const auto type = static_cast<MINIDUMP_TYPE>(kFlags);
   const BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file.Get(), type,
                                     nullptr, nullptr, nullptr);
   return ok != 0 ? ToUtf8(path) : std::string();
@@ -142,9 +148,19 @@ std::string WriteMinidump(const char* reason) {
 
 // --- the watchdog ---
 
-std::jthread watchdog;
-std::mutex mutex;
-std::condition_variable_any wake;
+// The watchdog's objects with destructors. Google's guide allows no global that has one, so they
+// are made on first use and never destroyed (one set per load of the DLL); StopDiagnostics joins
+// the thread, which is all a reload needs.
+struct Watchdog {
+  std::jthread thread;
+  std::mutex mutex;
+  std::condition_variable_any wake;
+};
+
+Watchdog& TheWatchdog() {
+  static Watchdog& watchdog = *new Watchdog;
+  return watchdog;
+}
 
 // The game thread's stack, read while it is suspended.
 bool GameThreadStack(Stack& stack) {
@@ -167,10 +183,11 @@ void Watch(const std::stop_token& stop) {
   uint64_t last = ue::TickCount();
   Clock::time_point last_change = Clock::now();
   bool stalled = false;
-  std::unique_lock lock(mutex);
+  std::unique_lock lock(TheWatchdog().mutex);
 
-  while (!wake.wait_for(lock, stop, std::chrono::milliseconds(500), [] { return false; }) &&
-         !stop.stop_requested()) {
+  while (!TheWatchdog().wake.wait_for(lock, stop, std::chrono::milliseconds(500), [] {
+    return false;
+  }) && !stop.stop_requested()) {
     const uint64_t now_ticks = ue::TickCount();
     const Clock::time_point now = Clock::now();
 
@@ -271,7 +288,7 @@ LONG CALLBACK OnException(EXCEPTION_POINTERS* info) noexcept {
 
 void StartDiagnostics(const gml::mod::Host& host) {
   logged = 0;
-  watchdog = std::jthread(
+  TheWatchdog().thread = std::jthread(
       [](const std::stop_token& stop) noexcept { entry::Run("watchdog", [&] { Watch(stop); }); });
   handler = AddVectoredExceptionHandler(0, &OnException);  // last: after the game's own
 
@@ -288,8 +305,8 @@ void StopDiagnostics() {
   // A handler call already in progress finishes before the mod's code goes away.
   while (in_handler != 0) std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
-  watchdog.request_stop();
-  if (watchdog.joinable()) watchdog.join();
+  TheWatchdog().thread.request_stop();
+  if (TheWatchdog().thread.joinable()) TheWatchdog().thread.join();
 }
 
 }  // namespace cvap::dev

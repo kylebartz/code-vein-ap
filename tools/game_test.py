@@ -1,6 +1,6 @@
 """Run the mod's in-game test suites through the hot-reload host and check them.
 
-    python -I tools/game_test.py [--host HOST:PORT] [--suites FILE] [--no-reload] [--allow-skip]
+    python -E -s tools/game_test.py [--host HOST:PORT] [--suites FILE] [--no-reload] [--allow-skip]
 
 Needs the game running with a development build and a save loaded (README, "Tests"). Reloads the
 mod first (so the `reload` suite runs on a reloaded mod), then sends `test` and compares its reply
@@ -15,9 +15,7 @@ from pathlib import Path
 import sys
 import time
 
-# Tools share code by importing each other from this folder (never from the current one).
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import host  # pylint: disable=wrong-import-position
+import host
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")

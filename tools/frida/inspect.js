@@ -1,10 +1,15 @@
 // Look things up in the running game.
-//   -P '{"function": "TitleMenuUIComponent:RequestContinue"}'  its parameters (name, type, offset, size)
-//   -P '{"class": "TitleMenuUIComponent"}'                     its live instances, and its functions
-//   -P '{"object": "TitleMenuUIComponent", "props": true}'     the first instance's properties and values
-//   -P '{"enum": "NetworkMode"}'                           enums whose name contains the text, with values
-//   add "raw": true to dump the UFunction's bytes from 0x80
-//   -P '{"names": "Continue"}'                                 functions whose name contains the text
+//   -P '{"function": "TitleMenuUIComponent:RequestContinue"}'
+//       its parameters (name, type, offset, size); add "raw": true to dump the UFunction's bytes
+//       from 0x80
+//   -P '{"class": "TitleMenuUIComponent"}'
+//       its live instances, and its functions
+//   -P '{"object": "TitleMenuUIComponent", "props": true}'
+//       the first instance's properties and values
+//   -P '{"enum": "NetworkMode"}'
+//       enums whose name contains the text, with values
+//   -P '{"names": "Continue"}'
+//       functions whose name contains the text
 /* exported main */
 function main(params) {
   console.log(`addresses: ${JSON.stringify(ue.addresses)}`);

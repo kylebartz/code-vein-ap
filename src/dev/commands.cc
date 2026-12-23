@@ -30,8 +30,8 @@
 namespace cvap::dev {
 
 static Result<void> ShowEngine(const Call& call) {
-  const gml::mod::Host& host = call.host();
-  const gml::mod::Reply& reply = call.reply();
+  const gml::mod::Host& host = call.Host();
+  const gml::mod::Reply& reply = call.Reply();
 
   const build::Build* build = build::Detect();
   const Result<build::Engine> found = build::FindEngine(host);
@@ -75,8 +75,8 @@ static Result<void> ListClasses(const Call& call) {
       std::chrono::seconds(30));
   if (!ran) return ran;
 
-  call.reply().print("{} classes; the load guard left out {} objects\n", classes, skipped);
-  call.reply().text(lines.c_str());
+  call.Reply().print("{} classes; the load guard left out {} objects\n", classes, skipped);
+  call.Reply().text(lines.c_str());
   return {};
 }
 
@@ -86,7 +86,7 @@ static Result<void> Dump(const Call& call) {
       ue::RunOnGameThread([&](ue::GameThread game_thread) { text = ue::DumpTypes(game_thread); },
                           std::chrono::seconds(60));
   if (!ran) return ran;
-  call.reply().text(text.c_str());
+  call.Reply().text(text.c_str());
   return {};
 }
 
@@ -98,7 +98,7 @@ using IsDyingHook = entry::Hook<void (*)(void* context, void* stack, void* resul
 // CharacterHelper:IsDying is called by name through ProcessEvent; the call itself is one of the
 // calls the hook counts.
 static Result<void> ShowPlayer(const Call& call) {
-  const gml::mod::Reply& reply = call.reply();
+  const gml::mod::Reply& reply = call.Reply();
   ue::Function function;
   ue::FunctionInfo info;
 
@@ -112,7 +112,7 @@ static Result<void> ShowPlayer(const Call& call) {
   if (!found) return found;
   if (!function || info.native == 0) return Fail("no native CharacterHelper:IsDying");
 
-  if (const Result<void> hooked = IsDyingHook::Install(call.host(), info.native); !hooked) {
+  if (const Result<void> hooked = IsDyingHook::Install(call.Host(), info.native); !hooked) {
     return Fail(std::format("hooking IsDying's native function: {}", hooked.error().message));
   }
 
@@ -148,18 +148,18 @@ static Result<void> ShowPlayer(const Call& call) {
 }
 
 static Result<void> Hang(const Call& call) {
-  const int seconds = call.arguments().Integer(0);
+  const int seconds = call.Arguments().Integer(0);
   const Result<void> ran =
       ue::RunOnGameThread([seconds](ue::GameThread) { Sleep(static_cast<DWORD>(seconds) * 1000); },
                           std::chrono::seconds(seconds + 10));
   if (!ran) return ran;
 
-  call.reply().print("the game thread slept {} s\n", seconds);
+  call.Reply().print("the game thread slept {} s\n", seconds);
   return {};
 }
 
 static Result<void> Crash(const Call& call) {
-  call.host().error("crash: writing to address 0 on the game thread, as asked");
+  call.Host().error("crash: writing to address 0 on the game thread, as asked");
   const Result<void> ran = ue::RunOnGameThread(
       // NOLINTNEXTLINE(clang-analyzer-core.NullDereference) -- the crash this command is for
       [](ue::GameThread) { *static_cast<volatile int*>(nullptr) = 1; }, std::chrono::seconds(10));

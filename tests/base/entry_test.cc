@@ -43,16 +43,16 @@ TEST_CASE("run logs a failure once, with what failed") {
   CHECK(entry::Run("init", [] { return Result<void>(); }));
   CHECK(test::Logged().empty());
   CHECK_FALSE(entry::Run("init", []() -> Result<void> { return Fail("no engine"); }));
-  CHECK(test::Logged() == std::vector<std::string>{"error: init: no engine"});
+  CHECK_EQ(test::Logged(), std::vector<std::string>{"error: init: no engine"});
 }
 
 TEST_CASE("run stops an exception and logs it") {
   test::UseFakeHost();
   CHECK_FALSE(entry::Run("watchdog", [] { throw std::runtime_error("bad"); }));
   CHECK_FALSE(entry::Run("watchdog", [] { throw 3; }));
-  REQUIRE(test::Logged().size() == 2);
-  CHECK(test::Logged()[0] == "error: watchdog: bad");
-  CHECK(test::Logged()[1] == "error: watchdog: an exception that isn't a std::exception");
+  REQUIRE_EQ(test::Logged().size(), 2);
+  CHECK_EQ(test::Logged()[0], "error: watchdog: bad");
+  CHECK_EQ(test::Logged()[1], "error: watchdog: an exception that isn't a std::exception");
 }
 
 TEST_CASE("a command handler replies its error, and says whether it knew the command") {
@@ -61,11 +61,11 @@ TEST_CASE("a command handler replies its error, and says whether it knew the com
 
   Collected ok;
   CHECK(handler("ok", ok.Reply()));
-  CHECK(ok.text == "done\n");
+  CHECK_EQ(ok.text, "done\n");
 
   Collected failed;
   CHECK(handler("fails", failed.Reply()));
-  CHECK(failed.text == "error: it failed\n");
+  CHECK_EQ(failed.text, "error: it failed\n");
 
   Collected unknown;
   CHECK_FALSE(handler("other", unknown.Reply()));
@@ -73,8 +73,8 @@ TEST_CASE("a command handler replies its error, and says whether it knew the com
 
   Collected thrown;
   CHECK(handler("throws", thrown.Reply()));
-  CHECK(thrown.text == "error: the command failed (see `log`)\n");
-  CHECK(test::Logged() == std::vector<std::string>{"error: command: thrown"});
+  CHECK_EQ(thrown.text, "error: the command failed (see `log`)\n");
+  CHECK_EQ(test::Logged(), std::vector<std::string>{"error: command: thrown"});
 }
 
 TEST_CASE("a hook the host refuses is an error, and stays uninstalled") {
@@ -82,8 +82,8 @@ TEST_CASE("a hook the host refuses is an error, and stays uninstalled") {
   using Hook = entry::Hook<int (*)(int), &Observe>;
   const Result<void> installed = Hook::Install(gml::mod::host(), 0x1000);
   REQUIRE_FALSE(installed);
-  CHECK(installed.error().message == "hooking 0000000000001000 failed");
-  CHECK(Hook::Target() == 0);
+  CHECK_EQ(installed.error().message, "hooking 0000000000001000 failed");
+  CHECK_EQ(Hook::Target(), 0);
 }
 
 }  // namespace cvap

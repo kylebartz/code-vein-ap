@@ -15,10 +15,7 @@ Checks: >-
   portability-*,
   readability-*,
   -bugprone-easily-swappable-parameters,
-  -clang-analyzer-optin.core.EnumCastOutOfRange,
   -cppcoreguidelines-avoid-magic-numbers,
-  -cppcoreguidelines-macro-usage,
-  -cppcoreguidelines-pro-bounds-constant-array-index,
   -misc-use-anonymous-namespace,
   -modernize-use-trailing-return-type,
   -readability-braces-around-statements,
@@ -30,20 +27,16 @@ Checks: >-
 # Disabled, with the reason:
 # - bugprone-easily-swappable-parameters: flags every (address, size) pair; the typed handles of
 #   the engine layer (docs/standards/game-memory.md) are the real fix where it matters.
-# - clang-analyzer-optin.core.EnumCastOutOfRange: Win32 flag enums (MINIDUMP_TYPE) are combined
-#   with |, which this reports as out of range.
 # - cppcoreguidelines-avoid-non-const-global-variables: a module's state (the game-thread queue,
 #   the watchdog, the engine's globals) is file-local, in an anonymous namespace or static, and
 #   the module's functions are its interface (docs/ARCHITECTURE.md, "Modules"). The check would
-#   move it into singletons, which are globals by another name. Hooks are a type's state
+#   move it into singletons, which are globals by another name. Google's guide allows such state
+#   when it is trivially destructible; what has a destructor is made on first use and never
+#   destroyed (-Wexit-time-destructors, cmake/options.cmake). Hooks are a type's state
 #   (base/entry.h), and what survives a reload is host.state (docs/standards/hot-reload.md).
 # - cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: the numbers that matter (game
 #   offsets, slots, flags) are named constants with their source (docs/standards/comments.md); the
 #   rest are bit masks, UTF-8 encoding and sizes, where a name says less than the number.
-# - cppcoreguidelines-macro-usage: the one macro family is CVAP_SIGNATURE, an X-macro over
-#   signatures.inc, which tools/sigscan.py also reads; it can't be a constexpr.
-# - cppcoreguidelines-pro-bounds-constant-array-index: wants gsl::at; std::array's at() or a
-#   checked span covers it without GSL.
 # - misc-use-anonymous-namespace: names in anonymous namespaces carry a hash of the build folder,
 #   which reaches the DLL through RTTI (std::function, shared_ptr); `static` doesn't, and releases
 #   must rebuild to the same bytes (README, "Releases"; task package checks).
@@ -53,8 +46,9 @@ Checks: >-
 #   and the code uses it for early returns; google-readability-braces-around-statements, on,
 #   wants them when the body takes more lines.
 # - readability-duplicate-include: false positives on the MSVC STL's headers under clang-cl.
-# - readability-function-size: no function-length checks (docs/standards/readability.md); the
-#   cognitive complexity limit below is the one size check.
+# - readability-function-size: Google's "Write Short Functions" places "no hard limit" on a
+#   function's length ("long functions are sometimes appropriate"), and the check is one. The cognitive
+#   complexity limit below is the one size check (docs/standards/readability.md).
 # - readability-identifier-length: short names in small scopes (i, p, f) read fine; naming is
 #   judged at the call site (docs/standards/naming.md).
 #

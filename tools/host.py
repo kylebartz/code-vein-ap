@@ -1,6 +1,6 @@
 """Send one command to the hot-reload host's port and print its reply.
 
-    python -I tools/host.py [--host HOST:PORT] [-o FILE] <command> [<argument>...]
+    python -E -s tools/host.py [--host HOST:PORT] [-o FILE] <command> [<argument>...]
 
 The host (game-mod-libs, development builds only) takes one line per connection and answers until
 it closes: `status`, `reload`, `load`, `unload`, `log [lines]`, and passes any other command to
