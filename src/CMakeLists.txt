@@ -6,8 +6,8 @@ add_subdirectory(ue)
 if(CODE_VEIN_AP_DEV)
     add_subdirectory(dev)
 endif()
-if(NOT WIN32)
-    return() # the native build: the layers' portable parts
+if(NOT CODE_VEIN_AP_DLL)
+    return() # the layers alone, for the tests
 endif()
 
 add_library(code-vein-ap SHARED mod.cpp)

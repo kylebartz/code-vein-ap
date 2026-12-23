@@ -48,7 +48,9 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
 | `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra) and Python (ruff); needs Nix |
 | `task verify` | the gate CI runs as is: format check and clang-tidy (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
-| `task test` | runs the tests: the tools', and the mod's unit tests (`native` preset; `msvc-strict` on Windows) |
+| `task test` | runs the tests without the game: the tools', and the mod's unit tests with sanitizers (`native` and `native-tsan`; `msvc-test` on Windows; below, "Tests") |
+| `task coverage` | the unit tests' line coverage of `src/` (`native-coverage`, gcovr), in `build/native-coverage/coverage.txt` |
+| `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
 | `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (`tools/source_checks.py`) on their own |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
@@ -63,13 +65,16 @@ The `game-*` tasks run the scripts in [`tools/`](tools/README.md), which work on
 The CMake presets: `cross` (Linux, macOS) and `msvc` (Windows) are development builds, where a
 warning stays a warning; `cross-strict` and `msvc-strict` are the same with warnings (the
 compiler's and CMake's) as errors; `cross-release` and `msvc-release` are strict release builds;
-`native` (Linux, macOS) builds the layers' portable parts with the host's compiler, for their
-tests. `cmake --workflow --preset <name>` configures and builds one. CMake files are formatted
+`native` (Linux, macOS) builds the layers' portable parts and their tests with the host's
+compiler under AddressSanitizer and UndefinedBehaviorSanitizer, `native-tsan` the same under
+ThreadSanitizer, `native-coverage` with coverage; `msvc-test` is the Windows one (MSVC,
+AddressSanitizer). `cmake --workflow --preset <name>` configures and builds one. CMake files are formatted
 with gersemi (`task fmt`).
 
 CI (`.github/workflows/ci.yml`) runs `task verify` on every push to `main` and every pull
 request: on Linux in the dev shell, and on Windows with MSVC, Python 3.11 and Task. A check that
-runs in CI runs in `task verify` too, and nothing else does.
+runs in CI runs in `task verify` too, and nothing else does; CI adds only the coverage report
+(`task coverage`) to the Linux run's summary.
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.
@@ -130,6 +135,23 @@ exe frame is an address to look up in Ghidra. Open a dump in WinDbg (or
 use `.ecxr; k` for a crash, or `~~[<thread id>]s; k` for the game thread of a hang (the log
 gives its id). `task host -- hang <seconds>` and `task host -- crash` cause one of each on the
 game thread, to check that this works.
+
+### Tests
+
+Two tiers ([docs/standards/testing.md](docs/standards/testing.md)):
+
+- **Unit tests** (`tests/`, doctest), without the game: each layer's portable code against fake
+  memory and a fake engine laid out as in [research/engine.md](research/engine.md) (names, the
+  object array, classes, properties, functions and calls), the entry boundary, the signature
+  scanner, the game-thread queue (threads, timeouts, stopping) and the command registry.
+  `task test` runs them under the sanitizers, `task coverage` measures them; CI runs both.
+- **In-game suites** (`src/dev/game_tests.cpp`, development builds): what only the live game can
+  show, against the engine itself: the build and its signatures, the engine's entry points, names,
+  classes and their layout, a function's flags and address, a call through `ProcessEvent`, the
+  game thread's tick, and all of it again after a hot reload. With a save loaded,
+  `task host -- test` runs them and replies `pass`, `fail` or `skip` per suite; `task game-test`
+  reloads the mod first, then checks every suite in `tests/game/suites.txt` passed. Run it after
+  a change to the engine, build or game-thread code, before pushing; nothing in CI can.
 
 ### Test saves
 

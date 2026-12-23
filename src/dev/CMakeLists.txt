@@ -3,7 +3,7 @@
 cvap_layer(
     dev
     SOURCES registry.cpp
-    WINDOWS_SOURCES commands.cpp diagnostics.cpp
+    WINDOWS_SOURCES commands.cpp diagnostics.cpp game_tests.cpp
     USES cvap::build cvap::ue cvap::base gml::mod
 )
 if(WIN32)

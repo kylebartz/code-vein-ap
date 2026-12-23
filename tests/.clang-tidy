@@ -1,0 +1,10 @@
+# The unit tests: the mod's checks (../.clang-tidy), except two that doctest's macros trip.
+# - readability-function-cognitive-complexity: every CHECK expands to a branch, so a test case of
+#   twenty checks reads as one very complex function. A test case is a list of checks; it is kept
+#   short by review (docs/standards/testing.md), not by this check.
+# - readability-identifier-naming's CVAP_ prefix for macros: doctest's configuration macros
+#   (DOCTEST_CONFIG_*) are its names, not ours.
+InheritParentConfig: true
+Checks: "-readability-function-cognitive-complexity"
+CheckOptions:
+  readability-identifier-naming.MacroDefinitionPrefix: ""

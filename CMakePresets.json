@@ -54,7 +54,8 @@
       "hidden": true,
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "CODE_VEIN_AP_DEV": "OFF"
+        "CODE_VEIN_AP_DEV": "OFF",
+        "BUILD_TESTING": "OFF"
       }
     },
     {
@@ -84,7 +85,10 @@
         "strict",
         "msvc"
       ],
-      "displayName": "msvc with warnings as errors (task verify, CI)"
+      "displayName": "msvc with warnings as errors (task verify, CI; the tests are msvc-test's)",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF"
+      }
     },
     {
       "name": "cross-strict",
@@ -119,7 +123,43 @@
         "base",
         "not-windows"
       ],
-      "displayName": "Linux/macOS: native build of the layers' portable parts and their tests (Nix dev shell)"
+      "displayName": "Linux/macOS: native build of the layers' portable parts and their tests, with AddressSanitizer and UndefinedBehaviorSanitizer (Nix dev shell)",
+      "cacheVariables": {
+        "CVAP_SANITIZE": "address;undefined"
+      }
+    },
+    {
+      "name": "native-tsan",
+      "inherits": [
+        "native"
+      ],
+      "displayName": "native with ThreadSanitizer instead (the game-thread queue's tests)",
+      "cacheVariables": {
+        "CVAP_SANITIZE": "thread"
+      }
+    },
+    {
+      "name": "native-coverage",
+      "inherits": [
+        "native"
+      ],
+      "displayName": "native with gcc coverage and no sanitizers (task coverage)",
+      "cacheVariables": {
+        "CVAP_SANITIZE": "",
+        "CVAP_COVERAGE": "ON"
+      }
+    },
+    {
+      "name": "msvc-test",
+      "inherits": [
+        "strict",
+        "msvc"
+      ],
+      "displayName": "Windows: the layers and their tests with AddressSanitizer, no DLL (task test; run from a Visual Studio developer prompt)",
+      "cacheVariables": {
+        "CODE_VEIN_AP_DLL": "OFF",
+        "CVAP_SANITIZE": "address"
+      }
     }
   ],
   "buildPresets": [
@@ -168,19 +208,21 @@
     {
       "name": "native",
       "configurePreset": "native"
+    },
+    {
+      "name": "native-tsan",
+      "configurePreset": "native-tsan"
+    },
+    {
+      "name": "native-coverage",
+      "configurePreset": "native-coverage"
+    },
+    {
+      "name": "msvc-test",
+      "configurePreset": "msvc-test"
     }
   ],
   "testPresets": [
-    {
-      "name": "msvc-strict",
-      "configurePreset": "msvc-strict",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "ignore"
-      }
-    },
     {
       "name": "native",
       "configurePreset": "native",
@@ -188,7 +230,37 @@
         "outputOnFailure": true
       },
       "execution": {
-        "noTestsAction": "ignore"
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "native-tsan",
+      "configurePreset": "native-tsan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "native-coverage",
+      "configurePreset": "native-coverage",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
+      }
+    },
+    {
+      "name": "msvc-test",
+      "configurePreset": "msvc-test",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error"
       }
     }
   ],
@@ -228,10 +300,6 @@
         },
         {
           "type": "build",
-          "name": "msvc-strict"
-        },
-        {
-          "type": "test",
           "name": "msvc-strict"
         }
       ]
@@ -289,6 +357,57 @@
         {
           "type": "test",
           "name": "native"
+        }
+      ]
+    },
+    {
+      "name": "native-tsan",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "native-tsan"
+        },
+        {
+          "type": "build",
+          "name": "native-tsan"
+        },
+        {
+          "type": "test",
+          "name": "native-tsan"
+        }
+      ]
+    },
+    {
+      "name": "native-coverage",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "native-coverage"
+        },
+        {
+          "type": "build",
+          "name": "native-coverage"
+        },
+        {
+          "type": "test",
+          "name": "native-coverage"
+        }
+      ]
+    },
+    {
+      "name": "msvc-test",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "msvc-test"
+        },
+        {
+          "type": "build",
+          "name": "msvc-test"
+        },
+        {
+          "type": "test",
+          "name": "msvc-test"
         }
       ]
     }

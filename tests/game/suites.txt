@@ -1,0 +1,10 @@
+# The in-game test suites (src/dev/game_tests.cpp) that `task game-test` expects, one per line, in
+# the order the mod runs them. A suite missing from the mod's reply, or one not listed here, fails.
+build
+engine
+names
+classes
+functions
+call
+tick
+reload

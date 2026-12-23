@@ -16,6 +16,7 @@
 #include "base/error.hpp"
 #include "base/memory.hpp"
 #include "build/build.hpp"
+#include "dev/game_tests.hpp"
 #include "dev/registry.hpp"
 #include "ue/dump.hpp"
 #include "ue/game_thread.hpp"
@@ -193,6 +194,11 @@ static constexpr std::array kCommands = {
                     "crashes",
             .needs_game_thread = true,
             .run = &crash},
+    Command{.name = "test",
+            .arguments = {},
+            .help = "runs the in-game test suites: pass, fail or skip for each (task game-test)",
+            .needs_game_thread = false,
+            .run = &run_game_tests},
 };
 
 static Result<bool> handle(std::string_view line, const gml::mod::Reply& reply) {

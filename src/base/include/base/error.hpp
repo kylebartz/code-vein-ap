@@ -11,6 +11,8 @@ namespace cvap {
 // What failed, in words for the log reader, with the values that matter.
 struct Error {
   std::string message;
+
+  bool operator==(const Error&) const = default;
 };
 
 template <typename T = void>

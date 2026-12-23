@@ -68,7 +68,7 @@ tasks:
     preconditions:
       - sh: test -f build/cross-strict/compile_commands.json
         msg: "No compile database: cmake --workflow --preset cross-strict"
-    cmd: git ls-files -z --cached --others --exclude-standard -- 'src/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
+    cmd: git ls-files -z --cached --others --exclude-standard -- 'src/*.cpp' 'tests/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
 
   deploy:
     desc: Install the staged build into a Code Vein folder (GAME_DIR=<install folder>)
@@ -86,13 +86,23 @@ tasks:
         silent: true
 
   test:
-    desc: "Run the tests: tools/, and the mod's unit tests (native preset; msvc-strict on Windows)"
+    desc: "Run the tests: tools/, and the mod's unit tests (native with ASan and UBSan, native-tsan; msvc-test with ASan on Windows)"
     cmds:
       - '{{.PYTHON}} -m unittest discover -s tools -t tools'
       - cmd: cmake --workflow --preset native
         platforms: [linux, darwin]
-      - cmd: cmake --workflow --preset msvc-strict
+      - cmd: cmake --workflow --preset native-tsan
+        platforms: [linux, darwin]
+      - cmd: cmake --workflow --preset msvc-test
         platforms: [windows]
+
+  coverage:
+    desc: Report the unit tests' line coverage of src/ (native-coverage preset, gcovr); no floor
+    platforms: [linux, darwin]
+    cmds:
+      - cmake --workflow --preset native-coverage
+      - gcovr --root . --filter src/ --exclude-throw-branches --print-summary --txt build/native-coverage/coverage.txt build/native-coverage
+      - cat build/native-coverage/coverage.txt
 
   sigscan:
     desc: Check the mod's signatures against a game exe without the game (GAME_DIR=<folder>, default local/game)
@@ -125,6 +135,11 @@ tasks:
     desc: Send a command to the hot-reload host and print the reply (task host -- status; HOST_PORT=host:port)
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/host.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
+
+  game-test:
+    desc: Reload the mod in the running game and run its in-game test suites (a save loaded; HOST_PORT=host:port, -- --allow-skip)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/game_test.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
 
   sdk-diff:
     desc: Compare the mod's type dump (task host -- -o local/dump/types.txt dump) with a Dumper-7 SDK in local/sdk/ (DUMP=, SDK= to choose)

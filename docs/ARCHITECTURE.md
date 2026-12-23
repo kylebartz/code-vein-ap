@@ -11,8 +11,9 @@ The mod is one DLL, `code-vein-ap.dll`, made of layers. Each layer is a folder o
 static library (`cvap::<layer>`, made by `cvap_layer` in `cmake/options.cmake`) that links only
 the layers listed for it. A layer's public headers are in `src/<layer>/include/<layer>/`, included
 as `"<layer>/file.hpp"`, so including a layer it may not use fails to compile. Every layer may use
-the C++ standard library and Win32. On Linux and macOS, the `native` preset builds only the
-layers' portable sources (for tests).
+the C++ standard library and Win32. A target that builds without the DLL (`CODE_VEIN_AP_DLL=OFF`: the `native*` presets on Linux and
+macOS, `msvc-test` on Windows) builds only the layers' portable sources, and the unit tests
+against them (`tests/`, below).
 
 | Layer | Is | May use | Built into |
 |---|---|---|---|
@@ -45,11 +46,13 @@ Paths under `src/`; a header `x/y.hpp` is in `src/x/include/x/`.
 | `build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
 | `build/scan.hpp`, `scan.cpp` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
 | `ue/ue.hpp`, `ue.cpp` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent` |
-| `ue/game_thread.hpp`, `game_thread.cpp` | the `GameThread` token, the hook on the engine object's `Tick` and the queue of work run there (`run_on_game_thread`) |
+| `ue/game_thread.hpp`, `game_thread.cpp` | the `GameThread` token, the hook on the engine object's `Tick`, and `run_on_game_thread`, which queues work for the tick (refused before the first tick) |
+| `ue/task_queue.hpp`, `task_queue.cpp` (portable) | the queue under it: `run` waits for the work with a timeout, `run_queued` runs it on the thread that pumps it, `close` refuses new work and fails what is waiting |
 | `ue/dump.hpp`, `dump.cpp` | the type dump for `tools/sdk_diff.py` |
 | `dev/diagnostics.hpp`, `diagnostics.cpp` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
 | `dev/registry.hpp`, `registry.cpp` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
-| `dev/commands.hpp`, `commands.cpp` | the command table: `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `hang <seconds>` and `crash`; registers the handler (`entry::command`) |
+| `dev/commands.hpp`, `commands.cpp` | the command table: `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::command`) |
+| `dev/game_tests.hpp`, `game_tests.cpp` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, tick, reload), each replying pass, fail or skip |
 
 ## Threads
 
@@ -86,6 +89,15 @@ Three places where the mod meets something it doesn't control, each one place in
   the observer, then the original); the waiter's and the watchdog's thread functions and the
   exception handler (`entry::run`). An error or exception stops there, logged once.
 
+## Tests
+
+`tests/` (built when `BUILD_TESTING` is on and the DLL is off) holds one doctest executable per
+layer, `cvap_<layer>_test`, linking that layer and `tests/support/`: a fake host (logging
+collected, hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory into.
+`tests/ue/fake_engine` lays out a name pool, an object array, classes, properties and functions in
+it as the live engine does (research/engine.md). The in-game suites are in `dev/` above; their
+expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
+
 ## Dependencies
 
 Fetched by CMake (`CMakeLists.txt`), pinned to a commit:
@@ -93,4 +105,5 @@ Fetched by CMake (`CMakeLists.txt`), pinned to a commit:
 - [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
   contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
   development installs. Its Archipelago client (`gml::archipelago`) is built but not linked yet.
+- doctest (tests only).
 - MinHook, through game-mod-libs' host (the mod hooks only through `host.hook`).

@@ -28,6 +28,7 @@
           python3 # tools/
           ruff # formats tools/ (nix fmt)
           gersemi # formats CMake files (nix fmt)
+          gcovr # the unit tests' coverage (task coverage)
         ];
         # read by cmake/clang-cl-cross.cmake
         WINSDK_DIR = pkgs.windows.sdk;

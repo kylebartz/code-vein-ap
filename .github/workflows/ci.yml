@@ -1,6 +1,7 @@
 # Runs `task verify` (Taskfile.yaml), the same gate as locally: on Linux in the Nix dev shell (as
 # README, "Development"), and on Windows with plain MSVC, Python and Task. Each job is setup, then
-# that one task. Actions are pinned to a commit, with the release in a comment.
+# that one task (on Linux also the coverage report). Actions are pinned to a commit, with the
+# release in a comment.
 name: CI
 
 on:
@@ -36,6 +37,11 @@ jobs:
         run: nix develop -c true
       - name: Verify
         run: nix develop -c task verify
+      # A report, not a check (no floor): the unit tests' coverage of src/, in the run's summary.
+      - name: Coverage
+        run: |
+          nix develop -c task coverage
+          { echo '```'; cat build/native-coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Save the Nix store
         if: always() && steps.nix-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2

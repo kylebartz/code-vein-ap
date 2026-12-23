@@ -67,6 +67,24 @@ else() # the native build: gcc or clang
     )
 endif()
 
+# Sanitizers and coverage (CMakeLists.txt): on our targets only, compiled and linked.
+if(CVAP_SANITIZE)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        target_compile_options(cvap_options INTERFACE /fsanitize=address)
+    else()
+        list(JOIN CVAP_SANITIZE "," sanitizers)
+        target_compile_options(
+            cvap_options
+            INTERFACE -fsanitize=${sanitizers} -fno-sanitize-recover=all -fno-omit-frame-pointer
+        )
+        target_link_options(cvap_options INTERFACE -fsanitize=${sanitizers})
+    endif()
+endif()
+if(CVAP_COVERAGE)
+    target_compile_options(cvap_options INTERFACE --coverage)
+    target_link_options(cvap_options INTERFACE --coverage)
+endif()
+
 # cvap_layer(<name> SOURCES <portable sources> [WINDOWS_SOURCES <sources>] [USES <layers and
 #            libraries>])
 #   A layer's static library, cvap_<name> (alias cvap::<name>), from src/<name>/. Its public

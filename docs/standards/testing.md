@@ -5,13 +5,16 @@ read-when: Writing or changing a test, or changing code a test covers.
 
 # Testing
 
-Two tiers (#42 builds them; the README says how to run them):
+Two tiers (the README, "Tests", says how to run them):
 
-- **Unit tests** run without the game: on Linux natively (the `native` preset, with sanitizers)
-  and on Windows. They cover the portable code and the engine layer against fake game memory.
+- **Unit tests** (`tests/`, doctest) run without the game: on Linux natively under ASan and UBSan
+  (`native`) and TSan (`native-tsan`), on Windows under ASan (`msvc-test`). They cover the
+  portable code and the engine layer against fake game memory (`tests/support/`,
+  `tests/ue/fake_engine`). CI runs them and reports their coverage.
 - **In-game tests** run inside the live game through the `test` dev command (`task game-test`).
   They are where engine assumptions (layouts, signatures, the tick hook, hot reload) are proven
-  per build.
+  per build. CI can't run them: run them before pushing a change to the engine, build or
+  game-thread code.
 
 The rules:
 
