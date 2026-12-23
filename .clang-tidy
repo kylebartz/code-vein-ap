@@ -1,0 +1,12 @@
+# clang-tidy, run by `task lint` on the cross-strict build's compile database (LLVM 21).
+# The checks and their reasons: docs/standards/README.md, "Checks".
+Checks: >-
+  -*,
+  clang-analyzer-*,
+  -clang-analyzer-optin.core.EnumCastOutOfRange,
+# Disabled, with the reason:
+# - clang-analyzer-optin.core.EnumCastOutOfRange: Win32 flag enums (MINIDUMP_TYPE) are combined
+#   with |, which this reports as out of range.
+WarningsAsErrors: "*"
+HeaderFilterRegex: "src/.*"
+SystemHeaders: false

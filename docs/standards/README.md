@@ -35,8 +35,9 @@ A rule lives in one of two places:
 | `local/` ignored | game files and anything made from them stay out of git | `.gitignore` | now |
 | Layer targets | a layer includes only the layers it may use (ARCHITECTURE.md) | `cvap_layer` targets, each with its own include folder | now |
 | gersemi | CMake formatting | `.gersemirc`, `task fmt` | now |
-| `task verify` | everything here, the same locally and in CI | `Taskfile.yaml` | #38 |
-| clang-tidy | naming, `reinterpret_cast` outside `ue/memory`, exception escape from entry functions, banned functions, complexity | `.clang-tidy` | #39 |
+| `task verify` | everything here, the same locally and in CI | `Taskfile.yaml`, CI runs it as is | now |
+| clang-tidy | the static analyzer (`clang-analyzer-*`) | `.clang-tidy`, `task lint` | now |
+| clang-tidy, the rest | naming, `reinterpret_cast` outside `ue/memory`, exception escape from entry functions, banned functions, complexity | `.clang-tidy` | #39 |
 | Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | `task verify` | #39 |
 
 ## Exceptions

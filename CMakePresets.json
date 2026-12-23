@@ -172,16 +172,6 @@
   ],
   "testPresets": [
     {
-      "name": "msvc",
-      "configurePreset": "msvc",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "ignore"
-      }
-    },
-    {
       "name": "msvc-strict",
       "configurePreset": "msvc-strict",
       "output": {
@@ -238,6 +228,10 @@
         },
         {
           "type": "build",
+          "name": "msvc-strict"
+        },
+        {
+          "type": "test",
           "name": "msvc-strict"
         }
       ]

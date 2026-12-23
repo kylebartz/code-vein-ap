@@ -1,6 +1,6 @@
-# Runs the tests, checks formatting and builds the development and release presets with warnings
-# as errors: on Linux in the Nix dev shell (as README, "Development"), and on Windows with plain
-# MSVC, Python and Task. Actions are pinned to a commit, with the release in a comment.
+# Runs `task verify` (Taskfile.yaml), the same gate as locally: on Linux in the Nix dev shell (as
+# README, "Development"), and on Windows with plain MSVC, Python and Task. Each job is setup, then
+# that one task. Actions are pinned to a commit, with the release in a comment.
 name: CI
 
 on:
@@ -34,19 +34,8 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
       - name: Dev shell
         run: nix develop -c true
-      - name: Test
-        run: nix develop -c task test
-      - name: Check formatting
-        run: |
-          nix fmt
-          git diff --exit-code || { echo "::error::Not formatted: run task fmt"; exit 1; }
-      # The strict presets: warnings (ours and CMake's) are errors.
-      - name: Build (cross-strict)
-        run: nix develop -c cmake --workflow --preset cross-strict
-      - name: Build (cross-release)
-        run: nix develop -c cmake --workflow --preset cross-release
-      - name: Build and test (native)
-        run: nix develop -c cmake --workflow --preset native
+      - name: Verify
+        run: nix develop -c task verify
       - name: Save the Nix store
         if: always() && steps.nix-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
@@ -64,10 +53,6 @@ jobs:
         with:
           python-version: "3.11"
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
-      - name: Test
-        run: task test
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-      - name: Build (msvc-strict)
-        run: cmake --workflow --preset msvc-strict
-      - name: Build (msvc-release)
-        run: cmake --workflow --preset msvc-release
+      - name: Verify
+        run: task verify

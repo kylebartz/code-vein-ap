@@ -24,8 +24,32 @@ tasks:
     cmd: cmake --workflow --preset {{.PRESET}}-release
 
   fmt:
-    desc: Format C++, Nix and Python sources (needs Nix)
+    desc: Format C++, CMake, Nix and Python sources (needs Nix)
     cmd: nix fmt
+
+  fmt-check:
+    desc: Fail if a C++, CMake, Nix or Python source isn't formatted, changing nothing (needs Nix)
+    cmd: nix fmt -- --check
+
+  verify:
+    desc: "The gate, run as is by CI: format, lint, strict and release builds, tests, and sigscan if local/game/ (or GAME_DIR=) has the exe"
+    cmds:
+      - task: fmt-check
+        platforms: [linux, darwin]
+      - cmake --workflow --preset {{.PRESET}}-strict
+      - task: lint
+        platforms: [linux, darwin]
+      - cmake --workflow --preset {{.PRESET}}-release
+      - task: test
+      - task: sigscan-if-present
+
+  lint:
+    desc: Run clang-tidy (.clang-tidy) on the mod's sources, with the cross-strict build's compile database
+    platforms: [linux, darwin]
+    preconditions:
+      - sh: test -f build/cross-strict/compile_commands.json
+        msg: "No compile database: cmake --workflow --preset cross-strict"
+    cmd: git ls-files -z 'src/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
 
   deploy:
     desc: Install the staged build into a Code Vein folder (GAME_DIR=<install folder>)
@@ -43,13 +67,26 @@ tasks:
         silent: true
 
   test:
-    desc: Run the tests (tools/)
-    cmd: '{{.PYTHON}} -m unittest discover -s tools -t tools'
+    desc: "Run the tests: tools/, and the mod's unit tests (native preset; msvc-strict on Windows)"
+    cmds:
+      - '{{.PYTHON}} -m unittest discover -s tools -t tools'
+      - cmd: cmake --workflow --preset native
+        platforms: [linux, darwin]
+      - cmd: cmake --workflow --preset msvc-strict
+        platforms: [windows]
 
   sigscan:
     desc: Check the mod's signatures against a game exe without the game (GAME_DIR=<folder>, default local/game)
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/sigscan.py" {{if .GAME_DIR}}"{{.GAME_DIR}}"{{end}}'
+
+  sigscan-if-present:
+    desc: task sigscan, or a note that it was skipped when the game exe is missing (for task verify)
+    vars:
+      DIR: '{{.GAME_DIR | default "local/game"}}'
+    cmd: >-
+      if [ -f "{{.DIR}}/CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe" ]; then {{.PYTHON}} tools/sigscan.py "{{.DIR}}";
+      else echo "sigscan: skipped (no game exe in {{.DIR}}: task game-copy, or GAME_DIR=)"; fi
 
   game-id:
     desc: Print the build of a Code Vein install (GAME_DIR=<install folder>)

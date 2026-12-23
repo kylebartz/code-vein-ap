@@ -158,7 +158,9 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
   }
   if (line == "crash") {
     host.error("crash: writing to address 0 on the game thread, as asked");
-    cvap::ue::run_on_game_thread([] { *static_cast<volatile int*>(nullptr) = 1; }, 10000);
+    cvap::ue::run_on_game_thread(
+        // NOLINTNEXTLINE(clang-analyzer-core.NullDereference) -- the crash this command is for
+        [] { *static_cast<volatile int*>(nullptr) = 1; }, 10000);
     return reply.text("error: the game thread didn't run it\n"), true;
   }
 #endif

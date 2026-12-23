@@ -5,9 +5,9 @@ Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an a
 
 ## Commands
 
-`task build`, `task release`, `task deploy GAME_DIR=<install folder>` and `task fmt` (README,
-"Development"); the tools' tasks are in `tools/README.md`. Run `task fmt` before committing C++,
-Nix or Python changes. Nothing in the repo runs the
+`task build`, `task release`, `task deploy GAME_DIR=<install folder>`, `task fmt` and `task verify`
+(README, "Development"); the tools' tasks are in `tools/README.md`. Run `task fmt` before
+committing and `task verify` before pushing: it is what CI runs. Nothing in the repo runs the
 game: testing a change in the game needs a Windows install of Code Vein (README, "Running a
 development build").
 
@@ -76,7 +76,7 @@ Open a page when its "read when" applies. A justified exception is marked
 | A function reads at one level; every layer, type and file pays for itself ([readability](docs/standards/readability.md)) | writing or splitting a function, adding a type or file | review |
 | Names read right at the call site; one word per concept ([naming](docs/standards/naming.md)) | naming anything | review; spelling: clang-tidy (#39) |
 | No comments by default; game facts cite their source ([comments](docs/standards/comments.md)) | writing a comment or a constant from the game | review |
-| Tests: independent expectations, public surface, red once, never weakened ([testing](docs/standards/testing.md)) | writing or changing a test | review; `task verify` (#38) |
+| Tests: independent expectations, public surface, red once, never weakened ([testing](docs/standards/testing.md)) | writing or changing a test | review; `task verify` runs the tests |
 | Game memory and `reinterpret_cast` only through `ue/memory` ([game-memory](docs/standards/game-memory.md)) | reading game memory, casting an address | clang-tidy (#39) |
 | The game and host enter through thin `noexcept` functions in one boundary; no `DllMain` that does work ([entry-points](docs/standards/entry-points.md)) | adding a hook, command, handler or thread entry | clang-tidy `bugprone-exception-escape` (#39) |
 | Game objects on the game thread, in the types; threads are `std::jthread`, joined before unload ([threads](docs/standards/threads.md)) | touching game objects, starting a thread | game-thread token (#40); banned functions (#39) |

@@ -35,17 +35,28 @@
     });
 
     # `nix fmt`: clang-format (the dev shell's, so versions match) for C/C++, gersemi for CMake,
-    # alejandra for Nix, ruff for Python
+    # alejandra for Nix, ruff for Python. `nix fmt -- --check` changes nothing and fails if a file
+    # isn't formatted (task fmt-check).
     formatter = forAll (pkgs:
       pkgs.writeShellApplication {
         name = "fmt";
         runtimeInputs = [pkgs.llvmPackages.clang-unwrapped pkgs.gersemi pkgs.alejandra pkgs.ruff];
         text = ''
           cd "$(git rev-parse --show-toplevel)"
-          git ls-files -z --cached --others --exclude-standard -- '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
-          git ls-files -z --cached --others --exclude-standard -- 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' | xargs -0 -r gersemi -i -q
-          git ls-files -z --cached --others --exclude-standard -- '*.nix' | xargs -0 -r alejandra -q
-          git ls-files -z --cached --others --exclude-standard -- '*.py' | xargs -0 -r ruff format -q
+          files() { git ls-files -z --cached --others --exclude-standard -- "$@"; }
+          if [ "''${1:-}" = --check ]; then
+            status=0
+            files '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format --dry-run -Werror || status=1
+            files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' | xargs -0 -r gersemi --check -q || status=1
+            files '*.nix' | xargs -0 -r alejandra -q --check || status=1
+            files '*.py' | xargs -0 -r ruff format -q --check || status=1
+            [ "$status" = 0 ] || echo "Not formatted: run task fmt" >&2
+            exit "$status"
+          fi
+          files '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
+          files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' | xargs -0 -r gersemi -i -q
+          files '*.nix' | xargs -0 -r alejandra -q
+          files '*.py' | xargs -0 -r ruff format -q
         '';
       });
   };
