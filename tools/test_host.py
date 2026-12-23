@@ -2,11 +2,11 @@
 
 import contextlib
 import io
+from pathlib import Path
 import socket
 import tempfile
 import threading
 import unittest
-from pathlib import Path
 
 import host
 

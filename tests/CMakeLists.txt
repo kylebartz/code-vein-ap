@@ -10,7 +10,7 @@ FetchContent_Declare(
 set(DOCTEST_NO_INSTALL ON)
 FetchContent_MakeAvailable(doctest)
 
-add_library(cvap_test_main OBJECT support/main.cpp support/fake_host.cpp support/fake_memory.cpp)
+add_library(cvap_test_main OBJECT support/main.cc support/fake_host.cc support/fake_memory.cc)
 target_include_directories(cvap_test_main PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # doctest prints std::string_view through <ostream>, which the MSVC STL's <string_view> lacks.
 target_compile_definitions(cvap_test_main PUBLIC DOCTEST_CONFIG_USE_STD_HEADERS)
@@ -31,9 +31,9 @@ function(cvap_test layer)
   add_test(NAME ${layer} COMMAND test_${layer})
 endfunction()
 
-cvap_test(base SOURCES base/memory_test.cpp base/entry_test.cpp)
-cvap_test(build SOURCES build/scan_test.cpp)
-cvap_test(ue SOURCES ue/fake_engine.cpp ue/ue_test.cpp ue/task_queue_test.cpp)
+cvap_test(base SOURCES base/memory_test.cc base/entry_test.cc)
+cvap_test(build SOURCES build/scan_test.cc)
+cvap_test(ue SOURCES ue/fake_engine.cc ue/ue_test.cc ue/task_queue_test.cc)
 if(TARGET cvap::dev)
-  cvap_test(dev SOURCES dev/registry_test.cpp)
+  cvap_test(dev SOURCES dev/registry_test.cc)
 endif()

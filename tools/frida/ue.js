@@ -6,46 +6,72 @@
 // with that note.
 
 const L = {
-  namesPerChunk: 16384, namesNum: 0x400, nameText: 0x10,
-  objObjects: 0x10, objNum: 0x1c, itemSize: 0x18, itemFlags: 0x8,
-  objClass: 0x10, objName: 0x18, objOuter: 0x20,
-  fieldNext: 0x28, structSuper: 0x30, structChildren: 0x38,
+  namesPerChunk: 16384,
+  namesNum: 0x400,
+  nameText: 0x10,
+  objObjects: 0x10,
+  objNum: 0x1c,
+  itemSize: 0x18,
+  itemFlags: 0x8,
+  objClass: 0x10,
+  objName: 0x18,
+  objOuter: 0x20,
+  fieldNext: 0x28,
+  structSuper: 0x30,
+  structChildren: 0x38,
   // UFunction: not stock 4.18 after FunctionFlags (no RepOffset before NumParms).
-  funcFlags: 0x88, funcNumParms: 0x8c, funcParmsSize: 0x8e, funcReturnOffset: 0x90, funcNative: 0xb0,
+  funcFlags: 0x88,
+  funcNumParms: 0x8c,
+  funcParmsSize: 0x8e,
+  funcReturnOffset: 0x90,
+  funcNative: 0xb0,
   enumNames: 0x40,
-  propArrayDim: 0x30, propElementSize: 0x34, propFlags: 0x38, propOffset: 0x44,
+  propArrayDim: 0x30,
+  propElementSize: 0x34,
+  propFlags: 0x38,
+  propOffset: 0x44,
   // UBoolProperty: FieldSize 0x70, ByteOffset 0x71, ByteMask 0x72, FieldMask 0x73.
-  boolByteOffset: 0x71, boolFieldMask: 0x73,
+  boolByteOffset: 0x71,
+  boolFieldMask: 0x73,
 };
 // EInternalObjectFlags: Unreachable, PendingKill.
 const SKIP_ITEM_FLAGS = (1 << 28) | (1 << 29);
 
+/* exported ue */
 const ue = (() => {
   const main = Process.mainModule;
-  const code = main.enumerateRanges('r-x');
+  const code = main.enumerateRanges("r-x");
   const found = {};
   for (const s of SIGNATURES) {
     const hits = [];
     for (const r of code) hits.push(...Memory.scanSync(r.base, r.size, s.pattern));
     if (hits.length !== 1) throw new Error(`signature ${s.name}: ${hits.length} matches`);
     const at = hits[0].address.add(s.offset);
-    found[s.name] = s.resolve === 'rip32' ? at.add(4).add(at.readS32()) : at;
+    found[s.name] = s.resolve === "rip32" ? at.add(4).add(at.readS32()) : at;
   }
   // exceptions: 'propagate' lets the game's own exception handlers run: with Frida's default
   // ('steal'), some calls failed with "system error" (IsEnableContinue at the title screen).
-  const processEvent = new NativeFunction(found.process_event, 'void', ['pointer', 'pointer', 'pointer'],
-    { exceptions: 'propagate' });
+  const processEvent = new NativeFunction(
+    found.process_event,
+    "void",
+    ["pointer", "pointer", "pointer"],
+    { exceptions: "propagate" },
+  );
 
   const nameCache = new Map();
   function name(index) {
     let s = nameCache.get(index);
     if (s !== undefined) return s;
     const names = found.gnames.readPointer();
-    if (names.isNull() || index < 0 || index >= names.add(L.namesNum).readS32()) return `<name ${index}>`;
-    const entry = names.add(8 * Math.floor(index / L.namesPerChunk)).readPointer()
-      .add(8 * (index % L.namesPerChunk)).readPointer();
+    if (names.isNull() || index < 0 || index >= names.add(L.namesNum).readS32())
+      return `<name ${index}>`;
+    const entry = names
+      .add(8 * Math.floor(index / L.namesPerChunk))
+      .readPointer()
+      .add(8 * (index % L.namesPerChunk))
+      .readPointer();
     const text = entry.add(L.nameText);
-    s = (entry.readS32() & 1) ? text.readUtf16String() : text.readCString();
+    s = entry.readS32() & 1 ? text.readUtf16String() : text.readCString();
     nameCache.set(index, s);
     return s;
   }
@@ -61,7 +87,7 @@ const ue = (() => {
   function path(o) {
     const parts = [];
     for (let p = o; !p.isNull(); p = outer(p)) parts.unshift(objName(p));
-    return parts.join('.');
+    return parts.join(".");
   }
   // "Class:Function" for a UFunction (its outer is the class).
   const funcName = (f) => `${objName(outer(f))}:${objName(f)}`;
@@ -73,7 +99,7 @@ const ue = (() => {
     for (let i = 0; i < num; i++) {
       const item = items.add(i * L.itemSize);
       const o = item.readPointer();
-      if (o.isNull() || (item.add(L.itemFlags).readS32() & SKIP_ITEM_FLAGS)) continue;
+      if (o.isNull() || item.add(L.itemFlags).readS32() & SKIP_ITEM_FLAGS) continue;
       yield o;
     }
   }
@@ -96,8 +122,12 @@ const ue = (() => {
     if (hit) return hit;
     for (const o of objects()) {
       const t = className(o);
-      if ((t === 'Class' || t === 'BlueprintGeneratedClass' || t === 'WidgetBlueprintGeneratedClass') &&
-          objName(o) === cls) {
+      if (
+        (t === "Class" ||
+          t === "BlueprintGeneratedClass" ||
+          t === "WidgetBlueprintGeneratedClass") &&
+        objName(o) === cls
+      ) {
         classCache.set(cls, o);
         return o;
       }
@@ -113,7 +143,7 @@ const ue = (() => {
     for (const o of objects()) {
       for (let k = classOf(o); !k.isNull(); k = k.add(L.structSuper).readPointer()) {
         if (k.equals(c)) {
-          if (!objName(o).startsWith('Default__')) out.push(o);
+          if (!objName(o).startsWith("Default__")) out.push(o);
           break;
         }
       }
@@ -127,10 +157,13 @@ const ue = (() => {
   // A UFunction by "Class:Function", searching the class and its parents.
   function findFunction(spec) {
     if (funcCache.has(spec)) return funcCache.get(spec);
-    const [cls, fn] = spec.split(':');
+    const [cls, fn] = spec.split(":");
     let f = null;
     for (const o of objects()) {
-      if (className(o) === 'Function' && objName(o) === fn && objName(outer(o)) === cls) { f = o; break; }
+      if (className(o) === "Function" && objName(o) === fn && objName(outer(o)) === cls) {
+        f = o;
+        break;
+      }
     }
     funcCache.set(spec, f);
     return f;
@@ -138,47 +171,77 @@ const ue = (() => {
   // The properties of a struct or function: [{name, type, offset, size, flags, obj}].
   function properties(s) {
     const out = [];
-    for (let p = s.add(L.structChildren).readPointer(); !p.isNull(); p = p.add(L.fieldNext).readPointer()) {
+    for (
+      let p = s.add(L.structChildren).readPointer();
+      !p.isNull();
+      p = p.add(L.fieldNext).readPointer()
+    ) {
       const type = className(p);
-      if (!type.endsWith('Property')) continue;
+      if (!type.endsWith("Property")) continue;
       // A bool's offset is the byte holding its bit (as the mod's ue::properties).
-      const byte = type === 'BoolProperty' ? p.add(L.boolByteOffset).readU8() : 0;
+      const byte = type === "BoolProperty" ? p.add(L.boolByteOffset).readU8() : 0;
       out.push({
-        name: objName(p), type, obj: p,
-        offset: p.add(L.propOffset).readS32() + byte, size: p.add(L.propElementSize).readS32(),
+        name: objName(p),
+        type,
+        obj: p,
+        offset: p.add(L.propOffset).readS32() + byte,
+        size: p.add(L.propElementSize).readS32(),
         flags: p.add(L.propFlags).readU64(),
       });
     }
     return out;
   }
-  const CPF_Parm = uint64(0x80), CPF_ReturnParm = uint64(0x400);
+  const CPF_Parm = uint64(0x80);
 
   function writeValue(at, prop, v) {
     switch (prop.type) {
-      case 'BoolProperty': {
+      case "BoolProperty": {
         const mask = prop.obj.add(L.boolFieldMask).readU8();
         const b = at.readU8();
-        at.writeU8(v ? (b | mask) : (b & ~mask));
+        at.writeU8(v ? b | mask : b & ~mask);
         break;
       }
-      case 'ByteProperty': case 'EnumProperty': at.writeU8(v); break;
-      case 'IntProperty': at.writeS32(v); break;
-      case 'UInt32Property': at.writeU32(v); break;
-      case 'FloatProperty': at.writeFloat(v); break;
-      case 'ObjectProperty': case 'ClassProperty': at.writePointer(v); break;
-      default: throw new Error(`can't write a ${prop.type} (${prop.name})`);
+      case "ByteProperty":
+      case "EnumProperty":
+        at.writeU8(v);
+        break;
+      case "IntProperty":
+        at.writeS32(v);
+        break;
+      case "UInt32Property":
+        at.writeU32(v);
+        break;
+      case "FloatProperty":
+        at.writeFloat(v);
+        break;
+      case "ObjectProperty":
+      case "ClassProperty":
+        at.writePointer(v);
+        break;
+      default:
+        throw new Error(`can't write a ${prop.type} (${prop.name})`);
     }
   }
   function readValue(at, prop) {
     switch (prop.type) {
-      case 'BoolProperty': return (at.readU8() & prop.obj.add(L.boolFieldMask).readU8()) !== 0;
-      case 'ByteProperty': case 'EnumProperty': return at.readU8();
-      case 'IntProperty': return at.readS32();
-      case 'UInt32Property': return at.readU32();
-      case 'FloatProperty': return at.readFloat();
-      case 'ObjectProperty': case 'ClassProperty': return at.readPointer();
-      case 'NameProperty': return fname(at);
-      default: return `<${prop.type}>`;
+      case "BoolProperty":
+        return (at.readU8() & prop.obj.add(L.boolFieldMask).readU8()) !== 0;
+      case "ByteProperty":
+      case "EnumProperty":
+        return at.readU8();
+      case "IntProperty":
+        return at.readS32();
+      case "UInt32Property":
+        return at.readU32();
+      case "FloatProperty":
+        return at.readFloat();
+      case "ObjectProperty":
+      case "ClassProperty":
+        return at.readPointer();
+      case "NameProperty":
+        return fname(at);
+      default:
+        return `<${prop.type}>`;
     }
   }
 
@@ -206,7 +269,7 @@ const ue = (() => {
   // the game waits for it on every call, and Frida runs all of a script's JavaScript on one thread,
   // so a long loop anywhere in the script (a scan of every object, say) stalls the game too.
   const tickers = [];
-  const watched = new Map();   // class name -> latest object seen with that class (or a subclass)
+  const watched = new Map(); // class name -> latest object seen with that class (or a subclass)
   const classKinds = new Map(); // class pointer -> [watched names it is or derives from]
   let hooked = false;
   function hook() {
@@ -216,7 +279,8 @@ const ue = (() => {
       onEnter(args) {
         const o = args[0];
         if (watched.size) {
-          const c = classOf(o), key = c.toString();
+          const c = classOf(o),
+            key = c.toString();
           let kinds = classKinds.get(key);
           if (!kinds) {
             kinds = [];
@@ -232,7 +296,11 @@ const ue = (() => {
         for (const t of tickers.slice()) {
           if (now - t.last < t.every) continue;
           t.last = now;
-          try { t.fn(); } catch (e) { console.log(`tick: ${e.message}`); }
+          try {
+            t.fn();
+          } catch (e) {
+            console.log(`tick: ${e.message}`);
+          }
         }
       },
     });
@@ -251,7 +319,18 @@ const ue = (() => {
   // From Frida's thread: run fn once on the game thread, resolving with its result.
   function onGameThread(fn) {
     return new Promise((resolve, reject) => {
-      const t = { fn: () => { tickers.splice(tickers.indexOf(t), 1); try { resolve(fn()); } catch (e) { reject(e); } }, every: 0, last: 0 };
+      const t = {
+        fn: () => {
+          tickers.splice(tickers.indexOf(t), 1);
+          try {
+            resolve(fn());
+          } catch (e) {
+            reject(e);
+          }
+        },
+        every: 0,
+        last: 0,
+      };
       tickers.push(t);
       hook();
     });
@@ -260,8 +339,32 @@ const ue = (() => {
   const call = (obj, spec, args = {}) => onGameThread(() => callNow(obj, spec, args));
 
   return {
-    addresses: found, layout: L, name, fname, objName, className, classOf, outer, path, funcName,
-    objects, isA, findAll, findClass, instances, defaultObject, findFunction, properties, readValue,
-    writeValue, callNow, call, onTick, onGameThread, watch, seen, processEvent,
+    addresses: found,
+    layout: L,
+    name,
+    fname,
+    objName,
+    className,
+    classOf,
+    outer,
+    path,
+    funcName,
+    objects,
+    isA,
+    findAll,
+    findClass,
+    instances,
+    defaultObject,
+    findFunction,
+    properties,
+    readValue,
+    writeValue,
+    callNow,
+    call,
+    onTick,
+    onGameThread,
+    watch,
+    seen,
+    processEvent,
   };
 })();

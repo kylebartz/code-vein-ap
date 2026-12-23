@@ -11,15 +11,15 @@ PC with the game (tools/README.md, "Frida scripts").
 
 import argparse
 import json
-import sys
 from pathlib import Path
+import sys
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
 
 # Tools share code by importing each other from this folder (never from the current one).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import sigscan  # noqa: E402
+import sigscan  # pylint: disable=wrong-import-position
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "tools/frida"

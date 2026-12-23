@@ -19,10 +19,12 @@
 # `key: value` per line, a value continued on lines indented further, and lists as `[a, b]`.
 
 - name: Formatting
-  rule: C++ in Google style with 2-space indents and 100 columns, includes sorted with windows.h
-    first; CMake (gersemi), Nix (alejandra) and Python (ruff) formatted the same way
+  rule: each language formatted as its guide has it, at 100 columns (C++ clang-format's Google
+    style, includes sorted with windows.h first; Python ruff, its imports grouped as Google's;
+    JavaScript prettier; CMake gersemi; Nix alejandra)
   verify: task fmt-check
-  implementation: [.clang-format, .gersemirc, ruff.toml, flake.nix]
+  implementation: [.clang-format, .gersemirc, ruff.toml, .prettierrc.json, flake.nix]
+  pages: [style]
   read-when: Always; run `task fmt` before committing.
 
 - name: Compiler warnings
@@ -30,31 +32,66 @@
     -Wshadow, -Wold-style-cast, -Wconversion and the rest; as errors, with CMake's, in the strict,
     release and native presets; a dropped Result is one ([[nodiscard]])
   verify: task verify
-  implementation: [cmake/options.cmake, CMakePresets.json, src/base/include/base/error.hpp]
+  implementation: [cmake/options.cmake, CMakePresets.json, src/base/include/base/error.h]
   pages: [errors]
 
 - name: clang-tidy
-  rule: static analysis (bugprone, clang-analyzer, concurrency, cppcoreguidelines, misc, modernize,
-    performance, portability, readability), with every disabled check's reason and the debt counted
-  verify: task lint
+  rule: static analysis (bugprone, clang-analyzer, concurrency, cppcoreguidelines, google, misc,
+    modernize, performance, portability, readability), with every disabled check's reason and the
+    debt counted
+  verify: task lint-cpp
   implementation: [.clang-tidy, src/dev/.clang-tidy, tests/.clang-tidy]
+  pages: [style]
+
+- name: cpplint
+  rule: Google's linter for its C++ guide (license lines, include guards and order, banned
+    headers and constructs), with the categories it misreads filtered and why
+  verify: task lint-cpp
+  implementation: [CPPLINT.cfg, src/build/CPPLINT.cfg]
+  pages: [style, comments]
+
+- name: pylint
+  rule: the Google Python Style Guide, as Google's pylintrc checks it, at 100 columns
+  verify: task lint-python
+  implementation: [.pylintrc]
+  pages: [style]
+
+- name: shellcheck
+  rule: the shell scripts, as the Google Shell Style Guide asks
+  verify: task lint-shell
+  implementation: [Taskfile.yaml]
+  pages: [style]
+
+- name: ESLint
+  rule: ESLint's recommended rules on the Frida scripts, with what Frida and the bundle define
+  verify: task lint-js
+  implementation: [eslint.config.cjs]
+  pages: [style]
+
+- name: markdownlint
+  rule: the Google Markdown style guide (ATX headings, `*` lists indented 4, fenced code with its
+    language), at 100 columns
+  verify: task lint-markdown
+  implementation: [.markdownlint-cli2.jsonc]
+  pages: [style]
 
 - name: clang-tidy's naming
-  rule: identifiers' case, by kind (readability-identifier-naming)
-  verify: task lint
+  rule: identifiers' case, by kind (readability-identifier-naming); it doesn't report a name used
+    inside a macro's body (it can't rename it there), so review checks those
+  verify: task lint-cpp
   implementation: [.clang-tidy]
   pages: [naming]
 
 - name: clang-tidy's cognitive complexity
   rule: no function more complex than today's worst; the limit is lowered, never raised
-  verify: task lint
+  verify: task lint-cpp
   implementation: [.clang-tidy]
   pages: [readability]
 
 - name: clang-tidy's banned functions
   rule: thread creation other than std::jthread, sleeps and file writes outside src/dev/,
     printf-family output; each message names the replacement (bugprone-unsafe-functions)
-  verify: task lint
+  verify: task lint-cpp
   implementation: [.clang-tidy, src/dev/.clang-tidy]
   pages: [threads, errors, testing]
 
@@ -68,14 +105,14 @@
 - name: clang-tidy's exception escape
   rule: nothing escapes a noexcept function (the entry boundary's) or GML_MOD's exports
     (bugprone-exception-escape)
-  verify: task lint
+  verify: task lint-cpp
   implementation: [.clang-tidy]
   pages: [entry-points]
 
 - name: Casts only in base
   rule: no reinterpret_cast or integer-to-pointer cast outside src/base/ (clang-tidy everywhere; the
     marker check refuses their NOLINT outside src/base/ and the tests' fake memory)
-  verify: task lint
+  verify: task lint-cpp
   implementation: [.clang-tidy, tools/markers.toml]
   pages: [game-memory]
 
@@ -89,7 +126,7 @@
   rule: what walks the object array or calls into the game takes a GameThread, which only the
     queue makes; dev builds check the thread it is used on
   verify: task verify
-  implementation: [src/ue/include/ue/game_thread.hpp]
+  implementation: [src/ue/include/ue/game_thread.h]
   pages: [threads]
 
 - name: Layer targets
@@ -126,7 +163,7 @@
   rule: Engine layouts, signatures, the tick hook and hot reload are checked in the live game, per
     build and after a reload, not against stock UE 4.18 source
   verify: task game-test
-  implementation: [src/dev/game_tests.cpp, tests/game/suites.txt, tools/game_test.py]
+  implementation: [src/dev/game_tests.cc, tests/game/suites.txt, tools/game_test.py]
   pages: [hot-reload]
   review: docs/standards/comments.md
   read-when: Adding an offset or layout, or changing what runs in the game.

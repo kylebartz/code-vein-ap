@@ -4,16 +4,16 @@
 
 The host (game-mod-libs, development builds only) takes one line per connection and answers until
 it closes: `status`, `reload`, `load`, `unload`, `log [lines]`, and passes any other command to
-the mod (README, "Running a development build"). It listens on 127.0.0.1:27050 by default, on the machine running the game; to reach it
-from another machine, forward that port (for example with `ssh -L`) and give --host. Exits 1 if
-the host can't be reached or the reply is an error. -o writes the reply to a file (UTF-8)
-instead, e.g. the mod's `dump` for tools/sdk_diff.py.
+the mod (README, "Running a development build"). It listens on 127.0.0.1:27050 by default, on
+the machine running the game; to reach it from another machine, forward that port (for example
+with `ssh -L`) and give --host. Exits 1 if the host can't be reached or the reply is an error. -o
+writes the reply to a file (UTF-8) instead, e.g. the mod's `dump` for tools/sdk_diff.py.
 """
 
 import argparse
+from pathlib import Path
 import socket
 import sys
-from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")

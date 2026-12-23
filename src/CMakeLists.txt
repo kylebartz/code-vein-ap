@@ -10,7 +10,7 @@ if(NOT CODE_VEIN_AP_DLL)
   return() # the layers alone, for the tests
 endif()
 
-add_library(code-vein-ap SHARED mod.cpp)
+add_library(code-vein-ap SHARED code_vein_ap.cc)
 target_link_libraries(
   code-vein-ap
   PRIVATE cvap_options cvap::base cvap::build cvap::ue gml::mod

@@ -13,8 +13,10 @@
 //
 // While attached this hooks ProcessEvent itself: don't run it while a mod build that hooks
 // ProcessEvent is being hot-reloaded.
-const NOISE = /Tick|Animation|AnimGraph|EvaluateGraphExposedInputs|UpdateFunc|BlueprintPostEvaluate|SetColorAndOpacity|SetRender|SetOpacity|SetVisibility|GetVisibility|BlueprintUpdateCamera|BlueprintModifyCamera|ReadyToEndMatch|ExecuteUbergraph_WDT_|Get[A-Z]\w*$|Is[A-Z]\w*$|Can[A-Z]\w*$/;
+const NOISE =
+  /Tick|Animation|AnimGraph|EvaluateGraphExposedInputs|UpdateFunc|BlueprintPostEvaluate|SetColorAndOpacity|SetRender|SetOpacity|SetVisibility|GetVisibility|BlueprintUpdateCamera|BlueprintModifyCamera|ReadyToEndMatch|ExecuteUbergraph_WDT_|Get[A-Z]\w*$|Is[A-Z]\w*$|Can[A-Z]\w*$/;
 
+/* exported main */
 function main(params) {
   const match = params.match ? new RegExp(params.match) : null;
   const skip = params.skip ? new RegExp(params.skip) : null;
@@ -22,9 +24,10 @@ function main(params) {
   const baseline = params.baseline ?? 3000;
   let learning = baseline > 0;
   const t0 = Date.now();
-  const fnInfo = new Map();   // UFunction -> {name, show}
-  const last = new Map();     // "fn obj" -> [time, count]
-  let total = 0, shown = 0;
+  const fnInfo = new Map(); // UFunction -> {name, show}
+  const last = new Map(); // "fn obj" -> [time, count]
+  let total = 0,
+    shown = 0;
 
   Interceptor.attach(ue.addresses.process_event, {
     onEnter(args) {
@@ -34,7 +37,11 @@ function main(params) {
       let info = fnInfo.get(key);
       if (!info) {
         const name = ue.funcName(f);
-        const show = !learning && !NOISE.test(name) && (!match || match.test(name)) && (!skip || !skip.test(name));
+        const show =
+          !learning &&
+          !NOISE.test(name) &&
+          (!match || match.test(name)) &&
+          (!skip || !skip.test(name));
         info = { name, show };
         fnInfo.set(key, info);
       }
@@ -42,16 +49,27 @@ function main(params) {
       const now = Date.now() - t0;
       const k = `${key} ${args[0]}`;
       const seen = last.get(k);
-      if (seen && now - seen[0] < repeat) { seen[1]++; return; }
-      const more = seen && seen[1] ? ` (+${seen[1]} since)` : '';
+      if (seen && now - seen[0] < repeat) {
+        seen[1]++;
+        return;
+      }
+      const more = seen && seen[1] ? ` (+${seen[1]} since)` : "";
       last.set(k, [now, 0]);
       shown++;
-      console.log(`${String(now).padStart(7)} ${info.name}  on ${ue.className(args[0])} ${ue.objName(args[0])}${more}`);
+      console.log(
+        `${String(now).padStart(7)} ${info.name}  on ${ue.className(args[0])} ${ue.objName(args[0])}${more}`,
+      );
     },
   });
   if (learning) {
-    setTimeout(() => { learning = false; console.log(`-- baseline learned: ${fnInfo.size} functions left out`); }, baseline);
+    setTimeout(() => {
+      learning = false;
+      console.log(`-- baseline learned: ${fnInfo.size} functions left out`);
+    }, baseline);
   }
-  setInterval(() => console.log(`-- ${total} calls, ${shown} shown, ${fnInfo.size} functions seen`), 10000);
-  console.log('tracing ProcessEvent');
+  setInterval(
+    () => console.log(`-- ${total} calls, ${shown} shown, ${fnInfo.size} functions seen`),
+    10000,
+  );
+  console.log("tracing ProcessEvent");
 }

@@ -8,6 +8,7 @@ Checks: >-
   clang-analyzer-*,
   concurrency-*,
   cppcoreguidelines-*,
+  google-*,
   misc-*,
   modernize-*,
   performance-*,
@@ -20,7 +21,6 @@ Checks: >-
   -cppcoreguidelines-pro-bounds-constant-array-index,
   -misc-use-anonymous-namespace,
   -modernize-use-trailing-return-type,
-  -portability-avoid-pragma-once,
   -readability-braces-around-statements,
   -readability-duplicate-include,
   -readability-function-size,
@@ -36,7 +36,7 @@ Checks: >-
 #   the watchdog, the engine's globals) is file-local, in an anonymous namespace or static, and
 #   the module's functions are its interface (docs/ARCHITECTURE.md, "Modules"). The check would
 #   move it into singletons, which are globals by another name. Hooks are a type's state
-#   (base/entry.hpp), and what survives a reload is host.state (docs/standards/hot-reload.md).
+#   (base/entry.h), and what survives a reload is host.state (docs/standards/hot-reload.md).
 # - cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: the numbers that matter (game
 #   offsets, slots, flags) are named constants with their source (docs/standards/comments.md); the
 #   rest are bit masks, UTF-8 encoding and sizes, where a name says less than the number.
@@ -47,10 +47,11 @@ Checks: >-
 # - misc-use-anonymous-namespace: names in anonymous namespaces carry a hash of the build folder,
 #   which reaches the DLL through RTTI (std::function, shared_ptr); `static` doesn't, and releases
 #   must rebuild to the same bytes (README, "Releases"; task package checks).
-# - modernize-use-trailing-return-type: a style, not ours (docs/standards/naming.md).
-# - portability-avoid-pragma-once: every compiler we build with (MSVC, clang, gcc) supports it.
-# - readability-braces-around-statements: Google style (.clang-format) allows a one-line `if`
-#   without braces, and the code uses it for early returns.
+# - modernize-use-trailing-return-type: Google's guide uses a leading return type unless a
+#   trailing one is required or much clearer.
+# - readability-braces-around-statements: Google's guide allows a one-line `if` without braces,
+#   and the code uses it for early returns; google-readability-braces-around-statements, on,
+#   wants them when the body takes more lines.
 # - readability-duplicate-include: false positives on the MSVC STL's headers under clang-cl.
 # - readability-function-size: no function-length checks (docs/standards/readability.md); the
 #   cognitive complexity limit below is the one size check.
@@ -85,8 +86,8 @@ CheckOptions:
   readability-identifier-naming.TypedefCase: CamelCase
   readability-identifier-naming.TemplateParameterCase: CamelCase
   readability-identifier-naming.ConceptCase: CamelCase
-  readability-identifier-naming.FunctionCase: lower_case
-  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.FunctionCase: CamelCase
+  readability-identifier-naming.MethodCase: CamelCase
   readability-identifier-naming.VariableCase: lower_case
   readability-identifier-naming.ParameterCase: lower_case
   readability-identifier-naming.PublicMemberCase: lower_case
@@ -108,3 +109,5 @@ CheckOptions:
   readability-identifier-naming.ScopedEnumConstantPrefix: k
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
   readability-identifier-naming.MacroDefinitionPrefix: CVAP_
+  # Include guards end in an underscore, as cpplint spells them (SRC_UE_INCLUDE_UE_UE_H_).
+  readability-identifier-naming.MacroDefinitionIgnoredRegexp: "^(SRC|TESTS)_[A-Z0-9_]+_H_$"

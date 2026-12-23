@@ -41,11 +41,11 @@ tasks:
       -DNAME={{shellQuote .NAME}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
 
   fmt:
-    desc: Format C++, CMake, Nix and Python sources (needs Nix)
+    desc: Format C++, CMake, Nix, Python and JavaScript (needs Nix)
     cmd: nix fmt
 
   fmt-check:
-    desc: Fail if a C++, CMake, Nix or Python source isn't formatted, changing nothing (needs Nix)
+    desc: Fail if a C++, CMake, Nix, Python or JavaScript source isn't formatted, changing nothing (needs Nix)
     platforms: [linux, darwin]
     cmd: nix fmt -- --check
 
@@ -88,12 +88,45 @@ tasks:
     cmd: '{{.PYTHON}} "{{.GML_SOURCE}}/tools/structure.py" check . tools/structure.toml {{.CLI_ARGS}}'
 
   lint:
-    desc: Run clang-tidy (.clang-tidy) on the mod's sources, with the cross-strict build's compile database
+    desc: Run every language's linters (docs/standards/style.md)
+    platforms: [linux, darwin]
+    cmds:
+      - task: lint-cpp
+      - task: lint-python
+      - task: lint-shell
+      - task: lint-js
+      - task: lint-markdown
+
+  lint-cpp:
+    desc: Run clang-tidy (.clang-tidy, with the cross-strict build's compile database) and cpplint (CPPLINT.cfg) on the mod's sources
     platforms: [linux, darwin]
     preconditions:
       - sh: test -f build/cross-strict/compile_commands.json
         msg: "No compile database: cmake --workflow --preset cross-strict"
-    cmd: git ls-files -z --cached --others --exclude-standard -- 'src/*.cpp' 'tests/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
+    cmds:
+      - git ls-files -z --cached --others --exclude-standard -- 'src/*.cc' 'tests/*.cc' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
+      - cpplint --recursive --quiet src tests
+
+  lint-python:
+    desc: Run pylint with Google's pylintrc (.pylintrc) on tools/
+    platforms: [linux, darwin]
+    cmd: pylint --rcfile=.pylintrc --score=no tools
+
+  lint-shell:
+    desc: Run shellcheck on the shell scripts
+    platforms: [linux, darwin]
+    cmd: git ls-files -z -- '*.sh' | xargs -0 -r shellcheck
+
+  lint-js:
+    desc: Run ESLint's recommended rules (eslint.config.cjs) on tools/frida
+    platforms: [linux, darwin]
+    # eslint.config.cjs requires eslint's own modules, which sit beside the eslint on PATH.
+    cmd: NODE_PATH="$(dirname "$(readlink -f "$(command -v eslint)")")/../lib/node_modules" eslint tools/frida
+
+  lint-markdown:
+    desc: Run markdownlint (.markdownlint-cli2.jsonc) on the Markdown
+    platforms: [linux, darwin]
+    cmd: git ls-files -z -- '*.md' ':!.agents/**' ':!CLAUDE.md' | xargs -0 -r markdownlint-cli2
 
   deploy:
     desc: Install the staged build into a Code Vein folder (GAME_DIR=<install folder>)

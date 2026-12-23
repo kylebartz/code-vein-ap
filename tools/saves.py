@@ -1,4 +1,4 @@
-"""Back up, restore and list named sets of Code Vein saves, for testing at known points.
+r"""Back up, restore and list named sets of Code Vein saves, for testing at known points.
 
     python -I tools/saves.py list
     python -I tools/saves.py backup <name> [--note TEXT] [--replace]
@@ -10,20 +10,21 @@ SaveGames folder's contents with the set's, after copying what was there to the 
 so the last restore can always be undone (`restore _previous`). Close the game first: it keeps
 its save in memory and writes it back.
 
-The SaveGames folder defaults to %LOCALAPPDATA%\\CodeVein\\Saved\\SaveGames on Windows; elsewhere
+The SaveGames folder defaults to %LOCALAPPDATA%\CodeVein\Saved\SaveGames on Windows; elsewhere
 (the game under Proton or Wine) give it with --saves, e.g. <Steam library>/steamapps/compatdata/
 678960/pfx/drive_c/users/steamuser/AppData/Local/CodeVein/Saved/SaveGames. The standard sets the
 project relies on are listed in README.md, "Test saves".
 """
 
 import argparse
+from datetime import datetime
+from datetime import timezone
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import sys
-from datetime import datetime, timezone
-from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
@@ -79,14 +80,16 @@ def cmd_list(args: argparse.Namespace) -> None:
     for p in sets:
         info = read_info(p)
         made = info.get("made", "?")[:16].replace("T", " ")
-        print(f"{p.name:24} {made}  {info.get('note', '')}")
+        note = info.get("note", "")
+        print(f"{p.name:24} {made}  {note}")
 
 
 def cmd_backup(args: argparse.Namespace) -> None:
     saves = need_saves(args)
     dest = args.sets / args.name
     if dest.exists() and not args.replace:
-        sys.exit(f"set {args.name} exists (note: {read_info(dest).get('note', '')!r}); --replace")
+        note = read_info(dest).get("note", "")
+        sys.exit(f"set {args.name} exists (note: {note!r}); --replace")
     save_set(saves, dest, args.note)
     print(f"saved {file_count(dest / FILES)} files from {saves} as {args.name}")
 

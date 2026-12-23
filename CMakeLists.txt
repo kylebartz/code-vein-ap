@@ -23,9 +23,9 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Reproducible builds: the same commit gives the same bytes in any folder, so a release can be
-# checked by rebuilding it, and a host built in another checkout can be deployed into a running game.
-# Global, and set before FetchContent, so that game-mod-libs' targets (the hot-reload host) get
-# them too: the only flags that reach dependencies (our own are in cvap_options).
+# checked by rebuilding it, and a host built in another checkout can be deployed into a running
+# game. Global, and set before FetchContent, so that game-mod-libs' targets (the hot-reload host)
+# get them too: the only flags that reach dependencies (our own are in cvap_options).
 # - /Brepro: no timestamps in objects; the link derives the PE timestamp and PDB GUID from a hash
 #   of the output (lld-link: of the PDB too). /PDBALTPATH records only the PDB's file name instead
 #   of its absolute path; debuggers find it next to the DLL. clang-cl and lld-link set MSVC too.

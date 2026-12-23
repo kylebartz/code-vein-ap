@@ -20,7 +20,7 @@ endif()
 # Such names reach the DLL through RTTI (std::function, shared_ptr, exceptions): keep those types
 # in named namespaces.
 # A release holds no development command (docs/ARCHITECTURE.md): the registry's `help` title
-# (src/dev/include/dev/registry.hpp, kHelpTitle) is in every DLL that has one.
+# (src/dev/include/dev/registry.h, kHelpTitle) is in every DLL that has one.
 foreach(file IN LISTS files)
   if(file MATCHES "\\.dll$")
     file(STRINGS "${STAGE}/${file}" commands REGEX "code-vein-ap development commands:")

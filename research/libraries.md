@@ -5,15 +5,14 @@ level, errors, Win32 resources, instruction decoding, the hooking backend, loggi
 data tables. Each section gives the decision, then the evidence. Where a decision is game-mod-libs'
 to apply, it is commented on kylebartz/game-mod-libs#8.
 
-**Toolchains** (2026-12-22): the Nix dev shell's clang-cl 21.1.8 with the MSVC STL and CRT of
-Visual Studio 17.14 (`_MSVC_STL_UPDATE 202503`), and MSVC 19.52.37032 (Visual Studio 2026,
-tools 14.52) on GitHub's `windows-latest`. The two STLs differ by a year: what the mod uses must
-be in the older one, the dev shell's. **How:** a scratch CMake project with the mod's flags (static CRT, `/W4 /utf-8
-/permissive- /Brepro`, Release), one small DLL or test program per candidate, built with both
-compilers; the test programs ran on Windows (CI runs 51207663016 and 51211435775, on a temporary
-branch). The project is not kept in the
-repository; its parts are described below so it can be rebuilt. Sizes are Release builds, clang-cl
-then MSVC.
+**Toolchains** (2026-12-22): the Nix dev shell's clang-cl 21.1.8 with the MSVC STL and CRT of Visual
+Studio 17.14 (`_MSVC_STL_UPDATE 202503`), and MSVC 19.52.37032 (Visual Studio 2026, tools 14.52) on
+GitHub's `windows-latest`. The two STLs differ by a year: what the mod uses must be in the older
+one, the dev shell's. **How:** a scratch CMake project with the mod's flags (static CRT,
+`/W4 /utf-8 /permissive- /Brepro`, Release), one small DLL or test program per candidate, built with
+both compilers; the test programs ran on Windows (CI runs 51207663016 and 51211435775, on a
+temporary branch). The project is not kept in the repository; its parts are described below so it
+can be rebuilt. Sizes are Release builds, clang-cl then MSVC.
 
 ## Summary
 
@@ -38,31 +37,31 @@ then MSVC.
 
 **Evidence:**
 
-- Feature-test macros, the same on both compilers: `__cpp_lib_expected 202211`,
-  `__cpp_lib_format 202304`, `__cpp_lib_print 202406`, `__cpp_lib_span 202002`,
-  `__cpp_lib_jthread 201911`, `__cpp_lib_to_underlying`, `__cpp_lib_byteswap`,
-  `__cpp_lib_unreachable`, `__cpp_lib_generator`, `__cpp_lib_mdspan`,
-  `__cpp_lib_ranges_enumerate`, `__cpp_lib_stacktrace`, `__cpp_explicit_this_parameter`,
-  `__cpp_if_consteval`. `__cpp_lib_flat_map` (202511) and `__cpp_lib_start_lifetime_as` (202207)
-  only on MSVC 19.52. CMake passes `-clang:-std=c++23` to clang-cl and `-std:c++23` to MSVC.
-- A program using each (`std::expected` with `and_then`/`transform`, `std::println`, a
-  `std::jthread` stopped through its token, deducing `this`) builds and runs on both.
-- The mod itself (main at `0240cae`, standard raised from 20 to 23) builds with warnings as errors
-  on both presets with clang-cl; current main (`7f54131`, `cxx_std_23` on `cvap_options`) on
-  `cross-strict`, `cross-release` and `native`, and with MSVC 19.52 on `msvc-strict` and
-  `msvc-release` (CI run 51218380146). game-mod-libs' targets build within it unchanged.
+*   Feature-test macros, the same on both compilers: `__cpp_lib_expected 202211`,
+    `__cpp_lib_format 202304`, `__cpp_lib_print 202406`, `__cpp_lib_span 202002`,
+    `__cpp_lib_jthread 201911`, `__cpp_lib_to_underlying`, `__cpp_lib_byteswap`,
+    `__cpp_lib_unreachable`, `__cpp_lib_generator`, `__cpp_lib_mdspan`,
+    `__cpp_lib_ranges_enumerate`, `__cpp_lib_stacktrace`, `__cpp_explicit_this_parameter`,
+    `__cpp_if_consteval`. `__cpp_lib_flat_map` (202511) and `__cpp_lib_start_lifetime_as` (202207)
+    only on MSVC 19.52. CMake passes `-clang:-std=c++23` to clang-cl and `-std:c++23` to MSVC.
+*   A program using each (`std::expected` with `and_then`/`transform`, `std::println`, a
+    `std::jthread` stopped through its token, deducing `this`) builds and runs on both.
+*   The mod itself (main at `0240cae`, standard raised from 20 to 23) builds with warnings as errors
+    on both presets with clang-cl; current main (`7f54131`, `cxx_std_23` on `cvap_options`) on
+    `cross-strict`, `cross-release` and `native`, and with MSVC 19.52 on `msvc-strict` and
+    `msvc-release` (CI run 51218380146). game-mod-libs' targets build within it unchanged.
 
 **Hot reload and `std::jthread`:** a `jthread` joins in its destructor, and a global one would be
 destroyed while the DLL unloads, under the loader lock, where joining can deadlock. Threads are
-started in `on_init` and stopped and joined in `on_shutdown` explicitly (`request_stop`, `join`),
+started in `OnInit` and stopped and joined in `OnShutdown` explicitly (`request_stop`, `join`),
 never left to static destruction (AGENTS.md, hot reload).
 
 ## Errors: `std::expected`
 
 **Decision:** fallible functions return `std::expected<T, E>` and are `[[nodiscard]]`; no result
 type of our own, since both toolchains have `<expected>` at C++23 (not at C++20: the switch to
-C++23 comes first). The error types and the one helper for "engine not ticked yet" and timeouts are
-#40's design.
+C++23 comes first). The error types and the one helper for "engine not ticked yet" and timeouts
+are #40's design.
 
 ## Win32 RAII: our own wrappers, not WIL
 
@@ -70,7 +69,7 @@ C++23 comes first). The error types and the one helper for "engine not ticked ye
 empty value) and a scope exit. WIL would be the choice if the mod's Win32 use grows (COM, the
 registry, many handle kinds).
 
-**Evidence:** what `src/dev/diagnostics.cpp` does by hand (a file for the minidump, a thread handle
+**Evidence:** what `src/dev/diagnostics.cc` does by hand (a file for the minidump, a thread handle
 while suspended, restoring page protection on every path), written with WIL v1.0.260126.7
 (`wil/resource.h`) and with a 35-line wrapper of our own:
 
@@ -85,17 +84,17 @@ ten handle uses.
 
 ## Instruction decoding: hand-coded until a signature needs more
 
-**Decision:** keep `follow_jmp`/`follow_jmps` and the `rip32` resolve. Take Zydis in the mod when a
+**Decision:** keep `FollowJmp`/`FollowJmps` and the `rip32` resolve. Take Zydis in the mod when a
 signature needs what they don't do: an immediate after the displacement, or a jump other than
 `E9`.
 
 **Evidence:** the same two helpers on Zydis 4.1 (decoder) are right where the hand-coded rule is
 wrong (a test with code bytes, run natively and on Windows):
 
-- `C6 05 disp32 imm8` (`mov byte [rip+x], imm`) and `81 3D disp32 imm32`: the `rip32` rule
-  (disp32 is the instruction's last field) is off by the immediate's size; Zydis computes the
-  target from the decoded instruction.
-- `EB` (short `jmp`) and `FF 25` (`jmp [rip+x]`): not followed by hand.
+*   `C6 05 disp32 imm8` (`mov byte [rip+x], imm`) and `81 3D disp32 imm32`: the `rip32` rule
+    (disp32 is the instruction's last field) is off by the immediate's size; Zydis computes the
+    target from the decoded instruction.
+*   `EB` (short `jmp`) and `FF 25` (`jmp [rip+x]`): not followed by hand.
 
 None of today's three signatures needs either (`task sigscan` checks them against the exe). The
 cost: Zydis' amalgamated source supports none of its `ZYDIS_DISABLE_*` switches (the build fails
@@ -127,17 +126,17 @@ function start in `.pdata`, 213,849 entries; each library's own trampoline build
 each: MinHook 1.3.4's `CreateTrampolineFunction` with HDE64, safetyhook 0.8.0's
 `InlineHook::create`, installed and removed):
 
-- The bodies the mod hooks (`ProcessEvent` `0x149F35790`, `AppGameEngine::Tick` `0x146922CF0`,
-  `UGameEngine::Tick` `0x14EBE3C20`, `CharacterHelper:IsDying`'s native `0x147D7C160`): both hook
-  all four.
-- MinHook builds a trampoline for 213,185 (99.69%), safetyhook for 213,833 (99.99%); there's no
-  function only MinHook takes. Both refuse 12, none of them code (jump tables, fragments).
-- Of the 648 only safetyhook takes, 5 start with a VEX (AVX) instruction, which HDE64 can't
-  decode: a real gap in MinHook, rare in this exe. Most of the rest are functions shorter than 5
-  bytes (a `ret`) followed by other code: MinHook refuses them; safetyhook writes its 5-byte jump
-  over the start of what follows (594 functions). At `0x140131D2C` (`F3 C3 CC CC | 40 53 ...`, a
-  2-byte `rep ret`) it saves 6 bytes and overwrites the next function's `push rbx`. Empty UE
-  virtual functions are exactly such functions: MinHook says no, safetyhook corrupts a neighbour.
+*   The bodies the mod hooks (`ProcessEvent` `0x149F35790`, `AppGameEngine::Tick` `0x146922CF0`,
+    `UGameEngine::Tick` `0x14EBE3C20`, `CharacterHelper:IsDying`'s native `0x147D7C160`): both hook
+    all four.
+*   MinHook builds a trampoline for 213,185 (99.69%), safetyhook for 213,833 (99.99%); there's no
+    function only MinHook takes. Both refuse 12, none of them code (jump tables, fragments).
+*   Of the 648 only safetyhook takes, 5 start with a VEX (AVX) instruction, which HDE64 can't
+    decode: a real gap in MinHook, rare in this exe. Most of the rest are functions shorter than 5
+    bytes (a `ret`) followed by other code: MinHook refuses them; safetyhook writes its 5-byte jump
+    over the start of what follows (594 functions). At `0x140131D2C` (`F3 C3 CC CC | 40 53 ...`, a
+    2-byte `rep ret`) it saves 6 bytes and overwrites the next function's `push rbx`. Empty UE
+    virtual functions are exactly such functions: MinHook says no, safetyhook corrupts a neighbour.
 
 **Evidence, at run time** (Windows, MSVC, each case in its own process):
 
@@ -159,9 +158,10 @@ backend: the host already never unmaps old mod code, and a mod should stop its c
 where it can.
 
 **Cost of a switch:** the probe host DLL is 700,928 B with safetyhook (it carries Zydis) against
-109,056 B with MinHook (MSVC: 688,640 B against 113,664 B), and the host target needs C++23 (`std::expected` in safetyhook's API). The host is in development builds only
-(AGENTS.md), so its size never reaches players. The C ABI (`hook`, `unhook`) stays as it is: the
-host keeps each `InlineHook` by target and hands out its trampoline as the original.
+109,056 B with MinHook (MSVC: 688,640 B against 113,664 B), and the host target needs C++23
+(`std::expected` in safetyhook's API). The host is in development builds only (AGENTS.md), so its
+size never reaches players. The C ABI (`hook`, `unhook`) stays as it is: the host keeps each
+`InlineHook` by target and hands out its trampoline as the original.
 
 ## Logging: `std::format`-style, checked at compile time
 
@@ -169,8 +169,8 @@ host keeps each `InlineHook` by target and hands out its trampoline as the origi
 checked at compile time on both compilers. game-mod-libs keeps its C ABI (formatting stays on the
 mod's side) and adds the style as an opt-in (`GML_MOD_FORMAT`), so existing printf users keep
 building; its printf members get format attributes, which clang checks. The mod switches when
-game-mod-libs has it (game-mod-libs#8), in one change; #40's typed handles then get `std::formatter`s
-so they log as themselves.
+game-mod-libs has it (game-mod-libs#8), in one change; #40's typed handles then get
+`std::formatter`s so they log as themselves.
 
 **Done** (#45, 2026-12-23): `GML_MOD_FORMAT` is on `cvap_options`, so every file of the mod and
 its tests logs the one way; addresses log as `{:016X}`, the text MSVC's `%p` gave. The dev
@@ -180,20 +180,20 @@ is on with no findings (it was 38 findings of debt). The release DLL (cross-rele
 
 **Evidence:**
 
-- Format attributes on the printf members: the mod's current calls all pass `-Wformat` under
-  clang-cl; a `uintptr_t` for `%p`, a `std::string` for `%s` and an extra argument are each
-  reported. MSVC doesn't check user functions (only with `/analyze` and SAL), so printf calls are
-  checked on one toolchain only.
-- A prototype of the opt-in (`mod.hpp` only, kept with the comment on game-mod-libs#8) passes its
-  test natively (GCC, C++20 and C++23) and compiles under clang-cl; the test fails when the line
-  is truncated one byte short. A leftover printf conversion (`"count %d"`), too few arguments, and
-  a spec that doesn't fit the type (`{:d}` for a string) each fail to compile, naming the cause.
-- The mod converted (a script for 40 calls; two by hand: a format chosen at run time became an
-  `if`, and one built with a macro), built with warnings as errors on both clang-cl presets at
-  C++20 and at C++23: the release DLL grows from 209,920 B to 460,288 B (+250 KB: `std::format`'s
-  machinery, once); the mod's sources compile in 10.4 s instead of 6.2 s (summed, 7 files).
-- The same in a probe with ten typical log lines: 116,224 B printf, 389,632 B format, 91,648 B
-  without either (MSVC: 135,168 B, 384,000 B, 104,448 B).
+*   Format attributes on the printf members: the mod's current calls all pass `-Wformat` under
+    clang-cl; a `uintptr_t` for `%p`, a `std::string` for `%s` and an extra argument are each
+    reported. MSVC doesn't check user functions (only with `/analyze` and SAL), so printf calls are
+    checked on one toolchain only.
+*   A prototype of the opt-in (`mod.hpp` only, kept with the comment on game-mod-libs#8) passes its
+    test natively (GCC, C++20 and C++23) and compiles under clang-cl; the test fails when the line
+    is truncated one byte short. A leftover printf conversion (`"count %d"`), too few arguments, and
+    a spec that doesn't fit the type (`{:d}` for a string) each fail to compile, naming the cause.
+*   The mod converted (a script for 40 calls; two by hand: a format chosen at run time became an
+    `if`, and one built with a macro), built with warnings as errors on both clang-cl presets at
+    C++20 and at C++23: the release DLL grows from 209,920 B to 460,288 B (+250 KB: `std::format`'s
+    machinery, once); the mod's sources compile in 10.4 s instead of 6.2 s (summed, 7 files).
+*   The same in a probe with ten typical log lines: 116,224 B printf, 389,632 B format, 91,648 B
+    without either (MSVC: 135,168 B, 384,000 B, 104,448 B).
 
 ## Tests: doctest
 
@@ -233,8 +233,8 @@ inside `gml::archipelago`, not on the mod's include path.
 
 ## Open
 
-- safetyhook's mid-function and VMT hooks weren't evaluated: the mod doesn't need them yet.
-- A CMake build of Zydis (with Zycore) supports `ZYDIS_MINIMAL_MODE` and the disable switches, and
-  would be much smaller than the amalgamation; not measured.
-- safetyhook 0.8.0 was four days old when tested (2026-12-18); its thread-trapping fix is in it.
-  Run 1's crash at 2,000 cycles wasn't analysed (no dump was kept).
+*   safetyhook's mid-function and VMT hooks weren't evaluated: the mod doesn't need them yet.
+*   A CMake build of Zydis (with Zycore) supports `ZYDIS_MINIMAL_MODE` and the disable switches, and
+    would be much smaller than the amalgamation; not measured.
+*   safetyhook 0.8.0 was four days old when tested (2026-12-18); its thread-trapping fix is in it.
+    Run 1's crash at 2,000 cycles wasn't analysed (no dump was kept).

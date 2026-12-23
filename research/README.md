@@ -1,12 +1,12 @@
 # Research
 
-- `notes-2025.txt`: original notes from the 2025 attempt (class names, item/pickup/chest/drop
-  call flows observed by hooking ProcessEvent, player components, goals). Verbatim.
-- `prior-skeleton.md`: what the 2025 client skeleton depended on.
-- `prior-art.md`: existing Code Vein mods and tools (native mods, the co-op mod's findings, SDK
-  dump, Archipelago Manual) and what our old IDA database held.
-- `engine.md`: the exe's layout (Denuvo stubs and re-encoded bodies), and the signatures and
-  layouts of GObjects, the FName pool and ProcessEvent.
+*   `notes-2025.txt`: original notes from the 2025 attempt (class names, item/pickup/chest/drop
+    call flows observed by hooking ProcessEvent, player components, goals). Verbatim.
+*   `prior-skeleton.md`: what the 2025 client skeleton depended on.
+*   `prior-art.md`: existing Code Vein mods and tools (native mods, the co-op mod's findings, SDK
+    dump, Archipelago Manual) and what our old IDA database held.
+*   `engine.md`: the exe's layout (Denuvo stubs and re-encoded bodies), and the signatures and
+    layouts of GObjects, the FName pool and ProcessEvent.
 
 Planned: `symbols.json` (named functions/types, importable into Ghidra).
 
@@ -28,31 +28,31 @@ names the build). Known builds are listed in `tools/game_files.py`.
 
 **Before opening the exe** (details in `prior-art.md`):
 
-- No ASLR: the image always loads at its preferred base, so addresses are stable within one
-  build. Record findings as signatures or reflection paths anyway
-  ([tracking](../docs/tracking.md#research-notes)).
-- Denuvo moved many function bodies: the original address often holds a 5-byte `jmp` into a
-  large `.code` section of ordinary compiler output. Follow the jump; match signatures on the
-  body, not the stub.
-- No RTTI: name classes through UE reflection (an object dump) rather than the exe.
-- A full disassembler auto-analysis of this exe takes long; analysing the functions you need is
-  usually enough.
+*   No ASLR: the image always loads at its preferred base, so addresses are stable within one
+    build. Record findings as signatures or reflection paths anyway
+    ([tracking](../docs/tracking.md#research-notes)).
+*   Denuvo moved many function bodies: the original address often holds a 5-byte `jmp` into a
+    large `.code` section of ordinary compiler output. Follow the jump; match signatures on the
+    body, not the stub.
+*   No RTTI: name classes through UE reflection (an object dump) rather than the exe.
+*   A full disassembler auto-analysis of this exe takes long; analysing the functions you need is
+    usually enough.
 
 **Exploration tools.** None are part of the mod; use them to find things, then record the
 finding here.
 
-- Object dump / SDK: [Dumper-7](https://github.com/Encryqed/Dumper-7) supports UE 4.18; write
-  its output to `local/`. A public dump exists
-  ([RoeanAigis/CodeVein-SDK](https://github.com/RoeanAigis/CodeVein-SDK); `ProcessEvent` is
-  vtable index `0x3F`).
-- UE4SS (live object browser, Lua console): v3.0.1 `experimental-latest` works with
-  `HookLoadMap = 0` in `UE4SS-settings.ini` (`1` crashes at the first map travel). Hooks on
-  Blueprint-defined functions don't register, and Lua hooks on some functions Blueprints call
-  froze the game: explore with it, don't design around its hooks. Remove it before testing the
-  mod.
-- Cheat Engine tables with signatures for health, Ichor and inventory exist (`prior-art.md`).
-- The co-op mod's tools (`eight8pac/codevein-coop`, `tools/`, MIT): a pak reader, a Blueprint
-  bytecode decompiler, exe scanners, a minidump reader.
+*   Object dump / SDK: [Dumper-7](https://github.com/Encryqed/Dumper-7) supports UE 4.18; write
+    its output to `local/`. A public dump exists
+    ([RoeanAigis/CodeVein-SDK](https://github.com/RoeanAigis/CodeVein-SDK); `ProcessEvent` is
+    vtable index `0x3F`).
+*   UE4SS (live object browser, Lua console): v3.0.1 `experimental-latest` works with
+    `HookLoadMap = 0` in `UE4SS-settings.ini` (`1` crashes at the first map travel). Hooks on
+    Blueprint-defined functions don't register, and Lua hooks on some functions Blueprints call
+    froze the game: explore with it, don't design around its hooks. Remove it before testing the
+    mod.
+*   Cheat Engine tables with signatures for health, Ichor and inventory exist (`prior-art.md`).
+*   The co-op mod's tools (`eight8pac/codevein-coop`, `tools/`, MIT): a pak reader, a Blueprint
+    bytecode decompiler, exe scanners, a minidump reader.
 
 ## Research map
 

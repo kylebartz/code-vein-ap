@@ -1,0 +1,55 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// Build detection and the engine's entry points: the one place for anything that depends on the
+// game's build (AGENTS.md, "Decisions"). Signatures and how they were found: research/engine.md.
+#ifndef SRC_BUILD_INCLUDE_BUILD_BUILD_H_
+#define SRC_BUILD_INCLUDE_BUILD_BUILD_H_
+
+#include <cstdint>
+
+#include "gml/mod.hpp"
+
+#include "base/error.h"
+#include "base/memory.h"
+
+namespace cvap::build {
+
+// A build the mod knows, identified by the exe's PE header.
+struct Build {
+  const char* name;
+  uint32_t time_date_stamp;
+  uint32_t size_of_image;
+};
+
+// The build of the running game, or nullptr if it is not one we know.
+[[nodiscard]] const Build* Detect();
+
+// Addresses of the engine's globals and functions, found by signature.
+struct Engine {
+  // FName::GetNames()'s static: a TStaticIndirectArrayThreadSafeRead<FNameEntry, 2M, 16384>*,
+  // null until the first FName is made.
+  memory::Address gnames = 0;
+  // GUObjectArray, an FUObjectArray.
+  memory::Address guobjectarray = 0;
+  // UObject::ProcessEvent(UFunction*, void* params): its body (vtable slot 0x3F holds a stub
+  // that jumps here).
+  memory::Address process_event = 0;
+  int process_event_slot = 0;  // its vtable slot: calls go through it (AActor overrides it)
+  // The vtable slot of the engine object's Tick(float DeltaSeconds, bool bIdleMode): the hook for
+  // the game thread (ue/game_thread.h). Not found by signature: the slot of this build.
+  int engine_tick_slot = 0;
+};
+
+// Finds every entry point, logging what it finds; fails unless each was found exactly once. With
+// an unknown build, tries the signatures of the known ones.
+[[nodiscard]] Result<Engine> FindEngine(const gml::mod::Host& host);
+
+// Checks the found addresses against the live engine (the first name is "None", object 0 is
+// /Script/CoreUObject, vtable slot 0x3F leads to ProcessEvent) and logs what it sees. False,
+// logged, if the engine hasn't started yet: there is nothing to check against.
+[[nodiscard]] Result<bool> CheckEngine(const gml::mod::Host& host, const Engine& engine);
+
+}  // namespace cvap::build
+
+#endif  // SRC_BUILD_INCLUDE_BUILD_BUILD_H_

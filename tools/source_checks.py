@@ -8,12 +8,12 @@ tools/markers.toml. docs/standards/README.md lists these with the other checks.
 """
 
 import argparse
+from pathlib import Path
 import re
 import sys
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE_SUFFIXES = {".cpp", ".hpp", ".h", ".inc"}
+SOURCE_SUFFIXES = {".cc", ".h", ".inc"}
 
 # (pattern, message, folders where it is allowed)
 BANNED = [

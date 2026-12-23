@@ -2,8 +2,8 @@
 
 The engine's entry points (GObjects, the FName pool, `ProcessEvent`), the layouts behind them,
 and what Denuvo did to the exe. The signatures are in `src/build/signatures.inc`, with the RVA
-each resolved to on this build; the mod (`src/build/build.cpp`) logs each match and checks it
-against the live engine (`check_engine`). `task sigscan` checks them against an exe without the
+each resolved to on this build; the mod (`src/build/build.cc`) logs each match and checks it
+against the live engine (`CheckEngine`). `task sigscan` checks them against an exe without the
 game: each matches once, in `.code`, where expected (Steam 1.53.93354, 2026-12-22).
 
 All of this was checked on **Steam 1.53.93354** (exe SHA-256
@@ -12,27 +12,27 @@ SizeOfImage `161E5000`), 2026-12-22. Addresses are notes for this build only.
 
 ## The exe
 
-- **Sections are renamed.** `.xtls` (RVA `0x1000`, `0x2C34200` bytes) is the original `.text`,
-  `.xdata` the read-only data, `.xpdata` the data; `.code` (RVA `0x4958000`, `0x11820C0C` bytes)
-  holds the function bodies. The real `.text` is `0x9000` bytes. Status: verified (PE headers).
-- **Bodies are in `.code`, plain on disk.** Most original function addresses in `.xtls` hold a
-  5-byte `jmp rel32` to the body. Static analysis of the file works without dumping the process,
-  and the running image's `.code` matches it (the mod's scans find the same bytes). Status:
-  verified (disassembly, live scan).
-- **Denuvo re-encoded the bodies.** Register moves use the other opcode direction
-  (`48 89 CB mov rbx, rcx` where MSVC emits `48 8B D9`; `48 31 E8 xor rax, rbp` for `48 33 C5`),
-  so signatures written for an MSVC build of UE 4.18 don't match: the usual UE4 `ProcessEvent`
-  pattern ending `48 33 C5 48 89 85 ?? ?? ?? ?? 8B 41 0C` has no match here. **Signatures go on
-  the bodies, in this encoding.** A build without Denuvo (e.g. the Microsoft Store one) will need
-  its own set; `src/build/` is where they go. Status: verified (disassembly).
-- **`check()` asserts are compiled in** (the shipping build keeps `checkf` calls with file and
-  line), which makes many functions easy to tell apart by their line constants. Status: verified.
-- **Build detection**: by the PE header's `TimeDateStamp` and `SizeOfImage` (read from the
-  loaded image, no file hashing); the mod logs an unknown build and tries the known signatures.
-- The image loads at `0x140000000` (no ASLR, as the co-op mod found). Status: verified (live).
-- The executable sections (execute flag) are `.xtls`, `.code`, `.text1` and `.link`; `.text` and
-  `.xtext` are marked code but not executable. Scanning them for the three signatures takes
-  ~170 ms at startup.
+*   **Sections are renamed.** `.xtls` (RVA `0x1000`, `0x2C34200` bytes) is the original `.text`,
+    `.xdata` the read-only data, `.xpdata` the data; `.code` (RVA `0x4958000`, `0x11820C0C` bytes)
+    holds the function bodies. The real `.text` is `0x9000` bytes. Status: verified (PE headers).
+*   **Bodies are in `.code`, plain on disk.** Most original function addresses in `.xtls` hold a
+    5-byte `jmp rel32` to the body. Static analysis of the file works without dumping the process,
+    and the running image's `.code` matches it (the mod's scans find the same bytes). Status:
+    verified (disassembly, live scan).
+*   **Denuvo re-encoded the bodies.** Register moves use the other opcode direction
+    (`48 89 CB mov rbx, rcx` where MSVC emits `48 8B D9`; `48 31 E8 xor rax, rbp` for `48 33 C5`),
+    so signatures written for an MSVC build of UE 4.18 don't match: the usual UE4 `ProcessEvent`
+    pattern ending `48 33 C5 48 89 85 ?? ?? ?? ?? 8B 41 0C` has no match here. **Signatures go on
+    the bodies, in this encoding.** A build without Denuvo (e.g. the Microsoft Store one) will need
+    its own set; `src/build/` is where they go. Status: verified (disassembly).
+*   **`check()` asserts are compiled in** (the shipping build keeps `checkf` calls with file and
+    line), which makes many functions easy to tell apart by their line constants. Status: verified.
+*   **Build detection**: by the PE header's `TimeDateStamp` and `SizeOfImage` (read from the
+    loaded image, no file hashing); the mod logs an unknown build and tries the known signatures.
+*   The image loads at `0x140000000` (no ASLR, as the co-op mod found). Status: verified (live).
+*   The executable sections (execute flag) are `.xtls`, `.code`, `.text1` and `.link`; `.text` and
+    `.xtext` are marked code but not executable. Scanning them for the three signatures takes
+    ~170 ms at startup.
 
 ## GNames (the FName pool)
 
@@ -42,7 +42,7 @@ function), so the signature is on `GetNames` itself.
 
 **Signature** (start of `GetNames`; the pointer is the `mov rax, [rip+…]` at +4, disp at +7):
 
-```
+```text
 48 83 EC 28 48 8B 05 ?? ?? ?? ?? 48 85 C0 0F 85 ?? ?? ?? ?? 38 05 ?? ?? ?? ?? 48 89 5C 24 20
 74 ?? FF 15 ?? ?? ?? ?? 3B 05 ?? ?? ?? ?? 0F 94 D0 84 C0 75 ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ??
 ?? ?? 48 8D 15 ?? ?? ?? ?? 48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 4C 8D 0D ?? ?? ?? ?? 41 B8 ?? ??
@@ -72,7 +72,7 @@ pool can be read directly.
 **Signature** (in `UObjectBase::AddObject`: `lea rcx, GUObjectArray; mov rdx, rbx; call
 FUObjectArray::AllocateUObjectIndex`; the `lea` at +3, disp at +6):
 
-```
+```text
 45 31 C0 48 8D 0D ?? ?? ?? ?? 48 89 DA E8 ?? ?? ?? ?? 31 F6
 ```
 
@@ -99,7 +99,7 @@ the Dumper-7 SDK). The slot holds a stub (`0x140E9DFA0`) that jumps to the body;
 
 **Signature** (the body's start):
 
-```
+```text
 40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ??
 48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C
 ```
@@ -114,11 +114,11 @@ in 3 s at the title screen, the second argument always a `UFunction` (class `Fun
 
 ## Game thread: the engine's Tick
 
-**What:** the per-frame hook for work on the game thread (`src/ue/game_thread.cpp`): the engine
+**What:** the per-frame hook for work on the game thread (`src/ue/game_thread.cc`): the engine
 object's `Tick(float DeltaSeconds, bool bIdleMode)`, **vtable slot `0x4D`**. The engine object is
 `/Engine/Transient.AppGameEngine_0`, class `AppGameEngine` (the game's subclass of `GameEngine`);
 the mod finds it in GObjects (the first non-default object that is a `GameEngine`) and hooks the
-body its slot leads to. No byte signature: the slot is the build's (`src/build/build.cpp`).
+body its slot leads to. No byte signature: the slot is the build's (`src/build/build.cc`).
 
 On Steam 1.53.93354: `Default__GameEngine`'s slot `0x4D` holds stub `0x141DD8120` to
 `UGameEngine::Tick` at `0x14EBE3C20` (the address the co-op mod hooks, `prior-art.md`).
@@ -139,7 +139,7 @@ every tick from the Continue loading screen on, and survived three hot reloads i
 ## Load guard
 
 **What:** objects the engine is still building or tearing down, which the mod skips when it
-iterates GObjects (`src/ue/include/ue/ue.hpp`, `for_each_object`): object flags (`UObject+0x08`)
+iterates GObjects (`src/ue/include/ue/ue.h`, `ForEachObject`): object flags (`UObject+0x08`)
 `RF_NeedInitialization | RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects |
 RF_BeginDestroyed | RF_FinishDestroyed` (`0x200 | 0x400 | 0x1000 | 0x2000 | 0x8000 | 0x10000`),
 or internal flags (`FUObjectItem+0x08`) `Async | AsyncLoading | Unreachable | PendingKill`
@@ -153,18 +153,18 @@ world, which grow until the garbage collector runs).
 
 ## Reflection layouts
 
-What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/include/ue/ue.hpp`) read. Stock 4.18
+What the Frida helper (`tools/frida/ue.js`) and the mod (`src/ue/include/ue/ue.h`) read. Stock 4.18
 except `UFunction`:
 
-- `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38, `PropertiesSize`
-  +0x40, `MinAlignment` +0x44.
-- `UProperty`: `ArrayDim` +0x30, `ElementSize` +0x34, `PropertyFlags` +0x38 (u64; `CPF_Parm`
-  0x80, `CPF_ReturnParm` 0x400), `Offset_Internal` +0x44. `UBoolProperty`: `FieldSize` +0x70,
-  `ByteOffset` +0x71, `ByteMask` +0x72, `FieldMask` +0x73; a bitfield bool's byte is
-  `Offset_Internal + ByteOffset` (e.g. `Actor.bNetLoadOnClient` at `0x8C + 1`, bit `0x02`).
-- `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
-  (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
-- `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
+*   `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38, `PropertiesSize`
+    +0x40, `MinAlignment` +0x44.
+*   `UProperty`: `ArrayDim` +0x30, `ElementSize` +0x34, `PropertyFlags` +0x38 (u64; `CPF_Parm`
+    0x80, `CPF_ReturnParm` 0x400), `Offset_Internal` +0x44. `UBoolProperty`: `FieldSize` +0x70,
+    `ByteOffset` +0x71, `ByteMask` +0x72, `FieldMask` +0x73; a bitfield bool's byte is
+    `Offset_Internal + ByteOffset` (e.g. `Actor.bNetLoadOnClient` at `0x8C + 1`, bit `0x02`).
+*   `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
+    (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
+*   `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
 
 **Status:** verified (live: hexdumps of three functions against their known parameters, e.g.
 `AppSaveManager:Load(WorldContextObject, SlotId)` with 2 parameters, 12 bytes, no return;
@@ -182,24 +182,24 @@ title screen in 2025-01). It takes about 110 ms on the game thread and 8 MB.
 On Steam 1.53.93354, dumped in the prologue (`new-game` save): 3844 classes, 1646 structs, 947
 enums, 17406 functions. Of what both have:
 
-- **The same:** all 5202 supers; all 22165 members' offsets, sizes, array sizes and bits; all
-  15289 functions' flags, parameters and `Func` addresses (RVAs, e.g. `CharacterHelper:IsDying`
-  `0xA6C800` in both); all 944 enums' values. So the SDK is of this build, and both the mod's
-  reflection and Dumper-7 read the layouts above the same way.
-- **Sizes, 62 of 5202, all Dumper-7's choices:** it rounds a Blueprint class's
-  `PropertiesSize` up to 8 (`0x31` → `0x38`), and gives a native class whose subclasses start
-  inside its tail padding that start as its size (`AnimInstance`: `PropertiesSize` `0x3C0`,
-  `MinAlignment` 16; its subclasses' first members are at `0x3B8`, the SDK's size). Use
-  `PropertiesSize` for an instance's size, member offsets for layouts.
-- **Names Dumper-7 changes** (the tool pairs them): `_0` on a clash (`PF_MAX` → `PF_MAX_0`,
-  `Name` → `Name_0`), `Param_<name>_0` for a parameter named like a type (`Index`),
-  `UberGraphFrame_<class>`, characters C++ can't have (`Create Bullet Event`), a leading digit
-  spelled out (`98` → `Nine8`), the part after a `/` of a function name, an `E` before an enum
-  named without one, and `HasOutParams` for `FUNC_HasOutParms` (`0x400000`). An FName keeps the
-  case it was first made with, so `debug` in one session is `Debug` in another.
-- **Only in one:** 276 classes and 4 structs only in the dump, all Blueprint content loaded in
-  the prologue (cinematics, AI, UI widgets); 18 classes and a struct only in the SDK, the title
-  screen's (`BP_TitleMenuUIComponent_C`, `WDT_EULA…`). Every native (`/Script/`) type is in both.
+*   **The same:** all 5202 supers; all 22165 members' offsets, sizes, array sizes and bits; all
+    15289 functions' flags, parameters and `Func` addresses (RVAs, e.g. `CharacterHelper:IsDying`
+    `0xA6C800` in both); all 944 enums' values. So the SDK is of this build, and both the mod's
+    reflection and Dumper-7 read the layouts above the same way.
+*   **Sizes, 62 of 5202, all Dumper-7's choices:** it rounds a Blueprint class's
+    `PropertiesSize` up to 8 (`0x31` → `0x38`), and gives a native class whose subclasses start
+    inside its tail padding that start as its size (`AnimInstance`: `PropertiesSize` `0x3C0`,
+    `MinAlignment` 16; its subclasses' first members are at `0x3B8`, the SDK's size). Use
+    `PropertiesSize` for an instance's size, member offsets for layouts.
+*   **Names Dumper-7 changes** (the tool pairs them): `_0` on a clash (`PF_MAX` → `PF_MAX_0`,
+    `Name` → `Name_0`), `Param_<name>_0` for a parameter named like a type (`Index`),
+    `UberGraphFrame_<class>`, characters C++ can't have (`Create Bullet Event`), a leading digit
+    spelled out (`98` → `Nine8`), the part after a `/` of a function name, an `E` before an enum
+    named without one, and `HasOutParams` for `FUNC_HasOutParms` (`0x400000`). An FName keeps the
+    case it was first made with, so `debug` in one session is `Debug` in another.
+*   **Only in one:** 276 classes and 4 structs only in the dump, all Blueprint content loaded in
+    the prologue (cinematics, AI, UI widgets); 18 classes and a struct only in the SDK, the title
+    screen's (`BP_TitleMenuUIComponent_C`, `WDT_EULA…`). Every native (`/Script/`) type is in both.
 
 The SDK also gives `OFFSET_GWORLD` `0x3F2B4B0` (RVA): a lead for `GWorld`, not checked.
 
@@ -208,12 +208,12 @@ The SDK also gives `OFFSET_GWORLD` `0x3F2B4B0` (RVA): a lead for `GWorld`, not c
 ## Calling and hooking functions found by reflection
 
 **Calls** go through the object's vtable slot `0x3F`, not the `ProcessEvent` body: `AActor`
-overrides it, as in stock UE (slot `0x3F` of `Default__Actor`, `Default__Pawn`, `Default__BP_Player_C`
-and `Default__PlayerController` holds `0x141AF9090`; `Default__Object`'s holds the stub
-`0x140E9DFA0` to `ProcessEvent`). A static function (`FUNC_Static` `0x2000`, e.g. every
-`CharacterHelper` function: flags `0x14022401`) is called on its class's default object. The
-parameter block is `ParmsSize` bytes, each parameter at its property's offset, the return value
-at `ReturnValueOffset`.
+overrides it, as in stock UE (slot `0x3F` of `Default__Actor`, `Default__Pawn`,
+`Default__BP_Player_C` and `Default__PlayerController` holds `0x141AF9090`; `Default__Object`'s
+holds the stub `0x140E9DFA0` to `ProcessEvent`). A static function (`FUNC_Static` `0x2000`, e.g.
+every `CharacterHelper` function: flags `0x14022401`) is called on its class's default object. The
+parameter block is `ParmsSize` bytes, each parameter at its property's offset, the return value at
+`ReturnValueOffset`.
 
 **Native functions:** `Func` (+0xB0) of a `FUNC_Native` (`0x400`) function is its exec thunk,
 `void(UObject* Context, FFrame& Stack, void* Result)`, reached through a Denuvo jmp stub: hook
@@ -234,12 +234,12 @@ nobody is dying; the host removed both hooks on hot reload and the mod hooked th
 From the logo screen to the world with no input, by `ProcessEvent` calls on the game thread
 (`tools/frida/boot.js`; the co-op mod's `auto_continue` found the path, `prior-art.md`):
 
-1. `BaseUIComponent:Close {bAborted: false, bForced: true}` on the `TitleCreditUIComponent`.
-2. On the `TitleMenuUIComponent`: `SetSelectedAppNetworkMode {InMode: Offline}`, then
-   `RequestAppNetworkModeDecision`. "Press Any Key" resets the mode; deciding again after 10 s
-   covers it.
-3. Once `IsEnableContinue` returns true, `BP_TitleMenuUIComponent_C:RequestContinue`, which
-   loads the slot `AppSaveManager:GetContinueSlotIndex` names (the most recent save).
+1.  `BaseUIComponent:Close {bAborted: false, bForced: true}` on the `TitleCreditUIComponent`.
+2.  On the `TitleMenuUIComponent`: `SetSelectedAppNetworkMode {InMode: Offline}`, then
+    `RequestAppNetworkModeDecision`. "Press Any Key" resets the mode; deciding again after 10 s
+    covers it.
+3.  Once `IsEnableContinue` returns true, `BP_TitleMenuUIComponent_C:RequestContinue`, which
+    loads the slot `AppSaveManager:GetContinueSlotIndex` names (the most recent save).
 
 Calling `AppSaveManager:Load(menu, SlotId)` directly is not enough: `Load(1)` started the
 new-game intro (opening movie, auto-save notice) instead of slot 1's world, without writing the
@@ -254,7 +254,7 @@ soon as it appeared).
 
 The mod's log at the title screen (dev build, after a hot reload):
 
-```
+```text
 mod  game build: Steam 1.53.93354
 mod  signature GNames (FName::GetNames): match at 00000001496B6920, address 00000001442959A8
 mod  signature GUObjectArray (UObjectBase::AddObject): match at 0000000149F68838, address 000000014429EC40
@@ -270,8 +270,8 @@ Anything that reads names or objects must wait for the engine (#2, #4).
 
 ## Open
 
-- Not compared with UE4SS's own scans (patternsleuth): they find these globals on this exe, but
-  by which patterns hasn't been looked at. Not needed while ours hold.
-- `AActor::ProcessEvent` overrides slot `0x3F` for actors (`0x141AF9090`, "Calling and hooking
-  functions found by reflection"); it is expected to call `UObject::ProcessEvent`, so a hook on
-  the body still sees every call, but that hasn't been checked.
+*   Not compared with UE4SS's own scans (patternsleuth): they find these globals on this exe, but
+    by which patterns hasn't been looked at. Not needed while ours hold.
+*   `AActor::ProcessEvent` overrides slot `0x3F` for actors (`0x141AF9090`, "Calling and hooking
+    functions found by reflection"); it is expected to call `UObject::ProcessEvent`, so a hook on
+    the body still sees every call, but that hasn't been checked.

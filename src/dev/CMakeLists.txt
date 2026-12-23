@@ -2,8 +2,8 @@
 # The registry is portable, for the unit tests.
 cvap_layer(
   dev
-  SOURCES registry.cpp
-  WINDOWS_SOURCES commands.cpp diagnostics.cpp game_tests.cpp
+  SOURCES registry.cc
+  WINDOWS_SOURCES commands.cc diagnostics.cc game_tests.cc
   USES cvap::build cvap::ue cvap::base gml::mod
 )
 if(WIN32)

@@ -8,8 +8,8 @@ Prints one line per problem and exits 1 if there was any.
 """
 
 import argparse
-import sys
 from pathlib import Path
+import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 

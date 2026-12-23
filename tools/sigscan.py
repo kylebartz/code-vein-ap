@@ -18,19 +18,20 @@ base, as in the research notes.
 """
 
 import argparse
+from dataclasses import dataclass
+from dataclasses import field
 import mmap
+from pathlib import Path
 import re
 import struct
 import sys
-from dataclasses import dataclass, field
-from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
 
 # Tools share code by importing each other from this folder (never from the current one).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import game_files  # noqa: E402
+import game_files  # pylint: disable=wrong-import-position
 
 REPO = Path(__file__).resolve().parent.parent
 SIGNATURES = REPO / "src/build/signatures.inc"
@@ -48,6 +49,8 @@ IMAGE_SCN_MEM_EXECUTE = 0x20000000
 
 @dataclass
 class Signature:
+    """A CVAP_SIGNATURE line of signatures.inc, with the RVAs its CVAP_EXPECT lines give."""
+
     name: str
     description: str
     pattern: str
@@ -81,7 +84,8 @@ def parse(text: str) -> list[Signature]:
         if name in sigs:
             raise ValueError(f"line {line(m)}: {name} is defined twice")
         if resolve not in RESOLVES:
-            raise ValueError(f"line {line(m)}: {name}: resolve is one of {', '.join(RESOLVES)}")
+            known = ", ".join(RESOLVES)
+            raise ValueError(f"line {line(m)}: {name}: resolve is one of {known}")
         sigs[name] = Signature(name, description, pattern, int(offset, 0), resolve, line(m))
         sigs[name].regex()  # reject a bad pattern now
     for m in EXPECT_RE.finditer(text):
@@ -181,10 +185,9 @@ def report(results: list[Result], build: str) -> bool:
         resolved = f"{r.resolved:#x}" if r.resolved is not None else "-"
         check = "" if expected is None else (" (as expected)" if not problems else "")
         status = "FAIL " + "; ".join(problems) if problems else "ok"
-        print(
-            f"{r.sig.name}: {len(r.matches)} match{'es' if len(r.matches) != 1 else ''}"
-            f" [{where or '-'}] -> {resolved}{check}: {status}"
-        )
+        noun = "match" if len(r.matches) == 1 else "matches"
+        listed = where or "-"
+        print(f"{r.sig.name}: {len(r.matches)} {noun} [{listed}] -> {resolved}{check}: {status}")
     return ok
 
 

@@ -8,12 +8,12 @@ file changes with the code that changes the structure. Rules for writing the cod
 ## Layers
 
 The mod is one DLL, `code-vein-ap.dll`, made of layers. Each layer is a folder of `src/` and a
-static library (`cvap::<layer>`, made by `cvap_layer` in `cmake/options.cmake`) that links only
-the layers listed for it. A layer's public headers are in `src/<layer>/include/<layer>/`, included
-as `"<layer>/file.hpp"`, so including a layer it may not use fails to compile. Every layer may use
-the C++ standard library and Win32. A target that builds without the DLL (`CODE_VEIN_AP_DLL=OFF`: the `native*` presets on Linux and
-macOS, `msvc-test` on Windows) builds only the layers' portable sources, and the unit tests
-against them (`tests/`, below).
+static library (`cvap::<layer>`, made by `cvap_layer` in `cmake/options.cmake`) that links only the
+layers listed for it. A layer's public headers are in `src/<layer>/include/<layer>/`, included as
+`"<layer>/file.h"`, so including a layer it may not use fails to compile. Every layer may use the
+C++ standard library and Win32. A target that builds without the DLL (`CODE_VEIN_AP_DLL=OFF`: the
+`native*` presets on Linux and macOS, `msvc-test` on Windows) builds only the layers' portable
+sources, and the unit tests against them (`tests/`, below).
 
 | Layer | Is | May use | Built into |
 |---|---|---|---|
@@ -21,11 +21,11 @@ against them (`tests/`, below).
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, calling a `UFunction`, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
 | `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
-| `mod.cpp` | the DLL: `on_init` and `on_shutdown`, which only wire the layers together | everything above | every build |
+| `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
-`ue/` gets the engine's addresses from `mod.cpp` (`ue::set_globals`), not from `build/` itself, so
-it doesn't depend on the build layer. The layers planned next (`cv/`, `ap/`, `ui/`, `data/`) are
-added here, with their edges, in the change that creates them.
+`ue/` gets the engine's addresses from `code_vein_ap.cc` (`ue::SetGlobals`), not from `build/`
+itself, so it doesn't depend on the build layer. The layers planned next (`cv/`, `ap/`, `ui/`,
+`data/`) are added here, with their edges, in the change that creates them.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
@@ -33,61 +33,62 @@ hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV
 
 ## Modules
 
-Paths under `src/`; a header `x/y.hpp` is in `src/x/include/x/`.
+Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
-| `src/mod.cpp` (target `code-vein-ap`) | `GML_MOD(on_init, on_shutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread, and in dev builds the diagnostics and the commands; stops them in reverse |
-| `base/memory.hpp`, `memory.cpp` (portable) | trusted and guarded reads of game memory, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
-| `base/entry.hpp`, `entry.cpp` (portable) | `entry::run` (an entry function's body: logic, then its failure logged once), `entry::command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
-| `base/error.hpp` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `fail` |
-| `base/win32.hpp` | an owned `HANDLE` and a scope exit |
-| `build/build.hpp`, `build.cpp` | the known builds (by PE header), the main module's sections, `find_engine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `check_engine` against the live engine |
+| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread, and in dev builds the diagnostics and the commands; stops them in reverse |
+| `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
+| `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
+| `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
+| `base/win32.h` | an owned `HANDLE` and a scope exit |
+| `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `CheckEngine` against the live engine |
 | `build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
-| `build/scan.hpp`, `scan.cpp` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
-| `ue/ue.hpp`, `ue.cpp` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent` |
-| `ue/game_thread.hpp`, `game_thread.cpp` | the `GameThread` token, the hook on the engine object's `Tick`, and `run_on_game_thread`, which queues work for the tick (refused before the first tick) |
-| `ue/task_queue.hpp`, `task_queue.cpp` (portable) | the queue under it: `run` waits for the work with a timeout, `run_queued` runs it on the thread that pumps it, `close` refuses new work and fails what is waiting |
-| `ue/dump.hpp`, `dump.cpp` | the type dump for `tools/sdk_diff.py` |
-| `dev/diagnostics.hpp`, `diagnostics.cpp` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
-| `dev/registry.hpp`, `registry.cpp` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
-| `dev/commands.hpp`, `commands.cpp` | the command table: `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::command`) |
-| `dev/game_tests.hpp`, `game_tests.cpp` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, tick, reload), each replying pass, fail or skip |
+| `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
+| `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent` |
+| `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, and `RunOnGameThread`, which queues work for the tick (refused before the first tick) |
+| `ue/task_queue.h`, `task_queue.cc` (portable) | the queue under it: `Run` waits for the work with a timeout, `RunQueued` runs it on the thread that pumps it, `Close` refuses new work and fails what is waiting |
+| `ue/dump.h`, `dump.cc` | the type dump for `tools/sdk_diff.py` |
+| `dev/diagnostics.h`, `diagnostics.cc` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
+| `dev/registry.h`, `registry.cc` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `Dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
+| `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
+| `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, tick, reload), each replying pass, fail or skip |
 
 ## Threads
 
 | Thread | Runs | Started and stopped by |
 |---|---|---|
-| The host's start thread | `on_init`, `on_shutdown` | the hot-reload host (a release loader the same way) |
-| The host's command thread | the command handler (dev builds: the registry's `dispatch`), one command at a time | the host; the handler is forgotten on unload |
-| The game thread | the engine's tick; through the tick hook, the work queued by `run_on_game_thread`, which gets the `GameThread` token; detours of game functions (`IsDying`) | the game |
-| The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::start_game_thread` / `stop_game_thread` (joined) |
-| The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::start_diagnostics` / `stop_diagnostics` (joined) |
+| The host's start thread | `OnInit`, `OnShutdown` | the hot-reload host (a release loader the same way) |
+| The host's command thread | the command handler (dev builds: the registry's `Dispatch`), one command at a time | the host; the handler is forgotten on unload |
+| The game thread | the engine's tick; through the tick hook, the work queued by `RunOnGameThread`, which gets the `GameThread` token; detours of game functions (`IsDying`) | the game |
+| The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::StartGameThread` / `StopGameThread` (joined) |
+| The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::StartDiagnostics` / `StopDiagnostics` (joined) |
 | Any thread (dev) | the vectored exception handler | added and removed by the diagnostics, which wait for calls in progress |
 
 Game objects are only read or called on the game thread, after the first tick. The functions that
 walk the object array or call into the game take a `GameThread` token, which only the queue makes
-(`GameThreadAccess` in `game_thread.cpp`); dev builds also check the thread a token is used on.
-The one exception is the waiter's read-only pass over the object array before the engine has
-ticked, to find the engine object (no object is called): `game_thread.cpp` makes it a token too. Commands that need game objects queue the work and wait.
+(`GameThreadAccess` in `game_thread.cc`); dev builds also check the thread a token is used on. The
+one exception is the waiter's read-only pass over the object array before the engine has ticked, to
+find the engine object (no object is called): `game_thread.cc` makes it a token too. Commands that
+need game objects queue the work and wait.
 
 ## Boundaries
 
 Three places where the mod meets something it doesn't control, each one place in the code:
 
-- **The game's build** (`build/`): build detection and every byte signature. Nothing else in
-  `src/` knows which build is running. Engine layouts (offsets) are UE 4.18's, the same for every
-  build, and live in `ue/` (and, for the checks, in `build.cpp`).
-- **Game memory** ([standards/game-memory.md](standards/game-memory.md)): `base/memory`. Every
-  read of game memory and every cast between an address and a pointer is there; the rest of
-  `src/` holds handles and `memory::Address` values. clang-tidy's reinterpret-cast and
-  int-to-pointer checks are on everywhere, and the casts in `base/` carry a NOLINT that says so.
-- **Entry points** ([standards/entry-points.md](standards/entry-points.md)): `base/entry`. Each
-  place the game or the host calls the mod is a thin `noexcept` function made with it: `on_init`
-  and `on_shutdown` in `mod.cpp` (`entry::run`); the command handler (`entry::command`, in
-  `dev/commands.cpp`); the detours of the engine tick and of `IsDying` (`entry::Hook`, generated:
-  the observer, then the original); the waiter's and the watchdog's thread functions and the
-  exception handler (`entry::run`). An error or exception stops there, logged once.
+*   **The game's build** (`build/`): build detection and every byte signature. Nothing else in
+    `src/` knows which build is running. Engine layouts (offsets) are UE 4.18's, the same for every
+    build, and live in `ue/` (and, for the checks, in `build.cc`).
+*   **Game memory** ([standards/game-memory.md](standards/game-memory.md)): `base/memory`. Every
+    read of game memory and every cast between an address and a pointer is there; the rest of
+    `src/` holds handles and `memory::Address` values. clang-tidy's reinterpret-cast and
+    int-to-pointer checks are on everywhere, and the casts in `base/` carry a NOLINT that says so.
+*   **Entry points** ([standards/entry-points.md](standards/entry-points.md)): `base/entry`. Each
+    place the game or the host calls the mod is a thin `noexcept` function made with it: `OnInit`
+    and `OnShutdown` in `code_vein_ap.cc` (`entry::Run`); the command handler (`entry::Command`, in
+    `dev/commands.cc`); the detours of the engine tick and of `IsDying` (`entry::Hook`, generated:
+    the observer, then the original); the waiter's and the watchdog's thread functions and the
+    exception handler (`entry::Run`). An error or exception stops there, logged once.
 
 ## Tests
 
@@ -103,9 +104,10 @@ expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
 Fetched by CMake (`CMakeLists.txt`, `tests/CMakeLists.txt`), each pinned by its URL and the
 archive's hash (AGENTS.md, "Decisions"):
 
-- [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
-  contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
-  development installs. The mod logs `std::format`-style (`GML_MOD_FORMAT`, on `cvap_options`),
-  checked at compile time. Its Archipelago client (`gml::archipelago`) is built but not linked yet.
-- doctest (tests only).
-- safetyhook, through game-mod-libs' host (the mod hooks only through `host.hook`).
+*   [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
+    contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
+    development installs. The mod logs `std::format`-style (`GML_MOD_FORMAT`, on `cvap_options`),
+    checked at compile time. Its Archipelago client (`gml::archipelago`) is built but not linked
+    yet.
+*   doctest (tests only).
+*   safetyhook, through game-mod-libs' host (the mod hooks only through `host.hook`).

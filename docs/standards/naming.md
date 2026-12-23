@@ -1,56 +1,56 @@
 ---
-rule: Names are judged at the call site; types are nouns, operations are verbs, conversions say their direction, and one concept has one word.
+rule: Names follow Google's Naming rules; a name is judged at the call site, the game's things keep the game's names, and one concept has one word.
 read-when: Naming a function, type, variable, target or file, or renaming one.
 ---
 
 # Naming
 
-A name is right when the line that uses it reads as a sentence:
-`ue::find_class(game_thread, "GameEngine")`,
-`if (busy(object, flags)) continue;`.
+Spelling is [Google's](https://google.github.io/styleguide/cppguide.html#Naming), checked by
+clang-tidy's `readability-identifier-naming` and cpplint:
 
-- **Types are nouns** (`Image`, `Pattern`, `FunctionInfo`). **Operations are verbs**
-  (`find_engine`, `scan`, `start_game_thread`). A function that only answers a question may be
-  named for the answer (`ticked()`, `class_of(object)`, `busy(...)`).
-- **Conversions say their direction**: `to_utf8`, `from_rva`, `as_object`. Not `convert` or
-  `utf8` alone.
-- **One word per concept, everywhere.** An engine object is an *object*, its class a *class*,
-  the function the engine calls per frame a *tick*. Don't mix *entity*, *actor* and *object* for
-  the same thing, or *find*, *lookup* and *get* for the same operation. In this codebase: `find_`
-  searches and returns nothing (0, null, empty) when absent; `read` copies from game memory;
-  `call` invokes a `UFunction`.
-- **Use the game's own names** for game things (`ProcessEvent`, `GUObjectArray`, `CharacterHelper`),
-  so a reader can search for them in `research/` and the SDK.
-- **Spelling convention** (checked by clang-tidy's `readability-identifier-naming`): the
-  Google C++ Style Guide's, except that functions are `lower_case` like the standard library's
-  and game-mod-libs', not `CamelCase`:
+| Kind | Google's spelling | Here |
+|---|---|---|
+| type, enum, concept, type alias | `CamelCase` | `FunctionInfo`, `GameThread` |
+| function, method | `CamelCase`; an accessor may be named like its member | `FindClass`, `Params::function()` |
+| variable, parameter, struct member | `snake_case` | `object_count`, `parms_size` |
+| class data member | `snake_case_` | `raw_` |
+| constant, enumerator | `kCamelCase` | `kStallSeconds`, `Resolve::kRip32` |
+| namespace | `snake_case` | `cvap::ue` |
+| macro | `PROJECT_UPPER_CASE` | `CVAP_SIGNATURE` |
+| file | `snake_case.cc` / `.h`, `.inc` for textual inclusion | `game_thread.cc`, `signatures.inc` |
+| include guard | `<PATH>_<FILE>_H_` (cpplint) | `SRC_UE_INCLUDE_UE_UE_H_` |
 
-  | Kind | Style | Example |
-  |---|---|---|
-  | namespace | `lower_case` | `cvap::ue` |
-  | type, enum, concept | `CamelCase` | `FunctionInfo` |
-  | function, variable, parameter, public field | `lower_case` | `object_count`, `parms_size` |
-  | private and protected data member | `lower_case_` | `raw_` |
-  | constant (`constexpr`, `const` at namespace scope) | `kCamelCase` | `kStallSeconds` |
-  | enumerator | `kCamelCase` | `Resolve::kRip32` |
-  | macro | `CVAP_UPPER_CASE` | `CVAP_SIGNATURE` |
-  | CMake target | `cvap_<name>`; a layer also as `cvap::<layer>` | `cvap_options`, `cvap_ue`, `cvap::ue` |
-  | file | `lower_case.cpp` / `.hpp` | `game_thread.cpp` |
+Google's guide doesn't name CMake targets: a layer is `cvap_<name>`, also `cvap::<layer>`
+(`cvap_ue`, `cvap::ue`), and anything else `cvap_<name>` (`cvap_options`).
 
-- **Abbreviations** only where the engine or the domain uses them (`parms`, `rva`, `cdo`); spell
-  out the rest.
+Google asks for names a reader understands without context. This repository adds three rules for
+what Google leaves open:
+
+*   **The call site reads as a sentence**: `ue::FindClass(game_thread, "GameEngine")`,
+    `if (Busy(object, flags)) continue;`. Types are nouns (`Image`, `Pattern`), operations verbs
+    (`FindEngine`, `Scan`, `StartGameThread`); a function that answers a question may be named for
+    the answer (`Ticked()`, `ClassOf(object)`), and a conversion says its direction (`ToUtf8`,
+    `AsClass`).
+*   **One word per concept, everywhere.** An engine object is an *object*, its class a *class*,
+    the function the engine calls per frame a *tick*. `Find` searches and returns nothing (0, null,
+    empty) when absent; `Read` copies from game memory; `Call` invokes a `UFunction`. Don't add
+    *lookup* or *get* beside *find*, or *entity* beside *object*.
+*   **The game's own names** for game things (`ProcessEvent`, `GUObjectArray`, `CharacterHelper`),
+    so a reader can search for them in `research/` and the SDK. Abbreviations only where the engine
+    uses them (`parms`, `cdo`); Google's rule spells out the rest.
 
 ## Why
 
-A wrong name is a bug that waits: `object_at(i)` that returns a class, or `get_player()` that
+A wrong name is a bug that waits: `ObjectAt(i)` that returns a class, or `GetPlayer()` that
 searches every object, misleads every caller. Mixed words for one concept make search fail: a
-reader looking for every place the mod finds a class misses the one called `lookup_type`.
+reader looking for every place the mod finds a class misses the one called `LookupType`.
 
 ## Boundary test
 
 *Read the changed call sites aloud: does each one say what happens, without opening the
-callee?*
+callee, in Google's spelling?*
 
-- Passes: `const Object pawn = ue::find_instance(game_thread, ue::find_class(game_thread, "BP_Player_C"));`
-- Fails: `auto p = ue::get(ue::cls("BP_Player_C"));` (what does `get` do? is it cheap?)
-- Fails: a new `lookup_function` beside the existing `find_function`.
+*   Passes:
+    `const Object pawn = ue::FindInstance(game_thread, ue::FindClass(game_thread, "BP_Player_C"));`
+*   Fails: `auto p = ue::Get(ue::cls("BP_Player_C"));` (what does `Get` do? is it cheap?)
+*   Fails: a new `LookupFunction` beside the existing `FindFunction`, or a `find_function`.

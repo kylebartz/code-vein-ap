@@ -1,0 +1,136 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "ue/game_thread.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <format>
+#include <functional>
+#include <mutex>
+#include <stop_token>
+#include <thread>
+#include <utility>
+
+#include "gml/mod.hpp"
+
+#include "base/entry.h"
+#include "base/error.h"
+#include "base/memory.h"
+#include "ue/game_thread_access.h"
+#include "ue/task_queue.h"
+#include "ue/ue.h"
+
+namespace cvap::ue {
+
+namespace {
+
+using memory::Address;
+
+TaskQueue queue;
+std::mutex waiter_mutex;  // for the waiter's sleep between searches
+std::condition_variable_any waiter_wake;
+std::jthread waiter;
+std::atomic<bool> has_ticked{false};
+std::atomic<DWORD> thread_id{0};
+std::atomic<uint64_t> ticks{0};
+
+// The engine's tick, before the engine's own: the game thread's work.
+void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
+  thread_id = GetCurrentThreadId();
+  ++ticks;
+  if (!has_ticked.exchange(true)) {
+    gml::mod::host().info("game thread: first engine tick (thread {})", GetCurrentThreadId());
+  }
+  queue.RunQueued();
+}
+
+using TickHook = entry::Hook<void (*)(void* self, float delta_seconds, bool idle_mode), &OnTick>;
+
+// The engine object: the first GameEngine (or subclass) that isn't a class default object.
+Object FindEngineObject(GameThread game_thread) {
+  const Class game_engine = FindClass(game_thread, "GameEngine");
+  if (!game_engine) return {};
+
+  Object engine;
+  ForEachObject(game_thread, [&](Object object) {
+    if (!IsClass(object) && !IsDefaultObject(object) && IsA(object, game_engine)) {
+      engine = object;
+    }
+    return !engine;
+  });
+  return engine;
+}
+
+// Read-only passes over the object array from this thread until the engine object exists;
+// nothing is called on any object before the first tick.
+Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {
+  const gml::mod::Host& host = gml::mod::host();
+  const GameThread search = GameThreadAccess::Token();  // the documented exception
+
+  while (!stop.stop_requested()) {
+    if (const Object engine = Started() ? FindEngineObject(search) : Object()) {
+      const auto vtable = memory::Read<Address>(engine.Address());
+      const auto slot = memory::Read<Address>(vtable + (8 * static_cast<std::size_t>(tick_slot)));
+      const Address target = FollowJmps(slot);
+
+      if (const Result<void> hooked = TickHook::Install(host, target); !hooked) {
+        return Fail(std::format("hooking the engine's Tick: {}", hooked.error().message));
+      }
+
+      host.info("game thread: hooked {}'s Tick (vtable slot 0x{:X}: {:016X}, body {:016X})",
+                ClassName(engine), tick_slot, slot, target);
+      return {};
+    }
+
+    std::unique_lock lock(waiter_mutex);
+    waiter_wake.wait_for(lock, stop, std::chrono::milliseconds(250), [] { return false; });
+  }
+  return {};
+}
+
+Error NotTicked() {
+  return {"the engine hasn't ticked yet (it doesn't at the title screen: load a save)"};
+}
+
+}  // namespace
+
+void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot) {
+  has_ticked = false;
+  queue.Open();
+  waiter = std::jthread([tick_slot](const std::stop_token& stop) noexcept {
+    entry::Run("game thread", [&] { return WaitAndHook(stop, tick_slot); });
+  });
+}
+
+void StopGameThread() {
+  queue.Close();
+  waiter.request_stop();
+  if (waiter.joinable()) waiter.join();
+  // The hook stays until the host removes it after OnShutdown (TickHook::Forget). Until then
+  // the detour runs a closed queue.
+  TickHook::Forget();
+}
+
+bool Ticked() { return has_ticked; }
+uint64_t TickCount() { return ticks; }
+uint32_t GameThreadId() { return thread_id; }
+
+Result<void> GameThreadReady() {
+  if (TickHook::Target() == 0 || !has_ticked) return std::unexpected(NotTicked());
+  return {};
+}
+
+Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
+                             std::chrono::milliseconds timeout) {
+  if (const Result<void> ready = GameThreadReady(); !ready) return ready;
+  return queue.Run(fn, timeout);
+}
+
+}  // namespace cvap::ue

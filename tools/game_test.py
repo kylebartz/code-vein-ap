@@ -11,13 +11,13 @@ mod's first tick; at the title screen the game doesn't tick, so load a save firs
 """
 
 import argparse
+from pathlib import Path
 import sys
 import time
-from pathlib import Path
 
+# Tools share code by importing each other from this folder (never from the current one).
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import host  # noqa: E402
+import host  # pylint: disable=wrong-import-position
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")

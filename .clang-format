@@ -23,6 +23,9 @@ IncludeCategories:
   - Regex: '^<.*>$'
     Priority: 3
     SortPriority: 5
+  - Regex: '^"(gml|doctest|safetyhook)/'
+    Priority: 3
+    SortPriority: 5
   - Regex: '^".*"$'
     Priority: 4
     SortPriority: 6

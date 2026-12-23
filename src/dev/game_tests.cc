@@ -1,0 +1,228 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "dev/game_tests.h"
+
+#include <windows.h>
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <expected>
+#include <format>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "gml/mod.hpp"
+
+#include "base/error.h"
+#include "base/memory.h"
+#include "build/build.h"
+#include "dev/registry.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+// static rather than an anonymous namespace: the suites' lambdas go into std::function (README,
+// "Releases").
+namespace cvap::dev {
+
+// A suite's outcome: passed, or skipped with the reason. A failure is the Result's error.
+struct Verdict {
+  bool skipped = false;
+  std::string why;
+};
+using Outcome = Result<Verdict>;
+
+static Verdict Passed() { return {}; }
+static Verdict Skipped(std::string why) { return {.skipped = true, .why = std::move(why)}; }
+
+// expected == actual, or a failure that says both.
+template <typename T>
+static Result<void> Expect(std::string_view what, const T& expected, const T& actual) {
+  if (expected == actual) return {};
+  return Fail(std::format("{} is {}, not {}", what, actual, expected));
+}
+
+#define CVAP_REQUIRE(...)                                           \
+  if (const Result<void> checked = Expect(__VA_ARGS__); !checked) { \
+    return std::unexpected(checked.error());                        \
+  }
+
+// Runs fn on the game thread, or skips when the engine hasn't ticked (the title screen).
+template <typename Fn>
+static Outcome OnGameThread(Fn fn) {
+  if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
+  Outcome outcome = Passed();
+  const Result<void> ran = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) { outcome = fn(game_thread); }, std::chrono::seconds(30));
+  if (!ran) return std::unexpected(ran.error());
+  return outcome;
+}
+
+// The build is one the mod knows.
+static Outcome BuildKnown(const Call& /*call*/) {
+  const build::Build* build = build::Detect();
+  if (build == nullptr) return Fail("the game's build is not a known one");
+  return Passed();
+}
+
+// The signatures find the engine's globals, and they check against the live engine.
+static Outcome EngineFound(const Call& call) {
+  const Result<build::Engine> engine = build::FindEngine(call.host());
+  if (!engine) return std::unexpected(engine.error());
+  const Result<bool> checked = build::CheckEngine(call.host(), *engine);
+  if (!checked) return std::unexpected(checked.error());
+  if (!*checked) return Skipped("the engine hasn't started");
+  return Passed();
+}
+
+// Name 0 is None, and the first object is /Script/CoreUObject (stock UE 4.18).
+static Outcome Names(const Call& /*call*/) {
+  CVAP_REQUIRE("name 0", std::string("None"), ue::Name(0));
+
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    ue::Object first;
+    ue::ForEachObject(game_thread, [&](ue::Object object) {
+      first = object;
+      return false;
+    });
+
+    CVAP_REQUIRE("the first object's path", std::string("/Script/CoreUObject"), ue::Path(first));
+    return Passed();
+  });
+}
+
+// Classes by name, their supers and sizes (research/engine.md: AppGameEngine derives from
+// GameEngine; UObject is 0x28 bytes in 4.18).
+static Outcome Classes(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const ue::Class object = ue::FindClass(game_thread, "Object");
+    const ue::Class game_engine = ue::FindClass(game_thread, "GameEngine");
+    const ue::Class app_game_engine = ue::FindClass(game_thread, "AppGameEngine");
+    if (!object || !game_engine || !app_game_engine) {
+      return Fail("Object, GameEngine or AppGameEngine not found");
+    }
+
+    CVAP_REQUIRE("AppGameEngine's super", std::string("GameEngine"),
+                 ue::ObjectName(ue::SuperClass(app_game_engine)));
+    CVAP_REQUIRE("Object's size", 0x28, ue::StructSize(object));
+    if (!ue::FindInstance(game_thread, app_game_engine)) return Fail("no AppGameEngine object");
+    return Passed();
+  });
+}
+
+// CharacterHelper:IsDying as research/engine.md records it: flags 0x14022401, 9 bytes of
+// parameters with the return at 8, a native thunk; on Steam 1.53.93354 its Func is at RVA
+// 0xA6C800.
+static Outcome Functions(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const ue::Function function = ue::FindFunction(game_thread, "CharacterHelper:IsDying");
+    if (!function) return Fail("CharacterHelper:IsDying not found");
+
+    const ue::FunctionInfo info = ue::ReadFunctionInfo(function);
+    CVAP_REQUIRE("IsDying's flags", uint32_t{0x14022401}, info.flags);
+    CVAP_REQUIRE("IsDying's parameter size", 9, info.parms_size);
+    CVAP_REQUIRE("IsDying's return offset", 8, info.return_offset);
+    if (info.native == 0) return Fail("IsDying has no native thunk");
+
+    const build::Build* build = build::Detect();
+    if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+      const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+      CVAP_REQUIRE("IsDying's Func RVA", memory::Address{0xA6C800}, info.func - image);
+    }
+    return Passed();
+  });
+}
+
+// A call through ProcessEvent: KismetMathLibrary:Add_IntInt(2, 3) on its default object is 5.
+static Outcome CallFunction(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const ue::Function add = ue::FindFunction(game_thread, "KismetMathLibrary:Add_IntInt");
+    const ue::Class library = ue::FindClass(game_thread, "KismetMathLibrary");
+    const ue::Object default_object = ue::DefaultObject(game_thread, library);
+    if (!add || !default_object) return Fail("KismetMathLibrary:Add_IntInt not found");
+
+    ue::Params params(add);
+    if (const Result<void> a = params.Set("A", int32_t{2}); !a) {
+      return std::unexpected(a.error());
+    }
+    if (const Result<void> b = params.Set("B", int32_t{3}); !b) {
+      return std::unexpected(b.error());
+    }
+
+    ue::Call(game_thread, default_object, params);
+    const Result<int32_t> sum = params.ReturnValue<int32_t>();
+    if (!sum) return std::unexpected(sum.error());
+
+    CVAP_REQUIRE("Add_IntInt(2, 3)", int32_t{5}, *sum);
+    return Passed();
+  });
+}
+
+// The tick hook runs queued work on the game thread, once a tick.
+static Outcome Tick(const Call& /*call*/) {
+  if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
+
+  const uint64_t before = ue::TickCount();
+  uint32_t ran_on = 0;
+  for (int i = 0; i < 2; ++i) {
+    const Result<void> ran = ue::RunOnGameThread(
+        [&](ue::GameThread) { ran_on = GetCurrentThreadId(); }, std::chrono::seconds(30));
+    if (!ran) return std::unexpected(ran.error());
+  }
+
+  CVAP_REQUIRE("the thread the work ran on", ue::GameThreadId(), ran_on);
+  if (ue::TickCount() <= before) return Fail("the tick count didn't move");
+  return Passed();
+}
+
+// After a hot reload, the game thread works again (the reload itself is task game-test's).
+static Outcome Reload(const Call& call) {
+  if (call.host().generation() == 0) {
+    return Skipped("no hot reload yet (task game-test reloads first)");
+  }
+
+  if (const Result<void> ready = ue::GameThreadReady(); !ready) {
+    return Fail(
+        std::format("after reload {}: {}", call.host().generation(), ready.error().message));
+  }
+
+  return ue::RunOnGameThread([](ue::GameThread) {}, std::chrono::seconds(30)).transform([] {
+    return Passed();
+  });
+}
+
+#undef CVAP_REQUIRE
+
+struct Suite {
+  std::string_view name;
+  Outcome (*run)(const Call& call);
+};
+
+static constexpr std::array kSuites = {
+    Suite{.name = "build", .run = &BuildKnown},    Suite{.name = "engine", .run = &EngineFound},
+    Suite{.name = "names", .run = &Names},         Suite{.name = "classes", .run = &Classes},
+    Suite{.name = "functions", .run = &Functions}, Suite{.name = "call", .run = &CallFunction},
+    Suite{.name = "tick", .run = &Tick},           Suite{.name = "reload", .run = &Reload},
+};
+
+Result<void> RunGameTests(const Call& call) {
+  std::string out;
+  for (const Suite& suite : kSuites) {
+    const Outcome outcome = suite.run(call);
+    if (!outcome) {
+      out += std::format("fail {}: {}\n", suite.name, outcome.error().message);
+    } else if (outcome->skipped) {
+      out += std::format("skip {}: {}\n", suite.name, outcome->why);
+    } else {
+      out += std::format("pass {}\n", suite.name);
+    }
+  }
+
+  call.reply().text(out.c_str());
+  return {};
+}
+
+}  // namespace cvap::dev

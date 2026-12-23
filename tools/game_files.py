@@ -11,9 +11,9 @@ copied (same size and modification time) are skipped. The game install is only r
 
 import argparse
 import hashlib
+from pathlib import Path
 import shutil
 import sys
-from pathlib import Path
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")

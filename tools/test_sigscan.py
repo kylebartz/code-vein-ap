@@ -36,8 +36,10 @@ def sig(pattern: str, offset: int = 0, resolve: str = "none", **expect: int) -> 
 
 
 def run(img: bytes, text: str) -> sigscan.Result:
-    (result,) = sigscan.scan(img, sigscan.parse(text))
-    return result
+    results = sigscan.scan(img, sigscan.parse(text))
+    if len(results) != 1:
+        raise AssertionError(f"expected one signature, got {len(results)}")
+    return results[0]
 
 
 class SigscanTest(unittest.TestCase):

@@ -5,7 +5,7 @@
 # The mod's sources and its tests.
 [sources]
 folders = ["src", "tests"]
-suffixes = [".cpp", ".hpp", ".h", ".inc"]
+suffixes = [".cc", ".h", ".inc"]
 exclude = []
 
 # A std-exception names a page of docs/standards/ or a clang-tidy check.
@@ -18,4 +18,4 @@ check-names = true
 [[nolint-rule]]
 checks = "pro-type-reinterpret-cast|no-int-to-ptr"
 allowed = ["src/base/", "tests/"]
-message = "a cast between an address and a pointer: only in src/base/ (memory::pointer, memory::address; docs/standards/game-memory.md)"
+message = "a cast between an address and a pointer: only in src/base/ (memory::Pointer, memory::AddressOf; docs/standards/game-memory.md)"

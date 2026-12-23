@@ -92,10 +92,11 @@ endif()
 # cvap_layer(<name> SOURCES <portable sources> [WINDOWS_SOURCES <sources>] [USES <layers and
 #            libraries>])
 #   A layer's static library, cvap_<name> (alias cvap::<name>), from src/<name>/. Its public
-#   headers are src/<name>/include/<name>/*.hpp, included as "<name>/file.hpp"; only layers that
-#   link it can include them. USES are the layers and libraries it may use (docs/ARCHITECTURE.md),
-#   linked PUBLIC since its headers may use theirs. WINDOWS_SOURCES are left out of the native
-#   build.
+#   headers are src/<name>/include/<name>/*.h, included as "<name>/file.h"; only layers that
+#   link it can include them. Its private headers are src/<name>/internal/<name>/*.h, included
+#   the same way ("<name>/file.h", as Google's guide names every header) but only by its own
+#   sources. USES are the layers and libraries it may use (docs/ARCHITECTURE.md), linked PUBLIC
+#   since its headers may use theirs. WINDOWS_SOURCES are left out of the native build.
 function(cvap_layer name)
   cmake_parse_arguments(arg "" "" "SOURCES;WINDOWS_SOURCES;USES" ${ARGN})
   add_library(cvap_${name} STATIC ${arg_SOURCES})
@@ -103,6 +104,10 @@ function(cvap_layer name)
   if(WIN32)
     target_sources(cvap_${name} PRIVATE ${arg_WINDOWS_SOURCES})
   endif()
-  target_include_directories(cvap_${name} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_include_directories(
+    cvap_${name}
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/internal
+  )
   target_link_libraries(cvap_${name} PUBLIC ${arg_USES} PRIVATE cvap_options)
 endfunction()

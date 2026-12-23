@@ -1,0 +1,25 @@
+// markdownlint for the Google Markdown style guide (docs/standards/style.md), run by task lint;
+// task fmt applies its fixes. 100 columns, as the code; links, tables, headings and code blocks
+// may run past them, as the guide allows.
+{
+  "config": {
+    "default": true,
+    "MD003": { "style": "atx" },
+    "MD004": { "style": "asterisk" },
+    "MD007": { "indent": 4 },
+    "MD013": { "line_length": 100, "headings": false, "tables": false, "code_blocks": false },
+    "MD024": { "siblings_only": false },
+    "MD029": { "style": "ordered" },
+    "MD030": { "ul_single": 3, "ul_multi": 3, "ol_single": 2, "ol_multi": 2 },
+    "MD035": { "style": "---" },
+    "MD046": { "style": "fenced" },
+    "MD048": { "style": "backtick" },
+    "MD049": { "style": "asterisk" },
+    "MD050": { "style": "asterisk" },
+    // The guide fixes no table layout; the generated tables (task generate) are compact.
+    "MD060": false
+  },
+  // Copies of game-mod-libs' files (tools/shared.txt) follow its copy of this guide; CLAUDE.md is
+  // an import line for Claude Code, not a document.
+  "ignores": [".agents/**", "build/**", "local/**", "CLAUDE.md"]
+}

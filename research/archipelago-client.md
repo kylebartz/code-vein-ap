@@ -27,37 +27,37 @@ forces it. **Recommend** is this document's opinion. *Uncertain* marks claims th
 
 ## 0. Key conclusions
 
-1. **The server is the source of truth for items. The game save is the source of truth for
-   "how many of them this save has applied".** Persist one integer, `applied_count` (the
-   ReceivedItems index already granted), **inside the game save** (or in a sidecar written in
-   the same save hook), bound to `seed_name` + slot name + `items_handling`. Everything else
-   (resync, duplicates, reloading an older save, server restarts) follows from that. Getting this
-   wrong is the most common real bug: [fswap#34] ("All items re-granted on every reconnect").
-2. **Use `items_handling = 0b111` (full remote) for runtime-replacement mods.** Every item,
-   including your own world's and starting inventory, then arrives through the one indexed
-   list. The mod never grants an item at pickup time; it only sends `LocationChecks`. This also
-   makes "reload an older save" correct for own-world items. Section 2.1 gives the trade-off.
-3. **Never deduplicate items by value.** Identical `(item, location, player)` triples are
-   legitimate (`/send_multiple`, start inventory, `!getitem`). The index is the only identity.
-   MultiClient.Net shipped this bug ([mcn#46]).
-4. **Locations: keep an append-only journal per (seed, slot) and resend the whole set on every
-   `Connected`.** `LocationChecks` is idempotent by spec. Never send checks for a save bound to a
-   different seed.
-5. **Goal: re-send `StatusUpdate{30}` on every `Connected` once reached.** apclientpp silently
-   drops a StatusUpdate made while disconnected (it stores it and never sends it), so don't rely
-   on the library.
-6. **Networking: run socket I/O on a dedicated thread; grant items only on the game thread.** The
-   server pings every 20 s and drops clients that stall (websockets defaults; [mcn#150] shows
-   a stalled reader getting dropped). UE loading screens can block the game thread longer than
-   that.
-7. **Transport recommendation: IXWebSocket + mbedTLS 3 + zlib** (BSD-3 / Apache-2.0 / zlib, all
-   plain CMake). It does wss with the Windows root store and permessage-deflate without OpenSSL or
-   the websocketpp/asio version trap. WinHTTP's WebSocket API is the zero-dependency fallback,
-   but it cannot do permessage-deflate. The spec calls uncompressed connections deprecated, and an
-   open server PR ([ap#5352]) would refuse `GetDataPackage` to uncompressed clients.
-8. **ws vs wss:** archipelago.gg is wss-only (since Jan 2023, [apcpp#9]); local servers are
-   plain ws by default. With no scheme given, try `wss://` then `ws://`, and remember which one
-   worked for the host.
+1.  **The server is the source of truth for items. The game save is the source of truth for
+    "how many of them this save has applied".** Persist one integer, `applied_count` (the
+    ReceivedItems index already granted), **inside the game save** (or in a sidecar written in
+    the same save hook), bound to `seed_name` + slot name + `items_handling`. Everything else
+    (resync, duplicates, reloading an older save, server restarts) follows from that. Getting this
+    wrong is the most common real bug: [fswap#34] ("All items re-granted on every reconnect").
+2.  **Use `items_handling = 0b111` (full remote) for runtime-replacement mods.** Every item,
+    including your own world's and starting inventory, then arrives through the one indexed
+    list. The mod never grants an item at pickup time; it only sends `LocationChecks`. This also
+    makes "reload an older save" correct for own-world items. Section 2.1 gives the trade-off.
+3.  **Never deduplicate items by value.** Identical `(item, location, player)` triples are
+    legitimate (`/send_multiple`, start inventory, `!getitem`). The index is the only identity.
+    MultiClient.Net shipped this bug ([mcn#46]).
+4.  **Locations: keep an append-only journal per (seed, slot) and resend the whole set on every
+    `Connected`.** `LocationChecks` is idempotent by spec. Never send checks for a save bound to a
+    different seed.
+5.  **Goal: re-send `StatusUpdate{30}` on every `Connected` once reached.** apclientpp silently
+    drops a StatusUpdate made while disconnected (it stores it and never sends it), so don't rely
+    on the library.
+6.  **Networking: run socket I/O on a dedicated thread; grant items only on the game thread.** The
+    server pings every 20 s and drops clients that stall (websockets defaults; [mcn#150] shows
+    a stalled reader getting dropped). UE loading screens can block the game thread longer than
+    that.
+7.  **Transport recommendation: IXWebSocket + mbedTLS 3 + zlib** (BSD-3 / Apache-2.0 / zlib, all
+    plain CMake). It does wss with the Windows root store and permessage-deflate without OpenSSL or
+    the websocketpp/asio version trap. WinHTTP's WebSocket API is the zero-dependency fallback,
+    but it cannot do permessage-deflate. The spec calls uncompressed connections deprecated, and an
+    open server PR ([ap#5352]) would refuse `GetDataPackage` to uncompressed clients.
+8.  **ws vs wss:** archipelago.gg is wss-only (since Jan 2023, [apcpp#9]); local servers are
+    plain ws by default. With no scheme given, try `wss://` then `ws://`, and remember which one
+    worked for the host.
 
 ---
 
@@ -70,24 +70,24 @@ significant.
 
 ### 1.1 Handshake ([spec § handshake][spec-hs])
 
-```
+```text
 socket open ─▶ RoomInfo ─▶ (GetDataPackage ─▶ DataPackage)? ─▶ Connect ─▶ Connected | ConnectionRefused
                                                                     └▶ [ReceivedItems index=0] (same frame as Connected, only if non-empty)
                                                                     └▶ PrintJSON Join (broadcast)
 ```
 
-- After `ConnectionRefused` the server **keeps the socket open** and accepts another `Connect`
-  ([spec][spec-hs]). Re-`Connect` on an authenticated socket is also allowed; it re-auths and can
-  switch slot ([ms L1990-1995][ms-connect]).
-- Server-side, `Connect` is processed as
-  ([ms L1955-2033][ms-connect]): password → slot name (`InvalidSlot`) → game name (`InvalidGame`,
-  skipped for `Tracker`/`TextOnly`/`HintGame` tags with empty game) → version against
-  `max(MultiServer.min_client_version = 0.5.0, world.required_client_version)`
-  (`IncompatibleVersion`) → `items_handling` parse (`InvalidItemsHandling`). With
-  `--compatibility 0`, an exact version match is required.
-- The reply is `[Connected, ReceivedItems{index:0, items: start_inventory + items}]` **in one
-  frame**, and the ReceivedItems part is **omitted if the list is empty** ([ms L2014-2019][ms-connect]).
-  Do not wait for a ReceivedItems after connecting.
+*   After `ConnectionRefused` the server **keeps the socket open** and accepts another `Connect`
+    ([spec][spec-hs]). Re-`Connect` on an authenticated socket is also allowed; it re-auths and can
+    switch slot ([ms L1990-1995][ms-connect]).
+*   Server-side, `Connect` is processed as
+    ([ms L1955-2033][ms-connect]): password → slot name (`InvalidSlot`) → game name (`InvalidGame`,
+    skipped for `Tracker`/`TextOnly`/`HintGame` tags with empty game) → version against
+    `max(MultiServer.min_client_version = 0.5.0, world.required_client_version)`
+    (`IncompatibleVersion`) → `items_handling` parse (`InvalidItemsHandling`). With
+    `--compatibility 0`, an exact version match is required.
+*   The reply is `[Connected, ReceivedItems{index:0, items: start_inventory + items}]` **in one
+    frame**, and the ReceivedItems part is **omitted if the list is empty** ([ms
+    L2014-2019][ms-connect]). Do not wait for a ReceivedItems after connecting.
 
 ### 1.2 Client → server packets
 
@@ -143,24 +143,27 @@ are in ±(2^53−1): use `int64_t`. IDs ≤ 0 are reserved for AP.
 
 ### 1.4 Data package and caching
 
-- Compare `RoomInfo.datapackage_checksums[game]` with the cached checksum. Request
-  `GetDataPackage{games: [stale ones]}` only. Store per game per checksum.
-- **Recommend: use the shared AP cache** so our mods, CommonClient, PopTracker and apclientpp
-  interoperate: `platformdirs.user_cache_dir("Archipelago")/datapackage/<file-safe game>/<checksum>.json`,
-  which is `%LocalAppData%\Archipelago\Cache\...` on Windows ([Utils L379-391][ap-dpcache];
-  the apclientpp README says the same). Writes must be atomic (temp + rename). Treat a corrupt
-  file as a cache miss.
-- Packages can be large: [mcn#150] reports 600-800 KB for one room. Parse JSON on the network
-  thread, never on the game thread.
-- A world without a checksum ("custom data package") means "always fetch" (CommonClient
-  [L682-689][cc-dp]).
-- **Recommend:** our own game's name↔ID tables are compiled into the mod from the apworld
-  (the mod needs them to place items anyway). The data package is only needed to *display*
-  other games' names. A missing name degrades to `"Unknown item (ID n)"`; never crash.
+*   Compare `RoomInfo.datapackage_checksums[game]` with the cached checksum. Request
+    `GetDataPackage{games: [stale ones]}` only. Store per game per checksum.
+*   **Recommend: use the shared AP cache** so our mods, CommonClient, PopTracker and apclientpp
+    interoperate:
+    `platformdirs.user_cache_dir("Archipelago")/datapackage/<file-safe game>/<checksum>.json`, which
+    is `%LocalAppData%\Archipelago\Cache\...` on Windows ([Utils L379-391][ap-dpcache]; the
+    apclientpp README says the same). Writes must be atomic (temp + rename). Treat a corrupt file as
+    a cache miss.
+*   Packages can be large: [mcn#150] reports 600-800 KB for one room. Parse JSON on the network
+    thread, never on the game thread.
+*   A world without a checksum ("custom data package") means "always fetch" (CommonClient
+    [L682-689][cc-dp]).
+*   **Recommend:** our own game's name↔ID tables are compiled into the mod from the apworld
+    (the mod needs them to place items anyway). The data package is only needed to *display*
+    other games' names. A missing name degrades to `"Unknown item (ID n)"`; never crash.
 
 ### 1.5 DeathLink ([spec § DeathLink][spec])
 
-Bounce `{tags:["DeathLink"], data:{time: unix float, cause: str (should contain player name), source: slot name}}`.
+Bounce
+`{tags:["DeathLink"], data:{time: unix float, cause: str (should contain player name),
+source: slot name}}`.
 Participate by adding tag `DeathLink` (in Connect or via ConnectUpdate). Because Bounce echoes to
 the sender, **every client receives its own deaths**. CommonClient filters by
 `data.time == last_death_link` ([CommonClient L1124-1131][cc-bounced]).
@@ -175,23 +178,23 @@ our world). `HintStatus`: 0 unspecified, 10 no priority, 20 avoid, 30 priority, 
 
 ### 1.7 Transport facts
 
-- Default port 38281. The server offers permessage-deflate with `server_max_window_bits=11,
-  client_max_window_bits=11, memLevel 4` ([ms L60-64][ms-deflate]). The spec says: *"Websocket
-  connections should support per-message compression. Uncompressed connections are deprecated
-  and may stop working in the future."* (added by [ap#4540], Jan 2025).
-- The server uses Python `websockets` 13.1 ([requirements.txt][ap-req]) with default keepalive.
-  It sets no ping arguments ([ms L2853-2859][ms-deflate]), so the defaults apply: ping every
-  20 s, close if no pong within 20 s. *Uncertain: defaults stated from the websockets docs, not
-  re-verified for 13.1.* The client must answer pings promptly; that is the job of the I/O thread.
-- Client max incoming message: CommonClient allows 16 MiB ([L311][cc-maxsize]). Do the same.
-- CommonClient also sends an application-level keepalive (`Bounce{slots:[own]}` every 100 s)
-  because "some ISPs drop TCP connections if no payload is sent" ([L856-866][cc-keepalive]).
-  wswrap pings every 25 s with a 10 s pong timeout ([wswrap L240-284][wswrap-ping]).
-- "Adding games" hard requirements ([adding games.md § Hard Requirements][ap-addgames]):
-  handle both ws and wss; reconnect when the connection drops; **let the user change the port**
-  (webhost rooms can lose their port); send goal; resend offline checks on connect; handle any
-  item any number of times; handle items with no player/location (server-created); keep an index
-  to resync; receive items sent while offline.
+*   Default port 38281. The server offers permessage-deflate with `server_max_window_bits=11,
+    client_max_window_bits=11, memLevel 4` ([ms L60-64][ms-deflate]). The spec says: *"Websocket
+    connections should support per-message compression. Uncompressed connections are deprecated
+    and may stop working in the future."* (added by [ap#4540], Jan 2025).
+*   The server uses Python `websockets` 13.1 ([requirements.txt][ap-req]) with default keepalive.
+    It sets no ping arguments ([ms L2853-2859][ms-deflate]), so the defaults apply: ping every
+    20 s, close if no pong within 20 s. *Uncertain: defaults stated from the websockets docs, not
+    re-verified for 13.1.* The client must answer pings promptly; that is the job of the I/O thread.
+*   Client max incoming message: CommonClient allows 16 MiB ([L311][cc-maxsize]). Do the same.
+*   CommonClient also sends an application-level keepalive (`Bounce{slots:[own]}` every 100 s)
+    because "some ISPs drop TCP connections if no payload is sent" ([L856-866][cc-keepalive]).
+    wswrap pings every 25 s with a 10 s pong timeout ([wswrap L240-284][wswrap-ping]).
+*   "Adding games" hard requirements ([adding games.md § Hard Requirements][ap-addgames]):
+    handle both ws and wss; reconnect when the connection drops; **let the user change the port**
+    (webhost rooms can lose their port); send goal; resend offline checks on connect; handle any
+    item any number of times; handle items with no player/location (server-created); keep an index
+    to resync; receive items sent while offline.
 
 ---
 
@@ -262,101 +265,102 @@ failure mode on Sekiro (DRM-protected saves) is exactly [fswap#34].
 
 ### 3.1 apclientpp (C++, header-only, MIT) ([repo][apcpp])
 
-- **API shape:** `APClient(uuid, game, uri, certStore)`, `set_*_handler` callbacks, `poll()`
-  each frame, and everything fires inside `poll()`. "While inside poll other threads may not
-  access the instance." It is **single-threaded and game-thread-polled**: socket I/O (and
-  therefore ping/pong) only advances when the game calls `poll()`.
-- **Good:** wss/ws auto-try when no scheme is given; wss first unless `AP_PREFER_UNENCRYPTED`, and
-  it alternates on each error ([L157-178][apcpp-uri], [L1680-1693][apcpp-onerror]). Backoff
-  1.5 s→15 s. Uses the **shared data package cache** by default (`DefaultDataPackageStore`).
-  Queues checks, scouts and hints while not connected and flushes them on Connected. Optional
-  valijson schema validation. Exposes `NetworkItem.index`. `render_json` for PrintJSON.
-- **Pitfalls found:**
-  - `ReceivedItems` handler just forwards items with indices ([L1566-1579][apcpp-ri]). No
-    index-0 reset or mismatch detection; **resync is entirely the app's job**.
-  - `StatusUpdate` while disconnected sets `_clientStatus` but nothing ever sends it later
-    ([L933-948][apcpp-status]; `_clientStatus` has no other reader) → **lost goal**.
-  - The check queue is in memory only and `reset()` clears it ([L1272-1290][apcpp-reset]). A game
-    restart while offline loses checks unless the game resends from its save.
-  - It marks locations checked locally before the server confirms (unless
-    `set_receive_own_locations`).
-  - Transport: wswrap → websocketpp (last release 0.8.2, April 2020; 486 open issues) + asio
-    (version-sensitive: "not all websocketpp versions are compatible to all asio versions") +
-    OpenSSL + zlib. Compression has "no context takeover". Certs: a bundled CA file or the
-    Windows ROOT store loaded via `CertOpenSystemStoreA` ([wswrap L308-353][wswrap-tls]).
-- Used by the original DS3 client (Marechal-L), the Witness randomizer, and the Lua and GameMaker
-  wrappers.
+*   **API shape:** `APClient(uuid, game, uri, certStore)`, `set_*_handler` callbacks, `poll()`
+    each frame, and everything fires inside `poll()`. "While inside poll other threads may not
+    access the instance." It is **single-threaded and game-thread-polled**: socket I/O (and
+    therefore ping/pong) only advances when the game calls `poll()`.
+*   **Good:** wss/ws auto-try when no scheme is given; wss first unless `AP_PREFER_UNENCRYPTED`, and
+    it alternates on each error ([L157-178][apcpp-uri], [L1680-1693][apcpp-onerror]). Backoff
+    1.5 s→15 s. Uses the **shared data package cache** by default (`DefaultDataPackageStore`).
+    Queues checks, scouts and hints while not connected and flushes them on Connected. Optional
+    valijson schema validation. Exposes `NetworkItem.index`. `render_json` for PrintJSON.
+*   **Pitfalls found:**
+    *   `ReceivedItems` handler just forwards items with indices ([L1566-1579][apcpp-ri]). No
+        index-0 reset or mismatch detection; **resync is entirely the app's job**.
+    *   `StatusUpdate` while disconnected sets `_clientStatus` but nothing ever sends it later
+        ([L933-948][apcpp-status]; `_clientStatus` has no other reader) → **lost goal**.
+    *   The check queue is in memory only and `reset()` clears it ([L1272-1290][apcpp-reset]). A
+        game restart while offline loses checks unless the game resends from its save.
+    *   It marks locations checked locally before the server confirms (unless
+        `set_receive_own_locations`).
+    *   Transport: wswrap → websocketpp (last release 0.8.2, April 2020; 486 open issues) + asio
+        (version-sensitive: "not all websocketpp versions are compatible to all asio versions") +
+        OpenSSL + zlib. Compression has "no context takeover". Certs: a bundled CA file or the
+        Windows ROOT store loaded via `CertOpenSystemStoreA` ([wswrap L308-353][wswrap-tls]).
+*   Used by the original DS3 client (Marechal-L), the Witness randomizer, and the Lua and GameMaker
+    wrappers.
 
 ### 3.2 fswap/from-software-archipelago-clients (Rust, on archipelago_rs) ([repo][fsw])
 
-- **Structure worth copying:** `shared::CoreBase` owns the connection, the log buffer and an
-  **event buffer that only drains into game logic once a save is loaded and a grace period has
-  passed** ([shared core.rs L150-222, L317-343][fsw-score]). Fatal errors (e.g. a seed conflict)
-  latch and disable in-game processing while the overlay shows them. A per-game `Core` trait
-  implements `update_live()`.
-- **Items:** `items_granted` stored in-save. Each tick, it grants the first received item with
-  `index >= items_granted`, at most one per second, and increments in the same tick
-  ([ds3 core.rs L292-357][fsw-items]).
-- **Locations:** derived from game state. Placeholder items in the inventory are converted and
-  recorded in in-save `locations`, then `mark_checked(all)` is sent whenever the set grows
-  ([L362-437][fsw-items]).
-- **Seed check:** room vs save vs local config, with distinct error messages ([L225-260][fsw-seed]).
-- **DeathLink:** a 30 s grace window both ways, ignore when `source == own name`, an amnesty
-  counter in the save ([L441-562][fsw-dl]).
-- **Pitfalls:** `locations_sent` is a per-process counter, so after a mid-session reconnect checks
-  are only resent once the set grows again. It does survive restarts because the counter resets
-  to 0. `sent_goal` is not re-sent after a reconnect. Both are harmless only because the server
-  persists them. Issues: [fswap#34] (index not persisted on Sekiro, so everything is re-granted),
-  fswap#46 (DeathLink vs revive mechanic). Its `MainMenu` handler resets `items_granted` to 0, so
-  correctness depends on the save hook always firing on load.
+*   **Structure worth copying:** `shared::CoreBase` owns the connection, the log buffer and an
+    **event buffer that only drains into game logic once a save is loaded and a grace period has
+    passed** ([shared core.rs L150-222, L317-343][fsw-score]). Fatal errors (e.g. a seed conflict)
+    latch and disable in-game processing while the overlay shows them. A per-game `Core` trait
+    implements `update_live()`.
+*   **Items:** `items_granted` stored in-save. Each tick, it grants the first received item with
+    `index >= items_granted`, at most one per second, and increments in the same tick
+    ([ds3 core.rs L292-357][fsw-items]).
+*   **Locations:** derived from game state. Placeholder items in the inventory are converted and
+    recorded in in-save `locations`, then `mark_checked(all)` is sent whenever the set grows
+    ([L362-437][fsw-items]).
+*   **Seed check:** room vs save vs local config, with distinct error messages
+    ([L225-260][fsw-seed]).
+*   **DeathLink:** a 30 s grace window both ways, ignore when `source == own name`, an amnesty
+    counter in the save ([L441-562][fsw-dl]).
+*   **Pitfalls:** `locations_sent` is a per-process counter, so after a mid-session reconnect checks
+    are only resent once the set grows again. It does survive restarts because the counter resets
+    to 0. `sent_goal` is not re-sent after a reconnect. Both are harmless only because the server
+    persists them. Issues: [fswap#34] (index not persisted on Sekiro, so everything is re-granted),
+    fswap#46 (DeathLink vs revive mechanic). Its `MainMenu` handler resets `items_granted` to 0, so
+    correctness depends on the save hook always firing on load.
 
 ### 3.3 archipelago_rs (Rust, v3.0.1) ([repo][aprs])
 
-- Non-blocking poll style (`Connection::update()` returns events) on tungstenite. TLS via rustls
-  or native-tls. Its README says *"the official Archipelago server requires TLS"*. With no scheme
-  it tries `wss://` then `ws://` ([client.rs L82-131][aprs-ri]). It keeps `received_items` with
-  per-item index, clears it on index 0, and sends `Sync` when `index > len`, but **without** the
-  accompanying LocationChecks the spec pairs with Sync. It **appends even when `index < len`**,
-  which would duplicate entries on overlap ([L902-937][aprs-ri]). **No permessage-deflate**.
-  Response-style requests (scouts, Get) return `oneshot` receivers, a nice API for a UI.
+*   Non-blocking poll style (`Connection::update()` returns events) on tungstenite. TLS via rustls
+    or native-tls. Its README says *"the official Archipelago server requires TLS"*. With no scheme
+    it tries `wss://` then `ws://` ([client.rs L82-131][aprs-ri]). It keeps `received_items` with
+    per-item index, clears it on index 0, and sends `Sync` when `index > len`, but **without** the
+    accompanying LocationChecks the spec pairs with Sync. It **appends even when `index < len`**,
+    which would duplicate entries on overlap ([L902-937][aprs-ri]). **No permessage-deflate**.
+    Response-style requests (scouts, Get) return `oneshot` receivers, a nice API for a UI.
 
 ### 3.4 Archipelago.MultiClient.Net (C#) ([repo][mcn])
 
-- `ReceivedItemsHelper`: index 0 resets; `Count != index` triggers Sync
-  ([ReceivedItemsHelper.cs L150-161][mcn-rih]).
-- Historic and open AP-correctness bugs worth learning from:
-  - [mcn#46]: identical NetworkItems compared equal and were **dropped**; the next mismatch
-    resync then re-delivered the wrong items. *Lesson: identity = index.*
-  - [mcn#86] (open): `AllItemsReceived` occasionally contains a null entry. *Lesson: one writer
-    thread, and expose immutable snapshots.*
-  - [mcn#150] (open, Dec 2026): a 1 KB receive buffer stalls on large DataPackages, so the server
-    drops the client and it loops reconnecting.
-  - [mcn#132] (open): blocking `CompleteLocationChecks` hangs when the socket is closed. *Lesson:
-    game-facing calls must be fire-and-forget enqueues.*
-  - [mcn#43]: synchronous data-storage reads inside the socket thread deadlocked. *Lesson: never
-    block in callbacks.*
-  - [mcn#120] (open): the `ItemsHandlingFlags` enum is missing the single-bit values.
-- Exposes a `DeathLinkService` and data storage helpers; heavily used by Unity/BepInEx mods.
+*   `ReceivedItemsHelper`: index 0 resets; `Count != index` triggers Sync
+    ([ReceivedItemsHelper.cs L150-161][mcn-rih]).
+*   Historic and open AP-correctness bugs worth learning from:
+    *   [mcn#46]: identical NetworkItems compared equal and were **dropped**; the next mismatch
+        resync then re-delivered the wrong items. *Lesson: identity = index.*
+    *   [mcn#86] (open): `AllItemsReceived` occasionally contains a null entry. *Lesson: one writer
+        thread, and expose immutable snapshots.*
+    *   [mcn#150] (open, Dec 2026): a 1 KB receive buffer stalls on large DataPackages, so the
+        server drops the client and it loops reconnecting.
+    *   [mcn#132] (open): blocking `CompleteLocationChecks` hangs when the socket is closed.
+        *Lesson: game-facing calls must be fire-and-forget enqueues.*
+    *   [mcn#43]: synchronous data-storage reads inside the socket thread deadlocked. *Lesson: never
+        block in callbacks.*
+    *   [mcn#120] (open): the `ItemsHandlingFlags` enum is missing the single-bit values.
+*   Exposes a `DeathLinkService` and data storage helpers; heavily used by Unity/BepInEx mods.
 
 ### 3.5 Reference CommonClient (Python) ([CommonClient.py][cc])
 
 Treat it as the behavioural spec where the doc is vague:
 
-- `server_loop`: a missing scheme becomes `ws://`; on `InvalidMessage` (probably TLS) it retries
-  as `wss://` ([L887-923][cc-loop]). It connects with `ping_interval=None` (it relies on the
-  server's pings plus its 100 s Bounce keepalive).
-- On `RoomInfo`: seed-mismatch error if `ctx.seed_name` is set and differs. Prepares the data
-  package by checksum, then authenticates.
-- On `Connected`: reset session state if `(seed, team, slot)` changed. Resend **all**
-  `locations_checked` and `locations_scouted`. Get+SetNotify on `_read_hints_*` and name-group
-  keys. Resend goal if `finished_game`. Replace missing/checked sets from the packet
-  ([L1033-1082][cc-connected]).
-- `check_locations` sends only `missing − pending` ([L559-565][cc-check]). That is an
-  optimisation; resending is still safe.
-- `ReceivedItems`: index 0 → clear; mismatch → Sync + LocationChecks and *drop* the packet;
-  match → append ([L1084-1097][cc-ri]).
-- `ConnectionRefused`: InvalidSlot/InvalidGame/IncompatibleVersion stop auto-reconnect;
-  InvalidPassword prompts ([L1010-1031][cc-connected]).
+*   `server_loop`: a missing scheme becomes `ws://`; on `InvalidMessage` (probably TLS) it retries
+    as `wss://` ([L887-923][cc-loop]). It connects with `ping_interval=None` (it relies on the
+    server's pings plus its 100 s Bounce keepalive).
+*   On `RoomInfo`: seed-mismatch error if `ctx.seed_name` is set and differs. Prepares the data
+    package by checksum, then authenticates.
+*   On `Connected`: reset session state if `(seed, team, slot)` changed. Resend **all**
+    `locations_checked` and `locations_scouted`. Get+SetNotify on `_read_hints_*` and name-group
+    keys. Resend goal if `finished_game`. Replace missing/checked sets from the packet
+    ([L1033-1082][cc-connected]).
+*   `check_locations` sends only `missing − pending` ([L559-565][cc-check]). That is an
+    optimisation; resending is still safe.
+*   `ReceivedItems`: index 0 → clear; mismatch → Sync + LocationChecks and *drop* the packet;
+    match → append ([L1084-1097][cc-ri]).
+*   `ConnectionRefused`: InvalidSlot/InvalidGame/IncompatibleVersion stop auto-reconnect;
+    InvalidPassword prompts ([L1010-1031][cc-connected]).
 
 ### 3.6 Pattern summary
 
@@ -377,20 +381,20 @@ Treat it as the behavioural spec where the doc is vague:
 
 ### 4.1 Requirements
 
-- **wss is mandatory** for archipelago.gg (ws dropped Jan 2023, [apcpp#9]; archipelago_rs README:
-  "the official Archipelago server requires TLS"). **Plain ws is mandatory** for local and many
-  self-hosted servers (MultiServer is plain unless `--cert`; webhost rooms are TLS only if the
-  host configured `SELFLAUNCHCERT` ([WebHostLib/__init__.py L42-43][ap-whcert])). Each port is one
-  or the other, so the client must try both.
-- **permessage-deflate: required in practice soon.** Deprecated-uncompressed is in the spec, and
-  [ap#5352] (open since Aug 2025, last activity Dec 2026) would stop serving data packages to
-  uncompressed connections. Payloads compress ~80 % per the PR discussion. The server negotiates
-  11-bit windows. The client must honour the negotiated `client_max_window_bits` when
-  compressing; any inflater can read 11-bit streams.
-- Cross-compile with **clang-cl + lld-link from Linux against the MSVC SDK** (no MinGW). Static
-  CRT linking into one DLL. MIT-compatible licences. Small binary. Maintained.
-- TLS trust: Windows root store, which must also work **under Wine/Proton** (Steam Deck players).
-  *Uncertain:* Wine's crypt32 populates the `Root` store from host CA certs; verify in testing.
+*   **wss is mandatory** for archipelago.gg (ws dropped Jan 2023, [apcpp#9]; archipelago_rs README:
+    "the official Archipelago server requires TLS"). **Plain ws is mandatory** for local and many
+    self-hosted servers (MultiServer is plain unless `--cert`; webhost rooms are TLS only if the
+    host configured `SELFLAUNCHCERT` ([`WebHostLib/__init__.py` L42-43][ap-whcert])). Each port is one
+    or the other, so the client must try both.
+*   **permessage-deflate: required in practice soon.** Deprecated-uncompressed is in the spec, and
+    [ap#5352] (open since Aug 2025, last activity Dec 2026) would stop serving data packages to
+    uncompressed connections. Payloads compress ~80 % per the PR discussion. The server negotiates
+    11-bit windows. The client must honour the negotiated `client_max_window_bits` when
+    compressing; any inflater can read 11-bit streams.
+*   Cross-compile with **clang-cl + lld-link from Linux against the MSVC SDK** (no MinGW). Static
+    CRT linking into one DLL. MIT-compatible licences. Small binary. Maintained.
+*   TLS trust: Windows root store, which must also work **under Wine/Proton** (Steam Deck players).
+    *Uncertain:* Wine's crypt32 populates the `Root` store from host CA certs; verify in testing.
 
 ### 4.2 Options
 
@@ -406,19 +410,19 @@ Treat it as the behavioural spec where the doc is vague:
 
 ### 4.3 Recommendation
 
-1. Define a tiny `ITransport` interface (connect(url), send(text), close, callbacks for
-   open/message/close/error) so the protocol core never sees a socket library.
-2. Implement it with **IXWebSocket (mbedTLS 3.x, zlib)**: `caFile="SYSTEM"`, permessage-deflate
-   enabled, IXWebSocket's own auto-reconnect disabled, ping interval ~25 s, `maxMessageSize`
-   ≥ 16 MiB. Vendor all three as pinned git submodules or FetchContent with hashes, built
-   with the same clang-cl toolchain file.
-3. Keep a **WinHTTP transport** behind the same interface as a compile-time fallback
-   (wss/ws, no compression). It is useful if mbedTLS or Proton cert issues appear, and as a second
-   implementation for transport-conformance tests.
-4. URL handling: an explicit scheme wins. Otherwise try wss then ws per host (as
-   apclientpp/archipelago_rs do) and cache the winner for that host:port in the config sidecar.
-   Treat a TLS handshake failure *or* an HTTP-level garbage response as "try the other scheme".
-5. Ship licence texts for mbedTLS (Apache-2.0 NOTICE), zlib and IXWebSocket (BSD-3) with the mod.
+1.  Define a tiny `ITransport` interface (connect(url), send(text), close, callbacks for
+    open/message/close/error) so the protocol core never sees a socket library.
+2.  Implement it with **IXWebSocket (mbedTLS 3.x, zlib)**: `caFile="SYSTEM"`, permessage-deflate
+    enabled, IXWebSocket's own auto-reconnect disabled, ping interval ~25 s, `maxMessageSize`
+    ≥ 16 MiB. Vendor all three as pinned git submodules or FetchContent with hashes, built
+    with the same clang-cl toolchain file.
+3.  Keep a **WinHTTP transport** behind the same interface as a compile-time fallback
+    (wss/ws, no compression). It is useful if mbedTLS or Proton cert issues appear, and as a second
+    implementation for transport-conformance tests.
+4.  URL handling: an explicit scheme wins. Otherwise try wss then ws per host (as
+    apclientpp/archipelago_rs do) and cache the winner for that host:port in the config sidecar.
+    Treat a TLS handshake failure *or* an HTTP-level garbage response as "try the other scheme".
+5.  Ship licence texts for mbedTLS (Apache-2.0 NOTICE), zlib and IXWebSocket (BSD-3) with the mod.
 
 Verify in the integration suite: the negotiated `Sec-WebSocket-Extensions` against MultiServer
 (window bits 11), a wss handshake against archipelago.gg (a manual test with a real room), and
@@ -430,26 +434,29 @@ the system cert store under Proton.
 
 ### 5.1 Running a real AP server on Linux
 
-- **Release build:** `Archipelago_0.6.8_linux-x86_64.tar.gz` / `.AppImage` from
-  [releases][ap-rel] (ships `ArchipelagoGenerate`, `ArchipelagoServer`, ...). On NixOS the
-  AppImage needs `appimage-run`/`steam-run`. The tarball is easier in a FHS env.
-- **From source** (preferred for CI and for loading a dev apworld): Python **3.12-3.13**
-  ([ModuleUpdate.py L8-17][ap-mu]), `python ModuleUpdate.py` (installs `requirements.txt`:
-  websockets 13.1, orjson, cython, ...). On NixOS: a dev-shell with `python313` + a venv, or a
-  Nix derivation. Pin the AP commit/tag per test run.
-- **Generate:** write `players/*.yaml` (`name`, `game`, `<game>: {}` options), then
-  `python Generate.py --player_files_path players --outputpath out --seed N` → `out/AP_<seed>.zip`.
-  AP's own harness does exactly this ([test/hosting/generate.py][ap-thgen]).
-- **Serve:** `python MultiServer.py out/AP_*.zip --host 127.0.0.1 --port 38281 [--savefile f.apsave] [--disable_save] [--log_network] [--cert c.pem --cert_key k.pem] [--release_mode ...] [--collect_mode ...]`
-  ([ms L2709-2769][ms-args]). Item cheat is on by default (`disable_item_cheat: False`).
-- **Drive it from the harness via stdin** (AP's `test/hosting/serve.py` uses a pipe the same way
-  ([serve.py][ap-thserve])): `/send <player> <item>`, `/send_multiple <n> <player> <item>`,
-  `/send_location <player> <location>`, `/release <player>`, `/collect <player>`,
-  `/hint ...`, `/alias`, `/save`, `/exit`.
-- Before the Code Vein apworld exists, test the core with a built-in world: e.g. 2× **APQuest**
-  (`worlds/apquest`, a teaching world with its own client) or ChecksFinder. Our test client
-  connects as game `"APQuest"`. Later, add the in-development Code Vein apworld to the AP checkout
-  (or as `.apworld` in `custom_worlds/`).
+*   **Release build:** `Archipelago_0.6.8_linux-x86_64.tar.gz` / `.AppImage` from
+    [releases][ap-rel] (ships `ArchipelagoGenerate`, `ArchipelagoServer`, ...). On NixOS the
+    AppImage needs `appimage-run`/`steam-run`. The tarball is easier in a FHS env.
+*   **From source** (preferred for CI and for loading a dev apworld): Python **3.12-3.13**
+    ([ModuleUpdate.py L8-17][ap-mu]), `python ModuleUpdate.py` (installs `requirements.txt`:
+    websockets 13.1, orjson, cython, ...). On NixOS: a dev-shell with `python313` + a venv, or a
+    Nix derivation. Pin the AP commit/tag per test run.
+*   **Generate:** write `players/*.yaml` (`name`, `game`, `<game>: {}` options), then
+    `python Generate.py --player_files_path players --outputpath out --seed N` →
+    `out/AP_<seed>.zip`. AP's own harness does exactly this ([test/hosting/generate.py][ap-thgen]).
+*   **Serve:**
+    `python MultiServer.py out/AP_*.zip --host 127.0.0.1 --port 38281 [--savefile f.apsave]
+    [--disable_save] [--log_network] [--cert c.pem --cert_key k.pem] [--release_mode ...]
+    [--collect_mode ...]`
+    ([ms L2709-2769][ms-args]). Item cheat is on by default (`disable_item_cheat: False`).
+*   **Drive it from the harness via stdin** (AP's `test/hosting/serve.py` uses a pipe the same way
+    ([serve.py][ap-thserve])): `/send <player> <item>`, `/send_multiple <n> <player> <item>`,
+    `/send_location <player> <location>`, `/release <player>`, `/collect <player>`,
+    `/hint ...`, `/alias`, `/save`, `/exit`.
+*   Before the Code Vein apworld exists, test the core with a built-in world: e.g. 2× **APQuest**
+    (`worlds/apquest`, a teaching world with its own client) or ChecksFinder. Our test client
+    connects as game `"APQuest"`. Later, add the in-development Code Vein apworld to the AP checkout
+    (or as `.apworld` in `custom_worlds/`).
 
 ### 5.2 Scripted second player
 
@@ -461,25 +468,25 @@ reconnect. Combined with the server's stdin it covers every inbound case without
 
 ### 5.3 Test layers
 
-1. **Unit (no network, no game), the bulk of the tests.** The protocol `Session` is a pure state
-   machine: `on_packet(json, now)` / `on_socket_open/close(now)` / `tick(now)` produce
-   `outbound packets + events`. Tests use a fake transport and clock. Cover every case C1-C20 with
-   a `FakePersistence`: index-0 replace, mismatch → Sync+Checks, overlap, identical items,
-   goal-resend, journal flush order, seed mismatch blocks Connect, refusal kinds and the
-   reconnect policy, ws/wss alternation, DeathLink echo suppression, `items_handling` change
-   invalidating the binding, rollback detection.
-2. **Golden transcripts.** Record real server frames with `--log_network` (and a client-side
-   frame log) for the main scenarios. Replay them into the Session in unit tests, so protocol
-   drift shows up when AP updates.
-3. **Integration (real MultiServer + bot, headless core, no game).** A small `ap-core-cli` test
-   executable (built natively on Linux; the core must not depend on Windows except in transports)
-   plus a Windows build run under Wine to exercise the real IXWebSocket/WinHTTP transport. A
-   `FakeGame` grants items into an in-memory inventory and saves/loads snapshots, so C2 (reload
-   an older save) is testable without Code Vein. Fault injection: kill the server and restart
-   from `.apsave` (C8); restart **without** the save (C9); kill the client between check and ack;
-   change the port (C7); wrong password; wrong seed (C5); a 1 MB data package (C19); a TLS server
-   with a self-signed cert (test-only CA option).
-4. **In-game checklist** (manual, per game, §6.4), including a Proton run.
+1.  **Unit (no network, no game), the bulk of the tests.** The protocol `Session` is a pure state
+    machine: `on_packet(json, now)` / `on_socket_open/close(now)` / `tick(now)` produce
+    `outbound packets + events`. Tests use a fake transport and clock. Cover every case C1-C20 with
+    a `FakePersistence`: index-0 replace, mismatch → Sync+Checks, overlap, identical items,
+    goal-resend, journal flush order, seed mismatch blocks Connect, refusal kinds and the
+    reconnect policy, ws/wss alternation, DeathLink echo suppression, `items_handling` change
+    invalidating the binding, rollback detection.
+2.  **Golden transcripts.** Record real server frames with `--log_network` (and a client-side
+    frame log) for the main scenarios. Replay them into the Session in unit tests, so protocol
+    drift shows up when AP updates.
+3.  **Integration (real MultiServer + bot, headless core, no game).** A small `ap-core-cli` test
+    executable (built natively on Linux; the core must not depend on Windows except in transports)
+    plus a Windows build run under Wine to exercise the real IXWebSocket/WinHTTP transport. A
+    `FakeGame` grants items into an in-memory inventory and saves/loads snapshots, so C2 (reload
+    an older save) is testable without Code Vein. Fault injection: kill the server and restart
+    from `.apsave` (C8); restart **without** the save (C9); kill the client between check and ack;
+    change the port (C7); wrong password; wrong seed (C5); a 1 MB data package (C19); a TLS server
+    with a self-signed cert (test-only CA option).
+4.  **In-game checklist** (manual, per game, §6.4), including a Proton run.
 
 ---
 
@@ -487,7 +494,7 @@ reconnect. Combined with the server's stdin it covers every inbound case without
 
 ### 6.1 Components
 
-```
+```text
 apcore/
   protocol/   types.hpp (NetworkItem, NetworkPlayer, NetworkSlot, Hint, Version, enums),
               packets.hpp (to/from nlohmann::json; tolerant of unknown fields)
@@ -508,17 +515,17 @@ where it matters). No Windows headers outside `transport/`.
 
 ### 6.2 Threading model
 
-- **I/O thread (owned by the core):** transport callbacks, JSON parse/serialise, the whole
-  `Session` (handshake, auto-replies such as Sync and resend-on-Connected, reconnect timers,
-  keepalive), data-package fetch and cache I/O. It keeps working while the game thread is blocked
-  in loading, so the connection survives loads and offline checks flush as soon as possible.
-- **Game thread:** calls `client.poll()` once per frame (cheap: swap two queues and copy a
-  snapshot), then handles events and performs grants. All game-facing calls (`check_locations`,
-  `goal_reached`, `say`, `send_death`, `scout`, `set_data`) are **non-blocking enqueues**
-  ([mcn#132], [mcn#43]). Replies to request/response packets (scouts, Get) come back as events
-  carrying a request id. Optionally add a future-like handle.
-- **Invariant:** only the game thread mutates `applied_count`. The I/O thread only grows the
-  session item list. The game thread reads it through `poll()`.
+*   **I/O thread (owned by the core):** transport callbacks, JSON parse/serialise, the whole
+    `Session` (handshake, auto-replies such as Sync and resend-on-Connected, reconnect timers,
+    keepalive), data-package fetch and cache I/O. It keeps working while the game thread is blocked
+    in loading, so the connection survives loads and offline checks flush as soon as possible.
+*   **Game thread:** calls `client.poll()` once per frame (cheap: swap two queues and copy a
+    snapshot), then handles events and performs grants. All game-facing calls (`check_locations`,
+    `goal_reached`, `say`, `send_death`, `scout`, `set_data`) are **non-blocking enqueues**
+    ([mcn#132], [mcn#43]). Replies to request/response packets (scouts, Get) come back as events
+    carrying a request id. Optionally add a future-like handle.
+*   **Invariant:** only the game thread mutates `applied_count`. The I/O thread only grows the
+    session item list. The game thread reads it through `poll()`.
 
 ### 6.3 Interfaces
 
@@ -590,78 +597,84 @@ class Client {
 
 Notes:
 
-- `mark_granted(i)` enforces in-order application (`i == applied_count`), so a game layer can't
-  skip or reorder. A grant that fails in game (inventory full) must either retry later or be
-  converted and still marked. Don't silently skip.
-- Rate limiting and "safe to grant" are **game-layer policy**. The core offers
-  `pending_items()` only while a matching binding is loaded. A per-game `min_grant_interval`
-  helper (fswap: 1 s) is fine.
-- The `Message` event carries already-resolved RichText spans (`{text, kind: player/item/location/
-  entrance/color, flags, player, is_self}`). A native UI and an ImGui overlay can both render
-  that without knowing AP.
-- Logging: a pluggable sink plus a frame logger behind a flag (redact the password).
+*   `mark_granted(i)` enforces in-order application (`i == applied_count`), so a game layer can't
+    skip or reorder. A grant that fails in game (inventory full) must either retry later or be
+    converted and still marked. Don't silently skip.
+*   Rate limiting and "safe to grant" are **game-layer policy**. The core offers
+    `pending_items()` only while a matching binding is loaded. A per-game `min_grant_interval`
+    helper (fswap: 1 s) is fine.
+*   The `Message` event carries already-resolved RichText spans (`{text, kind: player/item/location/
+    entrance/color, flags, player, is_self}`). A native UI and an ImGui overlay can both render
+    that without knowing AP.
+*   Logging: a pluggable sink plus a frame logger behind a flag (redact the password).
 
 ### 6.4 Checklist every game mod must pass
 
 Connection
-- [ ] Connects to `ws://localhost:38281` and to a `wss://` archipelago.gg room; with no scheme it
-      finds the right one; negotiated permessage-deflate shows in logs.
-- [ ] Host/port editable in-game or in config without losing the save binding.
-- [ ] Survives a 60 s loading screen without disconnecting (I/O thread answers pings).
-- [ ] Auto-reconnects with capped backoff after the server is killed and restarted; no reconnect
-      storm; no auto-retry after InvalidSlot/InvalidGame/IncompatibleVersion; prompts on
-      InvalidPassword.
-- [ ] Sends `version` with `class: "Version"`; refused cleanly against a too-new world
-      `required_client_version`.
+
+*   [ ] Connects to `ws://localhost:38281` and to a `wss://` archipelago.gg room; with no scheme it
+        finds the right one; negotiated permessage-deflate shows in logs.
+*   [ ] Host/port editable in-game or in config without losing the save binding.
+*   [ ] Survives a 60 s loading screen without disconnecting (I/O thread answers pings).
+*   [ ] Auto-reconnects with capped backoff after the server is killed and restarted; no reconnect
+        storm; no auto-retry after InvalidSlot/InvalidGame/IncompatibleVersion; prompts on
+        InvalidPassword.
+*   [ ] Sends `version` with `class: "Version"`; refused cleanly against a too-new world
+        `required_client_version`.
 
 Items
-- [ ] Items sent while the game was closed are all granted exactly once on next connect.
-- [ ] Ten identical items via `/send_multiple 10` arrive as ten grants.
-- [ ] A `!getitem` / `/send` item (location −1, player self or 0) is granted.
-- [ ] Starting inventory is granted exactly once per new save (0b100).
-- [ ] Own-world pickup: the item is granted once, via ReceivedItems, not twice.
-- [ ] Items arriving in menus/loading/cutscenes are deferred, then granted; none lost.
-- [ ] Save → receive 3 items → reload the earlier save → the 3 items are granted again (and only
-      those).
-- [ ] Quit without saving after receiving items → on relaunch they are granted again.
-- [ ] Server restarted from `.apsave` → nothing re-granted.
-- [ ] Server restarted without its save → warning, no mass re-grant.
-- [ ] Changing `items_handling` (if a game ever does) invalidates the binding with a clear message.
+
+*   [ ] Items sent while the game was closed are all granted exactly once on next connect.
+*   [ ] Ten identical items via `/send_multiple 10` arrive as ten grants.
+*   [ ] A `!getitem` / `/send` item (location −1, player self or 0) is granted.
+*   [ ] Starting inventory is granted exactly once per new save (0b100).
+*   [ ] Own-world pickup: the item is granted once, via ReceivedItems, not twice.
+*   [ ] Items arriving in menus/loading/cutscenes are deferred, then granted; none lost.
+*   [ ] Save → receive 3 items → reload the earlier save → the 3 items are granted again (and only
+        those).
+*   [ ] Quit without saving after receiving items → on relaunch they are granted again.
+*   [ ] Server restarted from `.apsave` → nothing re-granted.
+*   [ ] Server restarted without its save → warning, no mass re-grant.
+*   [ ] Changing `items_handling` (if a game ever does) invalidates the binding with a clear
+    message.
 
 Locations
-- [ ] Checks made offline (server down, game then closed) are sent on the next connect.
-- [ ] Reloading an older save and re-picking a location doesn't break anything (idempotent).
-- [ ] A co-op partner's or `/send_location` check shows up as checked in-game (RoomUpdate).
-- [ ] `!release` / `!collect` behave per room permissions; collect delivers items.
+
+*   [ ] Checks made offline (server down, game then closed) are sent on the next connect.
+*   [ ] Reloading an older save and re-picking a location doesn't break anything (idempotent).
+*   [ ] A co-op partner's or `/send_location` check shows up as checked in-game (RoomUpdate).
+*   [ ] `!release` / `!collect` behave per room permissions; collect delivers items.
 
 Binding
-- [ ] Loading a save bound to seed A while connected to seed B blocks grants and checks with a
-      clear message; it sends nothing to B.
-- [ ] A new save on a used slot starts at index 0, receives everything, and binds.
-- [ ] Main menu → different save → state switches correctly with no leakage.
+
+*   [ ] Loading a save bound to seed A while connected to seed B blocks grants and checks with a
+        clear message; it sends nothing to B.
+*   [ ] A new save on a used slot starts at index 0, receives everything, and binds.
+*   [ ] Main menu → different save → state switches correctly with no leakage.
 
 Goal / DeathLink / text
-- [ ] Goal reached offline is reported on the next connect; goal is re-sent on every Connected.
-- [ ] DeathLink: dying sends one Bounce; our own echo is ignored; a received death kills once and
-      does not send back; deaths in menus/loading are dropped; it respects the slot_data option.
-- [ ] PrintJSON with unknown type or unknown IDs renders without crashing; item colours follow
-      flags.
-- [ ] Hints list updates live (SetNotify on `_read_hints_{team}_{slot}`).
-- [ ] Works under Proton (TLS cert store, file paths).
+
+*   [ ] Goal reached offline is reported on the next connect; goal is re-sent on every Connected.
+*   [ ] DeathLink: dying sends one Bounce; our own echo is ignored; a received death kills once and
+        does not send back; deaths in menus/loading are dropped; it respects the slot_data option.
+*   [ ] PrintJSON with unknown type or unknown IDs renders without crashing; item colours follow
+        flags.
+*   [ ] Hints list updates live (SetNotify on `_read_hints_{team}_{slot}`).
+*   [ ] Works under Proton (TLS cert store, file paths).
 
 ---
 
 ## 7. Open questions / uncertainties
 
-- Exact websockets 13.1 keepalive defaults on the server (20 s / 20 s assumed). Measure.
-- Whether IXWebSocket + mbedTLS builds cleanly with clang-cl/lld-link against xwin'd MSVC SDK.
-  This is the first thing to spike.
-- Whether Wine/Proton's `Root` store is populated for mbedTLS's `CertOpenStore` path (and for
-  WinHTTP).
-- [ap#5352] may be merged with different scope (data package only vs all uncompressed
-  connections). Track it.
-- Code Vein specifics (where to hook save serialisation, whether arbitrary bytes can ride in the
-  UE SaveGame) decide "in-save" vs "save-synchronous sidecar". Both satisfy the core interface.
+*   Exact websockets 13.1 keepalive defaults on the server (20 s / 20 s assumed). Measure.
+*   Whether IXWebSocket + mbedTLS builds cleanly with clang-cl/lld-link against xwin'd MSVC SDK.
+    This is the first thing to spike.
+*   Whether Wine/Proton's `Root` store is populated for mbedTLS's `CertOpenStore` path (and for
+    WinHTTP).
+*   [ap#5352] may be merged with different scope (data package only vs all uncompressed
+    connections). Track it.
+*   Code Vein specifics (where to hook save serialisation, whether arbitrary bytes can ride in the
+    UE SaveGame) decide "in-save" vs "save-synchronous sidecar". Both satisfy the core interface.
 
 [ap]: https://github.com/ArchipelagoMW/Archipelago/tree/9694ed3596f1d1e1ff398356f23b10f6ad8d4fee
 [spec]: https://github.com/ArchipelagoMW/Archipelago/blob/9694ed3596f1d1e1ff398356f23b10f6ad8d4fee/docs/network%20protocol.md

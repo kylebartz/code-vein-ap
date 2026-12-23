@@ -1,0 +1,71 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// code-vein-ap: the client mod. A DLL exporting the hot-reload contract (gml_mod_init and
+// gml_mod_shutdown), so whatever loads it may also unload and reload it while the game runs.
+// This file only wires the layers together (docs/ARCHITECTURE.md).
+#include <windows.h>
+
+#include <expected>
+
+#include "gml/mod.hpp"
+
+#include "base/entry.h"
+#include "base/error.h"
+#include "build/build.h"
+#ifdef CVAP_DEV
+#include "dev/commands.h"
+#include "dev/diagnostics.h"
+#endif
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap {
+
+// The engine's entry points, then the game thread on them, then (dev) the diagnostics and the
+// commands. On the first load the engine may not have started yet; a reload later checks the
+// entry points against the live engine.
+static Result<void> Start(const gml::mod::Host& host) {
+  host.info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.generation(),
+            GetCurrentProcessId());
+
+  const Result<build::Engine> engine = build::FindEngine(host);
+  if (!engine) return std::unexpected(engine.error());  // nothing else can work
+  if (const Result<bool> checked = build::CheckEngine(host, *engine); !checked) {
+    host.error("{}", checked.error().message);  // the mod carries on: it may still work
+  }
+
+  ue::SetGlobals({.gnames = engine->gnames,
+                  .guobjectarray = engine->guobjectarray,
+                  .process_event_slot = engine->process_event_slot});
+  ue::StartGameThread(host, engine->engine_tick_slot);
+
+#ifdef CVAP_DEV
+  dev::StartDiagnostics(host);
+  dev::StartCommands(host);
+#endif
+  return {};
+}
+
+// Stops the threads and fails queued work. The host removes the hooks after this returns.
+static void Stop() {
+#ifdef CVAP_DEV
+  dev::StopCommands();
+  dev::StopDiagnostics();
+#endif
+  ue::StopGameThread();
+}
+
+// The mod stays loaded when starting fails, so that a reload can try again.
+static bool OnInit(gml::mod::Host& host) noexcept {
+  entry::Run("init", [&] { return Start(host); });
+  return true;
+}
+
+static void OnShutdown() noexcept {
+  entry::Run("shutdown", [] { Stop(); });
+}
+
+}  // namespace cvap
+
+GML_MOD(cvap::OnInit, cvap::OnShutdown)

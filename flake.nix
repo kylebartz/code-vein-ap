@@ -28,6 +28,13 @@
           python3 # tools/
           ruff # formats tools/ (nix fmt)
           gersemi # formats CMake files (nix fmt)
+          # The linters of each language's guide (docs/standards/style.md; task lint)
+          cpplint
+          python3Packages.pylint
+          shellcheck
+          eslint
+          prettier # formats tools/frida (nix fmt)
+          markdownlint-cli2 # checks the Markdown (task lint-markdown)
           gcovr # the unit tests' coverage (task coverage)
         ];
         # read by cmake/clang-cl-cross.cmake
@@ -36,28 +43,34 @@
     });
 
     # `nix fmt`: clang-format (the dev shell's, so versions match) for C/C++, gersemi for CMake,
-    # alejandra for Nix, ruff for Python. `nix fmt -- --check` changes nothing and fails if a file
-    # isn't formatted (task fmt-check).
+    # alejandra for Nix, ruff for Python (and its imports), prettier for JavaScript. Markdown is
+    # only checked (task lint-markdown): markdownlint's fixes rewrote `__init__` outside code as
+    # bold. `nix fmt -- --check` changes nothing and fails if a file isn't formatted (task
+    # fmt-check).
     formatter = forAll (pkgs:
       pkgs.writeShellApplication {
         name = "fmt";
-        runtimeInputs = [pkgs.llvmPackages.clang-unwrapped pkgs.gersemi pkgs.alejandra pkgs.ruff];
+        runtimeInputs = with pkgs; [llvmPackages.clang-unwrapped gersemi alejandra ruff prettier];
         text = ''
           cd "$(git rev-parse --show-toplevel)"
           files() { git ls-files -z --cached --others --exclude-standard -- "$@"; }
           if [ "''${1:-}" = --check ]; then
             status=0
-            files '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format --dry-run -Werror || status=1
+            files '*.c' '*.cc' '*.h' | xargs -0 -r clang-format --dry-run -Werror || status=1
             files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' | xargs -0 -r gersemi --check -q || status=1
             files '*.nix' | xargs -0 -r alejandra -q --check || status=1
             files '*.py' | xargs -0 -r ruff format -q --check || status=1
+            files '*.py' | xargs -0 -r ruff check -q || status=1
+            files '*.js' '*.cjs' | xargs -0 -r prettier --check --log-level warn || status=1
             [ "$status" = 0 ] || echo "Not formatted: run task fmt" >&2
             exit "$status"
           fi
-          files '*.c' '*.h' '*.cpp' '*.hpp' | xargs -0 -r clang-format -i
+          files '*.c' '*.cc' '*.h' | xargs -0 -r clang-format -i
           files 'CMakeLists.txt' '*/CMakeLists.txt' '*.cmake' | xargs -0 -r gersemi -i -q
           files '*.nix' | xargs -0 -r alejandra -q
+          files '*.py' | xargs -0 -r ruff check -q --fix
           files '*.py' | xargs -0 -r ruff format -q
+          files '*.js' '*.cjs' | xargs -0 -r prettier --write --log-level warn
         '';
       });
   };

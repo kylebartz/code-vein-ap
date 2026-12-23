@@ -37,11 +37,11 @@ against Frida 17). Nothing in the mod depends on it.
 signatures (`src/build/signatures.inc`), reads names, objects, properties and enums, and calls
 `UFunction`s through `ProcessEvent`. Two rules for a script:
 
-- **All of a script's JavaScript runs on one thread.** A `ProcessEvent` hook runs on the game
-  thread and waits for that thread, so a long loop elsewhere in the script stalls the game. Call
-  game functions from `ue.onTick` (inside the hook, on the game thread), never from a timer.
-- **Don't trace while reloading a mod build that hooks `ProcessEvent`**: the two hooks on one
-  function are not coordinated. Detach Frida first.
+*   **All of a script's JavaScript runs on one thread.** A `ProcessEvent` hook runs on the game
+    thread and waits for that thread, so a long loop elsewhere in the script stalls the game. Call
+    game functions from `ue.onTick` (inside the hook, on the game thread), never from a timer.
+*   **Don't trace while reloading a mod build that hooks `ProcessEvent`**: the two hooks on one
+    function are not coordinated. Detach Frida first.
 
 Offline only, as for the mod (README): `boot.js` chooses Offline itself.
 
@@ -53,25 +53,27 @@ Python 3.11 or newer, nothing else. The Nix dev shell has it; on Windows, the
 
 ## Rules for a tool
 
-- **Paths are arguments.** Nothing about one machine: no install folders, user names or drive
-  letters in the code. A default may point inside this repository (`local/`), found from the
-  script's own location.
-- **Game files are only read.** Open them read-only, never write next to them. Output goes under
-  `local/` (gitignored), or to stdout; never commit what a tool extracts from the game
-  (README, "Repository rules"). The one tool that writes outside `local/` is `saves.py`'s
-  restore, into the save folder it is given, after keeping a copy of what it replaces.
-- **Plain Python on every platform.** The standard library only, unless a dependency is truly
-  needed (then say so here and in the tool's help). Use `pathlib`, open text with an explicit
-  `encoding`, and don't shell out to Unix tools: it must run on Windows without Nix.
-- **Run isolated** (`python -I`): no user site-packages, no `PYTHON*` variables, and the script's
-  folder is not on the import path. A tool that uses another one's code puts its own folder
-  on the path first (`sys.path.insert(0, <this file's folder>)`) and imports it by name, as
-  `sigscan.py` does with `game_files.py`; never the current folder.
-- **A task for each tool** in `Taskfile.yaml` (run from the caller's folder, so relative paths
-  work), listed in the table above.
-- **Help and errors.** `argparse` with a one-line description; exit with a message, not a
-  traceback, for a wrong path or input. Tools that read files the game's build
-  determines say which build they were checked on (`research/README.md`).
-- **Tested** where it can be without the game: a `test_<tool>.py` beside it (`unittest`, on
-  made-up files), run by `task test` and CI on Linux and Windows.
-- **Formatted** with `task fmt` (ruff, `ruff.toml`).
+*   **Paths are arguments.** Nothing about one machine: no install folders, user names or drive
+    letters in the code. A default may point inside this repository (`local/`), found from the
+    script's own location.
+*   **Game files are only read.** Open them read-only, never write next to them. Output goes under
+    `local/` (gitignored), or to stdout; never commit what a tool extracts from the game
+    (README, "Repository rules"). The one tool that writes outside `local/` is `saves.py`'s
+    restore, into the save folder it is given, after keeping a copy of what it replaces.
+*   **Plain Python on every platform.** The standard library only, unless a dependency is truly
+    needed (then say so here and in the tool's help). Use `pathlib`, open text with an explicit
+    `encoding`, and don't shell out to Unix tools: it must run on Windows without Nix.
+*   **Run isolated** (`python -I`): no user site-packages, no `PYTHON*` variables, and the script's
+    folder is not on the import path. A tool that uses another one's code puts its own folder
+    on the path first (`sys.path.insert(0, <this file's folder>)`) and imports it by name, as
+    `sigscan.py` does with `game_files.py`; never the current folder.
+*   **A task for each tool** in `Taskfile.yaml` (run from the caller's folder, so relative paths
+    work), listed in the table above.
+*   **Help and errors.** `argparse` with a one-line description; exit with a message, not a
+    traceback, for a wrong path or input. Tools that read files the game's build
+    determines say which build they were checked on (`research/README.md`).
+*   **Tested** where it can be without the game: a `test_<tool>.py` beside it (`unittest`, on
+    made-up files), run by `task test` and CI on Linux and Windows.
+*   **In Google's Python style** ([docs/standards/style.md](../docs/standards/style.md)):
+    formatted with `task fmt` (ruff, `ruff.toml`) and linted with Google's pylintrc
+    (`task lint-python`, `.pylintrc`).

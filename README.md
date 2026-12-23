@@ -9,10 +9,10 @@ An [Archipelago](https://archipelago.gg) multiworld randomizer for
 
 The project has two halves:
 
-- **Client mod** (`src/`): a DLL loaded into the game that will connect to an Archipelago
-  server, report location checks and grant received items. Today it loads and logs.
-- **apworld** (`apworld/`, planned): the Archipelago game definition (items, locations, logic)
-  used to generate seeds.
+*   **Client mod** (`src/`): a DLL loaded into the game that will connect to an Archipelago
+    server, report location checks and grant received items. Today it loads and logs.
+*   **apworld** (`apworld/`, planned): the Archipelago game definition (items, locations, logic)
+    used to generate seeds.
 
 Code Vein runs on a modified Unreal Engine 4.18, so engine internals (GObjects, FName,
 ProcessEvent) are located with our own signatures rather than off-the-shelf UE tooling.
@@ -23,18 +23,19 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 
 ### Requirements
 
-- **Linux or macOS**: [Nix](https://nixos.org/download) with flakes. `nix develop` (or
-  [direnv](https://direnv.net/), via `.envrc`) gives a shell with everything: clang-cl, lld-link,
-  CMake, Ninja, [Task](https://taskfile.dev), Python, and Microsoft's CRT and Windows SDK. The SDK is
-  downloaded under the [Microsoft Visual Studio
-  license](https://visualstudio.microsoft.com/license-terms/mt644918/), which using the shell
-  accepts (see `flake.nix`). Without Nix, `xwin --accept-license splat
-  --preserve-ms-arch-notation` makes the same SDK layout; point `WINSDK_DIR` at its output.
-- **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
-  [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
-  Visual Studio developer prompt. The tools in `tools/` also need Python 3.11 or newer
-  (`winget install Python.Python.3.13`).
-- **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
+*   **Linux or macOS**: [Nix](https://nixos.org/download) with flakes. `nix develop` (or
+    [direnv](https://direnv.net/), via `.envrc`) gives a shell with everything: clang-cl, lld-link,
+    CMake, Ninja, [Task](https://taskfile.dev), Python, and Microsoft's CRT and Windows SDK. The SDK
+    is downloaded under the
+    [Microsoft Visual Studio license](https://visualstudio.microsoft.com/license-terms/mt644918/),
+    which using the shell accepts (see `flake.nix`). Without Nix,
+    `xwin --accept-license splat --preserve-ms-arch-notation` makes the same SDK layout; point
+    `WINSDK_DIR` at its output.
+*   **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
+    [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
+    Visual Studio developer prompt. The tools in `tools/` also need Python 3.11 or newer
+    (`winget install Python.Python.3.13`).
+*   **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
 
 ### Commands
 
@@ -46,12 +47,12 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task release` | release build: the mod alone, without the hot-reload host and its command port (`VERSION=` sets the version it reports) |
 | `task package VERSION=<version>` | the release build zipped with its checksums into `build/<preset>-release/dist/` (below, "Releases") |
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
-| `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra) and Python (ruff); needs Nix |
-| `task verify` | the gate CI runs as is: format check and clang-tidy (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
+| `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra), Python (ruff) and JavaScript (Prettier); needs Nix |
+| `task verify` | the gate CI runs as is: format check and the linters (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
 | `task test` | runs the tests without the game: the tools', and the mod's unit tests with sanitizers (`native` and `native-tsan`; `msvc-test` on Windows; below, "Tests") |
 | `task coverage` | the unit tests' line coverage of `src/` (`native-coverage`, gcovr), in `build/native-coverage/coverage.txt` |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
-| `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
+| `task fmt-check`, `task lint`, `task source-checks` | the format check, the linters (`task lint-cpp`: clang-tidy on the `cross-strict` build and cpplint; `lint-python`: pylint; `lint-shell`: shellcheck; `lint-js`: ESLint; `lint-markdown`: markdownlint) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
 | `task generate`, `task structure` | writes the rules table in `AGENTS.md` and the checks table in `docs/standards/README.md` from `checks.yaml` and the pages; checks them, the pages, the registry, the review files' citations and the exceptions waiting on an issue (in `task verify`) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
@@ -64,13 +65,13 @@ The `game-*` tasks run the scripts in [`tools/`](tools/README.md), which work on
 (read-only) for research and data extraction.
 
 The CMake presets: `cross` (Linux, macOS) and `msvc` (Windows) are development builds, where a
-warning stays a warning; `cross-strict` and `msvc-strict` are the same with warnings (the
-compiler's and CMake's) as errors; `cross-release` and `msvc-release` are strict release builds;
-`native` (Linux, macOS) builds the layers' portable parts and their tests with the host's
-compiler under AddressSanitizer and UndefinedBehaviorSanitizer, `native-tsan` the same under
-ThreadSanitizer, `native-coverage` with coverage; `msvc-test` is the Windows one (MSVC,
-AddressSanitizer). `cmake --workflow --preset <name>` configures and builds one. CMake files are formatted
-with gersemi (`task fmt`).
+warning stays a warning; `cross-strict` and `msvc-strict` are the same with warnings (the compiler's
+and CMake's) as errors; `cross-release` and `msvc-release` are strict release builds; `native`
+(Linux, macOS) builds the layers' portable parts and their tests with the host's compiler under
+AddressSanitizer and UndefinedBehaviorSanitizer, `native-tsan` the same under ThreadSanitizer,
+`native-coverage` with coverage; `msvc-test` is the Windows one (MSVC, AddressSanitizer).
+`cmake --workflow --preset <name>` configures and builds one. CMake files are formatted with gersemi
+(`task fmt`).
 
 CI (`.github/workflows/ci.yml`) runs `task verify` on every push to `main` and every pull
 request: on Linux in the dev shell, and on Windows with MSVC, Python 3.11 and Task. A check that
@@ -81,11 +82,11 @@ Builds are staged under `build/<preset>/stage/`, laid out like the game folder. 
 clangd at the cross build's `compile_commands.json`.
 
 The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
-`CMakeLists.txt` by a commit's archive and its hash). Its hot-reload library provides the contract the mod exports, and the host
-that reloads it during development. Its Archipelago library is the mod's client: connection,
-saves, items and checks, following the rules in its
-[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To
-work on both at once, configure with
+`CMakeLists.txt` by a commit's archive and its hash). Its hot-reload library provides the contract
+the mod exports, and the host that reloads it during development. Its Archipelago library is the
+mod's client: connection, saves, items and checks, following the rules in its
+[specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To work
+on both at once, configure with
 `-DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your game-mod-libs checkout>`.
 
 ### Running a development build
@@ -93,25 +94,25 @@ work on both at once, configure with
 The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contract
 (`gml_mod_init`, `gml_mod_shutdown`) and nothing else. During development it is loaded like this:
 
-1. [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64),
-   installed once as `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`.
-   (Its `xinput1_3.dll` build crashes this game: the game looks XInput functions up by ordinal.)
-2. `task deploy GAME_DIR=".../steamapps/common/CODE VEIN"` installs `scripts/hot-reload-host.asi`
-   (the hot-reload host from game-mod-libs) and `scripts/code-vein-ap.dll`.
-3. Start the game. The host loads the mod, and reloads it whenever the file changes: deploy
-   again and the new build takes effect without restarting the game.
-4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
-   commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
-   `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
-   Any other command goes to the mod's development commands, which `task host -- help` lists:
-   `engine` finds and checks the engine's entry points again and replies with the build and
-   their addresses; `classes` lists every class, `dump` every type with its fields (for
-   `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), and `player` names the player
-   pawn and calls `CharacterHelper:IsDying` on it (those on the game thread work only once a
-   save is loading or loaded: the engine doesn't tick at the title). Release builds have no
-   commands.
-   The host only listens on localhost; from another machine, forward the port
-   (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
+1.  [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases) (x64),
+    installed once as `CodeVein/Binaries/Win64/winmm.dll`, loads `.asi` files from `scripts/`.
+    (Its `xinput1_3.dll` build crashes this game: the game looks XInput functions up by ordinal.)
+2.  `task deploy GAME_DIR=".../steamapps/common/CODE VEIN"` installs `scripts/hot-reload-host.asi`
+    (the hot-reload host from game-mod-libs) and `scripts/code-vein-ap.dll`.
+3.  Start the game. The host loads the mod, and reloads it whenever the file changes: deploy
+    again and the new build takes effect without restarting the game.
+4.  The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
+    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
+    `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
+    Any other command goes to the mod's development commands, which `task host -- help` lists:
+    `engine` finds and checks the engine's entry points again and replies with the build and
+    their addresses; `classes` lists every class, `dump` every type with its fields (for
+    `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), and `player` names the player
+    pawn and calls `CharacterHelper:IsDying` on it (those on the game thread work only once a
+    save is loading or loaded: the engine doesn't tick at the title). Release builds have no
+    commands.
+    The host only listens on localhost; from another machine, forward the port
+    (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 
 Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. How
 releases will be packaged for players is still to be decided.
@@ -120,15 +121,15 @@ releases will be packaged for players is still to be decided.
 
 Development builds watch for both and say so in the host's log:
 
-- **A hang:** if the game thread doesn't tick for 15 s, the mod logs its stack (`watchdog: the
-  game thread … hasn't ticked`) and writes a minidump to `scripts/code-vein-ap-dumps/`. It logs
-  again when the game ticks again, so a long load shows up as a stall that ended.
-- **A crash:** the mod logs any access violation (or similar fault) with the thread and its
-  stack (`exception 0xC0000005 …`). These are first-chance: one the game handles itself is
-  logged too. If nothing handles it, the game's own crash handler writes `UE4Minidump.dmp` and
-  `CodeVein.log` to a new folder in `%LOCALAPPDATA%\CodeVein\Saved\Crashes\`, and the game log's
-  `LogWindows: Error` lines have the callstack. The game's CrashReportClient window then offers
-  to send a report: close it without sending.
+*   **A hang:** if the game thread doesn't tick for 15 s, the mod logs its stack (`watchdog: the
+    game thread … hasn't ticked`) and writes a minidump to `scripts/code-vein-ap-dumps/`. It logs
+    again when the game ticks again, so a long load shows up as a stall that ended.
+*   **A crash:** the mod logs any access violation (or similar fault) with the thread and its
+    stack (`exception 0xC0000005 …`). These are first-chance: one the game handles itself is
+    logged too. If nothing handles it, the game's own crash handler writes `UE4Minidump.dmp` and
+    `CodeVein.log` to a new folder in `%LOCALAPPDATA%\CodeVein\Saved\Crashes\`, and the game log's
+    `LogWindows: Error` lines have the callstack. The game's CrashReportClient window then offers
+    to send a report: close it without sending.
 
 Stack lines read `module+offset`. The game exe has no symbols and loads at `0x140000000`, so an
 exe frame is an address to look up in Ghidra. Open a dump in WinDbg (or
@@ -141,18 +142,18 @@ game thread, to check that this works.
 
 Two tiers ([docs/standards/testing.md](docs/standards/testing.md)):
 
-- **Unit tests** (`tests/`, doctest), without the game: each layer's portable code against fake
-  memory and a fake engine laid out as in [research/engine.md](research/engine.md) (names, the
-  object array, classes, properties, functions and calls), the entry boundary, the signature
-  scanner, the game-thread queue (threads, timeouts, stopping) and the command registry.
-  `task test` runs them under the sanitizers, `task coverage` measures them; CI runs both.
-- **In-game suites** (`src/dev/game_tests.cpp`, development builds): what only the live game can
-  show, against the engine itself: the build and its signatures, the engine's entry points, names,
-  classes and their layout, a function's flags and address, a call through `ProcessEvent`, the
-  game thread's tick, and all of it again after a hot reload. With a save loaded,
-  `task host -- test` runs them and replies `pass`, `fail` or `skip` per suite; `task game-test`
-  reloads the mod first, then checks every suite in `tests/game/suites.txt` passed. Run it after
-  a change to the engine, build or game-thread code, before pushing; nothing in CI can.
+*   **Unit tests** (`tests/`, doctest), without the game: each layer's portable code against fake
+    memory and a fake engine laid out as in [research/engine.md](research/engine.md) (names, the
+    object array, classes, properties, functions and calls), the entry boundary, the signature
+    scanner, the game-thread queue (threads, timeouts, stopping) and the command registry.
+    `task test` runs them under the sanitizers, `task coverage` measures them; CI runs both.
+*   **In-game suites** (`src/dev/game_tests.cc`, development builds): what only the live game can
+    show, against the engine itself: the build and its signatures, the engine's entry points, names,
+    classes and their layout, a function's flags and address, a call through `ProcessEvent`, the
+    game thread's tick, and all of it again after a hot reload. With a save loaded,
+    `task host -- test` runs them and replies `pass`, `fail` or `skip` per suite; `task game-test`
+    reloads the mod first, then checks every suite in `tests/game/suites.txt` passed. Run it after
+    a change to the engine, build or game-thread code, before pushing; nothing in CI can.
 
 ### Test saves
 
@@ -173,8 +174,8 @@ Off Windows, add `SAVE_DIR=<the SaveGames folder>`. Close the game before restor
 loaded save in memory and writes it back. A restore replaces everything in `SaveGames`, keeping
 what was there as the set `_previous`.
 
-**Turn off Steam Cloud for Code Vein on the PC you test on** (Properties, General, "Keep game's saves in
-the Steam Cloud"). With it on, Steam puts the cloud's saves back when the game starts, so a
+**Turn off Steam Cloud for Code Vein on the PC you test on** (Properties, General, "Keep game's
+saves in the Steam Cloud"). With it on, Steam puts the cloud's saves back when the game starts, so a
 restored set doesn't stay restored. With it off, the cloud copy is left as it was.
 
 Continue loads the most recent save, so with a set holding one save, `task frida SCRIPT=boot`
@@ -201,11 +202,11 @@ Working on the game itself (signatures, static analysis, exploration tools): see
 The Release workflow (`.github/workflows/release.yml`) builds the release preset in the Nix dev
 shell and publishes it:
 
-- a **version tag** (`git tag v1.2.3 && git push origin v1.2.3`) makes a GitHub release
-  `1.2.3` (a pre-release if the version has a `-`, like `1.2.3-rc.1`); the mod reports the
-  version in its log;
-- every **push to `main`** replaces the `dev` pre-release with a build of that commit
-  (`dev-<commit>`).
+*   a **version tag** (`git tag v1.2.3 && git push origin v1.2.3`) makes a GitHub release
+    `1.2.3` (a pre-release if the version has a `-`, like `1.2.3-rc.1`); the mod reports the
+    version in its log;
+*   every **push to `main`** replaces the `dev` pre-release with a build of that commit
+    (`dev-<commit>`).
 
 Each release has `code-vein-ap-<version>.zip`, laid out like the game folder, and `SHA256SUMS` for
 the zip and each file in it. Until the packaging is decided ([scope.md](docs/scope.md#decide)), the
@@ -214,7 +215,8 @@ development setup above), and there is nothing to play yet.
 
 **Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the zip, and
 `gh attestation verify code-vein-ap-<version>.zip --repo kylebartz/code-vein-ap` checks its build
-provenance attestation: that the Release workflow built it from the tag. Builds are reproducible, so anyone can rebuild a tag and compare:
+provenance attestation: that the Release workflow built it from the tag. Builds are reproducible, so
+anyone can rebuild a tag and compare:
 
 ```sh
 git checkout v1.2.3
@@ -222,11 +224,11 @@ nix develop -c task package VERSION=1.2.3   # the version without the v
 cat build/cross-release/dist/SHA256SUMS     # the DLL's line matches the release's
 ```
 
-The same commit and version give the same DLL in any folder, on any machine with Nix (the dev
-shell pins the compiler and the Windows SDK in `flake.lock`). `task package` fails if the DLL holds a name
-from an anonymous namespace, which would carry a hash of the build folder. An MSVC build differs: compare
-cross builds only. Compare the DLL rather than the zip, which records who owned the files when it
-was made.
+The same commit and version give the same DLL in any folder, on any machine with Nix (the dev shell
+pins the compiler and the Windows SDK in `flake.lock`). `task package` fails if the DLL holds a name
+from an anonymous namespace, which would carry a hash of the build folder. An MSVC build differs:
+compare cross builds only. Compare the DLL rather than the zip, which records who owned the files
+when it was made.
 
 ## Contributing
 
@@ -238,13 +240,13 @@ research map in [research/README.md](research/README.md).
 
 ## Repository rules
 
-- Never commit game files or anything generated from them (binaries, SDK dumps, databases).
-  Use the ignored `local/` directory for those.
-- Findings (names, signatures, offsets, notes) are text and belong in `research/`.
-- Nothing about one developer's setup: no machine names, local paths or personal tooling. Builds
-  work with plain CMake on Windows.
-- Code standards for the mod: [docs/standards/](docs/standards/README.md); its structure:
-  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+*   Never commit game files or anything generated from them (binaries, SDK dumps, databases).
+    Use the ignored `local/` directory for those.
+*   Findings (names, signatures, offsets, notes) are text and belong in `research/`.
+*   Nothing about one developer's setup: no machine names, local paths or personal tooling. Builds
+    work with plain CMake on Windows.
+*   Code standards for the mod: [docs/standards/](docs/standards/README.md); its structure:
+    [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## License
 

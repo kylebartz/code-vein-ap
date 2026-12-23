@@ -1,4 +1,7 @@
-// The mod's byte signatures: the one list both the mod (build.cpp) and tools/sigscan.py read.
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// The mod's byte signatures: the one list both the mod (build.cc) and tools/sigscan.py read.
 // Findings and how each was found: research/engine.md. Check them without the game with
 // `task sigscan` (tools/README.md).
 //

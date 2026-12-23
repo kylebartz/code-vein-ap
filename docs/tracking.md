@@ -15,16 +15,16 @@ it. Issues are the queue.
 
 ## Issues
 
-- **One issue per unit of work** that one person can finish: one research question, one feature,
-  one tool. Bigger things are split first.
-- Every issue has a **milestone** (M0–M8, R1 from the scope; `v1` for the release itself), a
-  **type** label and, if it applies, `needs-game`.
-- The body says what "done" means (the files that will change: a research note, a coverage row,
-  code; and how it's verified), and ends with `Depends on: #a, #b` (or `none`): the issues that
-  must be closed first. An issue is **ready** when everything on that line is closed.
-- If you take an issue, assign yourself, and leave progress and dead ends in its comments so
-  someone else can continue it.
-- Questions found along the way become new issues rather than growing the current one.
+*   **One issue per unit of work** that one person can finish: one research question, one feature,
+    one tool. Bigger things are split first.
+*   Every issue has a **milestone** (M0–M8, R1 from the scope; `v1` for the release itself), a
+    **type** label and, if it applies, `needs-game`.
+*   The body says what "done" means (the files that will change: a research note, a coverage row,
+    code; and how it's verified), and ends with `Depends on: #a, #b` (or `none`): the issues that
+    must be closed first. An issue is **ready** when everything on that line is closed.
+*   If you take an issue, assign yourself, and leave progress and dead ends in its comments so
+    someone else can continue it.
+*   Questions found along the way become new issues rather than growing the current one.
 
 Labels:
 
@@ -58,14 +58,14 @@ history ("Added the flag observer"); the commit that finishes an issue says `Clo
 One file per topic in `research/` (`engine.md`, `save.md`, `story-order.md`, …), named in the
 research map. Each finding says:
 
-- **what** it is (a function, a field, a flag, a behaviour), with the names the game uses;
-- **how to find it**: a byte signature (`48 8B 05 ?? ?? ?? ?? 48 85 C0`, with the offset of the
-  interesting instruction) or a reflection path
-  (`/Script/Extensions.CharacterHelper:AcquireBloodCode`), never a bare address. An address
-  may follow as a note, always with the build;
-- **the build** it was checked on (`Steam 1.53.93354`);
-- **status**: verified (how: live test, decompile) or third-party (source);
-- **evidence**: the log lines, decompiled snippet or test that shows it, short.
+*   **what** it is (a function, a field, a flag, a behaviour), with the names the game uses;
+*   **how to find it**: a byte signature (`48 8B 05 ?? ?? ?? ?? 48 85 C0`, with the offset of the
+    interesting instruction) or a reflection path
+    (`/Script/Extensions.CharacterHelper:AcquireBloodCode`), never a bare address. An address
+    may follow as a note, always with the build;
+*   **the build** it was checked on (`Steam 1.53.93354`);
+*   **status**: verified (how: live test, decompile) or third-party (source);
+*   **evidence**: the log lines, decompiled snippet or test that shows it, short.
 
 Open questions go at the end of the note under `Open`, and become issues when someone should
 answer them.

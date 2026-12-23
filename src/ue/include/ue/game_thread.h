@@ -1,0 +1,79 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// The game thread: a hook on the engine's per-frame tick, and a queue of work to run there.
+//
+// The hook is the engine object's Tick (vtable slot from build/; on Steam 1.53.93354 the game's
+// UAppGameEngine::Tick, which calls UGameEngine::Tick: research/engine.md). The engine object
+// only exists a while after the mod starts, so StartGameThread() waits for it on a thread of
+// its own and hooks it then. Everything that touches game objects runs through
+// RunOnGameThread(), on the game thread, after the first tick.
+#ifndef SRC_UE_INCLUDE_UE_GAME_THREAD_H_
+#define SRC_UE_INCLUDE_UE_GAME_THREAD_H_
+
+#include <chrono>
+#include <cstdint>
+#include <cstdlib>
+#include <functional>
+#include <thread>
+
+#include "gml/mod.hpp"
+
+#include "base/error.h"
+
+namespace cvap::ue {
+
+// Proof that the code holding it runs on the game thread, where reading and calling game objects
+// is safe (docs/standards/threads.md). Only the task queue makes one; the functions that walk the
+// object array or call into the game take it. Dev builds also check the thread it is used on.
+class GameThread {
+ public:
+  // Dev builds: a token used on another thread than the one it was made on stops the game, with
+  // a log line.
+  void Check() const {
+#ifdef CVAP_DEV
+    if (std::this_thread::get_id() != made_on_) {
+      gml::mod::host().error("game thread: a GameThread token was used on another thread");
+      std::abort();
+    }
+#endif
+  }
+
+ private:
+  GameThread() = default;
+  // game_thread.cc's queue; the unit tests define their own.
+  friend class GameThreadAccess;
+#ifdef CVAP_DEV
+  decltype(std::this_thread::get_id()) made_on_ = std::this_thread::get_id();
+#endif
+};
+
+// Starts waiting for the engine object, hooking its vtable slot `tick_slot` when it appears.
+void StartGameThread(const gml::mod::Host& host, int tick_slot);
+
+// Stops waiting and fails the work still queued. Call from OnShutdown; the host removes the
+// hook afterwards.
+void StopGameThread();
+
+// True once the hooked tick has run (lookups before the engine's first tick are not safe).
+[[nodiscard]] bool Ticked();
+
+// Ticks seen since the hook went in, and the thread they ran on (0 before the first): for the
+// freeze watchdog (dev/diagnostics.h).
+[[nodiscard]] uint64_t TickCount();
+[[nodiscard]] uint32_t GameThreadId();
+
+// Succeeds once work can run on the game thread: the engine has ticked and the mod isn't
+// stopping. The error is RunOnGameThread's.
+[[nodiscard]] Result<void> GameThreadReady();
+
+// Runs fn on the game thread at the next tick (at once if called there) and waits for it to
+// finish, at most `timeout`. Fails if the engine hasn't ticked yet, if fn didn't run within the
+// time or the mod is stopping, or if fn threw. fn must not wait for another thread that might be
+// waiting for the game thread.
+[[nodiscard]] Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
+                                           std::chrono::milliseconds timeout);
+
+}  // namespace cvap::ue
+
+#endif  // SRC_UE_INCLUDE_UE_GAME_THREAD_H_

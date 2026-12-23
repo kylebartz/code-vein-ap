@@ -8,10 +8,10 @@ and writes every difference to local/dump/sdk-diff.txt (or -o). Nothing here tou
 
 The dump is one record per line, tab-separated, each type followed by its fields:
 
-    class|struct  <path>  <its class>  <super's path or ->  <size>  <alignment>
-      prop|param  <name>  <property class>  <offset>  <element size>  <array dim>  <flags>  <bit mask>
-      func        <name>  <EFunctionFlags>  <parms size>  <return offset or -1>  <Func RVA>
-    enum          <path>  <its class>
+    class|struct  <path> <its class> <super's path or -> <size> <alignment>
+      prop|param  <name> <property class> <offset> <element size> <array dim> <flags> <bit mask>
+      func        <name> <EFunctionFlags> <parms size> <return offset or -1> <Func RVA>
+    enum          <path> <its class>
       value       <name>  <value>
 
 Numbers are hex (0x…) except array dims, return offsets and enum values. A bool's offset is its
@@ -19,11 +19,12 @@ byte, and its mask the bit (0xFF for a whole bool). Function parameters follow t
 """
 
 import argparse
-import json
-import sys
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from dataclasses import field
+import json
 from pathlib import Path
+import sys
 
 if sys.version_info < (3, 11):
     sys.exit("needs Python 3.11 or newer")
@@ -144,17 +145,22 @@ DIGITS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"
 
 
 def identifier(name: str) -> str:
-    """A name as Dumper-7 writes it in C++: other characters than letters, digits and _ become _,
-    and a leading digit is spelled out (98 -> Nine8)."""
+    """A name as Dumper-7 writes it in C++.
+
+    Other characters than letters, digits and _ become _, and a leading digit is spelled out
+    (98 -> Nine8).
+    """
     out = "".join(c if c.isalnum() or c == "_" else "_" for c in name)
     return DIGITS[int(out[0])] + out[1:] if out[:1].isdigit() else out
 
 
 def pair_names(ours: Iterable[str], sdk: Iterable[str], scope: str) -> dict[str, str]:
-    """Our names paired with the SDK's, through Dumper-7's renames: identifier(), then _0,
-    _<scope> or a Param_ prefix for a name that clashes with another; a function name after a
-    "/" only; and in any case (an FName keeps the case it was first made with). Unpaired names
-    are left out."""
+    """Our names paired with the SDK's, through Dumper-7's renames.
+
+    The renames: identifier(), then _0, _<scope> or a Param_ prefix for a name that clashes with
+    another; a function name after a "/" only; and in any case (an FName keeps the case it was
+    first made with). Unpaired names are left out.
+    """
     left = set(sdk)
     folded = {n.casefold(): n for n in left}  # FNames ignore case: either spelling is the name
     pairs = {}
@@ -213,13 +219,13 @@ def read_sdk(folder: Path) -> dict[str, Type]:
             if not t:
                 continue
             for item in functions:
-                for fname, (_ret, params, func, flags) in item.items():
+                for fname, (_, params, func, flags) in item.items():
                     bits = 0
                     for flag in flags.split("|") if flags else []:
                         bits |= FUNCTION_FLAGS.get(flag, 0)
                     t.functions[fname] = Function(bits, func, [p[2] for p in params])
     for entry in load("EnumsInfo.json"):
-        for name, (values, _underlying) in entry.items():
+        for name, (values, _) in entry.items():
             t = Type("enum")
             for v in values:
                 t.values.update(v)
@@ -314,7 +320,7 @@ def default_sdk() -> Path | None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
     parser.add_argument("dump", nargs="?", type=Path, default=DEFAULT_DUMP)
     parser.add_argument("sdk", nargs="?", type=Path, default=None)
     parser.add_argument("-o", "--output", type=Path, default=DEFAULT_OUT)

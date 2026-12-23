@@ -3,9 +3,9 @@
 import contextlib
 import io
 import json
+from pathlib import Path
 import tempfile
 import unittest
-from pathlib import Path
 
 import sdk_diff
 
@@ -37,7 +37,9 @@ def sdk(
     def write(name: str, data: list) -> None:
         (folder / name).write_text(json.dumps({"data": data}), encoding="utf-8")
 
-    member = lambda off, size, dim, *bit: [["int32", "D", "", []], off, size, dim, *bit]  # noqa: E731
+    def member(off, size, dim, *bit):
+        return [["int32", "D", "", []], off, size, dim, *bit]
+
     write(
         "ClassesInfo.json",
         [

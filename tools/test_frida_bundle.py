@@ -1,10 +1,10 @@
 """Tests for frida_bundle.py on a made-up script and signature file: `task test`."""
 
 import json
+from pathlib import Path
 import tempfile
 import unittest
 import unittest.mock
-from pathlib import Path
 
 import frida_bundle
 
