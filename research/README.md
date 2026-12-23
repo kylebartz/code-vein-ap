@@ -66,12 +66,12 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| GObjects, FName pool signatures | verified | [engine.md](engine.md): signatures, stock 4.18 layouts, checked live | | M0 | #1 |
+| GObjects, FName pool signatures | verified | [engine.md](engine.md): signatures, stock 4.18 layouts, checked live; rechecked per build by the in-game suites (`task game-test`) | | M0 | #1 |
 | `ProcessEvent` | verified | [engine.md](engine.md): body signature, vtable `0x3F` stub, hooked live; `AActor` overrides the slot, so calls go through the vtable | | M0 | #1 |
 | Native function pointers via reflection | verified | [engine.md](engine.md): `UFunction` layout (not stock: `Func` at `0xB0`); the mod calls `CharacterHelper:IsDying` by name and hooks its native thunk | | M0 | #3 |
 | Exe layout (Denuvo stubs, no ASLR, no RTTI) | verified | [engine.md](engine.md): stubs in `.xtls` jump to bodies in `.code`, re-encoded (no stock MSVC signatures); signatures go on bodies | RTTI not rechecked | M0 | #1 |
 | Object iteration safety (load guard, first tick) | verified | [engine.md](engine.md): the co-op flag set, dumps through a loading screen without an assert | | M0 | #2 |
-| Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
+| Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload (in-game suites `tick`, `reload`) | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
 | Type dump vs the Dumper-7 SDK | verified | [engine.md](engine.md): the mod's `dump` against the public SDK: every member offset, function flag and address the same; sizes differ only by Dumper-7's rounding | | M0 | #5 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |
 
