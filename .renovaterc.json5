@@ -20,6 +20,10 @@
   },
   suppressNotifications: ["prEditedNotification", "prIgnoreNotification"],
   automerge: false,
+  // config:recommended leaves out tests/ (and examples/, vendor/ ...), which hides the doctest pin
+  // in tests/CMakeLists.txt; nothing in the repository should be skipped (build/ and local/ are
+  // gitignored, so Renovate never sees them).
+  ignorePaths: [],
   // The dev shell's flake.lock (nixpkgs: clang-cl, the Windows SDK, CMake, Task, the formatters),
   // refreshed weekly in one pull request, so a toolchain change is built by CI before it lands.
   nix: {
