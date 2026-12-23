@@ -20,16 +20,18 @@
 
 namespace cvap::ue {
 
-namespace {
-
-using TickFn = void (*)(void* self, float delta_seconds, bool idle_mode);
-
+// Outside the anonymous namespace: shared_ptr<Task> puts Task's name in the DLL, and anonymous
+// names depend on the build folder (README, "Releases").
 enum class TaskState : std::uint8_t { queued, running, done, abandoned };
 
 struct Task {
   std::function<void()> fn;
   TaskState state = TaskState::queued;
 };
+
+namespace {
+
+using TickFn = void (*)(void* self, float delta_seconds, bool idle_mode);
 
 std::mutex mutex;  // guards queue and every Task's state
 std::condition_variable changed;

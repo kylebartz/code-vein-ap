@@ -15,6 +15,24 @@ list(SORT files)
 if(NOT files)
     message(FATAL_ERROR "Nothing staged in ${STAGE}: build the release preset first")
 endif()
+# A name in an anonymous namespace (MSVC mangling: ?A0x<hash>) carries a hash of the source file's
+# absolute path, so a DLL holding one differs by build folder and can't be checked by rebuilding.
+# Such names reach the DLL through RTTI (std::function, shared_ptr, exceptions): keep those types
+# in named namespaces.
+foreach(file IN LISTS files)
+    if(file MATCHES "\\.(dll|asi)$")
+        file(STRINGS "${STAGE}/${file}" anonymous REGEX "@\\?A0x[0-9A-F]+@")
+        if(anonymous)
+            list(GET anonymous 0 first)
+            message(
+                FATAL_ERROR
+                "${file} has names from anonymous namespaces, so it depends on the build folder: "
+                "${first}. Move the type (or the function holding the lambda) into a named namespace."
+            )
+        endif()
+    endif()
+endforeach()
+
 file(REMOVE_RECURSE "${DIST}")
 file(MAKE_DIRECTORY "${DIST}")
 set(zip "${DIST}/${NAME}.zip")

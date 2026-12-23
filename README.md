@@ -199,7 +199,8 @@ cat build/cross-release/dist/SHA256SUMS     # the DLL's line matches the release
 ```
 
 The same commit and version give the same DLL in any folder, on any machine with Nix (the dev
-shell pins the compiler and the Windows SDK in `flake.lock`). An MSVC build differs: compare
+shell pins the compiler and the Windows SDK in `flake.lock`). `task package` fails if the DLL holds a name
+from an anonymous namespace, which would carry a hash of the build folder. An MSVC build differs: compare
 cross builds only.
 
 ## Contributing

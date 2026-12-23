@@ -54,7 +54,7 @@ tasks:
       - cmake --workflow --preset {{.PRESET}}-strict
       - task: lint
       - task: source-checks
-      - task: release
+      - task: package
       - task: test
       - task: sigscan-if-present
 

@@ -18,6 +18,7 @@ Checks: >-
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-macro-usage,
   -cppcoreguidelines-pro-bounds-constant-array-index,
+  -misc-use-anonymous-namespace,
   -modernize-use-trailing-return-type,
   -portability-avoid-pragma-once,
   -readability-braces-around-statements,
@@ -45,6 +46,9 @@ Checks: >-
 #   signatures.inc, which tools/sigscan.py also reads; it can't be a constexpr.
 # - cppcoreguidelines-pro-bounds-constant-array-index: wants gsl::at; std::array's at() or a
 #   checked span covers it without GSL.
+# - misc-use-anonymous-namespace: names in anonymous namespaces carry a hash of the build folder,
+#   which reaches the DLL through RTTI (std::function, shared_ptr); `static` doesn't, and releases
+#   must rebuild to the same bytes (README, "Releases"; task package checks).
 # - modernize-use-trailing-return-type: a style, not ours (docs/standards/naming.md).
 # - portability-avoid-pragma-once: every compiler we build with (MSVC, clang, gcc) supports it.
 # - readability-braces-around-statements: Google style (.clang-format) allows a one-line `if`

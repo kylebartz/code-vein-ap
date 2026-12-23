@@ -32,6 +32,7 @@ A rule lives in one of two places:
 | clang-format | formatting (Google style, 100 columns), includes sorted with `windows.h` first | `.clang-format`, `task fmt` | now |
 | Compiler warnings | `/W4 /permissive-` and the extra level-4 warnings (MSVC); `-Wshadow`, `-Wold-style-cast`, `-Wconversion` and the rest (clang, gcc); as errors, with CMake's, in the `*-strict`, `*-release` and `native` presets | `cmake/options.cmake` | now |
 | sigscan | each signature matches exactly once on the known builds | `task sigscan` (needs the game files) | now |
+| Reproducible DLL | no name from an anonymous namespace in a release DLL (it carries a hash of the build folder: use `static` or a named namespace for anything that reaches RTTI) | `cmake/package.cmake`, `task package` (in `task verify`) | now |
 | `local/` ignored | game files and anything made from them stay out of git | `.gitignore` | now |
 | Layer targets | a layer includes only the layers it may use (ARCHITECTURE.md) | `cvap_layer` targets, each with its own include folder | now |
 | gersemi | CMake formatting | `.gersemirc`, `task fmt` | now |

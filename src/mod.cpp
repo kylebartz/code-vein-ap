@@ -21,12 +21,15 @@
 #include "ue/game_thread.hpp"
 #include "ue/ue.hpp"
 
-namespace {
+// static rather than an anonymous namespace: the commands' lambdas go into std::function, whose
+// type names end up in the DLL, and anonymous namespaces put a hash of the build folder in them
+// (README, "Releases").
+namespace cvap {
 
-cvap::build::Engine engine;
+static cvap::build::Engine engine;
 
 // `classes`: every class the load guard lets through, on the game thread.
-void list_classes(const gml::mod::Reply& reply) {
+static void list_classes(const gml::mod::Reply& reply) {
   if (!cvap::ue::ticked()) {
     return reply.text(
         "error: the engine hasn't ticked yet (it doesn't at the title screen: load a save)\n");
@@ -53,18 +56,18 @@ void list_classes(const gml::mod::Reply& reply) {
 
 // The native IsDying, found by reflection and hooked by `player`: counts the calls the game makes.
 using ExecFn = void (*)(cvap::ue::Object context, void* stack, void* result);
-ExecFn original_is_dying = nullptr;
-std::atomic<unsigned> is_dying_calls{0};
-std::uintptr_t is_dying_hooked = 0;
+static ExecFn original_is_dying = nullptr;
+static std::atomic<unsigned> is_dying_calls{0};
+static std::uintptr_t is_dying_hooked = 0;
 
-void is_dying_detour(cvap::ue::Object context, void* stack, void* result) {
+static void is_dying_detour(cvap::ue::Object context, void* stack, void* result) {
   ++is_dying_calls;
   original_is_dying(context, stack, result);
 }
 
 // `player`: the player pawn, and CharacterHelper:IsDying called on it by name through
 // ProcessEvent, its native thunk hooked to count calls (the call itself is one of them).
-void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
+static void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
   namespace ue = cvap::ue;
   if (!ue::ticked()) return reply.text("error: the engine hasn't ticked yet (load a save)\n");
   ue::Object function = 0;
@@ -114,7 +117,7 @@ void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
 // Development commands, sent through the hot-reload host's port (`task host -- <command>`).
 // They run on the host's thread; anything touching game objects goes to the game thread.
 // NOLINTNEXTLINE(bugprone-exception-escape) -- debt: the entry boundary catches it (#40)
-bool on_command(std::string_view line, const gml::mod::Reply& reply) {
+static bool on_command(std::string_view line, const gml::mod::Reply& reply) {
   const gml::mod::Host& host = gml::mod::host();
   if (line == "engine") {
     // Finds the entry points again and checks them against the live engine (details in the log).
@@ -179,7 +182,7 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
   return false;
 }
 
-bool on_init(gml::mod::Host& host) {
+static bool on_init(gml::mod::Host& host) {
   host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
             GetCurrentProcessId());
 
@@ -203,7 +206,7 @@ bool on_init(gml::mod::Host& host) {
   return true;
 }
 
-void on_shutdown() {
+static void on_shutdown() {
   // Stops the thread waiting for the engine and fails queued work. The host removes the hooks
   // (the tick hook too) after this returns.
 #ifdef CVAP_DEV
@@ -213,6 +216,6 @@ void on_shutdown() {
   is_dying_hooked = 0;
 }
 
-}  // namespace
+}  // namespace cvap
 
-GML_MOD(on_init, on_shutdown)
+GML_MOD(cvap::on_init, cvap::on_shutdown)
