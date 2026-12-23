@@ -1,6 +1,6 @@
 ---
 rule: Names are judged at the call site; types are nouns, operations are verbs, conversions say their direction, and one concept has one word.
-read-when: Naming a function, type, variable or file, or renaming one.
+read-when: Naming a function, type, variable, target or file, or renaming one.
 ---
 
 # Naming
@@ -32,6 +32,7 @@ A name is right when the line that uses it reads as a sentence:
   | constant (`constexpr`, `const` at namespace scope) | `kCamelCase` | `kStallSeconds` |
   | enumerator | `lower_case` | `Resolve::rip32` |
   | macro | `CVAP_UPPER_CASE` | `CVAP_SIGNATURE` |
+  | CMake target | `cvap_<name>`; a layer also as `cvap::<layer>` | `cvap_options`, `cvap_ue`, `cvap::ue` |
   | file | `lower_case.cpp` / `.hpp` | `game_thread.cpp` |
 
 - **Abbreviations** only where the engine or the domain uses them (`parms`, `rva`, `cdo`); spell

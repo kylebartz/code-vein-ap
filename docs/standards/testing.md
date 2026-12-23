@@ -16,6 +16,11 @@ Two tiers (the README, "Tests", says how to run them):
   per build. CI can't run them: run them before pushing a change to the engine, build or
   game-thread code.
 
+A sanitizer finding is fixed like a failed expectation, never suppressed to get to green.
+The tests use doctest (`TEST_CASE`, `CHECK`, `REQUIRE`): a failed `CHECK` prints its values and
+carries on, a failed `REQUIRE` ends the test, for what the rest of it reads (an optional's value,
+an element by index). One expectation per `CHECK` reads best on failure.
+
 The rules:
 
 - **Expectations come from an independent source**: the research note, the SDK, a hand-made
@@ -34,6 +39,8 @@ The rules:
   pool and object array). A mock that checks calls is the last resort.
 - **No wall-clock waits.** No `sleep` to let something happen. Wait on the condition with a
   timeout that only fires on failure.
+- **Test names say the behaviour** (`the load guard leaves out objects being loaded or
+  destroyed`), so a failure in CI reads as the broken rule.
 - **In-game suites report pass, fail or skip**, and a skip says why (no save loaded). The list of
   expected suites is in the repository, so a missing suite fails.
 

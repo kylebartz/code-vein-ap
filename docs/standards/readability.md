@@ -1,6 +1,6 @@
 ---
 rule: A function reads like pseudo-code at one level of detail, in paragraphs with one blank line between steps, and every layer, type and file pays for itself.
-read-when: Writing or splitting a function, or adding a type, file or layer.
+read-when: Writing or splitting a function, or adding a type, file, target or layer.
 ---
 
 # Readability
@@ -79,6 +79,7 @@ level as its neighbours, and does each blank line fall between two steps?*
 - Passes: `start` above, four paragraphs; `matches_at` in `scan.cpp`, one loop and its result with no blank line.
 - Fails: a twenty-line function with no blank line, or one with a blank line after every
   statement.
+- Fails: a blank line between a call and the check of its result.
 - Fails: a command handler that checks `ticked()`, then reads `object + 0x10` by hand, then
   formats a reply: three levels in one function.
 - Fails: a new `EngineFacade` class whose methods each call one free function in `ue/`.
