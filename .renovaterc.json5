@@ -24,6 +24,17 @@
   // in tests/CMakeLists.txt; nothing in the repository should be skipped (build/ and local/ are
   // gitignored, so Renovate never sees them).
   ignorePaths: [],
+  packageRules: [
+    {
+      // CI's Windows job runs the oldest Python the tools support (tools/README.md, ruff.toml's
+      // py311), so a newer one there would stop testing it; the dev shell's comes with flake.lock.
+      // Moves only with that minimum.
+      description: ["Hold CI's Python at the tools' minimum"],
+      matchManagers: ["github-actions"],
+      matchDepNames: ["python"],
+      enabled: false,
+    },
+  ],
   // The dev shell's flake.lock (nixpkgs: clang-cl, the Windows SDK, CMake, Task, the formatters),
   // refreshed weekly in one pull request, so a toolchain change is built by CI before it lands.
   nix: {
