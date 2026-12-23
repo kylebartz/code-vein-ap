@@ -169,7 +169,7 @@ static Result<void> crash(const Call& call) {
 }
 
 static constexpr std::array kHangArguments = {
-    Argument{.name = "seconds", .kind = Argument::Kind::integer, .min = 1, .max = 120}};
+    Argument{.name = "seconds", .kind = Argument::Kind::kInteger, .min = 1, .max = 120}};
 
 static constexpr std::array kCommands = {
     Command{.name = "engine",

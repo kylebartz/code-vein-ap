@@ -20,9 +20,9 @@ namespace cvap::dev {
 
 // An argument a command takes: a word, or an integer in [min, max].
 struct Argument {
-  enum class Kind : unsigned char { word, integer };
+  enum class Kind : unsigned char { kWord, kInteger };
   std::string_view name;  // as help shows it: hang <seconds>
-  Kind kind = Kind::word;
+  Kind kind = Kind::kWord;
   int min = 0;
   int max = 0;
 };

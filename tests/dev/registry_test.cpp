@@ -37,10 +37,10 @@ Result<void> ready() { return {}; }
 Result<void> not_ready() { return fail("the engine hasn't ticked yet"); }
 
 constexpr std::array kSeconds = {
-    dev::Argument{.name = "seconds", .kind = dev::Argument::Kind::integer, .min = 1, .max = 120}};
+    dev::Argument{.name = "seconds", .kind = dev::Argument::Kind::kInteger, .min = 1, .max = 120}};
 constexpr std::array kGive = {
-    dev::Argument{.name = "item", .kind = dev::Argument::Kind::word, .min = 0, .max = 0},
-    dev::Argument{.name = "count", .kind = dev::Argument::Kind::integer, .min = 1, .max = 99}};
+    dev::Argument{.name = "item", .kind = dev::Argument::Kind::kWord, .min = 0, .max = 0},
+    dev::Argument{.name = "count", .kind = dev::Argument::Kind::kInteger, .min = 1, .max = 99}};
 constexpr std::array kCommands = {
     dev::Command{.name = "engine",
                  .arguments = {},

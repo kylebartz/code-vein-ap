@@ -9,6 +9,8 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include <gml/mod.hpp>
 
@@ -29,13 +31,21 @@ constexpr std::array kBuilds = {
 };
 
 // A signature and how to get from its match to the address it is for (signatures.inc).
-enum class Resolve : std::uint8_t { none, rip32 };
+enum class Resolve : std::uint8_t { kNone, kRip32 };
 struct Signature {
   const char* name;
   const char* pattern;
   int offset;
   Resolve resolve;
 };
+
+// signatures.inc names a resolve as sigscan.py and the Frida scripts read it; any other word
+// fails to compile.
+consteval Resolve resolve_from_word(std::string_view word) {
+  if (word == "none") return Resolve::kNone;
+  if (word == "rip32") return Resolve::kRip32;
+  std::unreachable();
+}
 
 // Every signature in signatures.inc, as a field named after what it finds.
 struct Signatures {
@@ -46,7 +56,7 @@ struct Signatures {
 };
 constexpr Signatures kSignatures = {
 #define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
-  .name = {description, pattern, offset, Resolve::resolve},
+  .name = {description, pattern, offset, resolve_from_word(#resolve)},
 #include "signatures.inc"
 #undef CVAP_SIGNATURE
 #undef CVAP_EXPECT
@@ -64,7 +74,7 @@ Result<Address> find(const gml::mod::Host& host, const Image& image, const Signa
   }
 
   const Address at = hits[0] + static_cast<Address>(sig.offset);
-  const Address address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
+  const Address address = sig.resolve == Resolve::kRip32 ? rip_target(at, 0, 4) : at;
   host.info("signature {}: match at {:016X}, address {:016X}", sig.name, hits[0], address);
   return address;
 }

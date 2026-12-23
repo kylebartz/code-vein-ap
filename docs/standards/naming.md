@@ -21,7 +21,9 @@ A name is right when the line that uses it reads as a sentence:
   `call` invokes a `UFunction`.
 - **Use the game's own names** for game things (`ProcessEvent`, `GUObjectArray`, `CharacterHelper`),
   so a reader can search for them in `research/` and the SDK.
-- **Spelling convention** (checked by clang-tidy's `readability-identifier-naming`):
+- **Spelling convention** (checked by clang-tidy's `readability-identifier-naming`): the
+  Google C++ Style Guide's, except that functions are `lower_case` like the standard library's
+  and game-mod-libs', not `CamelCase`:
 
   | Kind | Style | Example |
   |---|---|---|
@@ -30,7 +32,7 @@ A name is right when the line that uses it reads as a sentence:
   | function, variable, parameter, public field | `lower_case` | `object_count`, `parms_size` |
   | private and protected data member | `lower_case_` | `raw_` |
   | constant (`constexpr`, `const` at namespace scope) | `kCamelCase` | `kStallSeconds` |
-  | enumerator | `lower_case` | `Resolve::rip32` |
+  | enumerator | `kCamelCase` | `Resolve::kRip32` |
   | macro | `CVAP_UPPER_CASE` | `CVAP_SIGNATURE` |
   | CMake target | `cvap_<name>`; a layer also as `cvap::<layer>` | `cvap_options`, `cvap_ue`, `cvap::ue` |
   | file | `lower_case.cpp` / `.hpp` | `game_thread.cpp` |

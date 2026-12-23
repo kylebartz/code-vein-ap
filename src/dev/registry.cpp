@@ -62,7 +62,7 @@ Result<Arguments> parse(const Command& command, std::vector<std::string_view> wo
 
   for (std::size_t i = 0; i < command.arguments.size(); ++i) {
     const Argument& argument = command.arguments[i];
-    if (argument.kind != Argument::Kind::integer) continue;
+    if (argument.kind != Argument::Kind::kInteger) continue;
     const std::optional<int> value = to_integer(words[i + 1]);
     if (!value || *value < argument.min || *value > argument.max) {
       return fail(std::format("{}: <{}> is an integer from {} to {}", usage(command), argument.name,

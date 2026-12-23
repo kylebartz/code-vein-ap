@@ -17,11 +17,11 @@
 
 namespace cvap::ue {
 
-enum class TaskState : std::uint8_t { queued, running, done, failed, abandoned };
+enum class TaskState : std::uint8_t { kQueued, kRunning, kDone, kFailed, kAbandoned };
 
 struct Task {
   std::function<void(GameThread)> fn;
-  TaskState state = TaskState::queued;
+  TaskState state = TaskState::kQueued;
 };
 
 namespace {
@@ -34,7 +34,9 @@ Error timed_out(std::chrono::milliseconds timeout) {
 }
 Error threw() { return {"the game thread's work failed (see `log`)"}; }
 
-bool finished(TaskState state) { return state != TaskState::queued && state != TaskState::running; }
+bool finished(TaskState state) {
+  return state != TaskState::kQueued && state != TaskState::kRunning;
+}
 
 }  // namespace
 
@@ -47,8 +49,8 @@ void TaskQueue::run_queued() {
       if (queue_.empty()) return;
       task = std::move(queue_.front());
       queue_.pop_front();
-      if (task->state != TaskState::queued) continue;  // abandoned by a caller that gave up
-      task->state = TaskState::running;
+      if (task->state != TaskState::kQueued) continue;  // abandoned by a caller that gave up
+      task->state = TaskState::kRunning;
     }
 
     const bool ok =
@@ -56,7 +58,7 @@ void TaskQueue::run_queued() {
 
     {
       const std::scoped_lock lock(mutex_);
-      task->state = ok ? TaskState::done : TaskState::failed;
+      task->state = ok ? TaskState::kDone : TaskState::kFailed;
     }
     changed_.notify_all();
   }
@@ -79,14 +81,14 @@ Result<void> TaskQueue::run(const std::function<void(GameThread)>& fn,
   queue_.push_back(task);
 
   changed_.wait_for(lock, timeout, [&] { return finished(task->state); });
-  if (task->state == TaskState::queued) task->state = TaskState::abandoned;
+  if (task->state == TaskState::kQueued) task->state = TaskState::kAbandoned;
   // Once it runs it uses the caller's references: wait for it to finish whatever the timeout.
-  changed_.wait(lock, [&] { return task->state != TaskState::running; });
+  changed_.wait(lock, [&] { return task->state != TaskState::kRunning; });
 
   switch (task->state) {
-    case TaskState::done:
+    case TaskState::kDone:
       return {};
-    case TaskState::failed:
+    case TaskState::kFailed:
       return std::unexpected(threw());
     default:
       return std::unexpected(closed_ ? closed() : timed_out(timeout));
@@ -98,7 +100,7 @@ void TaskQueue::close() {
     const std::scoped_lock lock(mutex_);
     closed_ = true;
     for (auto& task : queue_) {
-      if (task->state == TaskState::queued) task->state = TaskState::abandoned;
+      if (task->state == TaskState::kQueued) task->state = TaskState::kAbandoned;
     }
     queue_.clear();
   }
