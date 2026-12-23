@@ -18,8 +18,9 @@
       description: ["game-mod-libs: follows its main branch, commit by commit (the commit's archive)"],
       managerFilePatterns: ["**/CMakeLists.txt", "**/*.cmake"],
       matchStrings: [
-        // URL https://github.com/kylebartz/game-mod-libs/archive/<40-hex commit>.tar.gz
-        "URL https://github\\.com/kylebartz/game-mod-libs/archive/(?<currentDigest>[0-9a-f]{40})\\.tar\\.gz\\s",
+        // URL https://github.com/kylebartz/game-mod-libs/archive/<40-hex commit>.tar.gz, or wrapped by
+        // gersemi (it is 104 columns): URL alone, the address on the next line
+        "URL\\s+https://github\\.com/kylebartz/game-mod-libs/archive/(?<currentDigest>[0-9a-f]{40})\\.tar\\.gz\\s",
       ],
       depNameTemplate: "game-mod-libs",
       packageNameTemplate: "https://github.com/kylebartz/game-mod-libs",
@@ -35,7 +36,7 @@
       managerFilePatterns: ["**/CMakeLists.txt", "**/*.cmake"],
       matchStrings: [
         // URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
-        "URL https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/(?:releases/download|archive/refs/tags)/(?:v|mbedtls-)?(?<currentValue>\\d[^/\\s]*?)(?:\\.tar\\.gz|/\\S*)\\s",
+        "URL\\s+https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/(?:releases/download|archive/refs/tags)/(?:v|mbedtls-)?(?<currentValue>\\d[^/\\s]*?)(?:\\.tar\\.gz|/\\S*)\\s",
       ],
       datasourceTemplate: "github-releases",
       extractVersionTemplate: "^(?:v|mbedtls-)?(?<version>\\d+(?:\\.\\d+)+)$",

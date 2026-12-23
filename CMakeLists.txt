@@ -55,15 +55,13 @@ endif()
 # says why). SYSTEM: our warnings don't fire on its headers. To work on both projects at once,
 # configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
 include(FetchContent)
-# Not formatted: the URL stays on the URL line (104 columns), where Renovate's hash refresh reads it.
-# gersemi: off
 FetchContent_Declare(
   game-mod-libs
-  URL https://github.com/kylebartz/game-mod-libs/archive/221dbdc53fb66b7bb43f0c914f99b349a86bd7ab.tar.gz
-  URL_HASH SHA256=a57689e0b79ec671950b5c74391248a1c13e9c331d68d5718738bc0508074df2
+  URL
+    https://github.com/kylebartz/game-mod-libs/archive/857168670ea117bcf95dab758b823d5e8a828462.tar.gz
+  URL_HASH SHA256=9a8b11f372e1bf2a4a3aa0fece7d40e82b0fb2d1f4212ed2c7474602f9e62337
   SYSTEM
 )
-# gersemi: on
 set(GML_HOT_RELOAD ON)
 option(
   CODE_VEIN_AP_DEV
