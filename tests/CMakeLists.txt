@@ -3,8 +3,8 @@
 include(FetchContent)
 FetchContent_Declare(
   doctest
-  GIT_REPOSITORY https://github.com/doctest/doctest.git
-  GIT_TAG 2d0a9359a60c51affe2a9bebb1be1dca47868151 # v2.5.3
+  URL https://github.com/doctest/doctest/archive/refs/tags/v2.5.3.tar.gz
+  URL_HASH SHA256=174ebc4e769928959614789c5b4e9c3d0a0f81a62bb608756b127bfebfb21331
   SYSTEM
 )
 set(DOCTEST_NO_INSTALL ON)

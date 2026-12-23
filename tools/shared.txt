@@ -1,0 +1,4 @@
+# Files this repository keeps as copies of game-mod-libs', at the same paths, which hold the one
+# original (game-mod-libs#12). task shared-check (in task verify) fails if a copy differs from the
+# game-mod-libs that CMake fetched at the pinned commit. Change them there, then move the pin.
+.renovate/refresh-url-hashes.sh

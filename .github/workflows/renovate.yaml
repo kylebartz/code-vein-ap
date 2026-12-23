@@ -42,6 +42,8 @@ env:
   RENOVATE_DRY_RUN: "${{ inputs.dryRun && 'full' || '' }}"
   RENOVATE_PLATFORM: github
   RENOVATE_PLATFORM_COMMIT: true
+  # The only post-upgrade command: the CMake downloads' hash refresh (.renovate/packageRules.json5).
+  RENOVATE_ALLOWED_COMMANDS: '["^bash \\.renovate/refresh-url-hashes\\.sh$"]'
   WORKFLOW_RENOVATE_VERSION: "${{ inputs.version || 'latest' }}"
 
 jobs:

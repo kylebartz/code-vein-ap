@@ -14,6 +14,7 @@
     "local>kylebartz/code-vein-ap//.renovate/customManagers.json5",
     "local>kylebartz/code-vein-ap//.renovate/groups.json5",
     "local>kylebartz/code-vein-ap//.renovate/labels.json5",
+    "local>kylebartz/code-vein-ap//.renovate/packageRules.json5",
   ],
   dependencyDashboard: {
     title: "Renovate Dashboard 🤖",

@@ -100,7 +100,8 @@ expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
 
 ## Dependencies
 
-Fetched by CMake (`CMakeLists.txt`), pinned to a commit:
+Fetched by CMake (`CMakeLists.txt`, `tests/CMakeLists.txt`), each pinned by its URL and the
+archive's hash (AGENTS.md, "Decisions"):
 
 - [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
   contract, the host's logging, hooks, reload state and command port) and the hot-reload host for

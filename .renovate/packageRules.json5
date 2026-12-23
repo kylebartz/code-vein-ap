@@ -1,0 +1,17 @@
+// The CMake downloads' hashes: Renovate can't compute an archive's hash, so after it changes a URL,
+// refresh-url-hashes.sh downloads the archive and writes its SHA256 into URL_HASH
+// (customManagers.json5). The workflow allows exactly this command (RENOVATE_ALLOWED_COMMANDS).
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  packageRules: [
+    {
+      description: ["CMake downloads: refresh URL_HASH after the URL moves"],
+      matchManagers: ["custom.regex"],
+      postUpgradeTasks: {
+        commands: ["bash .renovate/refresh-url-hashes.sh"],
+        fileFilters: ["**/CMakeLists.txt", "**/*.cmake"],
+        executionMode: "branch",
+      },
+    },
+  ],
+}

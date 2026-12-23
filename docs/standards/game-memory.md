@@ -43,5 +43,5 @@ a question about one file.
   property by name.
 
 Enforced by clang-tidy's `cppcoreguidelines-pro-type-reinterpret-cast` and
-`performance-no-int-to-ptr`, which `tools/source_checks.py` lets a NOLINT turn off only in
-`src/base/`. Whether a read is trusted or guarded is review.
+`performance-no-int-to-ptr`, which the marker check (`tools/markers.toml`) lets a NOLINT turn off
+only in `src/base/` and in the tests' fake game memory. Whether a read is trusted or guarded is review.

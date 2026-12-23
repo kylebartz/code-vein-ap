@@ -50,16 +50,20 @@ endif()
 
 # game-mod-libs: its hot-reload library (the contract the mod exports, gml::mod, and the host that
 # loads the mod and reloads it while the game runs, for development installs) and its Archipelago
-# client (gml::archipelago, Windows builds only for now). Pinned to a commit; its own downloads are
-# pinned by hash. SYSTEM: our warnings don't fire on its headers. To work on both projects at
-# once, configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
+# client (gml::archipelago, Windows builds only for now). Pinned, like every download, by a URL
+# with its version (here a commit's archive) and the archive's hash (.renovate/customManagers.json5
+# says why). SYSTEM: our warnings don't fire on its headers. To work on both projects at once,
+# configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
 include(FetchContent)
+# Not formatted: the URL stays on the URL line (104 columns), where Renovate's hash refresh reads it.
+# gersemi: off
 FetchContent_Declare(
   game-mod-libs
-  GIT_REPOSITORY https://github.com/kylebartz/game-mod-libs.git
-  GIT_TAG e41cfa288fd62ef77603280830c211c7c05e8b3e
+  URL https://github.com/kylebartz/game-mod-libs/archive/ddfc0ee740b78b8d4d099bf78082172ae3bb5246.tar.gz
+  URL_HASH SHA256=17866ff60c8a365a268f610faba08a6032fdadce015465b3ae6e809e96daa788
   SYSTEM
 )
+# gersemi: on
 set(GML_HOT_RELOAD ON)
 option(
   CODE_VEIN_AP_DEV

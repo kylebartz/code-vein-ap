@@ -1,0 +1,21 @@
+# This repository's configuration for game-mod-libs' marker check (tools/check_markers.py there,
+# run from the fetched copy by task source-checks). Its keys are described in game-mod-libs'
+# tools/markers.toml.
+
+# The mod's sources and its tests.
+[sources]
+folders = ["src", "tests"]
+suffixes = [".cpp", ".hpp", ".h", ".inc"]
+exclude = []
+
+# A std-exception names a page of docs/standards/ or a clang-tidy check.
+[std-exception]
+pages = "docs/standards"
+check-names = true
+
+# docs/standards/game-memory.md: casts between addresses and pointers only in src/base/, and in the
+# tests, which lay out the fake game memory that base/memory reads in the mod.
+[[nolint-rule]]
+checks = "pro-type-reinterpret-cast|no-int-to-ptr"
+allowed = ["src/base/", "tests/"]
+message = "a cast between an address and a pointer: only in src/base/ (memory::pointer, memory::address; docs/standards/game-memory.md)"

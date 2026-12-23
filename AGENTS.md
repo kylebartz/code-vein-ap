@@ -63,6 +63,11 @@ development build").
   `*-release` presets (`CODE_VEIN_AP_DEV=OFF`).
 - The mod stays loader-agnostic. Development uses Ultimate ASI Loader as `winmm.dll` (its
   `xinput1_3.dll` build crashes the game); how releases are packaged is not decided.
+- Downloads (CMake FetchContent) are pinned by a GitHub URL with their version in it and the
+  archive's `URL_HASH`, game-mod-libs included (a commit's archive), as in game-mod-libs: one
+  policy for both repositories. The reasons, and how Renovate keeps the hash, are in
+  `.renovate/customManagers.json5`. Files copied from game-mod-libs are listed in
+  `tools/shared.txt` and checked against it; change them there.
 
 ## Rules
 

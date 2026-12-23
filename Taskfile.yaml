@@ -9,6 +9,8 @@ vars:
   # for `task deploy` and the game-* tools.
   # Python 3.11+ for tools/ (tools/README.md), run isolated.
   PYTHON: '{{.PYTHON | default (eq OS "windows" | ternary "python" "python3")}} -I'
+  # game-mod-libs as CMake fetched it at the pinned commit, for the checks it shares with us.
+  GML_SOURCE: "build/{{.PRESET}}-strict/_deps/game-mod-libs-src"
 
 tasks:
   default:
@@ -59,8 +61,14 @@ tasks:
       - task: sigscan-if-present
 
   source-checks:
-    desc: Check NOLINT and std-exception markers and the types clang-tidy can't ban (tools/source_checks.py)
-    cmd: '{{.PYTHON}} tools/source_checks.py'
+    desc: Check NOLINT and std-exception markers (game-mod-libs' check_markers.py with tools/markers.toml), the types clang-tidy can't ban (tools/source_checks.py) and the copies of game-mod-libs' files (tools/shared.txt)
+    preconditions:
+      - sh: test -f "{{.GML_SOURCE}}/tools/check_markers.py"
+        msg: "No fetched game-mod-libs in {{.GML_SOURCE}}: cmake --workflow --preset {{.PRESET}}-strict"
+    cmds:
+      - '{{.PYTHON}} "{{.GML_SOURCE}}/tools/check_markers.py" . tools/markers.toml'
+      - '{{.PYTHON}} tools/source_checks.py'
+      - '{{.PYTHON}} tools/shared_check.py "{{.GML_SOURCE}}"'
 
   lint:
     desc: Run clang-tidy (.clang-tidy) on the mod's sources, with the cross-strict build's compile database

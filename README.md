@@ -51,7 +51,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task test` | runs the tests without the game: the tools', and the mod's unit tests with sanitizers (`native` and `native-tsan`; `msvc-test` on Windows; below, "Tests") |
 | `task coverage` | the unit tests' line coverage of `src/` (`native-coverage`, gcovr), in `build/native-coverage/coverage.txt` |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
-| `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (`tools/source_checks.py`) on their own |
+| `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
 | `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |
@@ -80,7 +80,7 @@ Builds are staged under `build/<preset>/stage/`, laid out like the game folder. 
 clangd at the cross build's `compile_commands.json`.
 
 The build fetches [game-mod-libs](https://github.com/kylebartz/game-mod-libs) (pinned in
-`CMakeLists.txt`). Its hot-reload library provides the contract the mod exports, and the host
+`CMakeLists.txt` by a commit's archive and its hash). Its hot-reload library provides the contract the mod exports, and the host
 that reloads it during development. Its Archipelago library is the mod's client: connection,
 saves, items and checks, following the rules in its
 [specification](https://github.com/kylebartz/game-mod-libs/blob/main/archipelago/SPEC.md). To

@@ -40,10 +40,12 @@ A rule lives in one of two places:
 | `task verify` | everything here, the same locally and in CI | `Taskfile.yaml`, CI runs it as is | now |
 | clang-tidy | `bugprone`, `clang-analyzer`, `concurrency`, `cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability`, `readability`, each disabled check with its reason; naming ([naming](naming.md)); cognitive complexity at most today's worst, lowered over time; exception escape from every `noexcept` function (the entry boundary's) and `GML_MOD`'s exports | `.clang-tidy`, `task lint` | now |
 | Banned functions | thread creation other than `std::jthread`, `Sleep` and other sleeps outside `src/dev/`, file writes outside `src/dev/`, printf-family output; each message names the replacement | `.clang-tidy` (`bugprone-unsafe-functions`; `src/dev/.clang-tidy`), and `tools/source_checks.py` for `std::thread` and file streams | now |
-| Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | `tools/source_checks.py`, `task source-checks` | now |
-| Casts only in `base/` | [game-memory](game-memory.md): no `reinterpret_cast` or integer-to-pointer cast outside `src/base/` | clang-tidy `cppcoreguidelines-pro-type-reinterpret-cast` and `performance-no-int-to-ptr` everywhere; `tools/source_checks.py` refuses their NOLINT outside `src/base/` | now |
+| Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | game-mod-libs' shared `tools/check_markers.py` (run from the fetched copy) with `tools/markers.toml`, `task source-checks` | now |
+| Casts only in `base/` | [game-memory](game-memory.md): no `reinterpret_cast` or integer-to-pointer cast outside `src/base/` | clang-tidy `cppcoreguidelines-pro-type-reinterpret-cast` and `performance-no-int-to-ptr` everywhere; the marker check refuses their NOLINT outside `src/base/` (and the tests' fake memory: `tools/markers.toml`) | now |
 | Game-thread token | [threads](threads.md): what walks the object array or calls into the game takes a `GameThread`, which only the queue makes | the compiler (`ue/game_thread.hpp`); dev builds check the thread it is used on | now |
 | `[[nodiscard]]` results | [errors](errors.md): a dropped `Result` is a warning, an error in CI | the compiler | now |
+| Pinned downloads | every download is a URL with its version and the archive's `URL_HASH` (AGENTS.md, "Decisions"); Renovate moves the URL and refreshes the hash | `CMakeLists.txt`, `tests/CMakeLists.txt`; `.renovate/` | now |
+| Shared copies | the files copied from game-mod-libs (`tools/shared.txt`) are byte for byte its own at the pinned commit | `tools/shared_check.py`, `task source-checks` | now |
 
 ## Debt
 
