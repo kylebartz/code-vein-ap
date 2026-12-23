@@ -1,0 +1,30 @@
+// Commit messages and pull request titles in the past tense, like the rest of the history
+// ("Updated actions/checkout action to v7.1.0"; AGENTS.md).
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  commitMessageAction: "Updated",
+  commitMessageExtra: "({{#if isDigest}}{{{currentDigestShort}}} → {{{newDigestShort}}}{{else}}{{{currentVersion}}} → {{{newVersion}}}{{/if}})",
+  packageRules: [
+    {
+      matchUpdateTypes: ["pin"],
+      commitMessageAction: "Pinned",
+    },
+    {
+      matchUpdateTypes: ["pinDigest"],
+      commitMessageAction: "Pinned",
+    },
+    {
+      matchUpdateTypes: ["rollback"],
+      commitMessageAction: "Rolled back",
+    },
+    {
+      matchUpdateTypes: ["replacement"],
+      commitMessageAction: "Replaced",
+    },
+  ],
+  lockFileMaintenance: {
+    commitMessageAction: "Refreshed",
+    commitMessageTopic: "flake.lock",
+    commitMessageExtra: "",
+  },
+}

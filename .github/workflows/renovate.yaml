@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+# Self-hosted Renovate (.renovaterc.json5): every hour, when its config changes, or by hand. It acts
+# as the maintainer's GitHub App (secrets BOT_APP_ID, BOT_APP_PRIVATE_KEY), whose pull requests run
+# CI like anyone's. Actions are pinned to a commit, with the release in a comment.
+name: Renovate
+
+on:
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: Dry run (look, change nothing)
+        type: boolean
+        default: false
+      logLevel:
+        description: Log level
+        default: debug
+        required: false
+      version:
+        description: Renovate version
+        default: latest
+        required: false
+  schedule:
+    - cron: "0 * * * *"
+  push:
+    branches: [main]
+    paths:
+      - .renovaterc.json5
+      - .renovate/**.json5
+      - .github/workflows/renovate.yaml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  LOG_LEVEL: "${{ inputs.logLevel || 'debug' }}"
+  RENOVATE_AUTODISCOVER: true
+  RENOVATE_AUTODISCOVER_FILTER: "${{ github.repository }}"
+  RENOVATE_DRY_RUN: "${{ inputs.dryRun && 'full' || '' }}"
+  RENOVATE_PLATFORM: github
+  RENOVATE_PLATFORM_COMMIT: true
+  WORKFLOW_RENOVATE_VERSION: "${{ inputs.version || 'latest' }}"
+
+jobs:
+  main:
+    name: Renovate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # Until the app is installed and its secrets added, say so and stop, rather than fail hourly.
+      - name: Check for the app's secrets
+        id: secrets
+        env:
+          BOT_APP_ID: "${{ secrets.BOT_APP_ID }}"
+        run: |
+          if [ -z "$BOT_APP_ID" ]; then
+            echo "::notice::BOT_APP_ID is not set: install the bot app and add its secrets to run Renovate"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate Token
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app-token
+        with:
+          app-id: "${{ secrets.BOT_APP_ID }}"
+          private-key: "${{ secrets.BOT_APP_PRIVATE_KEY }}"
+
+      - name: Checkout
+        if: steps.secrets.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: "${{ steps.app-token.outputs.token }}"
+
+      - name: Renovate
+        if: steps.secrets.outputs.ready == 'true'
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
+        with:
+          token: "${{ steps.app-token.outputs.token }}"
+          renovate-version: "${{ env.WORKFLOW_RENOVATE_VERSION }}"

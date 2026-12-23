@@ -1,0 +1,32 @@
+// Dependencies Renovate has no manager for: CMake FetchContent downloads.
+//
+// A download is pinned by git commit, not by URL and URL_HASH: Renovate can change a version in a
+// URL but can't recompute the archive's hash, while a commit ID is itself the content hash, so a
+// pull request that moves it is complete. Write it as
+//     GIT_REPOSITORY https://github.com/<owner>/<repo>.git
+//     GIT_TAG <40-hex commit> # <release tag>
+// and Renovate moves commit and tag together, as it does for the actions in .github/workflows.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  customManagers: [
+    {
+      customType: "regex",
+      description: ["game-mod-libs: follows its main branch, commit by commit"],
+      managerFilePatterns: ["/(^|/)CMakeLists\\.txt$/", "/(^|/)cmake/.+\\.cmake$/"],
+      matchStrings: [
+        "FetchContent_Declare\\(\\s*(?<depName>game-mod-libs)\\s+GIT_REPOSITORY\\s+(?<packageName>https://github\\.com/kylebartz/game-mod-libs(?:\\.git)?)\\s+GIT_TAG\\s+(?<currentDigest>[0-9a-f]{40})\\b",
+      ],
+      datasourceTemplate: "git-refs",
+      currentValueTemplate: "main",
+    },
+    {
+      customType: "regex",
+      description: ["Other FetchContent downloads, pinned by commit with their release tag in a comment"],
+      managerFilePatterns: ["/(^|/)CMakeLists\\.txt$/", "/(^|/)cmake/.+\\.cmake$/"],
+      matchStrings: [
+        "FetchContent_Declare\\(\\s*(?<depName>[\\w.-]+)\\s+GIT_REPOSITORY\\s+(?<packageName>\\S+?)\\s+GIT_TAG\\s+(?<currentDigest>[0-9a-f]{40})[ \\t]*#[ \\t]*(?<currentValue>\\S+)",
+      ],
+      datasourceTemplate: "git-tags",
+    },
+  ],
+}

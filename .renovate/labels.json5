@@ -1,0 +1,17 @@
+// Labels on Renovate's pull requests: what kind of update, and where from. Named update:* and
+// renovate:* so they don't read as the type:* labels of issues (docs/tracking.md).
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  packageRules: [
+    { matchUpdateTypes: ["major"], labels: ["update:major"] },
+    { matchUpdateTypes: ["minor"], labels: ["update:minor"] },
+    { matchUpdateTypes: ["patch"], labels: ["update:patch"] },
+    { matchUpdateTypes: ["digest", "pinDigest"], labels: ["update:digest"] },
+    { matchManagers: ["github-actions"], addLabels: ["renovate:github-action"] },
+    { matchManagers: ["nix"], addLabels: ["renovate:nix"] },
+    { matchManagers: ["custom.regex"], addLabels: ["renovate:cmake"] },
+  ],
+  lockFileMaintenance: {
+    labels: ["update:lockfile", "renovate:nix"],
+  },
+}

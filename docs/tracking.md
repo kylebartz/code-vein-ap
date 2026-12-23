@@ -41,6 +41,12 @@ Labels:
 | `blocked` | waits on something outside the issue list (a decision, a tool, access) |
 | `decision` | needs the maintainer's call before work goes on |
 
+Renovate's pull requests (`.renovaterc.json5`, run by `.github/workflows/renovate.yaml`) carry
+their own labels: `update:major`, `update:minor`, `update:patch`, `update:digest` or
+`update:lockfile` for the kind of update, and `renovate:github-action`, `renovate:nix` or
+`renovate:cmake` for where it comes from. Nothing merges automatically; the dependency dashboard
+is the issue "Renovate Dashboard".
+
 ## Finishing work
 
 A change carries its own record: the research note and its row in the research map, the coverage

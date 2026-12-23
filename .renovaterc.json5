@@ -1,0 +1,32 @@
+// Renovate, run self-hosted by .github/workflows/renovate.yaml. The presets in .renovate/ are
+// this repository's own (started from kylebartz/home-ops, kept to what applies here), so nothing
+// here depends on another repository's config. Nothing merges automatically: pull requests wait
+// for CI (`task verify`) and a review.
+{
+  $schema: "https://docs.renovatebot.com/renovate-schema.json",
+  extends: [
+    "config:recommended",
+    ":disableRateLimiting",
+    ":dependencyDashboard",
+    ":timezone(America/Los_Angeles)",
+    "helpers:pinGitHubActionDigests",
+    "local>kylebartz/code-vein-ap//.renovate/commitMessages.json5",
+    "local>kylebartz/code-vein-ap//.renovate/customManagers.json5",
+    "local>kylebartz/code-vein-ap//.renovate/groups.json5",
+    "local>kylebartz/code-vein-ap//.renovate/labels.json5",
+  ],
+  dependencyDashboard: {
+    title: "Renovate Dashboard 🤖",
+  },
+  suppressNotifications: ["prEditedNotification", "prIgnoreNotification"],
+  automerge: false,
+  // The dev shell's flake.lock (nixpkgs: clang-cl, the Windows SDK, CMake, Task, the formatters),
+  // refreshed weekly in one pull request, so a toolchain change is built by CI before it lands.
+  nix: {
+    enabled: true,
+  },
+  lockFileMaintenance: {
+    enabled: true,
+    schedule: ["before 6am on monday"],
+  },
+}
