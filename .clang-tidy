@@ -26,19 +26,18 @@ Checks: >-
   -readability-function-size,
   -readability-identifier-length,
   -readability-magic-numbers,
-  -cppcoreguidelines-pro-type-reinterpret-cast,
-  -performance-no-int-to-ptr,
-  -cppcoreguidelines-pro-type-vararg,
-  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
   -cppcoreguidelines-avoid-non-const-global-variables,
-  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
-  -readability-avoid-return-with-void-value,
-  -readability-implicit-bool-conversion
+  -cppcoreguidelines-pro-type-vararg
 # Disabled, with the reason:
 # - bugprone-easily-swappable-parameters: flags every (address, size) pair; the typed handles of
 #   the engine layer (docs/standards/game-memory.md) are the real fix where it matters.
 # - clang-analyzer-optin.core.EnumCastOutOfRange: Win32 flag enums (MINIDUMP_TYPE) are combined
 #   with |, which this reports as out of range.
+# - cppcoreguidelines-avoid-non-const-global-variables: a module's state (the game-thread queue,
+#   the watchdog, the engine's globals) is file-local, in an anonymous namespace or static, and
+#   the module's functions are its interface (docs/ARCHITECTURE.md, "Modules"). The check would
+#   move it into singletons, which are globals by another name. Hooks are a type's state
+#   (base/entry.hpp), and what survives a reload is host.state (docs/standards/hot-reload.md).
 # - cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: the numbers that matter (game
 #   offsets, slots, flags) are named constants with their source (docs/standards/comments.md); the
 #   rest are bit masks, UTF-8 encoding and sizes, where a name says less than the number.
@@ -59,23 +58,9 @@ Checks: >-
 # - readability-identifier-length: short names in small scopes (i, p, f) read fine; naming is
 #   judged at the call site (docs/standards/naming.md).
 #
-# Debt, with the findings counted when it was recorded (2026-12-22) and the change that fixes them:
-# - cppcoreguidelines-pro-type-reinterpret-cast (57), performance-no-int-to-ptr (36): game memory
-#   through ue/memory and the entry boundary only (#40); on everywhere else then.
-# - cppcoreguidelines-pro-type-vararg (38): the host's printf-style logging (gml::mod); on when it
-#   is type-checked (#36, a change in game-mod-libs).
-# - cppcoreguidelines-pro-bounds-pointer-arithmetic (26): byte scanning and stack walking; spans
-#   over game memory (#40).
-# - cppcoreguidelines-avoid-non-const-global-variables (23): module state (the game-thread queue,
-#   hooks, the diagnostics); hooks and state behind the entry boundary (#40).
-# - cppcoreguidelines-pro-bounds-array-to-pointer-decay (15): char buffers passed to Win32 and
-#   snprintf; std::format and the memory layer (#40).
-# - readability-avoid-return-with-void-value (7): `return reply.text(...)` in the commands; the
-#   command registry (#41).
-# - readability-implicit-bool-conversion (61): `if (object)` on integer handles; typed handles
-#   (#40).
-# - -Wsign-conversion (12, a compiler warning: cmake/options.cmake): int offsets and counts mixed
-#   with size_t and uintptr_t addresses; typed handles and offsets (#40).
+# Debt, with the findings counted when it was recorded and the change that fixes them:
+# - cppcoreguidelines-pro-type-vararg (38, 2026-12-22): the host's printf-style logging (gml::mod);
+#   on when it is type-checked (game-mod-libs#8, research/libraries.md).
 WarningsAsErrors: "*"
 HeaderFilterRegex: "src/.*"
 SystemHeaders: false
@@ -84,8 +69,10 @@ CheckOptions:
   # file writes there; keep its copy of the rest in step. Types clang-tidy can't ban (std::thread,
   # std::ofstream) are banned by tools/source_checks.py.
   bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.info or host.error,the mod logs through the host (docs/standards/errors.md);^::Sleep$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::std::this_thread::sleep_(for|until)$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::(CreateFile[AW]|fopen|_wfopen|fopen_s|_wfopen_s|freopen)$,host.info or host.error,only the dev diagnostics write files and the mod logs through the host (docs/standards/errors.md)"
-  # Entry functions: the game or the host calls them, so nothing may escape (entry-points.md).
-  bugprone-exception-escape.FunctionsThatShouldNotThrow: "gml_mod_init,gml_mod_shutdown,on_init,on_shutdown,on_command,tick_detour,is_dying_detour,on_exception,wait_and_hook,watch"
+  # Entry functions: the game or the host calls them, so nothing may escape (entry-points.md). The
+  # check covers every noexcept function too, which is what the entry boundary's are; GML_MOD's two
+  # exports are not noexcept, so they are named.
+  bugprone-exception-escape.FunctionsThatShouldNotThrow: "gml_mod_init,gml_mod_shutdown"
   misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
   # Windows SDK headers are meant to be reached through windows.h, not included one by one.
   misc-include-cleaner.IgnoreHeaders: ".*/(um|shared|ucrt|crt/include)/.*"
@@ -108,6 +95,8 @@ CheckOptions:
   readability-identifier-naming.PublicMemberCase: lower_case
   readability-identifier-naming.PrivateMemberCase: lower_case
   readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ClassMemberCase: lower_case
+  readability-identifier-naming.ClassMemberSuffix: _
   readability-identifier-naming.ProtectedMemberCase: lower_case
   readability-identifier-naming.ProtectedMemberSuffix: _
   readability-identifier-naming.ConstexprVariableCase: CamelCase

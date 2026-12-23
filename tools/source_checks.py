@@ -4,6 +4,8 @@
   `std-exception: <page or check> -- <reason>` names a page of docs/standards/ or a check.
 - Banned types, which clang-tidy's function list can't match (constructors): std::thread
   (std::jthread instead) everywhere, and file streams outside src/dev/.
+- Casts between addresses and pointers only in src/base/ (docs/standards/game-memory.md): a
+  NOLINT for clang-tidy's reinterpret-cast or int-to-pointer check anywhere else.
 
 docs/standards/README.md lists these with the other checks.
 """
@@ -24,7 +26,7 @@ STD_EXCEPTION_OK = re.compile(r"^ ([A-Za-z0-9.-]+) -- \S")
 # (pattern, message, folders where it is allowed)
 BANNED = [
     (
-        re.compile(r"\bstd::thread\b"),
+        re.compile(r"\bstd::thread\b(?!::)"),
         "std::thread: only std::jthread starts threads (docs/standards/threads.md)",
         (),
     ),
@@ -33,6 +35,12 @@ BANNED = [
         "file stream: only the dev diagnostics write files; log through the host "
         "(docs/standards/errors.md)",
         ("src/dev/",),
+    ),
+    (
+        re.compile(r"NOLINT\w*\([^)]*(pro-type-reinterpret-cast|no-int-to-ptr)"),
+        "a cast between an address and a pointer: only in src/base/ "
+        "(memory::pointer, memory::address; docs/standards/game-memory.md)",
+        ("src/base/",),
     ),
 ]
 

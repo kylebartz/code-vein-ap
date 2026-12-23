@@ -38,10 +38,19 @@ class BannedTest(unittest.TestCase):
     def test_std_thread_is_banned_everywhere(self):
         self.assertEqual(len(check("std::thread t(f);", "src/dev/d.cpp")), 1)
         self.assertEqual(check("std::jthread t(f); std::this_thread::yield();"), [])
+        self.assertEqual(check("std::thread::id made_on;"), [])
 
     def test_file_streams_only_in_dev(self):
         self.assertEqual(len(check("std::ofstream out(path);")), 1)
         self.assertEqual(check("std::ofstream out(path);", "src/dev/diagnostics.cpp"), [])
+
+    def test_cast_markers_only_in_base(self):
+        cast = "// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- why"
+        int_to_ptr = "// NOLINTBEGIN(performance-no-int-to-ptr) -- why"
+        self.assertIn("src/base/", check(cast, "src/ue/ue.cpp")[0])
+        self.assertEqual(len(check(int_to_ptr, "src/dev/d.cpp")), 1)
+        self.assertEqual(check(cast, "src/base/memory.cpp"), [])
+        self.assertEqual(check(int_to_ptr, "src/base/include/base/memory.hpp"), [])
 
 
 if __name__ == "__main__":

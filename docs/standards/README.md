@@ -19,7 +19,7 @@ A rule lives in one of two places:
 | [naming](naming.md) | judged at the call site; nouns for types, verbs for operations, one word per concept |
 | [comments](comments.md) | none by default; headers give the contract; game facts cite their source |
 | [testing](testing.md) | independent expectations, public surface, red once, never weakened |
-| [game-memory](game-memory.md) | game memory and `reinterpret_cast` only through `ue/memory` |
+| [game-memory](game-memory.md) | game memory and `reinterpret_cast` only through `base/memory` |
 | [entry-points](entry-points.md) | the game and host enter through thin `noexcept` functions in one boundary |
 | [threads](threads.md) | game objects on the game thread, in the types; threads joined before unload |
 | [errors](errors.md) | errors in the result type, `[[nodiscard]]`, logged once at the boundary |
@@ -37,10 +37,12 @@ A rule lives in one of two places:
 | Layer targets | a layer includes only the layers it may use (ARCHITECTURE.md) | `cvap_layer` targets, each with its own include folder | now |
 | gersemi | CMake formatting | `.gersemirc`, `task fmt` | now |
 | `task verify` | everything here, the same locally and in CI | `Taskfile.yaml`, CI runs it as is | now |
-| clang-tidy | `bugprone`, `clang-analyzer`, `concurrency`, `cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability`, `readability`, each disabled check with its reason; naming ([naming](naming.md)); cognitive complexity at most today's worst, lowered over time; exception escape from the entry functions | `.clang-tidy`, `task lint` | now |
+| clang-tidy | `bugprone`, `clang-analyzer`, `concurrency`, `cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability`, `readability`, each disabled check with its reason; naming ([naming](naming.md)); cognitive complexity at most today's worst, lowered over time; exception escape from every `noexcept` function (the entry boundary's) and `GML_MOD`'s exports | `.clang-tidy`, `task lint` | now |
 | Banned functions | thread creation other than `std::jthread`, `Sleep` and other sleeps outside `src/dev/`, file writes outside `src/dev/`, printf-family output; each message names the replacement | `.clang-tidy` (`bugprone-unsafe-functions`; `src/dev/.clang-tidy`), and `tools/source_checks.py` for `std::thread` and file streams | now |
 | Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | `tools/source_checks.py`, `task source-checks` | now |
-| `reinterpret_cast` only in `ue/memory` and the entry boundary | [game-memory](game-memory.md) | clang-tidy `cppcoreguidelines-pro-type-reinterpret-cast` | debt until #40 |
+| Casts only in `base/` | [game-memory](game-memory.md): no `reinterpret_cast` or integer-to-pointer cast outside `src/base/` | clang-tidy `cppcoreguidelines-pro-type-reinterpret-cast` and `performance-no-int-to-ptr` everywhere; `tools/source_checks.py` refuses their NOLINT outside `src/base/` | now |
+| Game-thread token | [threads](threads.md): what walks the object array or calls into the game takes a `GameThread`, which only the queue makes | the compiler (`ue/game_thread.hpp`); dev builds check the thread it is used on | now |
+| `[[nodiscard]]` results | [errors](errors.md): a dropped `Result` is a warning, an error in CI | the compiler | now |
 
 ## Debt
 
@@ -59,7 +61,7 @@ A justified violation of a page carries a marker on the line or block:
 A `NOLINT` names its check and gives a reason the same way:
 
 ```cpp
-// NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- Win32 API takes the address as LPCWSTR
+// NOLINTNEXTLINE(misc-const-correctness) -- strtoul's out-parameter is char**
 ```
 
 A marker without a page or check, or without a reason after `--`, is itself a violation.

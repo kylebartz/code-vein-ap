@@ -5,9 +5,11 @@
 
 #include <string>
 
+#include "ue/game_thread.hpp"
+
 namespace cvap::ue {
 
-// The dump as text, one record per line. Game thread only (it reads every type in place).
-std::string dump_types();
+// The dump as text, one record per line. It reads every type in place.
+[[nodiscard]] std::string dump_types(GameThread game_thread);
 
 }  // namespace cvap::ue

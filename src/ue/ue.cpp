@@ -1,15 +1,25 @@
 #include "ue/ue.hpp"
 
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <expected>
+#include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "base/error.hpp"
+#include "base/memory.hpp"
+#include "ue/game_thread.hpp"
+
 namespace cvap::ue {
 
 namespace {
+
+using memory::Address;
+using memory::read;
 
 // Layouts, stock UE 4.18 and checked in the live game (research/engine.md).
 constexpr int kNamesPerChunk = 16384;
@@ -27,6 +37,10 @@ constexpr std::size_t kEnumNames = 0x40;  // TArray<TPair<FName, int64>>
 constexpr std::size_t kFunctionFlags = 0x88, kFunctionParmsSize = 0x8E,
                       kFunctionReturnOffset = 0x90, kFunctionNative = 0xB0;
 
+// EFunctionFlags and EPropertyFlags (4.18).
+constexpr std::uint32_t kFuncNative = 0x400;
+constexpr std::uint64_t kCpfParm = 0x80;
+
 // EObjectFlags and EInternalObjectFlags (4.18) of objects being loaded or destroyed: the co-op
 // mod's load guard (research/prior-art.md).
 constexpr std::int32_t kRfClassDefaultObject = 0x10;
@@ -37,21 +51,13 @@ constexpr std::int32_t kIfBusy = (1 << 26) | (1 << 27) | (1 << 28) | (1 << 29);
 
 Globals g;
 
-template <typename T>
-T read(std::uintptr_t address) {
-  T value;
-  std::memcpy(static_cast<void*>(&value), reinterpret_cast<const void*>(address), sizeof value);
-  return value;
-}
+Address names_array() { return g.gnames != 0 ? read<Address>(g.gnames) : 0; }
 
-std::uintptr_t names_array() {
-  return g.gnames ? read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(g.gnames)) : 0;
-}
-
-void append_utf8(std::string& out, const char16_t* text) {
-  for (std::size_t i = 0; text[i]; ++i) {
+void append_utf8(std::string& out, std::u16string_view text) {
+  for (std::size_t i = 0; i < text.size(); ++i) {
     char32_t c = text[i];
-    if (c >= 0xD800 && c < 0xDC00 && text[i + 1] >= 0xDC00 && text[i + 1] < 0xE000) {
+    if (c >= 0xD800 && c < 0xDC00 && i + 1 < text.size() && text[i + 1] >= 0xDC00 &&
+        text[i + 1] < 0xE000) {
       c = 0x10000 + ((c - 0xD800) << 10) + (text[++i] - 0xDC00);
     }
     if (c < 0x80) {
@@ -72,42 +78,50 @@ void append_utf8(std::string& out, const char16_t* text) {
   }
 }
 
+// An index scaled to a byte offset: index * size.
+Address scaled(int index, std::size_t size) { return static_cast<std::size_t>(index) * size; }
+
+template <typename Handle>
+Handle read_handle(Address address) {
+  return Handle(read<Address>(address));
+}
+
 }  // namespace
 
 void set_globals(const Globals& globals) { g = globals; }
 
 bool started() {
-  return names_array() && g.guobjectarray &&
-         read<int>(reinterpret_cast<std::uintptr_t>(g.guobjectarray) + kObjNum) > 0;
+  return names_array() != 0 && g.guobjectarray != 0 && read<int>(g.guobjectarray + kObjNum) > 0;
 }
 
 std::string name(std::int32_t index, std::int32_t number) {
-  const std::uintptr_t names = names_array();
-  if (!names || index < 0 || index >= read<int>(names + kNamesNumElements)) return {};
-  const auto chunk =
-      read<std::uintptr_t>(names + (8 * static_cast<std::size_t>(index / kNamesPerChunk)));
-  const auto entry =
-      chunk ? read<std::uintptr_t>(chunk + (8 * static_cast<std::size_t>(index % kNamesPerChunk)))
-            : 0;
-  if (!entry) return {};
+  const Address names = names_array();
+  if (names == 0 || index < 0 || index >= read<int>(names + kNamesNumElements)) return {};
+  const auto chunk = read<Address>(names + scaled(index / kNamesPerChunk, 8));
+  const Address entry = chunk != 0 ? read<Address>(chunk + scaled(index % kNamesPerChunk, 8)) : 0;
+  if (entry == 0) return {};
   std::string out;
-  if (read<std::int32_t>(entry) & 1) {
-    append_utf8(out, reinterpret_cast<const char16_t*>(entry + kNameEntryText));
+  if ((read<std::int32_t>(entry) & 1) != 0) {
+    append_utf8(out, memory::read_u16string(entry + kNameEntryText));
   } else {
-    out = reinterpret_cast<const char*>(entry + kNameEntryText);
+    out = memory::read_string(entry + kNameEntryText);
   }
   if (number > 0) out += "_" + std::to_string(number - 1);
   return out;
 }
 
-Object outer(Object object) { return object ? read<Object>(object + kObjectOuter) : 0; }
+Object outer(Object object) {
+  return object ? read_handle<Object>(object.address() + kObjectOuter) : Object();
+}
 
-Object class_of(Object object) { return object ? read<Object>(object + kObjectClass) : 0; }
+Class class_of(Object object) {
+  return object ? read_handle<Class>(object.address() + kObjectClass) : Class();
+}
 
 std::string object_name(Object object) {
   if (!object) return "None";
-  return name(read<std::int32_t>(object + kObjectName),
-              read<std::int32_t>(object + kObjectName + 4));
+  return name(read<std::int32_t>(object.address() + kObjectName),
+              read<std::int32_t>(object.address() + kObjectName + 4));
 }
 
 std::string class_name(Object object) { return object_name(class_of(object)); }
@@ -125,76 +139,91 @@ std::string path(Object object) {
   return path(parent) + (subobject ? ":" : ".") + object_name(object);
 }
 
-int object_count() {
-  return g.guobjectarray ? read<int>(reinterpret_cast<std::uintptr_t>(g.guobjectarray) + kObjNum)
-                         : 0;
+int detail::object_count() {
+  return g.guobjectarray != 0 ? read<int>(g.guobjectarray + kObjNum) : 0;
 }
 
-Object object_at(int index, std::int32_t* internal_flags) {
-  if (index < 0 || index >= object_count()) return 0;
-  const auto items =
-      read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(g.guobjectarray) + kObjObjects);
-  const std::uintptr_t item = items + (kObjItemSize * static_cast<std::size_t>(index));
-  if (internal_flags) *internal_flags = read<std::int32_t>(item + kObjItemFlags);
-  return read<Object>(item);
+Object detail::object_at(int index, std::int32_t* internal_flags) {
+  if (index < 0 || index >= object_count()) return {};
+  const auto items = read<Address>(g.guobjectarray + kObjObjects);
+  const Address item = items + scaled(index, kObjItemSize);
+  if (internal_flags != nullptr) *internal_flags = read<std::int32_t>(item + kObjItemFlags);
+  return read_handle<Object>(item);
 }
 
 bool busy(Object object, std::int32_t internal_flags) {
-  return (internal_flags & kIfBusy) || (read<std::int32_t>(object + kObjectFlags) & kRfBusy);
+  return (internal_flags & kIfBusy) != 0 ||
+         (read<std::int32_t>(object.address() + kObjectFlags) & kRfBusy) != 0;
 }
+
+namespace {
 
 // The class `Class`: the one object that is its own class, reached from any object in at most
 // three steps (object, its class, the class of that).
-namespace {
-
-Object class_class() {
-  Object c = class_of(object_at(0));
+Class class_class() {
+  Class c = class_of(detail::object_at(0));
   for (int i = 0; i < 3 && c && class_of(c) != c; ++i) c = class_of(c);
-  return c && class_of(c) == c ? c : 0;
+  return c && class_of(c) == c ? c : Class();
 }
 
 }  // namespace
 
 bool is_class(Object object) {
   // Blueprint classes are BlueprintGeneratedClass objects, which derive from Class.
-  const Object cls = class_class();
+  const Class cls = class_class();
   return cls && is_a(object, cls);
 }
 
-Object super_class(Object cls) { return cls ? read<Object>(cls + kStructSuper) : 0; }
+Class as_class(Object object) { return is_class(object) ? Class(object.address()) : Class(); }
 
-bool is_a(Object object, Object cls) {
-  for (Object c = class_of(object); c; c = super_class(c)) {
+Struct as_struct(Object object) {
+  const std::string kind = class_name(object);
+  const bool is_struct = is_class(object) || kind == "ScriptStruct" || kind == "UserDefinedStruct";
+  return is_struct ? Struct(object.address()) : Struct();
+}
+
+Enum as_enum(Object object) {
+  const std::string kind = class_name(object);
+  return kind == "Enum" || kind == "UserDefinedEnum" ? Enum(object.address()) : Enum();
+}
+
+Class super_class(Struct structure) {
+  return structure ? read_handle<Class>(structure.address() + kStructSuper) : Class();
+}
+
+bool is_a(Object object, Class cls) {
+  for (Class c = class_of(object); c; c = super_class(c)) {
     if (c == cls) return true;
   }
   return false;
 }
 
-Object find_class(std::string_view name) {
-  Object found = 0;
-  for_each_object([&](Object object) {
-    if (is_class(object) && object_name(object) == name) found = object;
+Class find_class(GameThread game_thread, std::string_view name) {
+  Class found;
+  for_each_object(game_thread, [&](Object object) {
+    if (is_class(object) && object_name(object) == name) found = Class(object.address());
     return !found;
   });
   return found;
 }
 
 bool is_default_object(Object object) {
-  return object && (read<std::int32_t>(object + kObjectFlags) & kRfClassDefaultObject);
+  return object &&
+         (read<std::int32_t>(object.address() + kObjectFlags) & kRfClassDefaultObject) != 0;
 }
 
-Object default_object(Object cls) {
-  Object found = 0;
-  for_each_object([&](Object object) {
+Object default_object(GameThread game_thread, Class cls) {
+  Object found;
+  for_each_object(game_thread, [&](Object object) {
     if (class_of(object) == cls && is_default_object(object)) found = object;
     return !found;
   });
   return found;
 }
 
-Object find_instance(Object cls) {
-  Object found = 0;
-  for_each_object([&](Object object) {
+Object find_instance(GameThread game_thread, Class cls) {
+  Object found;
+  for_each_object(game_thread, [&](Object object) {
     if (!is_default_object(object) && is_a(object, cls)) found = object;
     return !found;
   });
@@ -213,96 +242,137 @@ bool is_function(Object field) {
   return type == "Function" || type == "DelegateFunction";
 }
 
+// A struct's own fields, in order.
+template <typename Fn>
+void for_each_field(Struct structure, Fn fn) {
+  for (auto f = read_handle<Object>(structure.address() + kStructChildren); f;
+       f = read_handle<Object>(f.address() + kFieldNext)) {
+    fn(f);
+  }
+}
+
 }  // namespace
 
-int struct_size(Object structure) { return read<std::int32_t>(structure + kStructPropertiesSize); }
-int struct_alignment(Object structure) {
-  return read<std::int32_t>(structure + kStructMinAlignment);
+int struct_size(Struct structure) {
+  return read<std::int32_t>(structure.address() + kStructPropertiesSize);
+}
+int struct_alignment(Struct structure) {
+  return read<std::int32_t>(structure.address() + kStructMinAlignment);
 }
 
-std::vector<Property> properties(Object structure) {
-  std::vector<Property> out;
-  for (auto f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
-    if (!is_property(f)) continue;
-    Property p{.field = f,
-               .name = object_name(f),
-               .type = class_name(f),
-               .offset = read<std::int32_t>(f + kPropertyOffset),
-               .size = read<std::int32_t>(f + kPropertyElementSize),
-               .array_dim = read<std::int32_t>(f + kPropertyArrayDim),
-               .flags = read<std::uint64_t>(f + kPropertyFlags)};
+std::vector<PropertyInfo> properties(Struct structure) {
+  std::vector<PropertyInfo> out;
+  for_each_field(structure, [&](Object f) {
+    if (!is_property(f)) return;
+    const Address at = f.address();
+    PropertyInfo p{.field = Property(at),
+                   .name = object_name(f),
+                   .type = class_name(f),
+                   .offset = read<std::int32_t>(at + kPropertyOffset),
+                   .size = read<std::int32_t>(at + kPropertyElementSize),
+                   .array_dim = read<std::int32_t>(at + kPropertyArrayDim),
+                   .flags = read<std::uint64_t>(at + kPropertyFlags)};
     if (p.type == "BoolProperty") {
-      p.offset += read<std::uint8_t>(f + kBoolByteOffset);
-      p.bit_mask = read<std::uint8_t>(f + kBoolFieldMask);
+      p.offset += read<std::uint8_t>(at + kBoolByteOffset);
+      p.bit_mask = read<std::uint8_t>(at + kBoolFieldMask);
     }
     out.push_back(std::move(p));
-  }
+  });
   return out;
 }
 
-std::vector<Object> functions(Object structure) {
-  std::vector<Object> out;
-  for (auto f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
-    if (is_function(f)) out.push_back(f);
-  }
+std::vector<Function> functions(Struct structure) {
+  std::vector<Function> out;
+  for_each_field(structure, [&](Object f) {
+    if (is_function(f)) out.emplace_back(f.address());
+  });
   return out;
 }
 
-std::vector<EnumValue> enum_values(Object enumeration) {
+std::vector<EnumValue> enum_values(Enum enumeration) {
   std::vector<EnumValue> out;
-  const auto data = read<std::uintptr_t>(enumeration + kEnumNames);
-  const int count = read<std::int32_t>(enumeration + kEnumNames + 8);
-  for (int i = 0; data && i < count; ++i) {
-    const std::uintptr_t pair = data + (16 * static_cast<std::size_t>(i));
+  const auto data = read<Address>(enumeration.address() + kEnumNames);
+  const int count = read<std::int32_t>(enumeration.address() + kEnumNames + 8);
+  for (int i = 0; data != 0 && i < count; ++i) {
+    const Address pair = data + scaled(i, 16);
     out.push_back({.name = name(read<std::int32_t>(pair), read<std::int32_t>(pair + 4)),
                    .value = read<std::int64_t>(pair + 8)});
   }
   return out;
 }
 
-int property_offset(Object structure, std::string_view name) {
-  for (Object s = structure; s; s = super_class(s)) {
-    for (const Property& p : properties(s)) {
+int property_offset(Struct structure, std::string_view name) {
+  for (Struct s = structure; s; s = super_class(s)) {
+    for (const PropertyInfo& p : properties(s)) {
       if (p.name == name) return p.offset;
     }
   }
   return -1;
 }
 
-Object find_function(std::string_view name) {
+Function find_function(GameThread game_thread, std::string_view name) {
   const std::size_t colon = name.find(':');
-  if (colon == std::string_view::npos) return 0;
+  if (colon == std::string_view::npos) return {};
   const std::string_view function = name.substr(colon + 1);
-  for (Object c = find_class(name.substr(0, colon)); c; c = super_class(c)) {
-    for (const Object f : functions(c)) {
+  for (Class c = find_class(game_thread, name.substr(0, colon)); c; c = super_class(c)) {
+    for (const Function f : functions(c)) {
       if (object_name(f) == function) return f;
     }
   }
-  return 0;
+  return {};
 }
 
-FunctionInfo function_info(Object function) {
+FunctionInfo function_info(Function function) {
+  const Address at = function.address();
   FunctionInfo info;
-  info.flags = read<std::uint32_t>(function + kFunctionFlags);
-  info.parms_size = read<std::uint16_t>(function + kFunctionParmsSize);
-  const auto ret = read<std::uint16_t>(function + kFunctionReturnOffset);
+  info.flags = read<std::uint32_t>(at + kFunctionFlags);
+  info.parms_size = read<std::uint16_t>(at + kFunctionParmsSize);
+  const auto ret = read<std::uint16_t>(at + kFunctionReturnOffset);
   info.return_offset = ret == 0xFFFF ? -1 : ret;
-  info.func = read<std::uintptr_t>(function + kFunctionNative);
-  if (info.func && (info.flags & 0x400)) info.native = follow_jmps(info.func);
+  info.func = read<Address>(at + kFunctionNative);
+  if (info.func != 0 && (info.flags & kFuncNative) != 0) info.native = follow_jmps(info.func);
   return info;
 }
 
-void call(Object object, Object function, void* params) {
-  using ProcessEvent = void (*)(Object, Object, void*);
-  const auto vtable = read<std::uintptr_t>(object);
-  const auto process_event =
-      read<ProcessEvent>(vtable + (8 * static_cast<std::size_t>(g.process_event_slot)));
-  process_event(object, function, params);
+Params::Params(Function function)
+    : function_(function),
+      info_(function_info(function)),
+      bytes_(static_cast<std::size_t>(info_.parms_size)) {}
+
+Result<std::span<std::byte>> Params::parameter_bytes(std::string_view parameter, std::size_t size) {
+  for (const PropertyInfo& p : properties(function_)) {
+    if (p.name != parameter || (p.flags & kCpfParm) == 0) continue;
+    const auto offset = static_cast<std::size_t>(p.offset);
+    if (std::cmp_less(p.size, size) || offset + size > bytes_.size()) {
+      return fail(std::format("{}'s parameter {} is {} bytes, not {}", object_name(function_),
+                              parameter, p.size, size));
+    }
+    return std::span(bytes_).subspan(offset, size);
+  }
+  return fail(std::format("{} has no parameter {}", object_name(function_), parameter));
 }
 
-std::uintptr_t follow_jmps(std::uintptr_t address) {
+Result<std::span<const std::byte>> Params::return_bytes(std::size_t size) const {
+  const auto offset = static_cast<std::size_t>(info_.return_offset);
+  if (info_.return_offset < 0 || offset + size > bytes_.size()) {
+    return fail(std::format("{} returns no value of {} bytes", object_name(function_), size));
+  }
+  return std::span(bytes_).subspan(offset, size);
+}
+
+void call(GameThread game_thread, Object object, Params& params) {
+  game_thread.check();
+  using ProcessEvent = void (*)(Address object, Address function, void* params);
+  const auto vtable = read<Address>(object.address());
+  const auto process_event =
+      memory::function<ProcessEvent>(read<Address>(vtable + scaled(g.process_event_slot, 8)));
+  process_event(object.address(), params.function().address(), params.bytes().data());
+}
+
+Address follow_jmps(Address address) {
   for (int i = 0; i < 3 && read<std::uint8_t>(address) == 0xE9; ++i) {
-    address = address + 5 + read<std::int32_t>(address + 1);
+    address = address + 5 +
+              static_cast<Address>(static_cast<std::intptr_t>(read<std::int32_t>(address + 1)));
   }
   return address;
 }

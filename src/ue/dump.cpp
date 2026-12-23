@@ -8,6 +8,8 @@
 #include <string>
 #include <utility>
 
+#include "base/memory.hpp"
+#include "ue/game_thread.hpp"
 #include "ue/ue.hpp"
 
 namespace cvap::ue {
@@ -23,38 +25,35 @@ void line(std::string& out, std::format_string<Args...> format, Args&&... args) 
 // Offsets and sizes as the engine stores them, printed as unsigned hex.
 unsigned as_unsigned(int value) { return static_cast<unsigned>(value); }
 
-void dump_property(std::string& out, const char* kind, const Property& p) {
+void dump_property(std::string& out, const char* kind, const PropertyInfo& p) {
   line(out, "{}\t{}\t{}\t0x{:X}\t0x{:X}\t{}\t0x{:016X}\t0x{:02X}", kind, p.name, p.type,
        as_unsigned(p.offset), as_unsigned(p.size), p.array_dim, p.flags, unsigned{p.bit_mask});
 }
 
 }  // namespace
 
-std::string dump_types() {
-  const auto image = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+std::string dump_types(GameThread game_thread) {
+  const memory::Address image = memory::address(GetModuleHandleW(nullptr));
   std::string out;
   out.reserve(16 << 20);
-  for_each_object([&](Object object) {
+  for_each_object(game_thread, [&](Object object) {
     if (is_default_object(object)) return true;
-    const std::string kind = class_name(object);
-    const bool is_struct = kind == "ScriptStruct" || kind == "UserDefinedStruct";
-    if (is_class(object) || is_struct) {
-      const Object super = super_class(object);
-      line(out, "{}\t{}\t{}\t{}\t0x{:X}\t0x{:X}", is_struct ? "struct" : "class", path(object),
-           kind, super ? path(super) : "-", as_unsigned(struct_size(object)),
-           as_unsigned(struct_alignment(object)));
-      for (const Property& p : properties(object)) dump_property(out, "prop", p);
-      for (const Object f : functions(object)) {
+    if (const Struct type = as_struct(object)) {
+      const Class super = super_class(type);
+      line(out, "{}\t{}\t{}\t{}\t0x{:X}\t0x{:X}", is_class(type) ? "class" : "struct", path(type),
+           class_name(type), super ? path(super) : "-", as_unsigned(struct_size(type)),
+           as_unsigned(struct_alignment(type)));
+      for (const PropertyInfo& p : properties(type)) dump_property(out, "prop", p);
+      for (const Function f : functions(type)) {
         const FunctionInfo info = function_info(f);
         // Func as the exe has it (a stub), as an RVA like the SDK's.
-        const std::uintptr_t func = info.func;
         line(out, "func\t{}\t0x{:08X}\t0x{:X}\t{}\t0x{:X}", object_name(f), info.flags,
-             as_unsigned(info.parms_size), info.return_offset, func ? func - image : 0);
-        for (const Property& p : properties(f)) dump_property(out, "param", p);
+             as_unsigned(info.parms_size), info.return_offset, info.func ? info.func - image : 0);
+        for (const PropertyInfo& p : properties(f)) dump_property(out, "param", p);
       }
-    } else if (kind == "Enum" || kind == "UserDefinedEnum") {
-      line(out, "enum\t{}\t{}", path(object), kind);
-      for (const EnumValue& v : enum_values(object)) {
+    } else if (const Enum enumeration = as_enum(object)) {
+      line(out, "enum\t{}\t{}", path(enumeration), class_name(enumeration));
+      for (const EnumValue& v : enum_values(enumeration)) {
         line(out, "value\t{}\t{}", v.name, v.value);
       }
     }

@@ -2,12 +2,17 @@
 # by each of them. Dependencies never see these (the global flags in CMakeLists.txt are only the
 # reproducibility ones).
 add_library(cvap_options INTERFACE)
-target_compile_features(cvap_options INTERFACE cxx_std_20)
+# C++23 for std::expected (research/libraries.md, #36).
+target_compile_features(cvap_options INTERFACE cxx_std_23)
 target_compile_definitions(cvap_options INTERFACE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+# CVAP_DEV: the development-only parts (the dev layer, the game-thread check: docs/ARCHITECTURE.md).
+if(CODE_VEIN_AP_DEV)
+    target_compile_definitions(cvap_options INTERFACE CVAP_DEV)
+endif()
 
 # Warnings. Each compiler gets its own list for the same intent: conversions that lose data,
-# shadowing, missing override and virtual destructors, fallthrough, old-style casts, format strings.
-# -Wsign-conversion is debt (.clang-tidy, "Debt"): not on yet.
+# signedness, shadowing, missing override and virtual destructors, fallthrough, old-style casts,
+# format strings.
 set(cvap_clang_gcc_warnings
     -Wshadow
     -Wimplicit-fallthrough
@@ -18,7 +23,7 @@ set(cvap_clang_gcc_warnings
     -Wformat=2
     -Wnull-dereference
     -Wconversion
-    -Wno-sign-conversion # debt; clang counts it in -Wconversion
+    -Wsign-conversion # gcc leaves it out of -Wconversion in C++
 )
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     target_compile_options(

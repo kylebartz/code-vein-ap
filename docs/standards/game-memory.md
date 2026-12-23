@@ -1,28 +1,29 @@
 ---
-rule: All reads and writes of game memory, and every reinterpret_cast, go through ue/memory.
+rule: All reads and writes of game memory, and every cast between an address and a pointer, go through base/memory.
 read-when: Reading or writing anything in the game's memory, or casting an address to a pointer.
 ---
 
 # Game memory
 
 The game's memory is not ours: it can be unmapped, half-written by another thread, or laid out
-differently in another build. One module, `src/ue/memory`, owns access to it:
+differently in another build. One module, `src/base/memory` (`base/memory.hpp`), owns access to
+it:
 
-- **Every read and write** of an address the game owns goes through it: `memory::read<T>(address)`
-  and friends, not `*reinterpret_cast<T*>(address)` or a `memcpy` from a raw address.
-- **Every `reinterpret_cast`** between integers, pointers and function pointers lives there or in
-  the entry boundary (`entry-points`). Elsewhere code holds typed handles (`Object`, `Class`,
-  `Function`) and addresses as `std::uintptr_t`.
-- **It decides what is trusted.** A read the engine guarantees (a live object's class, on the game
-  thread) is a plain read. A read that may hit unmapped memory (a pointer from a stale object, a
-  scan of a vtable) is a guarded read that can fail, and the caller handles the failure.
-- **It is an interface tests can replace**, so the engine layer runs against fake memory in unit
-  tests (`testing`).
-- Layout constants (offsets, sizes) stay with the code that reads them in `ue/`, each with its
-  source (`comments`).
-
-Until #40 lands, `build/build.cpp`, `ue/ue.cpp` and `ue/game_thread.cpp` each have their own
-`read`; new code doesn't add another.
+- **Every read** of an address the game owns goes through it: `memory::read<T>(address)` and
+  friends, not `*reinterpret_cast<T*>(address)` or a `memcpy` from a raw address. The mod doesn't
+  write game memory yet; when it does, the writes go here too.
+- **Every cast** between an address and a pointer (`reinterpret_cast`, an integer to a pointer)
+  lives there: `memory::pointer(address)` for Win32, the host and `%p`; `memory::address(pointer)`
+  back; `memory::function<Fn>(address)` to call a function. Elsewhere code holds typed handles
+  (`ue::Object`, `ue::Class`, `ue::Function`, …) and addresses as `memory::Address`.
+- **It decides what is trusted.** A read the engine guarantees (a live object's fields, on the
+  game thread) is a trusted read, `read`, a plain read. A read that may hit unmapped memory (a
+  check of addresses that may be wrong, a stack walk) is a guarded read, `try_read` or
+  `checked_view`, which returns nothing on failure, and the caller handles it.
+- **Tests replace it.** `memory::set_source` puts a test's fake memory in place of the process,
+  so the engine layer and the scanner run against fake object arrays in unit tests (`testing`).
+- Layout constants (offsets, sizes) stay with the code that reads them in `ue/` and `build/`,
+  each with its source (`comments`).
 
 ## Why
 
@@ -33,14 +34,14 @@ a question about one file.
 
 ## Boundary test
 
-*Does the diff dereference, `memcpy` from or `reinterpret_cast` an address outside
-`src/ue/memory` and the entry boundary?*
+*Does the diff dereference, `memcpy` from or cast an address outside `src/base/`?*
 
-- Passes: `const Class cls = memory::read<Class>(object + kObjectClass);` in `ue/ue.cpp`.
+- Passes: `read<std::int32_t>(object.address() + kObjectFlags)` in `ue/ue.cpp`.
 - Fails: `auto vtable = *reinterpret_cast<const std::uintptr_t*>(engine);` in
-  `ue/game_thread.cpp`.
+  `ue/game_thread.cpp` (`memory::read<Address>(engine.address())`).
 - Fails: a `cv/` function that reads `pawn + 0x5A0` itself instead of asking `ue/` for the
   property by name.
 
-Enforced in part by clang-tidy's `cppcoreguidelines-pro-type-reinterpret-cast` outside those
-files: debt until #40 (`.clang-tidy`).
+Enforced by clang-tidy's `cppcoreguidelines-pro-type-reinterpret-cast` and
+`performance-no-int-to-ptr`, which `tools/source_checks.py` lets a NOLINT turn off only in
+`src/base/`. Whether a read is trusted or guarded is review.

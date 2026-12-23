@@ -3,16 +3,25 @@
 #include <windows.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <expected>
+#include <format>
+#include <optional>
+#include <string>
 
 #include <gml/mod.hpp>
 
+#include "base/error.hpp"
+#include "base/memory.hpp"
 #include "build/scan.hpp"
 
 namespace cvap::build {
 
 namespace {
+
+using memory::Address;
+using memory::read;
 
 constexpr std::array kBuilds = {
     // exe SHA-256 8fa550fe00a8c28c8947a9511128c21924860be0bb4ebf5a09b8a6cf50e0e172
@@ -43,55 +52,51 @@ constexpr Signatures kSignatures = {
 #undef CVAP_EXPECT
 };
 
-std::uintptr_t find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
+Result<Address> find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
   Pattern pattern;
-  if (!pattern.parse(sig.pattern)) {
-    host.error("signature %s: malformed pattern", sig.name);
-    return 0;
-  }
+  if (!pattern.parse(sig.pattern))
+    return fail(std::format("signature {}: malformed pattern", sig.name));
   const auto hits = scan(image, pattern, 2);
   if (hits.size() != 1) {
-    host.error("signature %s: %s", sig.name, hits.empty() ? "not found" : "more than one match");
-    return 0;
+    return fail(std::format("signature {}: {}", sig.name,
+                            hits.empty() ? "not found" : "more than one match"));
   }
-  const std::uintptr_t at = hits[0] + sig.offset;
-  const std::uintptr_t address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
-  host.info("signature %s: match at %p, address %p", sig.name, reinterpret_cast<void*>(hits[0]),
-            reinterpret_cast<void*>(address));
+  const Address at = hits[0] + static_cast<Address>(sig.offset);
+  const Address address = sig.resolve == Resolve::rip32 ? rip_target(at, 0, 4) : at;
+  host.info("signature %s: match at %p, address %p", sig.name, memory::pointer(hits[0]),
+            memory::pointer(address));
   return address;
 }
 
-bool readable(std::uintptr_t address, std::size_t size) {
-  if (!address) return false;
-  MEMORY_BASIC_INFORMATION info;
-  if (!VirtualQuery(reinterpret_cast<const void*>(address), &info, sizeof info)) return false;
-  constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
-                              PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-  const auto end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
-  return info.State == MEM_COMMIT && (info.Protect & kReadable) && !(info.Protect & PAGE_GUARD) &&
-         address + size <= end;
-}
+// The main module's PE headers.
+struct Headers {
+  Address base = 0;
+  Address nt = 0;
+  IMAGE_NT_HEADERS64 headers{};
+};
 
-template <typename T>
-T read(std::uintptr_t address) {
-  T value;
-  std::memcpy(static_cast<void*>(&value), reinterpret_cast<const void*>(address), sizeof value);
-  return value;
+Headers main_module_headers() {
+  Headers h;
+  h.base = memory::address(GetModuleHandleW(nullptr));
+  h.nt = h.base + static_cast<Address>(read<IMAGE_DOS_HEADER>(h.base).e_lfanew);
+  h.headers = read<IMAGE_NT_HEADERS64>(h.nt);
+  return h;
 }
 
 // The game's main module.
 Image main_module() {
-  Image image;
-  const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
-  image.base = reinterpret_cast<std::uintptr_t>(dos);
-  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.base + dos->e_lfanew);
-  image.size = nt->OptionalHeader.SizeOfImage;
-  const IMAGE_SECTION_HEADER* section = IMAGE_FIRST_SECTION(nt);
-  for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++section) {
-    if (section->Characteristics & IMAGE_SCN_MEM_EXECUTE) {
+  const Headers h = main_module_headers();
+  Image image{.base = h.base, .size = h.headers.OptionalHeader.SizeOfImage, .code = {}};
+  // The section table follows the optional header (IMAGE_FIRST_SECTION).
+  const Address sections = h.nt + offsetof(IMAGE_NT_HEADERS64, OptionalHeader) +
+                           h.headers.FileHeader.SizeOfOptionalHeader;
+  for (WORD i = 0; i < h.headers.FileHeader.NumberOfSections; ++i) {
+    const auto section =
+        read<IMAGE_SECTION_HEADER>(sections + (std::size_t{i} * sizeof(IMAGE_SECTION_HEADER)));
+    if ((section.Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0) {
       // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access) -- Win32's IMAGE_SECTION_HEADER
-      const std::size_t size = section->Misc.VirtualSize;
-      image.code.push_back({.start = image.base + section->VirtualAddress, .size = size});
+      const std::size_t size = section.Misc.VirtualSize;
+      image.code.push_back({.start = image.base + section.VirtualAddress, .size = size});
     }
   }
   return image;
@@ -104,118 +109,132 @@ constexpr std::size_t kObjObjects = 0x10, kObjMax = 0x18, kObjNum = 0x1C, kObjIt
 constexpr std::size_t kObjectName = 0x18, kProcessEventSlot = 0x3F;
 // UEngine::Tick's vtable slot (UAppGameEngine overrides it and calls UGameEngine::Tick).
 constexpr int kEngineTickSlot = 0x4D;
+constexpr std::size_t kMaxNameLength = 63;  // enough to check
 
-// The text of name `index`, or false if it can't be read. ASCII names only (enough to check).
-bool name_text(const Engine& engine, int index, char* out, std::size_t size) {
-  const auto names = read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(engine.gnames));
-  if (!readable(names, kNamesNumElements + 8) || index < 0 ||
-      index >= read<int>(names + kNamesNumElements)) {
-    return false;
+// The text of name `index`, or nothing if it can't be read. ASCII names only (enough to check).
+// Guarded throughout: the addresses may be wrong, which is what the check is for.
+std::optional<std::string> name_text(const Engine& engine, int index) {
+  const std::optional<Address> names = memory::try_read<Address>(engine.gnames);
+  if (!names || index < 0) return std::nullopt;
+  const std::optional<int> count = memory::try_read<int>(*names + kNamesNumElements);
+  if (!count || index >= *count) return std::nullopt;
+  const std::optional<Address> chunk =
+      memory::try_read<Address>(*names + (8 * static_cast<std::size_t>(index / kNamesPerChunk)));
+  if (!chunk) return std::nullopt;
+  const std::optional<Address> entry =
+      memory::try_read<Address>(*chunk + (8 * static_cast<std::size_t>(index % kNamesPerChunk)));
+  if (!entry) return std::nullopt;
+  const std::optional<int> flags = memory::try_read<int>(*entry);
+  if (!flags || (*flags & 1) != 0) return std::nullopt;
+  return memory::try_read_string(*entry + kNameEntryText, kMaxNameLength);
+}
+
+Result<void> check_names(const gml::mod::Host& host, const Engine& engine, Address names) {
+  if (name_text(engine, 0) != "None") {
+    return fail(std::format("check: names at {:016X}, but name 0 is not \"None\"", names));
   }
-  const auto chunk =
-      read<std::uintptr_t>(names + (8 * static_cast<std::size_t>(index / kNamesPerChunk)));
-  if (!readable(chunk, std::size_t{kNamesPerChunk} * 8)) return false;
-  const auto entry =
-      read<std::uintptr_t>(chunk + (8 * static_cast<std::size_t>(index % kNamesPerChunk)));
-  if (!readable(entry, kNameEntryText + 1) || (read<int>(entry) & 1)) return false;
-  std::size_t i = 0;
-  for (; i + 1 < size && readable(entry + kNameEntryText + i, 1); ++i) {
-    out[i] = read<char>(entry + kNameEntryText + i);
-    if (!out[i]) return true;
+  host.info("check: names at %p, %d of them, name 0 is \"None\"", memory::pointer(names),
+            read<int>(names + kNamesNumElements));
+  return {};
+}
+
+Result<void> check_objects(const gml::mod::Host& host, const Engine& engine, Address objects,
+                           int num, int max) {
+  const Address object0 = memory::try_read<Address>(objects).value_or(0);
+  const std::optional<int> name0 = memory::try_read<int>(object0 + kObjectName);
+  const std::optional<std::string> text = name0 ? name_text(engine, *name0) : std::nullopt;
+  if (object0 == 0 || text != "/Script/CoreUObject") {
+    return fail(std::format("check: object 0 ({:016X}) is not /Script/CoreUObject", object0));
   }
-  out[i] = '\0';
-  return true;
+  host.info("check: %d objects (room for %d), object 0 is %s", num, max, text->c_str());
+  return {};
+}
+
+// Object 1 is the class Object: its vtable is UObject's (UClass's), slot 0x3F a stub to the body.
+Result<void> check_process_event(const gml::mod::Host& host, const Engine& engine,
+                                 Address objects) {
+  const Address object1 = memory::try_read<Address>(objects + kObjItemSize).value_or(0);
+  const Address vtable = memory::try_read<Address>(object1).value_or(0);
+  const Address slot = memory::try_read<Address>(vtable + (8 * kProcessEventSlot)).value_or(0);
+  const Address body = memory::checked_view(slot, 5).empty() ? 0 : follow_jmp(slot);
+  if (object1 == 0 || vtable == 0 || body != engine.process_event) {
+    return fail(std::format("check: vtable slot 0x3F holds {:016X} (to {:016X}), not ProcessEvent",
+                            slot, body));
+  }
+  host.info("check: vtable slot 0x3F holds %p, which jumps to ProcessEvent", memory::pointer(slot));
+  return {};
+}
+
+// Both errors, or the one there is.
+Result<void> both(const Result<void>& first, const Result<void>& second) {
+  if (first && second) return {};
+  if (!first && !second) return fail(first.error().message + "; " + second.error().message);
+  return first ? second : first;
 }
 
 }  // namespace
 
 const Build* detect() {
-  const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
-  const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(reinterpret_cast<const char*>(dos) +
-                                                               dos->e_lfanew);
+  const IMAGE_NT_HEADERS64 nt = main_module_headers().headers;
   for (const Build& build : kBuilds) {
-    if (nt->FileHeader.TimeDateStamp == build.time_date_stamp &&
-        nt->OptionalHeader.SizeOfImage == build.size_of_image) {
+    if (nt.FileHeader.TimeDateStamp == build.time_date_stamp &&
+        nt.OptionalHeader.SizeOfImage == build.size_of_image) {
       return &build;
     }
   }
   return nullptr;
 }
 
-bool find_engine(const gml::mod::Host& host, Engine& engine) {
+Result<Engine> find_engine(const gml::mod::Host& host) {
+  const Image image = main_module();
+  host.info("game image at %p, %lu bytes", memory::pointer(image.base),
+            static_cast<unsigned long>(image.size));
   if (const Build* build = detect()) {
     host.info("game build: %s", build->name);
   } else {
-    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(GetModuleHandleW(nullptr));
-    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(
-        reinterpret_cast<const char*>(dos) + dos->e_lfanew);
+    const IMAGE_NT_HEADERS64 nt = main_module_headers().headers;
     host.error(
         "unknown game build (exe time stamp %08lx, image size %08lx): trying the known "
         "signatures",
-        nt->FileHeader.TimeDateStamp, nt->OptionalHeader.SizeOfImage);
+        nt.FileHeader.TimeDateStamp, nt.OptionalHeader.SizeOfImage);
   }
-  const Image image = main_module();
-  engine.gnames = reinterpret_cast<void**>(find(host, image, kSignatures.gnames));
-  engine.guobjectarray = reinterpret_cast<void*>(find(host, image, kSignatures.guobjectarray));
-  engine.process_event = reinterpret_cast<void*>(find(host, image, kSignatures.process_event));
-  engine.process_event_slot = static_cast<int>(kProcessEventSlot);
-  engine.engine_tick_slot = kEngineTickSlot;
-  return engine.gnames && engine.guobjectarray && engine.process_event;
+  const Result<Address> gnames = find(host, image, kSignatures.gnames);
+  const Result<Address> guobjectarray = find(host, image, kSignatures.guobjectarray);
+  const Result<Address> process_event = find(host, image, kSignatures.process_event);
+  std::string missing;
+  for (const Result<Address>* found : {&gnames, &guobjectarray, &process_event}) {
+    if (!*found) missing += (missing.empty() ? "" : "; ") + found->error().message;
+  }
+  if (!missing.empty()) return fail(missing);
+  return Engine{.gnames = *gnames,
+                .guobjectarray = *guobjectarray,
+                .process_event = *process_event,
+                .process_event_slot = static_cast<int>(kProcessEventSlot),
+                .engine_tick_slot = kEngineTickSlot};
 }
 
-bool check_engine(const gml::mod::Host& host, const Engine& engine) {
-  bool ok = true;
-  std::array<char, 64> text{};
-
-  const auto names = read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(engine.gnames));
-  if (!names) {
+Result<bool> check_engine(const gml::mod::Host& host, const Engine& engine) {
+  const Address names = memory::try_read<Address>(engine.gnames).value_or(0);
+  if (names == 0) {
     host.info("check: no names yet (the engine has not started)");
     return false;
   }
-  if (name_text(engine, 0, text.data(), text.size()) && std::strcmp(text.data(), "None") == 0) {
-    host.info("check: names at %p, %d of them, name 0 is \"None\"", reinterpret_cast<void*>(names),
-              read<int>(names + kNamesNumElements));
-  } else {
-    host.error("check: names at %p, but name 0 is not \"None\"", reinterpret_cast<void*>(names));
-    return false;
+  if (Result<void> checked = check_names(host, engine, names); !checked) {
+    return std::unexpected(checked.error());
   }
 
-  const auto array = reinterpret_cast<std::uintptr_t>(engine.guobjectarray);
-  const auto objects = read<std::uintptr_t>(array + kObjObjects);
-  const int max = read<int>(array + kObjMax);
-  const int num = read<int>(array + kObjNum);
-  if (!readable(objects, kObjItemSize) || num <= 0 || num > max) {
-    host.error("check: GUObjectArray has objects %p, %d of %d", reinterpret_cast<void*>(objects),
-               num, max);
-    return false;
+  const Address array = engine.guobjectarray;
+  const Address objects = memory::try_read<Address>(array + kObjObjects).value_or(0);
+  const int max = memory::try_read<int>(array + kObjMax).value_or(0);
+  const int num = memory::try_read<int>(array + kObjNum).value_or(0);
+  if (memory::checked_view(objects, kObjItemSize).empty() || num <= 0 || num > max) {
+    return fail(
+        std::format("check: GUObjectArray has objects {:016X}, {} of {}", objects, num, max));
   }
-  const auto object0 = read<std::uintptr_t>(objects);
-  if (readable(object0, kObjectName + 8) &&
-      name_text(engine, read<int>(object0 + kObjectName), text.data(), text.size()) &&
-      std::strcmp(text.data(), "/Script/CoreUObject") == 0) {
-    host.info("check: %d objects (room for %d), object 0 is %s", num, max, text.data());
-  } else {
-    host.error("check: object 0 (%p) is not /Script/CoreUObject", reinterpret_cast<void*>(object0));
-    ok = false;
-  }
-
-  // Object 1 is the class Object: its vtable is UObject's (UClass's), slot 0x3F a stub to the body.
-  const auto object1 =
-      readable(objects + kObjItemSize, 8) ? read<std::uintptr_t>(objects + kObjItemSize) : 0;
-  const auto vtable = readable(object1, 8) ? read<std::uintptr_t>(object1) : 0;
-  const auto slot = readable(vtable + (8 * kProcessEventSlot), 8)
-                        ? read<std::uintptr_t>(vtable + (8 * kProcessEventSlot))
-                        : 0;
-  const auto body = readable(slot, 5) ? follow_jmp(slot) : 0;
-  if (body == reinterpret_cast<std::uintptr_t>(engine.process_event)) {
-    host.info("check: vtable slot 0x3F holds %p, which jumps to ProcessEvent",
-              reinterpret_cast<void*>(slot));
-  } else {
-    host.error("check: vtable slot 0x3F holds %p (to %p), not ProcessEvent",
-               reinterpret_cast<void*>(slot), reinterpret_cast<void*>(body));
-    ok = false;
-  }
-  return ok;
+  const Result<void> objects_checked = check_objects(host, engine, objects, num, max);
+  const Result<void> checked = both(objects_checked, check_process_event(host, engine, objects));
+  if (!checked) return std::unexpected(checked.error());
+  return true;
 }
 
 }  // namespace cvap::build

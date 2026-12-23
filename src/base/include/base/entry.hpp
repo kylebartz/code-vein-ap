@@ -1,0 +1,113 @@
+// The entry boundary (docs/standards/entry-points.md): every call from the game or the host into
+// the mod goes through one of these, which run the mod's logic and stop its failures here. A
+// failure is logged once, or replied for a command; nothing thrown or returned crosses back.
+//
+// - run(what, logic): the body of an entry function written by hand (on_init, a thread's
+//   function, the exception handler).
+// - command<Handle>: a command handler for host.on_command.
+// - Hook<Fn, Observe>: a hook on a game function, whose detour runs Observe and then always the
+//   original.
+#pragma once
+
+#include <atomic>
+#include <exception>
+#include <format>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#include <gml/mod.hpp>
+
+#include "base/error.hpp"
+#include "base/memory.hpp"
+
+namespace cvap::entry {
+
+namespace detail {
+
+// "<what>: <message>" through the host's log.
+void log_failure(const char* what, const char* message) noexcept;
+
+template <typename Fn>
+using Returned = std::invoke_result_t<Fn&>;
+
+}  // namespace detail
+
+// Runs `logic`, which returns nothing or a Result, and logs its failure (an error or an exception)
+// as "<what>: <message>". True if it succeeded.
+template <typename Fn>
+bool run(const char* what, Fn&& logic) noexcept {
+  try {
+    if constexpr (std::is_void_v<detail::Returned<Fn>>) {
+      std::forward<Fn>(logic)();
+      return true;
+    } else {
+      const detail::Returned<Fn> result = std::forward<Fn>(logic)();
+      if (result) return true;
+      detail::log_failure(what, result.error().message.c_str());
+    }
+  } catch (const std::exception& e) {
+    detail::log_failure(what, e.what());
+  } catch (...) {
+    detail::log_failure(what, "an exception that isn't a std::exception");
+  }
+  return false;
+}
+
+// A handler for host.on_command around Handle(line, reply), which returns whether it knew the
+// command. Its error is the reply: "error: <message>".
+template <auto Handle>
+bool command(std::string_view line, const gml::mod::Reply& reply) noexcept {
+  bool known = true;
+  const bool ok = run("command", [&]() -> Result<void> {
+    const Result<bool> handled = Handle(line, reply);
+    if (!handled) {
+      reply.text(std::format("error: {}\n", handled.error().message).c_str());
+      return {};
+    }
+    known = *handled;
+    return {};
+  });
+  if (!ok) reply.text("error: the command failed (see `log`)\n");
+  return known;
+}
+
+// A hook on the game function at a target address, of type Fn. Its detour runs
+// Observe(args...), which returns nothing or a Result, logs a failure, and then calls the original
+// whatever happened. One type per hook: the hook's state is the type's.
+template <typename Fn, auto Observe>
+class Hook;
+
+template <typename Ret, typename... Args, auto Observe>
+class Hook<Ret (*)(Args...), Observe> {
+ public:
+  using Fn = Ret (*)(Args...);
+
+  // Hooks `target` through the host (once: a second call is a no-op).
+  [[nodiscard]] static Result<void> install(const gml::mod::Host& host, memory::Address target) {
+    if (target_ != 0) return {};
+    if (!host.hook<Fn>(memory::pointer(target), &detour, &original_)) {
+      return fail(std::format("hooking {:016X} failed", target));
+    }
+    target_ = target;
+    return {};
+  }
+
+  // In on_shutdown: the host removes the hook after on_shutdown returns, once the calls inside
+  // it have left (removing it here would not wait for them). Until then the detour still runs.
+  static void forget() { target_ = 0; }
+
+  [[nodiscard]] static memory::Address target() { return target_; }
+
+ private:
+  static Ret detour(Args... args) noexcept {
+    run("hook", [&] { return Observe(args...); });
+    return original_(args...);
+  }
+
+  static inline Fn original_ = nullptr;
+  static inline std::atomic<memory::Address> target_{0};
+};
+
+}  // namespace cvap::entry

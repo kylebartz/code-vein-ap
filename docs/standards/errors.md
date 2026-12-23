@@ -7,10 +7,11 @@ read-when: Writing a function that can fail, handling a failure, or logging an e
 
 One convention for the whole mod:
 
-- **A fallible function returns its error in its result**, with the result type
-  `research/libraries.md` decides (#36). The error says what failed
-  in words a log reader understands ("the engine hasn't ticked yet (load a save)"), with the
-  values that matter.
+- **A fallible function returns its error in its result**: `Result<T>`, which is
+  `std::expected<T, Error>` (`base/error.hpp`; the choice: research/libraries.md), made with
+  `return fail("…")`. The error says what failed in words a log reader understands ("the engine
+  hasn't ticked yet (it doesn't at the title screen: load a save)"), with the values that
+  matter. A caller that adds context wraps the message ("hooking the engine's Tick: …").
 - **`[[nodiscard]]`** on every fallible function, so a dropped error is a compile warning (an
   error in CI).
 - **No exceptions across the mod's own interfaces.** The game and the host can't handle them
@@ -22,13 +23,11 @@ One convention for the whole mod:
   progress, not an error.
 - **Log through the host** (`host.info`, `host.error`), never to files or `printf` of the mod's
   own. Dev diagnostics write minidumps, which are not logs.
-- **Repeated failures have one helper**: "the engine hasn't ticked yet" and "the game thread
-  didn't run it (timeout)" are one error each, made in one place, not a string per command.
+- **Repeated failures have one helper**: "the engine hasn't ticked yet", "the game thread didn't
+  run it within N s" and "the mod is stopping" are made once, in `run_on_game_thread`, which
+  every caller gets them from; not a string per command.
 - **Absent is not an error.** A `find_` that finds nothing returns an empty handle; the caller
   decides whether that is a failure.
-
-Until #40 brings the code in line, the engine layer returns `bool` or `0` on failure and logs where
-it fails.
 
 ## Why
 
@@ -42,7 +41,8 @@ convention makes the question "what happens if this fails?" answerable from the 
 *For each new fallible function: does its signature carry the error and say `[[nodiscard]]`?
 For each new log line about a failure: is it the one place that failure is handled?*
 
-- Passes: `[[nodiscard]] Result<Engine> find_engine(...)`, logged by `on_init` when it fails.
+- Passes: `[[nodiscard]] Result<Engine> find_engine(const gml::mod::Host& host)`, logged by
+  `on_init`'s `entry::run` when it fails.
 - Fails: `bool find_engine(...)` that logs "signature not found" and also returns false to a
   caller that logs "finding the engine failed".
 - Fails: a new `"error: the engine hasn't ticked yet\n"` literal in a command.

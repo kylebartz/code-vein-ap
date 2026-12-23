@@ -451,6 +451,7 @@ The plan. What is built so far, and the rules for each layer: [ARCHITECTURE.md](
 ```
 src/
   mod.cpp            on_init / on_shutdown: wires the layers, nothing else
+  base/              the boundaries: game memory, the entry functions and hooks, the error type
   build/             build detection (Steam vs Store), signatures, save path: the one place for
                      anything build-specific (AGENTS.md)
   ue/                engine layer, game-agnostic: FName, UObject iteration (with the load guard),

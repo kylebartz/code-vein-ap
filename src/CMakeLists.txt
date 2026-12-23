@@ -1,5 +1,6 @@
 # The layers (docs/ARCHITECTURE.md), each a static library that links only the layers it may use,
 # and the DLL that wires them together.
+add_subdirectory(base)
 add_subdirectory(build)
 add_subdirectory(ue)
 if(NOT WIN32)
@@ -10,7 +11,10 @@ if(CODE_VEIN_AP_DEV)
 endif()
 
 add_library(code-vein-ap SHARED mod.cpp)
-target_link_libraries(code-vein-ap PRIVATE cvap_options cvap::build cvap::ue gml::mod)
+target_link_libraries(
+    code-vein-ap
+    PRIVATE cvap_options cvap::base cvap::build cvap::ue gml::mod
+)
 target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${cvap_version}")
 if(CODE_VEIN_AP_DEV)
     target_link_libraries(code-vein-ap PRIVATE cvap::dev)

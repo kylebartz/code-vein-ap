@@ -5,7 +5,8 @@ read-when: Naming a function, type, variable or file, or renaming one.
 
 # Naming
 
-A name is right when the line that uses it reads as a sentence: `ue::find_class("GameEngine")`,
+A name is right when the line that uses it reads as a sentence:
+`ue::find_class(game_thread, "GameEngine")`,
 `if (busy(object, flags)) continue;`.
 
 - **Types are nouns** (`Image`, `Pattern`, `FunctionInfo`). **Operations are verbs**
@@ -47,6 +48,6 @@ reader looking for every place the mod finds a class misses the one called `look
 *Read the changed call sites aloud: does each one say what happens, without opening the
 callee?*
 
-- Passes: `const Object pawn = ue::find_instance(ue::find_class("BP_Player_C"));`
+- Passes: `const Object pawn = ue::find_instance(game_thread, ue::find_class(game_thread, "BP_Player_C"));`
 - Fails: `auto p = ue::get(ue::cls("BP_Player_C"));` (what does `get` do? is it cheap?)
 - Fails: a new `lookup_function` beside the existing `find_function`.
