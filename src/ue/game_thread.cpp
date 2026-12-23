@@ -5,11 +5,16 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
+
+#include <gml/mod.hpp>
 
 #include "ue/ue.hpp"
 
@@ -19,7 +24,7 @@ namespace {
 
 using TickFn = void (*)(void* self, float delta_seconds, bool idle_mode);
 
-enum class TaskState { queued, running, done, abandoned };
+enum class TaskState : std::uint8_t { queued, running, done, abandoned };
 
 struct Task {
   std::function<void()> fn;
@@ -30,7 +35,7 @@ std::mutex mutex;  // guards queue and every Task's state
 std::condition_variable changed;
 std::deque<std::shared_ptr<Task>> queue;
 
-std::thread waiter;
+std::jthread waiter;
 std::atomic<bool> stopping{false};
 std::atomic<bool> has_ticked{false};
 std::atomic<std::uintptr_t> hooked_target{0};
@@ -42,7 +47,7 @@ void run_queued() {
   for (;;) {
     std::shared_ptr<Task> task;
     {
-      std::lock_guard lock(mutex);
+      const std::scoped_lock lock(mutex);
       if (queue.empty()) return;
       task = std::move(queue.front());
       queue.pop_front();
@@ -51,7 +56,7 @@ void run_queued() {
     }
     task->fn();
     {
-      std::lock_guard lock(mutex);
+      const std::scoped_lock lock(mutex);
       task->state = TaskState::done;
     }
     changed.notify_all();
@@ -90,7 +95,8 @@ void wait_and_hook(int tick_slot) {
     if (started()) {
       if (const Object engine = find_engine_object()) {
         const auto vtable = *reinterpret_cast<const std::uintptr_t*>(engine);
-        const auto slot = *reinterpret_cast<const std::uintptr_t*>(vtable + 8 * tick_slot);
+        const auto slot = *reinterpret_cast<const std::uintptr_t*>(
+            vtable + (8 * static_cast<std::size_t>(tick_slot)));
         const std::uintptr_t target = follow_jmps(slot);
         if (host.hook(reinterpret_cast<void*>(target), &tick_detour, &original_tick)) {
           hooked_target = target;
@@ -111,15 +117,15 @@ void wait_and_hook(int tick_slot) {
 
 }  // namespace
 
-void start_game_thread(const gml::mod::Host&, int tick_slot) {
+void start_game_thread(const gml::mod::Host& /*host*/, int tick_slot) {
   stopping = false;
   has_ticked = false;
-  waiter = std::thread(wait_and_hook, tick_slot);
+  waiter = std::jthread(wait_and_hook, tick_slot);
 }
 
 void stop_game_thread() {
   {
-    std::lock_guard lock(mutex);
+    const std::scoped_lock lock(mutex);
     stopping = true;
   }
   changed.notify_all();
@@ -129,7 +135,7 @@ void stop_game_thread() {
   // the detour runs an empty queue.
   hooked_target = 0;
   {
-    std::lock_guard lock(mutex);
+    const std::scoped_lock lock(mutex);
     for (auto& task : queue) {
       if (task->state == TaskState::queued) task->state = TaskState::abandoned;
     }

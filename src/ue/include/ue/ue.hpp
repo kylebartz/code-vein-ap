@@ -49,11 +49,11 @@ bool busy(Object object, std::int32_t internal_flags);
 // Calls fn(Object) for every object the load guard lets through, in array order; fn returns false
 // to stop. Returns the number of objects it left out.
 template <typename Fn>
-int for_each_object(Fn&& fn) {
+int for_each_object(Fn fn) {
   int skipped = 0;
   for (int i = 0, n = object_count(); i < n; ++i) {
     std::int32_t flags = 0;
-    Object object = object_at(i, &flags);
+    const Object object = object_at(i, &flags);
     if (!object) continue;
     if (busy(object, flags)) {
       ++skipped;

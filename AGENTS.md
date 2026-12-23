@@ -69,21 +69,22 @@ development build").
 Code standards for `src/` and CMake: [docs/standards/](docs/standards/README.md), each page with
 its reason and a boundary test; the current structure: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 Open a page when its "read when" applies. A justified exception is marked
-`// std-exception: <page> -- <reason>`; a `NOLINT` names its check and a reason.
+`// std-exception: <page> -- <reason>`; a `NOLINT` names its check and a reason (both checked by
+`task source-checks`). Lint debt is listed in `.clang-tidy`.
 
 | Rule | Read when | Enforced by |
 |---|---|---|
 | A function reads at one level; every layer, type and file pays for itself ([readability](docs/standards/readability.md)) | writing or splitting a function, adding a type or file | review |
-| Names read right at the call site; one word per concept ([naming](docs/standards/naming.md)) | naming anything | review; spelling: clang-tidy (#39) |
+| Names read right at the call site; one word per concept ([naming](docs/standards/naming.md)) | naming anything | review; spelling: clang-tidy |
 | No comments by default; game facts cite their source ([comments](docs/standards/comments.md)) | writing a comment or a constant from the game | review |
 | Tests: independent expectations, public surface, red once, never weakened ([testing](docs/standards/testing.md)) | writing or changing a test | review; `task verify` runs the tests |
-| Game memory and `reinterpret_cast` only through `ue/memory` ([game-memory](docs/standards/game-memory.md)) | reading game memory, casting an address | clang-tidy (#39) |
-| The game and host enter through thin `noexcept` functions in one boundary; no `DllMain` that does work ([entry-points](docs/standards/entry-points.md)) | adding a hook, command, handler or thread entry | clang-tidy `bugprone-exception-escape` (#39) |
-| Game objects on the game thread, in the types; threads are `std::jthread`, joined before unload ([threads](docs/standards/threads.md)) | touching game objects, starting a thread | game-thread token (#40); banned functions (#39) |
-| Errors in the result type, `[[nodiscard]]`, logged once through the host ([errors](docs/standards/errors.md)) | writing a fallible function or a log line | warnings as errors; banned printf/file writes (#39) |
+| Game memory and `reinterpret_cast` only through `ue/memory` ([game-memory](docs/standards/game-memory.md)) | reading game memory, casting an address | clang-tidy (debt until #40) |
+| The game and host enter through thin `noexcept` functions in one boundary; no `DllMain` that does work ([entry-points](docs/standards/entry-points.md)) | adding a hook, command, handler or thread entry | clang-tidy `bugprone-exception-escape` |
+| Game objects on the game thread, in the types; threads are `std::jthread`, joined before unload ([threads](docs/standards/threads.md)) | touching game objects, starting a thread | game-thread token (#40); banned functions (clang-tidy, `tools/source_checks.py`) |
+| Errors in the result type, `[[nodiscard]]`, logged once through the host ([errors](docs/standards/errors.md)) | writing a fallible function or a log line | warnings as errors; banned printf and file writes |
 | Start in `on_init`, undo in `on_shutdown`; hook only through `host.hook`; reload state is plain data in `host.state<T>()` ([hot-reload](docs/standards/hot-reload.md)) | adding a hook, thread, handler, socket or global state | `static_assert` in `host.state`; live check after a reload |
 | A layer uses only the layers ARCHITECTURE.md allows | adding an include across folders | CMake targets per layer |
-| Formatting | always | clang-format, gersemi, ruff, alejandra (`task fmt`, CI) |
+| Formatting | always | clang-format, gersemi, ruff, alejandra (`task fmt`, `task verify`) |
 | Build-specific code and every signature live in `build/`; signatures, not raw offsets | finding code or data in the exe | `task sigscan`; [research notes](docs/tracking.md#research-notes) |
 | Engine layouts are checked against the live game, not stock UE 4.18 source | adding an offset or layout | in-game tests (#42); [comments](docs/standards/comments.md) (source cited) |
 | No game files or anything made from them in git; no one developer's setup (README, "Repository rules") | adding files, paths or tooling | `.gitignore` (`local/`); review |

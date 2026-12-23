@@ -32,7 +32,7 @@ std::vector<std::uintptr_t> scan(const Image& image, const Pattern& pattern, std
 // The target of a rip-relative operand: the instruction at `insn`, its disp32 at `disp_at`
 // bytes in, `length` bytes long.
 inline std::uintptr_t rip_target(std::uintptr_t insn, int disp_at, int length) {
-  std::int32_t disp;
+  std::int32_t disp = 0;
   std::memcpy(&disp, reinterpret_cast<const void*>(insn + disp_at), sizeof disp);
   return insn + length + disp;
 }

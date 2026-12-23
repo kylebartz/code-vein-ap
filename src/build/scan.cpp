@@ -1,7 +1,10 @@
 #include "build/scan.hpp"
 
+#include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace cvap::build {
 
@@ -16,10 +19,10 @@ bool Pattern::parse(const char* text) {
       any.push_back(true);
       p += 2;
     } else {
-      char* end = nullptr;
-      const char digits[3] = {p[0], p[0] ? p[1] : '\0', '\0'};
-      unsigned long value = std::strtoul(digits, &end, 16);
-      if (end != digits + 2) return false;
+      char* end = nullptr;  // NOLINT(misc-const-correctness) -- strtoul's out-parameter is char**
+      const std::array<char, 3> digits = {p[0], p[0] ? p[1] : '\0', '\0'};
+      const unsigned long value = std::strtoul(digits.data(), &end, 16);
+      if (end != digits.data() + 2) return false;
       bytes.push_back(static_cast<std::uint8_t>(value));
       any.push_back(false);
       p += 2;
@@ -33,7 +36,7 @@ std::vector<std::uintptr_t> scan(const Image& image, const Pattern& pattern, std
   const std::size_t n = pattern.bytes.size();
   for (const Image::Section& section : image.code) {
     if (section.size < n) continue;
-    auto* data = reinterpret_cast<const std::uint8_t*>(section.start);
+    const auto* data = reinterpret_cast<const std::uint8_t*>(section.start);
     const std::uint8_t* last = data + section.size - n;
     // The first byte is never a wildcard (parse), so memchr finds the candidates.
     for (const std::uint8_t* p = data; p <= last; ++p) {
@@ -51,7 +54,7 @@ std::vector<std::uintptr_t> scan(const Image& image, const Pattern& pattern, std
 }
 
 std::uintptr_t follow_jmp(std::uintptr_t address) {
-  auto* p = reinterpret_cast<const std::uint8_t*>(address);
+  const auto* p = reinterpret_cast<const std::uint8_t*>(address);
   return p[0] == 0xE9 ? rip_target(address, 1, 5) : address;
 }
 

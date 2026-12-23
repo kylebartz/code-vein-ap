@@ -1,18 +1,22 @@
 #include "dev/diagnostics.hpp"
 
 #include <windows.h>
-// windows.h first
 #include <dbghelp.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cwchar>
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
+
+#include <gml/mod.hpp>
 
 #include "ue/game_thread.hpp"
 
@@ -24,7 +28,7 @@ constexpr int kMaxFrames = 48;
 constexpr int kMaxExceptionLogs = 8;  // per load: a loop of first-chance faults stays readable
 
 struct Stack {
-  std::uintptr_t frames[kMaxFrames];
+  std::array<std::uintptr_t, kMaxFrames> frames{};
   int count = 0;
 };
 
@@ -37,7 +41,7 @@ void unwind(CONTEXT context, Stack& stack) {
     DWORD64 base = 0;
     PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &base, nullptr);
     if (function) {
-      void* handler_data = nullptr;
+      void* handler_data = nullptr;  // NOLINT(misc-const-correctness) -- an out-parameter
       DWORD64 establisher = 0;
       RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, context.Rip, function, &context, &handler_data,
                        &establisher, nullptr);
@@ -52,21 +56,22 @@ void unwind(CONTEXT context, Stack& stack) {
 // module+offset (address), for the log.
 std::string where(std::uintptr_t address) {
   HMODULE module = nullptr;
-  char text[MAX_PATH + 64];
+  std::array<char, MAX_PATH + 64> text{};
   if (GetModuleHandleExW(
           GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
           reinterpret_cast<LPCWSTR>(address), &module)) {
-    wchar_t path[MAX_PATH];
-    const DWORD n = GetModuleFileNameW(module, path, MAX_PATH);
-    const std::wstring file = std::filesystem::path(std::wstring(path, n)).filename().wstring();
+    std::array<wchar_t, MAX_PATH> path{};
+    const DWORD n = GetModuleFileNameW(module, path.data(), MAX_PATH);
+    const std::wstring file =
+        std::filesystem::path(std::wstring(path.data(), n)).filename().wstring();
     std::snprintf(
-        text, sizeof text, "%ls+0x%llX (%p)", file.c_str(),
+        text.data(), text.size(), "%ls+0x%llX (%p)", file.c_str(),
         static_cast<unsigned long long>(address - reinterpret_cast<std::uintptr_t>(module)),
         reinterpret_cast<void*>(address));
   } else {
-    std::snprintf(text, sizeof text, "%p", reinterpret_cast<void*>(address));
+    std::snprintf(text.data(), text.size(), "%p", reinterpret_cast<void*>(address));
   }
-  return text;
+  return text.data();
 }
 
 void log_stack(const gml::mod::Host& host, const Stack& stack) {
@@ -74,10 +79,10 @@ void log_stack(const gml::mod::Host& host, const Stack& stack) {
 }
 
 std::filesystem::path dump_folder() {
-  wchar_t exe[MAX_PATH];
-  const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  std::array<wchar_t, MAX_PATH> exe{};
+  const DWORD n = GetModuleFileNameW(nullptr, exe.data(), MAX_PATH);
   // The stage's scripts folder, where the host and its log are (CMakeLists.txt, scripts_dir).
-  return std::filesystem::path(std::wstring(exe, n)).parent_path() / "scripts" /
+  return std::filesystem::path(std::wstring(exe.data(), n)).parent_path() / "scripts" /
          "code-vein-ap-dumps";
 }
 
@@ -88,10 +93,10 @@ std::string write_minidump(const char* reason) {
   std::filesystem::create_directories(folder, ec);
   SYSTEMTIME t;
   GetLocalTime(&t);
-  wchar_t name[96];
-  std::swprintf(name, 96, L"%04u%02u%02u-%02u%02u%02u-%S.dmp", t.wYear, t.wMonth, t.wDay, t.wHour,
-                t.wMinute, t.wSecond, reason);
-  const std::filesystem::path path = folder / name;
+  std::array<wchar_t, 96> name{};
+  std::swprintf(name.data(), name.size(), L"%04u%02u%02u-%02u%02u%02u-%S.dmp", t.wYear, t.wMonth,
+                t.wDay, t.wHour, t.wMinute, t.wSecond, reason);
+  const std::filesystem::path path = folder / name.data();
   HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                             FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file == INVALID_HANDLE_VALUE) return {};
@@ -106,7 +111,7 @@ std::string write_minidump(const char* reason) {
 
 // --- the watchdog ---
 
-std::thread watchdog;
+std::jthread watchdog;
 std::mutex mutex;
 std::condition_variable wake;
 bool stopping = false;
@@ -130,16 +135,17 @@ bool game_thread_stack(Stack& stack) {
   return ok;
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape) -- debt: the entry boundary catches it (#40)
 void watch() {
   const gml::mod::Host* host = &gml::mod::host();
-  using clock = std::chrono::steady_clock;
+  using Clock = std::chrono::steady_clock;
   std::uint64_t last = ue::tick_count();
-  clock::time_point last_change = clock::now();
+  Clock::time_point last_change = Clock::now();
   bool stalled = false;
   std::unique_lock lock(mutex);
   while (!wake.wait_for(lock, std::chrono::milliseconds(500), [] { return stopping; })) {
     const std::uint64_t now_ticks = ue::tick_count();
-    const clock::time_point now = clock::now();
+    const Clock::time_point now = Clock::now();
     if (now_ticks != last) {
       if (stalled) {
         const auto s = std::chrono::duration_cast<std::chrono::seconds>(now - last_change).count();
@@ -231,7 +237,7 @@ LONG CALLBACK on_exception(EXCEPTION_POINTERS* info) {
 void start_diagnostics(const gml::mod::Host& host) {
   stopping = false;
   logged = 0;
-  watchdog = std::thread(watch);
+  watchdog = std::jthread(watch);
   handler = AddVectoredExceptionHandler(0, &on_exception);  // last: after the game's own
   host.info("diagnostics: freeze watchdog (%d s) and exception log on; dumps go to %s",
             kStallSeconds, dump_folder().string().c_str());
@@ -245,7 +251,7 @@ void stop_diagnostics() {
   // A handler call already in progress finishes before the mod's code goes away.
   while (in_handler) std::this_thread::sleep_for(std::chrono::milliseconds(1));
   {
-    std::lock_guard lock(mutex);
+    const std::scoped_lock lock(mutex);
     stopping = true;
   }
   wake.notify_all();

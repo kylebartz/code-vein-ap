@@ -4,13 +4,14 @@
 #include <psapi.h>
 
 #include <atomic>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <gml/mod.hpp>
-#include <string>
-#include <string_view>
 
 #include "build/build.hpp"
 #ifdef CVAP_DEV
@@ -31,7 +32,8 @@ void list_classes(const gml::mod::Reply& reply) {
         "error: the engine hasn't ticked yet (it doesn't at the title screen: load a save)\n");
   }
   std::string lines;
-  int classes = 0, skipped = 0;
+  int classes = 0;
+  int skipped = 0;
   const bool ran = cvap::ue::run_on_game_thread(
       [&] {
         skipped = cvap::ue::for_each_object([&](cvap::ue::Object object) {
@@ -83,7 +85,8 @@ void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
   }
   const unsigned before = is_dying_calls;
   std::string player = "None";
-  bool called = false, dying = false;
+  bool called = false;
+  bool dying = false;
   const bool ran = ue::run_on_game_thread(
       [&] {
         const ue::Object helper = ue::find_class("CharacterHelper");
@@ -110,20 +113,24 @@ void show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
 
 // Development commands, sent through the hot-reload host's port (`task host -- <command>`).
 // They run on the host's thread; anything touching game objects goes to the game thread.
+// NOLINTNEXTLINE(bugprone-exception-escape) -- debt: the entry boundary catches it (#40)
 bool on_command(std::string_view line, const gml::mod::Reply& reply) {
   const gml::mod::Host& host = gml::mod::host();
   if (line == "engine") {
     // Finds the entry points again and checks them against the live engine (details in the log).
     const cvap::build::Build* build = cvap::build::detect();
     cvap::build::Engine found_now;
-    bool found = cvap::build::find_engine(host, found_now);
-    bool checked = found && cvap::build::check_engine(host, found_now);
+    const bool found = cvap::build::find_engine(host, found_now);
+    const bool checked = found && cvap::build::check_engine(host, found_now);
+    const char* state = "not all found (see `log`)";
+    if (checked) {
+      state = "checked against the live engine";
+    } else if (found) {
+      state = "found, but the live check failed (see `log`)";
+    }
     reply.print("build %s\ngnames %p\nguobjectarray %p\nprocess_event %p\n%s\n%s\n",
                 build ? build->name : "unknown", static_cast<void*>(found_now.gnames),
-                found_now.guobjectarray, found_now.process_event,
-                checked ? "checked against the live engine"
-                : found ? "found, but the live check failed (see `log`)"
-                        : "not all found (see `log`)",
+                found_now.guobjectarray, found_now.process_event, state,
                 cvap::ue::ticked() ? "the engine ticks (game-thread hook in place)"
                                    : "no engine tick seen yet");
     return true;
@@ -147,11 +154,12 @@ bool on_command(std::string_view line, const gml::mod::Reply& reply) {
 #ifdef CVAP_DEV
   // Deliberate failures, to test the diagnostics: `hang <seconds>` blocks the game thread,
   // `crash` writes to address 0 on it (the game crashes).
-  if (line.substr(0, 5) == "hang ") {
+  if (line.starts_with("hang ")) {
     const int seconds = std::atoi(std::string(line.substr(5)).c_str());
     if (seconds <= 0 || seconds > 120) return reply.text("error: hang 1 to 120 (seconds)\n"), true;
     const bool ran = cvap::ue::run_on_game_thread(
-        [seconds] { Sleep(static_cast<DWORD>(seconds) * 1000); }, (seconds + 10) * 1000u);
+        // NOLINTNEXTLINE(bugprone-unsafe-functions) -- dev command; to the dev layer in #41
+        [seconds] { Sleep(static_cast<DWORD>(seconds) * 1000); }, (seconds + 10) * 1000U);
     reply.print(ran ? "the game thread slept %d s\n" : "error: the game thread didn't run it\n",
                 seconds);
     return true;
@@ -184,7 +192,9 @@ bool on_init(gml::mod::Host& host) {
   // later checks them against the live engine.
   if (!cvap::build::find_engine(host, engine)) return true;  // logged; nothing else can work
   cvap::build::check_engine(host, engine);
-  cvap::ue::set_globals({engine.gnames, engine.guobjectarray, engine.process_event_slot});
+  cvap::ue::set_globals({.gnames = engine.gnames,
+                         .guobjectarray = engine.guobjectarray,
+                         .process_event_slot = engine.process_event_slot});
   cvap::ue::start_game_thread(host, engine.engine_tick_slot);
 #ifdef CVAP_DEV
   cvap::dev::start_diagnostics(host);

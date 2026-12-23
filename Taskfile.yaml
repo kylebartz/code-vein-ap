@@ -38,9 +38,14 @@ tasks:
       - task: fmt-check
       - cmake --workflow --preset {{.PRESET}}-strict
       - task: lint
+      - task: source-checks
       - cmake --workflow --preset {{.PRESET}}-release
       - task: test
       - task: sigscan-if-present
+
+  source-checks:
+    desc: Check NOLINT and std-exception markers and the types clang-tidy can't ban (tools/source_checks.py)
+    cmd: '{{.PYTHON}} tools/source_checks.py'
 
   lint:
     desc: Run clang-tidy (.clang-tidy) on the mod's sources, with the cross-strict build's compile database
@@ -48,7 +53,7 @@ tasks:
     preconditions:
       - sh: test -f build/cross-strict/compile_commands.json
         msg: "No compile database: cmake --workflow --preset cross-strict"
-    cmd: git ls-files -z 'src/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
+    cmd: git ls-files -z --cached --others --exclude-standard -- 'src/*.cpp' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
 
   deploy:
     desc: Install the staged build into a Code Vein folder (GAME_DIR=<install folder>)

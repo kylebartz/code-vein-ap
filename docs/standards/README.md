@@ -29,16 +29,23 @@ A rule lives in one of two places:
 
 | Check | Rule it holds | Where | Since |
 |---|---|---|---|
-| clang-format | formatting (Google style, 100 columns) | `.clang-format`, `task fmt`, CI | now |
-| Warnings as errors | the compiler's warnings on our code, and CMake's | the `*-strict`, `*-release` and `native` presets | now |
+| clang-format | formatting (Google style, 100 columns), includes sorted with `windows.h` first | `.clang-format`, `task fmt` | now |
+| Compiler warnings | `/W4 /permissive-` and the extra level-4 warnings (MSVC); `-Wshadow`, `-Wold-style-cast`, `-Wconversion` and the rest (clang, gcc); as errors, with CMake's, in the `*-strict`, `*-release` and `native` presets | `cmake/options.cmake` | now |
 | sigscan | each signature matches exactly once on the known builds | `task sigscan` (needs the game files) | now |
 | `local/` ignored | game files and anything made from them stay out of git | `.gitignore` | now |
 | Layer targets | a layer includes only the layers it may use (ARCHITECTURE.md) | `cvap_layer` targets, each with its own include folder | now |
 | gersemi | CMake formatting | `.gersemirc`, `task fmt` | now |
 | `task verify` | everything here, the same locally and in CI | `Taskfile.yaml`, CI runs it as is | now |
-| clang-tidy | the static analyzer (`clang-analyzer-*`) | `.clang-tidy`, `task lint` | now |
-| clang-tidy, the rest | naming, `reinterpret_cast` outside `ue/memory`, exception escape from entry functions, banned functions, complexity | `.clang-tidy` | #39 |
-| Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | `task verify` | #39 |
+| clang-tidy | `bugprone`, `clang-analyzer`, `concurrency`, `cppcoreguidelines`, `misc`, `modernize`, `performance`, `portability`, `readability`, each disabled check with its reason; naming ([naming](naming.md)); cognitive complexity at most today's worst, lowered over time; exception escape from the entry functions | `.clang-tidy`, `task lint` | now |
+| Banned functions | thread creation other than `std::jthread`, `Sleep` and other sleeps outside `src/dev/`, file writes outside `src/dev/`, printf-family output; each message names the replacement | `.clang-tidy` (`bugprone-unsafe-functions`; `src/dev/.clang-tidy`), and `tools/source_checks.py` for `std::thread` and file streams | now |
+| Marker check | every `NOLINT` and `std-exception` names its check or page and gives a reason | `tools/source_checks.py`, `task source-checks` | now |
+| `reinterpret_cast` only in `ue/memory` and the entry boundary | [game-memory](game-memory.md) | clang-tidy `cppcoreguidelines-pro-type-reinterpret-cast` | debt until #40 |
+
+## Debt
+
+A check that is right for the code but still has findings is **debt**: it is listed in
+`.clang-tidy` with its count and the change that will fix the findings, and turned on in that
+change, never in bulk. The list is the one place debt is recorded.
 
 ## Exceptions
 

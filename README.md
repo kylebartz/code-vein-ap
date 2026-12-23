@@ -48,7 +48,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra) and Python (ruff); needs Nix |
 | `task verify` | the gate CI runs as is: format check and clang-tidy (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
 | `task test` | runs the tests: the tools', and the mod's unit tests (`native` preset; `msvc-strict` on Windows) |
-| `task fmt-check`, `task lint` | the format check and clang-tidy (`.clang-tidy`, on the `cross-strict` build) on their own |
+| `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (`tools/source_checks.py`) on their own |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
 | `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |

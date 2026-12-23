@@ -43,4 +43,4 @@ a question about one file.
   property by name.
 
 Enforced in part by clang-tidy's `cppcoreguidelines-pro-type-reinterpret-cast` outside those
-files (#39).
+files: debt until #40 (`.clang-tidy`).

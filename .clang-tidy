@@ -1,12 +1,118 @@
-# clang-tidy, run by `task lint` on the cross-strict build's compile database (LLVM 21).
-# The checks and their reasons: docs/standards/README.md, "Checks".
+# clang-tidy (LLVM 21), run by `task lint` on the cross-strict build's compile database, and by
+# `task verify`. Every disabled check says why. Debt is a check with findings not fixed yet: it is
+# listed with its count and stays off until the change that fixes them turns it on. Never turn a
+# whole group back on in bulk. The rules behind the checks: docs/standards/README.md, "Checks".
 Checks: >-
   -*,
+  bugprone-*,
   clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-easily-swappable-parameters,
   -clang-analyzer-optin.core.EnumCastOutOfRange,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -modernize-use-trailing-return-type,
+  -portability-avoid-pragma-once,
+  -readability-braces-around-statements,
+  -readability-duplicate-include,
+  -readability-function-size,
+  -readability-identifier-length,
+  -readability-magic-numbers,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -performance-no-int-to-ptr,
+  -cppcoreguidelines-pro-type-vararg,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -readability-avoid-return-with-void-value,
+  -readability-implicit-bool-conversion
 # Disabled, with the reason:
+# - bugprone-easily-swappable-parameters: flags every (address, size) pair; the typed handles of
+#   the engine layer (docs/standards/game-memory.md) are the real fix where it matters.
 # - clang-analyzer-optin.core.EnumCastOutOfRange: Win32 flag enums (MINIDUMP_TYPE) are combined
 #   with |, which this reports as out of range.
+# - cppcoreguidelines-avoid-magic-numbers, readability-magic-numbers: the numbers that matter (game
+#   offsets, slots, flags) are named constants with their source (docs/standards/comments.md); the
+#   rest are bit masks, UTF-8 encoding and sizes, where a name says less than the number.
+# - cppcoreguidelines-macro-usage: the one macro family is CVAP_SIGNATURE, an X-macro over
+#   signatures.inc, which tools/sigscan.py also reads; it can't be a constexpr.
+# - cppcoreguidelines-pro-bounds-constant-array-index: wants gsl::at; std::array's at() or a
+#   checked span covers it without GSL.
+# - modernize-use-trailing-return-type: a style, not ours (docs/standards/naming.md).
+# - portability-avoid-pragma-once: every compiler we build with (MSVC, clang, gcc) supports it.
+# - readability-braces-around-statements: Google style (.clang-format) allows a one-line `if`
+#   without braces, and the code uses it for early returns.
+# - readability-duplicate-include: false positives on the MSVC STL's headers under clang-cl.
+# - readability-function-size: no function-length checks (docs/standards/readability.md); the
+#   cognitive complexity limit below is the one size check.
+# - readability-identifier-length: short names in small scopes (i, p, f) read fine; naming is
+#   judged at the call site (docs/standards/naming.md).
+#
+# Debt, with the findings counted when it was recorded (2026-12-22) and the change that fixes them:
+# - cppcoreguidelines-pro-type-reinterpret-cast (57), performance-no-int-to-ptr (36): game memory
+#   through ue/memory and the entry boundary only (#40); on everywhere else then.
+# - cppcoreguidelines-pro-type-vararg (38): the host's printf-style logging (gml::mod); on when it
+#   is type-checked (#36, a change in game-mod-libs).
+# - cppcoreguidelines-pro-bounds-pointer-arithmetic (26): byte scanning and stack walking; spans
+#   over game memory (#40).
+# - cppcoreguidelines-avoid-non-const-global-variables (23): module state (the game-thread queue,
+#   hooks, the diagnostics); hooks and state behind the entry boundary (#40).
+# - cppcoreguidelines-pro-bounds-array-to-pointer-decay (15): char buffers passed to Win32 and
+#   snprintf; std::format and the memory layer (#40).
+# - readability-avoid-return-with-void-value (7): `return reply.text(...)` in the commands; the
+#   command registry (#41).
+# - readability-implicit-bool-conversion (61): `if (object)` on integer handles; typed handles
+#   (#40).
+# - -Wsign-conversion (12, a compiler warning: cmake/options.cmake): int offsets and counts mixed
+#   with size_t and uintptr_t addresses; typed handles and offsets (#40).
 WarningsAsErrors: "*"
 HeaderFilterRegex: "src/.*"
 SystemHeaders: false
+CheckOptions:
+  # Banned functions, with the replacement in the message. src/dev/.clang-tidy allows sleeps and
+  # file writes there; keep its copy of the rest in step. Types clang-tidy can't ban (std::thread,
+  # std::ofstream) are banned by tools/source_checks.py.
+  bugprone-unsafe-functions.CustomFunctions: "^::CreateThread$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::_beginthreadex$,std::jthread,only std::jthread starts threads (docs/standards/threads.md);^::(std::)?(printf|vprintf|fprintf|vfprintf|wprintf|vwprintf|fwprintf|vfwprintf|puts|fputs|putchar|putwchar)$,host.info or host.error,the mod logs through the host (docs/standards/errors.md);^::Sleep$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::std::this_thread::sleep_(for|until)$,a condition_variable wait or the stop token,sleeps are for dev code (docs/standards/threads.md);^::(CreateFile[AW]|fopen|_wfopen|fopen_s|_wfopen_s|freopen)$,host.info or host.error,only the dev diagnostics write files and the mod logs through the host (docs/standards/errors.md)"
+  # Entry functions: the game or the host calls them, so nothing may escape (entry-points.md).
+  bugprone-exception-escape.FunctionsThatShouldNotThrow: "gml_mod_init,gml_mod_shutdown,on_init,on_shutdown,on_command,tick_detour,is_dying_detour,on_exception,wait_and_hook,watch"
+  misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic: true
+  # Windows SDK headers are meant to be reached through windows.h, not included one by one.
+  misc-include-cleaner.IgnoreHeaders: ".*/(um|shared|ucrt|crt/include)/.*"
+  # Today's worst function; lowered as functions are simplified, never raised.
+  readability-function-cognitive-complexity.Threshold: 31
+  # Naming (docs/standards/naming.md).
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.UnionCase: CamelCase
+  readability-identifier-naming.TypeAliasCase: CamelCase
+  readability-identifier-naming.TypedefCase: CamelCase
+  readability-identifier-naming.TemplateParameterCase: CamelCase
+  readability-identifier-naming.ConceptCase: CamelCase
+  readability-identifier-naming.FunctionCase: lower_case
+  readability-identifier-naming.MethodCase: lower_case
+  readability-identifier-naming.VariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.PublicMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberSuffix: _
+  readability-identifier-naming.ProtectedMemberCase: lower_case
+  readability-identifier-naming.ProtectedMemberSuffix: _
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.ConstexprVariablePrefix: k
+  readability-identifier-naming.GlobalConstantCase: CamelCase
+  readability-identifier-naming.GlobalConstantPrefix: k
+  readability-identifier-naming.StaticConstantCase: CamelCase
+  readability-identifier-naming.StaticConstantPrefix: k
+  readability-identifier-naming.EnumConstantCase: lower_case
+  readability-identifier-naming.ScopedEnumConstantCase: lower_case
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-identifier-naming.MacroDefinitionPrefix: CVAP_

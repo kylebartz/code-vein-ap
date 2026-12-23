@@ -40,4 +40,5 @@ return)?*
 - Fails: a detour that returns early without calling the original when a lookup fails.
 - Fails: a `static` hook pointer declared beside the detour in a `cv/` file.
 
-Enforced in part by clang-tidy's `bugprone-exception-escape` on entry functions (#39).
+Enforced in part by clang-tidy's `bugprone-exception-escape` on the entry functions named in
+`.clang-tidy`.

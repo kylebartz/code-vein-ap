@@ -1,7 +1,8 @@
 # Tools
 
 Scripts that work on the game's files for research and for the shared tables: identifying a
-build, reading paks and assets, extracting names. None of them is part of the mod.
+build, reading paks and assets, extracting names. None of them is part of the mod. One checks the
+mod's own sources instead (`source_checks.py`).
 
 | Tool | Task | Does |
 |---|---|---|
@@ -10,6 +11,7 @@ build, reading paks and assets, extracting names. None of them is part of the mo
 | `host.py` | `task host -- [-o <file>] <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`; anything else goes to the mod, e.g. `engine`) and prints the reply, or writes it to a file with `-o`; exits 1 on an error reply or no connection |
 | `saves.py` | `task saves`, `task save-backup SAVE_SET=<name> [NOTE=…]`, `task save-restore SAVE_SET=<name>` (`SAVE_DIR=` off Windows) | lists, makes and restores named copies of the `SaveGames` folder in `local/saves/`; a restore keeps what it replaced as `_previous` (README, "Test saves") |
 | `sdk_diff.py` | `task sdk-diff [DUMP=<file>] [SDK=<Dumpspace folder>]` | compares the mod's type dump (`task host -- -o local/dump/types.txt dump`) with a Dumper-7 SDK's `Dumpspace` JSON (default: the first under `local/sdk/`): types, supers, sizes, member offsets, functions' flags, addresses and parameters, enum values, through Dumper-7's renames. Prints a summary and writes the differences to `local/dump/sdk-diff.txt` |
+| `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for what the compiler and clang-tidy can't: every `NOLINT` names its checks and gives a reason, every `std-exception:` marker names a page of `docs/standards/` or a check, no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build. Exits 1 if any fails |
 
 Run a tool through its task, or directly with `python -I tools/<tool>.py --help` (`python3` on

@@ -20,7 +20,7 @@ A name is right when the line that uses it reads as a sentence: `ue::find_class(
   `call` invokes a `UFunction`.
 - **Use the game's own names** for game things (`ProcessEvent`, `GUObjectArray`, `CharacterHelper`),
   so a reader can search for them in `research/` and the SDK.
-- **Spelling convention** (checked by clang-tidy's `readability-identifier-naming`, #39):
+- **Spelling convention** (checked by clang-tidy's `readability-identifier-naming`):
 
   | Kind | Style | Example |
   |---|---|---|
@@ -28,8 +28,8 @@ A name is right when the line that uses it reads as a sentence: `ue::find_class(
   | type, enum, concept | `CamelCase` | `FunctionInfo` |
   | function, variable, parameter, public field | `lower_case` | `object_count`, `parms_size` |
   | private and protected data member | `lower_case_` | `raw_` |
-  | constant (`constexpr`, `const` at namespace scope), enumerator of a plain enum | `kCamelCase` | `kStallSeconds` |
-  | enumerator of an `enum class` | `lower_case` | `Resolve::rip32` |
+  | constant (`constexpr`, `const` at namespace scope) | `kCamelCase` | `kStallSeconds` |
+  | enumerator | `lower_case` | `Resolve::rip32` |
   | macro | `CVAP_UPPER_CASE` | `CVAP_SIGNATURE` |
   | file | `lower_case.cpp` / `.hpp` | `game_thread.cpp` |
 

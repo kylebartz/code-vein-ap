@@ -1,7 +1,11 @@
 #include "ue/ue.hpp"
 
+#include <cstdint>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace cvap::ue {
 
@@ -36,7 +40,7 @@ Globals g;
 template <typename T>
 T read(std::uintptr_t address) {
   T value;
-  std::memcpy(&value, reinterpret_cast<const void*>(address), sizeof value);
+  std::memcpy(static_cast<void*>(&value), reinterpret_cast<const void*>(address), sizeof value);
   return value;
 }
 
@@ -80,8 +84,11 @@ bool started() {
 std::string name(std::int32_t index, std::int32_t number) {
   const std::uintptr_t names = names_array();
   if (!names || index < 0 || index >= read<int>(names + kNamesNumElements)) return {};
-  const auto chunk = read<std::uintptr_t>(names + 8 * (index / kNamesPerChunk));
-  const auto entry = chunk ? read<std::uintptr_t>(chunk + 8 * (index % kNamesPerChunk)) : 0;
+  const auto chunk =
+      read<std::uintptr_t>(names + (8 * static_cast<std::size_t>(index / kNamesPerChunk)));
+  const auto entry =
+      chunk ? read<std::uintptr_t>(chunk + (8 * static_cast<std::size_t>(index % kNamesPerChunk)))
+            : 0;
   if (!entry) return {};
   std::string out;
   if (read<std::int32_t>(entry) & 1) {
@@ -105,6 +112,7 @@ std::string object_name(Object object) {
 
 std::string class_name(Object object) { return object_name(class_of(object)); }
 
+// NOLINTNEXTLINE(misc-no-recursion) -- as deep as the chain of outers, a few levels
 std::string path(Object object) {
   if (!object) return "None";
   // As UObjectBaseUtility::GetPathName: the outer's path, then ':' if the outer is not a package
@@ -126,7 +134,7 @@ Object object_at(int index, std::int32_t* internal_flags) {
   if (index < 0 || index >= object_count()) return 0;
   const auto items =
       read<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(g.guobjectarray) + kObjObjects);
-  const std::uintptr_t item = items + kObjItemSize * static_cast<std::size_t>(index);
+  const std::uintptr_t item = items + (kObjItemSize * static_cast<std::size_t>(index));
   if (internal_flags) *internal_flags = read<std::int32_t>(item + kObjItemFlags);
   return read<Object>(item);
 }
@@ -137,11 +145,15 @@ bool busy(Object object, std::int32_t internal_flags) {
 
 // The class `Class`: the one object that is its own class, reached from any object in at most
 // three steps (object, its class, the class of that).
-static Object class_class() {
+namespace {
+
+Object class_class() {
   Object c = class_of(object_at(0));
   for (int i = 0; i < 3 && c && class_of(c) != c; ++i) c = class_of(c);
   return c && class_of(c) == c ? c : 0;
 }
+
+}  // namespace
 
 bool is_class(Object object) {
   // Blueprint classes are BlueprintGeneratedClass objects, which derive from Class.
@@ -193,7 +205,7 @@ namespace {
 
 bool is_property(Object field) {
   const std::string type = class_name(field);
-  return type.size() > 8 && type.compare(type.size() - 8, 8, "Property") == 0;
+  return type.size() > 8 && type.ends_with("Property");
 }
 
 bool is_function(Object field) {
@@ -210,15 +222,15 @@ int struct_alignment(Object structure) {
 
 std::vector<Property> properties(Object structure) {
   std::vector<Property> out;
-  for (Object f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
+  for (auto f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
     if (!is_property(f)) continue;
-    Property p{f,
-               object_name(f),
-               class_name(f),
-               read<std::int32_t>(f + kPropertyOffset),
-               read<std::int32_t>(f + kPropertyElementSize),
-               read<std::int32_t>(f + kPropertyArrayDim),
-               read<std::uint64_t>(f + kPropertyFlags)};
+    Property p{.field = f,
+               .name = object_name(f),
+               .type = class_name(f),
+               .offset = read<std::int32_t>(f + kPropertyOffset),
+               .size = read<std::int32_t>(f + kPropertyElementSize),
+               .array_dim = read<std::int32_t>(f + kPropertyArrayDim),
+               .flags = read<std::uint64_t>(f + kPropertyFlags)};
     if (p.type == "BoolProperty") {
       p.offset += read<std::uint8_t>(f + kBoolByteOffset);
       p.bit_mask = read<std::uint8_t>(f + kBoolFieldMask);
@@ -230,7 +242,7 @@ std::vector<Property> properties(Object structure) {
 
 std::vector<Object> functions(Object structure) {
   std::vector<Object> out;
-  for (Object f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
+  for (auto f = read<Object>(structure + kStructChildren); f; f = read<Object>(f + kFieldNext)) {
     if (is_function(f)) out.push_back(f);
   }
   return out;
@@ -241,9 +253,9 @@ std::vector<EnumValue> enum_values(Object enumeration) {
   const auto data = read<std::uintptr_t>(enumeration + kEnumNames);
   const int count = read<std::int32_t>(enumeration + kEnumNames + 8);
   for (int i = 0; data && i < count; ++i) {
-    const std::uintptr_t pair = data + 16 * static_cast<std::size_t>(i);
-    out.push_back({name(read<std::int32_t>(pair), read<std::int32_t>(pair + 4)),
-                   read<std::int64_t>(pair + 8)});
+    const std::uintptr_t pair = data + (16 * static_cast<std::size_t>(i));
+    out.push_back({.name = name(read<std::int32_t>(pair), read<std::int32_t>(pair + 4)),
+                   .value = read<std::int64_t>(pair + 8)});
   }
   return out;
 }
@@ -262,7 +274,7 @@ Object find_function(std::string_view name) {
   if (colon == std::string_view::npos) return 0;
   const std::string_view function = name.substr(colon + 1);
   for (Object c = find_class(name.substr(0, colon)); c; c = super_class(c)) {
-    for (Object f : functions(c)) {
+    for (const Object f : functions(c)) {
       if (object_name(f) == function) return f;
     }
   }
@@ -283,7 +295,8 @@ FunctionInfo function_info(Object function) {
 void call(Object object, Object function, void* params) {
   using ProcessEvent = void (*)(Object, Object, void*);
   const auto vtable = read<std::uintptr_t>(object);
-  const auto process_event = read<ProcessEvent>(vtable + 8 * g.process_event_slot);
+  const auto process_event =
+      read<ProcessEvent>(vtable + (8 * static_cast<std::size_t>(g.process_event_slot)));
   process_event(object, function, params);
 }
 
