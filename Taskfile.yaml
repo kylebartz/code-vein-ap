@@ -56,6 +56,7 @@ tasks:
       - cmake --workflow --preset {{.PRESET}}-strict
       - task: lint
       - task: source-checks
+      - task: structure
       - task: package
       - task: test
       - task: sigscan-if-present
@@ -69,6 +70,22 @@ tasks:
       - '{{.PYTHON}} "{{.GML_SOURCE}}/tools/check_markers.py" . tools/markers.toml'
       - '{{.PYTHON}} tools/source_checks.py'
       - '{{.PYTHON}} tools/shared_check.py "{{.GML_SOURCE}}"'
+      # Game files and what is made from them stay out of git (README, "Repository rules").
+      - git check-ignore -q local/game
+
+  generate:
+    desc: Write the rules table in AGENTS.md and the checks table in docs/standards/README.md from checks.yaml and the pages' frontmatter (game-mod-libs' structure.py with tools/structure.toml)
+    preconditions:
+      - sh: test -f "{{.GML_SOURCE}}/tools/structure.py"
+        msg: "No fetched game-mod-libs in {{.GML_SOURCE}}: cmake --workflow --preset {{.PRESET}}-strict"
+    cmd: '{{.PYTHON}} "{{.GML_SOURCE}}/tools/structure.py" generate . tools/structure.toml'
+
+  structure:
+    desc: Check the generated tables, the CLAUDE.md shim, the pages, checks.yaml, the citations in .agents and the exceptions and debt that wait on an issue (tools/structure.toml; offline, that last part is skipped with a notice)
+    preconditions:
+      - sh: test -f "{{.GML_SOURCE}}/tools/structure.py"
+        msg: "No fetched game-mod-libs in {{.GML_SOURCE}}: cmake --workflow --preset {{.PRESET}}-strict"
+    cmd: '{{.PYTHON}} "{{.GML_SOURCE}}/tools/structure.py" check . tools/structure.toml {{.CLI_ARGS}}'
 
   lint:
     desc: Run clang-tidy (.clang-tidy) on the mod's sources, with the cross-strict build's compile database

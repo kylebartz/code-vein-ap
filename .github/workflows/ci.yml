@@ -37,6 +37,10 @@ jobs:
         run: nix develop -c true
       - name: Verify
         run: nix develop -c task verify
+        env:
+          # task structure asks GitHub whether the issues an `until #N` or a debt entry names are
+          # still open (public, read-only).
+          GITHUB_TOKEN: ${{ github.token }}
       # A report, not a check (no floor): the unit tests' coverage of src/, in the run's summary.
       - name: Coverage
         run: |
@@ -62,3 +66,5 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       - name: Verify
         run: task verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

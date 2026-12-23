@@ -52,6 +52,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task coverage` | the unit tests' line coverage of `src/` (`native-coverage`, gcovr), in `build/native-coverage/coverage.txt` |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
 | `task fmt-check`, `task lint`, `task source-checks` | the format check, clang-tidy (`.clang-tidy`, on the `cross-strict` build) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
+| `task generate`, `task structure` | writes the rules table in `AGENTS.md` and the checks table in `docs/standards/README.md` from `checks.yaml` and the pages; checks them, the pages, the registry, the review files' citations and the exceptions waiting on an issue (in `task verify`) |
 | `task sigscan` | checks the mod's signatures against the exe in `local/game/` (or `GAME_DIR=`), without the game |
 | `task host -- <command>` | sends a command to the running game's hot-reload host (or through it to the mod) and prints the reply |
 | `task saves`, `task save-backup SAVE_SET=<name>`, `task save-restore SAVE_SET=<name>` | lists, makes and restores named save sets in `local/saves/` (below, "Test saves") |

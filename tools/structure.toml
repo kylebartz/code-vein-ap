@@ -1,0 +1,36 @@
+# This repository's configuration for game-mod-libs' generator and structure check
+# (tools/structure.py there, run from the fetched copy by task generate and task structure). Its
+# keys are described in game-mod-libs' tools/structure.toml. Paths are from the root.
+
+registry = "checks.yaml"
+taskfile = "Taskfile.yaml"
+
+# Every CLAUDE.md only points at the agent guide.
+shim = "@AGENTS.md\n"
+
+[pages]
+folder = "docs/standards"
+sections = ["Why", "Boundary test"]
+
+[tables]
+rules = "AGENTS.md"
+checks = "docs/standards/README.md"
+command = "task generate"
+max-rows = 30
+
+# The review machinery's citations must resolve (build/ is what a run creates).
+[citations]
+folders = [".agents"]
+skip = ["build/"]
+
+# The review prompt, schema and skill serve any agent and any CI (docs/REVIEW.md).
+[[forbidden]]
+folders = [".agents"]
+pattern = '\b(Claude|Codex|Copilot|Gemini|Cursor|Aider|ChatGPT|OpenAI|Anthropic|GitHub Actions|GitLab|CircleCI|Jenkins|Travis|Buildkite|Azure Pipelines)\b|\.github/workflows'
+message = "names an agent tool or a CI service: the review machinery serves any (docs/REVIEW.md)"
+
+# Exceptions and debt that wait on an issue of this repository.
+[until]
+repository = "kylebartz/code-vein-ap"
+markers = "tools/markers.toml"
+debt = [".clang-tidy"]
