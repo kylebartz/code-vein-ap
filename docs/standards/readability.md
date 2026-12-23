@@ -1,5 +1,5 @@
 ---
-rule: A function reads like pseudo-code at one level of detail, and every layer, type and file pays for itself.
+rule: A function reads like pseudo-code at one level of detail, in paragraphs with one blank line between steps, and every layer, type and file pays for itself.
 read-when: Writing or splitting a function, or adding a type, file or layer.
 ---
 
@@ -18,24 +18,67 @@ engine, check it, start the game thread", or all of them are offsets and reads, 
   with one implementation and no test that replaces it, a file with one ten-line function: each
   costs the reader a hop. Add one when it removes more than it costs (a boundary, a test seam,
   a name for a concept the code keeps repeating).
+- **A function body reads in paragraphs.** The statements of one step sit together, a call with
+  its error check included, and one blank line separates one step from the next (find, check,
+  start; arrange, act, assert in a test). A step worth naming becomes a function; a step too small
+  to name stays a paragraph. No blank line between every statement, none in a one-step function
+  (one guard and its return, one loop, one `switch`), and no comment that only labels a paragraph.
+  clang-format removes two blank lines in a row and one at the start or end of a block.
 - **One way to do a thing.** When the codebase already has a helper (`run_on_game_thread`,
   `for_each_object`), use it rather than a second, slightly different one.
+
+`start` in `mod.cpp`, in paragraphs: say it loaded; find and check the engine; give `ue/` its
+globals and start the game thread; in dev builds, the diagnostics and the commands.
+
+```cpp
+host.info("code-vein-ap " CVAP_VERSION " loaded (generation %u, pid %lu)", host.generation(),
+          GetCurrentProcessId());
+
+const Result<build::Engine> engine = build::find_engine(host);
+if (!engine) return std::unexpected(engine.error());  // nothing else can work
+if (const Result<bool> checked = build::check_engine(host, *engine); !checked) {
+  host.error("%s", checked.error().message.c_str());  // the mod carries on: it may still work
+}
+
+ue::set_globals({.gnames = engine->gnames,
+                 .guobjectarray = engine->guobjectarray,
+                 .process_event_slot = engine->process_event_slot});
+ue::start_game_thread(host, engine->engine_tick_slot);
+
+#ifdef CVAP_DEV
+dev::start_diagnostics(host);
+dev::start_commands(host);
+#endif
+return {};
+```
+
+The same body as one block makes the reader find the steps by decoding every line. A blank line
+between `find_engine` and its `if (!engine)` would split one step in two.
+
+Review enforces the paragraphs: a linter can only place blank lines by syntax (before every
+`return`, around every `if`), not by step. Go's `wsl` on a codebase written to this rule reported
+485 findings, almost all a blank line before a `return`.
 
 ## Why
 
 The mod is read far more often than it is written, often by someone (or an agent) arriving cold
 to fix a crash in a running game. Code that mixes levels makes that reader hold offsets and
 intent in their head at once. Code split into many tiny pieces hides the order of operations,
-which is what matters when the engine is half-loaded or a hook is half-installed.
+which is what matters when the engine is half-loaded or a hook is half-installed. A blank line
+between steps shows that order at a glance; a body without any makes the reader find the
+steps line by line, and one after every statement hides them again.
 
 ## Boundary test
 
 *Can each line of the changed function be read without opening another function, at the same
-level as its neighbours?*
+level as its neighbours, and does each blank line fall between two steps?*
 
 - Passes: `on_init` calls `find_engine`, `check_engine`, `start_game_thread`, each a step whose
   name is enough.
 - Passes: `scan()` is one loop over bytes with no helpers: everything is at the byte level.
+- Passes: `start` above, four paragraphs; `matches_at` in `scan.cpp`, one loop and its result with no blank line.
+- Fails: a twenty-line function with no blank line, or one with a blank line after every
+  statement.
 - Fails: a command handler that checks `ticked()`, then reads `object + 0x10` by hand, then
   formats a reply: three levels in one function.
 - Fails: a new `EngineFacade` class whose methods each call one free function in `ue/`.

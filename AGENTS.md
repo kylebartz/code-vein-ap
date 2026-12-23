@@ -74,7 +74,7 @@ Open a page when its "read when" applies. A justified exception is marked
 
 | Rule | Read when | Enforced by |
 |---|---|---|
-| A function reads at one level; every layer, type and file pays for itself ([readability](docs/standards/readability.md)) | writing or splitting a function, adding a type or file | review |
+| A function reads at one level, in paragraphs with one blank line between steps; every layer, type and file pays for itself ([readability](docs/standards/readability.md)) | writing or splitting a function, adding a type or file | review |
 | Names read right at the call site; one word per concept ([naming](docs/standards/naming.md)) | naming anything | review; spelling: clang-tidy |
 | No comments by default; game facts cite their source ([comments](docs/standards/comments.md)) | writing a comment or a constant from the game | review |
 | Tests: independent expectations, public surface, red once, never weakened ([testing](docs/standards/testing.md)) | writing or changing a test | review; `task verify` runs the tests |
