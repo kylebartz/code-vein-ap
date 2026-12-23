@@ -172,10 +172,15 @@ bool ticked() { return has_ticked; }
 std::uint64_t tick_count() { return ticks; }
 unsigned long game_thread_id() { return thread_id; }
 
-Result<void> run_on_game_thread(const std::function<void(GameThread)>& fn,
-                                std::chrono::milliseconds timeout) {
+Result<void> game_thread_ready() {
   if (stopping) return std::unexpected(stopping_now());
   if (TickHook::target() == 0 || !has_ticked) return std::unexpected(not_ticked());
+  return {};
+}
+
+Result<void> run_on_game_thread(const std::function<void(GameThread)>& fn,
+                                std::chrono::milliseconds timeout) {
+  if (const Result<void> ready = game_thread_ready(); !ready) return ready;
   if (GetCurrentThreadId() == thread_id) {  // already there: waiting would never end
     if (!entry::run("game thread: work", [&] { fn(GameThreadAccess::token()); })) {
       return std::unexpected(threw());

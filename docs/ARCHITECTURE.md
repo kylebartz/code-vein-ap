@@ -19,7 +19,7 @@ layers' portable sources (for tests).
 | `base/` | the boundaries every layer goes through: game memory (`memory`), the entry functions and hooks (`entry`), the error type (`error`), Win32 handles (`win32`) | game-mod-libs' `gml::mod` (logging, hooks) | every build |
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, calling a `UFunction`, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
-| `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands | `build/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only |
+| `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
 | `mod.cpp` | the DLL: `on_init` and `on_shutdown`, which only wire the layers together | everything above | every build |
 
 `ue/` gets the engine's addresses from `mod.cpp` (`ue::set_globals`), not from `build/` itself, so
@@ -48,14 +48,15 @@ Paths under `src/`; a header `x/y.hpp` is in `src/x/include/x/`.
 | `ue/game_thread.hpp`, `game_thread.cpp` | the `GameThread` token, the hook on the engine object's `Tick` and the queue of work run there (`run_on_game_thread`) |
 | `ue/dump.hpp`, `dump.cpp` | the type dump for `tools/sdk_diff.py` |
 | `dev/diagnostics.hpp`, `diagnostics.cpp` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
-| `dev/commands.hpp`, `commands.cpp` | the commands `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `hang` and `crash` |
+| `dev/registry.hpp`, `registry.cpp` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
+| `dev/commands.hpp`, `commands.cpp` | the command table: `engine`, `classes`, `dump`, `player` (with its hook on `CharacterHelper:IsDying`), `hang <seconds>` and `crash`; registers the handler (`entry::command`) |
 
 ## Threads
 
 | Thread | Runs | Started and stopped by |
 |---|---|---|
 | The host's start thread | `on_init`, `on_shutdown` | the hot-reload host (a release loader the same way) |
-| The host's command thread | the command handler (`on_command`), one command at a time | the host; the handler is forgotten on unload |
+| The host's command thread | the command handler (dev builds: the registry's `dispatch`), one command at a time | the host; the handler is forgotten on unload |
 | The game thread | the engine's tick; through the tick hook, the work queued by `run_on_game_thread`, which gets the `GameThread` token; detours of game functions (`IsDying`) | the game |
 | The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::start_game_thread` / `stop_game_thread` (joined) |
 | The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::start_diagnostics` / `stop_diagnostics` (joined) |

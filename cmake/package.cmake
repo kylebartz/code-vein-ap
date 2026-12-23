@@ -19,6 +19,19 @@ endif()
 # absolute path, so a DLL holding one differs by build folder and can't be checked by rebuilding.
 # Such names reach the DLL through RTTI (std::function, shared_ptr, exceptions): keep those types
 # in named namespaces.
+# A release holds no development command (docs/ARCHITECTURE.md): the registry's `help` title
+# (src/dev/include/dev/registry.hpp, kHelpTitle) is in every DLL that has one.
+foreach(file IN LISTS files)
+    if(file MATCHES "\\.dll$")
+        file(STRINGS "${STAGE}/${file}" commands REGEX "code-vein-ap development commands:")
+        if(commands)
+            message(
+                FATAL_ERROR
+                "${file} holds the development commands: release builds leave out src/dev/"
+            )
+        endif()
+    endif()
+endforeach()
 foreach(file IN LISTS files)
     if(file MATCHES "\\.(dll|asi)$")
         file(STRINGS "${STAGE}/${file}" anonymous REGEX "@\\?A0x[0-9A-F]+@")

@@ -3,11 +3,11 @@
 add_subdirectory(base)
 add_subdirectory(build)
 add_subdirectory(ue)
-if(NOT WIN32)
-    return() # the native build: the layers' portable parts
-endif()
 if(CODE_VEIN_AP_DEV)
     add_subdirectory(dev)
+endif()
+if(NOT WIN32)
+    return() # the native build: the layers' portable parts
 endif()
 
 add_library(code-vein-ap SHARED mod.cpp)

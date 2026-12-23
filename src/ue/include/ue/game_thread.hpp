@@ -59,6 +59,10 @@ void stop_game_thread();
 [[nodiscard]] std::uint64_t tick_count();
 [[nodiscard]] unsigned long game_thread_id();
 
+// Succeeds once work can run on the game thread: the engine has ticked and the mod isn't
+// stopping. The error is run_on_game_thread's.
+[[nodiscard]] Result<void> game_thread_ready();
+
 // Runs fn on the game thread at the next tick (at once if called there) and waits for it to
 // finish, at most `timeout`. Fails if the engine hasn't ticked yet, if fn didn't run within the
 // time or the mod is stopping, or if fn threw. fn must not wait for another thread that might be

@@ -1,6 +1,5 @@
-// The development commands, sent through the hot-reload host's port (`task host -- <command>`):
-// `engine`, `classes`, `dump`, `player`, `hang <seconds>`, `crash`. They run on the host's
-// command thread; anything touching game objects goes to the game thread.
+// The development commands (`task host -- help` lists them), in the registry (registry.hpp). They
+// run on the host's command thread; anything touching game objects goes to the game thread.
 #pragma once
 
 #include <gml/mod.hpp>

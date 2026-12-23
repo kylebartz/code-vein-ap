@@ -2,9 +2,9 @@
 
 #include <windows.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
-#include <cstdlib>
 #include <expected>
 #include <format>
 #include <string>
@@ -16,6 +16,7 @@
 #include "base/error.hpp"
 #include "base/memory.hpp"
 #include "build/build.hpp"
+#include "dev/registry.hpp"
 #include "ue/dump.hpp"
 #include "ue/game_thread.hpp"
 #include "ue/ue.hpp"
@@ -27,9 +28,9 @@ namespace cvap::dev {
 
 using namespace std::chrono_literals;
 
-// `engine`: finds the entry points again and checks them against the live engine (details in the
-// log).
-static void show_engine(const gml::mod::Host& host, const gml::mod::Reply& reply) {
+static Result<void> show_engine(const Call& call) {
+  const gml::mod::Host& host = call.host();
+  const gml::mod::Reply& reply = call.reply();
   const build::Build* build = build::detect();
   const Result<build::Engine> found = build::find_engine(host);
   const Result<bool> checked = found ? build::check_engine(host, *found) : Result<bool>(false);
@@ -47,10 +48,10 @@ static void show_engine(const gml::mod::Host& host, const gml::mod::Reply& reply
       memory::pointer(engine.guobjectarray), memory::pointer(engine.process_event), state,
       ue::ticked() ? "the engine ticks (game-thread hook in place)" : "no engine tick seen yet");
   if (!found) host.error("%s", found.error().message.c_str());
+  return {};
 }
 
-// `classes`: every class the load guard lets through.
-static Result<void> list_classes(const gml::mod::Reply& reply) {
+static Result<void> list_classes(const Call& call) {
   std::string lines;
   int classes = 0;
   int skipped = 0;
@@ -67,18 +68,17 @@ static Result<void> list_classes(const gml::mod::Reply& reply) {
       },
       30s);
   if (!ran) return ran;
-  reply.print("%d classes; the load guard left out %d objects\n", classes, skipped);
-  reply.text(lines.c_str());
+  call.reply().print("%d classes; the load guard left out %d objects\n", classes, skipped);
+  call.reply().text(lines.c_str());
   return {};
 }
 
-// `dump`: every type, for tools/sdk_diff.py (README, "Development").
-static Result<void> dump(const gml::mod::Reply& reply) {
+static Result<void> dump(const Call& call) {
   std::string text;
   const Result<void> ran = ue::run_on_game_thread(
       [&](ue::GameThread game_thread) { text = ue::dump_types(game_thread); }, 60s);
   if (!ran) return ran;
-  reply.text(text.c_str());
+  call.reply().text(text.c_str());
   return {};
 }
 
@@ -90,9 +90,10 @@ static void count_is_dying(void* /*context*/, void* /*stack*/, void* /*result*/)
 using IsDyingHook =
     entry::Hook<void (*)(void* context, void* stack, void* result), &count_is_dying>;
 
-// `player`: the player pawn, and CharacterHelper:IsDying called on it by name through
-// ProcessEvent, its native thunk hooked to count calls (the call itself is one of them).
-static Result<void> show_player(const gml::mod::Host& host, const gml::mod::Reply& reply) {
+// CharacterHelper:IsDying is called by name through ProcessEvent; the call itself is one of the
+// calls the hook counts.
+static Result<void> show_player(const Call& call) {
+  const gml::mod::Reply& reply = call.reply();
   ue::Function function;
   ue::FunctionInfo info;
   // Finding the function and its native thunk: on the game thread, then hooked from here.
@@ -104,7 +105,7 @@ static Result<void> show_player(const gml::mod::Host& host, const gml::mod::Repl
       30s);
   if (!found) return found;
   if (!function || info.native == 0) return fail("no native CharacterHelper:IsDying");
-  if (const Result<void> hooked = IsDyingHook::install(host, info.native); !hooked) {
+  if (const Result<void> hooked = IsDyingHook::install(call.host(), info.native); !hooked) {
     return fail(std::format("hooking IsDying's native function: {}", hooked.error().message));
   }
   const unsigned before = is_dying_calls;
@@ -136,21 +137,18 @@ static Result<void> show_player(const gml::mod::Host& host, const gml::mod::Repl
   return {};
 }
 
-// Deliberate failures, to test the diagnostics: `hang <seconds>` blocks the game thread.
-static Result<void> hang(std::string_view argument, const gml::mod::Reply& reply) {
-  const int seconds = std::atoi(std::string(argument).c_str());
-  if (seconds <= 0 || seconds > 120) return fail("hang 1 to 120 (seconds)");
+static Result<void> hang(const Call& call) {
+  const int seconds = call.arguments().integer(0);
   const Result<void> ran = ue::run_on_game_thread(
       [seconds](ue::GameThread) { Sleep(static_cast<DWORD>(seconds) * 1000); },
       std::chrono::seconds(seconds + 10));
   if (!ran) return ran;
-  reply.print("the game thread slept %d s\n", seconds);
+  call.reply().print("the game thread slept %d s\n", seconds);
   return {};
 }
 
-// `crash`: writes to address 0 on the game thread (the game crashes).
-static Result<void> crash(const gml::mod::Host& host) {
-  host.error("crash: writing to address 0 on the game thread, as asked");
+static Result<void> crash(const Call& call) {
+  call.host().error("crash: writing to address 0 on the game thread, as asked");
   const Result<void> ran = ue::run_on_game_thread(
       // NOLINTNEXTLINE(clang-analyzer-core.NullDereference) -- the crash this command is for
       [](ue::GameThread) { *static_cast<volatile int*>(nullptr) = 1; }, 10s);
@@ -158,26 +156,47 @@ static Result<void> crash(const gml::mod::Host& host) {
   return fail("the game thread ran it, and the game is still here");
 }
 
+static constexpr std::array kHangArguments = {
+    Argument{.name = "seconds", .kind = Argument::Kind::integer, .min = 1, .max = 120}};
+
+static constexpr std::array kCommands = {
+    Command{.name = "engine",
+            .arguments = {},
+            .help = "finds the engine's entry points again and checks them against the live engine "
+                    "(details in `log`)",
+            .needs_game_thread = false,
+            .run = &show_engine},
+    Command{.name = "classes",
+            .arguments = {},
+            .help = "lists every class the load guard lets through",
+            .needs_game_thread = true,
+            .run = &list_classes},
+    Command{.name = "dump",
+            .arguments = {},
+            .help = "every type with its fields, for tools/sdk_diff.py",
+            .needs_game_thread = true,
+            .run = &dump},
+    Command{.name = "player",
+            .arguments = {},
+            .help = "the player pawn and CharacterHelper:IsDying called on it, its native "
+                    "function hooked to count the calls",
+            .needs_game_thread = true,
+            .run = &show_player},
+    Command{.name = "hang",
+            .arguments = kHangArguments,
+            .help = "blocks the game thread for <seconds>, to test the freeze watchdog",
+            .needs_game_thread = true,
+            .run = &hang},
+    Command{.name = "crash",
+            .arguments = {},
+            .help = "writes to address 0 on the game thread, to test the exception log: the game "
+                    "crashes",
+            .needs_game_thread = true,
+            .run = &crash},
+};
+
 static Result<bool> handle(std::string_view line, const gml::mod::Reply& reply) {
-  const gml::mod::Host& host = gml::mod::host();
-  Result<void> done;
-  if (line == "engine") {
-    show_engine(host, reply);
-  } else if (line == "classes") {
-    done = list_classes(reply);
-  } else if (line == "dump") {
-    done = dump(reply);
-  } else if (line == "player") {
-    done = show_player(host, reply);
-  } else if (line.starts_with("hang ")) {
-    done = hang(line.substr(5), reply);
-  } else if (line == "crash") {
-    done = crash(host);
-  } else {
-    return false;
-  }
-  if (!done) return std::unexpected(done.error());
-  return true;
+  return dispatch(kCommands, line, gml::mod::host(), reply, &ue::game_thread_ready);
 }
 
 void start_commands(const gml::mod::Host& host) { host.on_command(&entry::command<&handle>); }

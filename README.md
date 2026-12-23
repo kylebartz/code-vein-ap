@@ -97,11 +97,13 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
 4. The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
    commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
    `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
-   Any other command goes to the mod: `engine` finds and checks the engine's entry points again
-   and replies with the build and their addresses; `classes` lists every class, `dump` every
-   type with its fields (for `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), and
-   `player` names the player pawn and calls `CharacterHelper:IsDying` on it (all three on the
-   game thread, so only once a save is loading or loaded: the engine doesn't tick at the title).
+   Any other command goes to the mod's development commands, which `task host -- help` lists:
+   `engine` finds and checks the engine's entry points again and replies with the build and
+   their addresses; `classes` lists every class, `dump` every type with its fields (for
+   `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), and `player` names the player
+   pawn and calls `CharacterHelper:IsDying` on it (those on the game thread work only once a
+   save is loading or loaded: the engine doesn't tick at the title). Release builds have no
+   commands.
    The host only listens on localhost; from another machine, forward the port
    (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 
