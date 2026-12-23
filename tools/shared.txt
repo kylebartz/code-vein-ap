@@ -2,3 +2,6 @@
 # original (game-mod-libs#12). task shared-check (in task verify) fails if a copy differs from the
 # game-mod-libs that CMake fetched at the pinned commit. Change them there, then move the pin.
 .renovate/refresh-url-hashes.sh
+.agents/review/standards/prompt.md
+.agents/review/standards/output.schema.json
+.agents/skills/run-review/SKILL.md

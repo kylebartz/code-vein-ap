@@ -20,6 +20,8 @@ development build").
 - A change records what it learned or moved: the research note and its map row, the coverage
   row, the scope if a decision changed. Commit messages are in the past tense like the history
   ("Added …").
+- Review of a change against the standards: [docs/REVIEW.md](docs/REVIEW.md); run it with the
+  `run-review` skill (`.agents/skills/run-review/SKILL.md`) before pushing.
 
 ## Layout
 
@@ -29,7 +31,8 @@ development build").
   task; `tools/README.md` has the rules a tool follows.
 - `docs/ARCHITECTURE.md`: the mod's structure today: layers and what each may use, modules,
   threads, boundaries. Update it with the change that changes them.
-- `docs/standards/`: the code standards (index under "Rules" below).
+- `docs/standards/`: the code standards (index under "Rules" below); `docs/REVIEW.md`: how a change
+  is reviewed against them.
 - `docs/tracking.md`: how work and knowledge are recorded (issues, labels, research notes and
   their status).
 - `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla

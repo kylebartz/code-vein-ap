@@ -59,8 +59,8 @@ include(FetchContent)
 # gersemi: off
 FetchContent_Declare(
   game-mod-libs
-  URL https://github.com/kylebartz/game-mod-libs/archive/32101c392b5766012ee385b11ac277df5ae3a40a.tar.gz
-  URL_HASH SHA256=b940788fb78eaef71f0ca7c1148fced56488d01bbb69b07156ae7156c37d7d4e
+  URL https://github.com/kylebartz/game-mod-libs/archive/221dbdc53fb66b7bb43f0c914f99b349a86bd7ab.tar.gz
+  URL_HASH SHA256=a57689e0b79ec671950b5c74391248a1c13e9c331d68d5718738bc0508074df2
   SYSTEM
 )
 # gersemi: on

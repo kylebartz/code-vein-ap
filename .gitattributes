@@ -1,3 +1,5 @@
 # Shell scripts stay LF on every checkout (Windows' core.autocrlf would break them, and
 # tools/shared_check.py compares copies of game-mod-libs' byte for byte).
 *.sh text eol=lf
+# The review contract's copies, compared byte for byte the same way.
+.agents/** text eol=lf
