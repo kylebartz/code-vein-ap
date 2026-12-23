@@ -174,6 +174,10 @@ research map in [research/README.md](research/README.md).
 - Never commit game files or anything generated from them (binaries, SDK dumps, databases).
   Use the ignored `local/` directory for those.
 - Findings (names, signatures, offsets, notes) are text and belong in `research/`.
+- Nothing about one developer's setup: no machine names, local paths or personal tooling. Builds
+  work with plain CMake on Windows.
+- Code standards for the mod: [docs/standards/](docs/standards/README.md); its structure:
+  [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## License
 

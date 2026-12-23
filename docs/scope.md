@@ -446,6 +446,8 @@ crashes with a weapon article.
 
 ### Internal structure (interfaces to build)
 
+The plan. What is built so far, and the rules for each layer: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ```
 src/
   mod.cpp            on_init / on_shutdown: wires the layers, nothing else

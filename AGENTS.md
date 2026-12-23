@@ -27,6 +27,9 @@ development build").
   `GML_MOD(on_init, on_shutdown)` in `mod.cpp`; it contains no loader of its own.
 - `tools/`: Python scripts on the game's files (read-only, output under `local/`), each with a
   task; `tools/README.md` has the rules a tool follows.
+- `docs/ARCHITECTURE.md`: the mod's structure today: layers and what each may use, modules,
+  threads, boundaries. Update it with the change that changes them.
+- `docs/standards/`: the code standards (index under "Rules" below).
 - `docs/tracking.md`: how work and knowledge are recorded (issues, labels, research notes and
   their status).
 - `docs/coverage.md`: what the mod handles so far, per location, item and gate kind, every vanilla
@@ -63,16 +66,24 @@ development build").
 
 ## Rules
 
-- Never commit game binaries or anything generated from them (Dumper-7 SDK output, databases).
-- Prefer byte signatures over raw offsets, so findings survive game updates.
-- The game uses a modified UE 4.18: verify engine-layout assumptions against the live game
-  rather than trusting stock UE 4.18 source.
-- Keep this repository free of any one developer's setup: no machine names, local paths or
-  personal tooling. Builds must work with plain CMake on Windows.
-- The mod is reloaded while the game runs (game-mod-libs' hot-reload), so it must stay reloadable:
-  - start threads in `on_init`, and stop *and wait for* them in `on_shutdown`;
-  - hook only through the host (`host.hook`); undo anything patched by hand in `on_shutdown`;
-  - keep state that must survive a reload in `host.state<T>()`: plain data, no pointers into the
-    mod's own code or globals; reconnect sockets in `on_init` rather than keeping them.
-- Log through the host (`host.info`/`host.error`), not to files of the mod's own.
-- Don't add a `DllMain` that does work: everything starts from `on_init`.
+Code standards for `src/` and CMake: [docs/standards/](docs/standards/README.md), each page with
+its reason and a boundary test; the current structure: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Open a page when its "read when" applies. A justified exception is marked
+`// std-exception: <page> -- <reason>`; a `NOLINT` names its check and a reason.
+
+| Rule | Read when | Enforced by |
+|---|---|---|
+| A function reads at one level; every layer, type and file pays for itself ([readability](docs/standards/readability.md)) | writing or splitting a function, adding a type or file | review |
+| Names read right at the call site; one word per concept ([naming](docs/standards/naming.md)) | naming anything | review; spelling: clang-tidy (#39) |
+| No comments by default; game facts cite their source ([comments](docs/standards/comments.md)) | writing a comment or a constant from the game | review |
+| Tests: independent expectations, public surface, red once, never weakened ([testing](docs/standards/testing.md)) | writing or changing a test | review; `task verify` (#38) |
+| Game memory and `reinterpret_cast` only through `ue/memory` ([game-memory](docs/standards/game-memory.md)) | reading game memory, casting an address | clang-tidy (#39) |
+| The game and host enter through thin `noexcept` functions in one boundary; no `DllMain` that does work ([entry-points](docs/standards/entry-points.md)) | adding a hook, command, handler or thread entry | clang-tidy `bugprone-exception-escape` (#39) |
+| Game objects on the game thread, in the types; threads are `std::jthread`, joined before unload ([threads](docs/standards/threads.md)) | touching game objects, starting a thread | game-thread token (#40); banned functions (#39) |
+| Errors in the result type, `[[nodiscard]]`, logged once through the host ([errors](docs/standards/errors.md)) | writing a fallible function or a log line | warnings as errors; banned printf/file writes (#39) |
+| Start in `on_init`, undo in `on_shutdown`; hook only through `host.hook`; reload state is plain data in `host.state<T>()` ([hot-reload](docs/standards/hot-reload.md)) | adding a hook, thread, handler, socket or global state | `static_assert` in `host.state`; live check after a reload |
+| A layer uses only the layers ARCHITECTURE.md allows | adding an include across folders | CMake targets per layer (#37) |
+| Formatting | always | clang-format, ruff, alejandra (`task fmt`, CI) |
+| Build-specific code and every signature live in `build/`; signatures, not raw offsets | finding code or data in the exe | `task sigscan`; [research notes](docs/tracking.md#research-notes) |
+| Engine layouts are checked against the live game, not stock UE 4.18 source | adding an offset or layout | in-game tests (#42); [comments](docs/standards/comments.md) (source cited) |
+| No game files or anything made from them in git; no one developer's setup (README, "Repository rules") | adding files, paths or tooling | `.gitignore` (`local/`); review |
