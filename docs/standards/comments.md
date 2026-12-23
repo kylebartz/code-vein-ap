@@ -26,8 +26,9 @@ This repository adds what Google leaves to each project:
     vtable slot, signature and layout that comes from the game says where it was found
     (`research/engine.md`, a decompile, the co-op mod) and, if it isn't stock UE 4.18, that it
     isn't. Example: `kFunctionNative = 0xB0; // UFunction, not stock: research/engine.md`.
-*   **Workarounds say what they work around**: "the host waits for calls inside the hook to leave
-    before freeing the trampoline, which unhooking from here would not."
+*   **Workarounds say what they work around**: "static rather than an anonymous namespace: the
+    commands' lambdas go into std::function, whose type names end up in the DLL, and anonymous
+    namespaces put a hash of the build folder in them."
 *   **No history in comments** ("changed from X", "used to be"): that is git's job. No commented-out
     code.
 

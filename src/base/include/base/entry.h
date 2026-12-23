@@ -98,8 +98,9 @@ class Hook<Ret (*)(Args...), Observe> {
     return {};
   }
 
-  // In OnShutdown: the host removes the hook after OnShutdown returns, once the calls inside
-  // it have left (removing it here would not wait for them). Until then the detour still runs.
+  // In OnShutdown: the host removes the hook after OnShutdown returns, as it does every hook the
+  // mod leaves; it keeps the trampoline and the old copy of the mod mapped, so a call still in the
+  // detour finishes. Until then the detour still runs.
   static void Forget() { target_ = 0; }
 
   [[nodiscard]] static memory::Address Target() { return target_; }

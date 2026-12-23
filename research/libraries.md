@@ -111,6 +111,19 @@ four hot reloads each unhooked and rehooked Tick without a fault (and the
 `player` command's `IsDying` hook went in and came out with one), and `hang` and
 `crash` still wrote their stack, minidump and exception log.
 
+**Hook safety** (#55, 2026-12-23): the mod is pinned to game-mod-libs c965cbe. With it the host
+writes each jump with the other threads suspended, moving a thread stopped in the patched bytes
+into the trampoline (game-mod-libs#17). It never frees a removed hook's trampoline, so it no
+longer waits 100 ms on unload, and it reports a stuck unhook (game-mod-libs#18). It also sets the
+mod's original before it writes the jump (game-mod-libs#28), a fix this check led to: at 9653b79,
+which has only the first two, the game crashed on the fourth hot reload. The reloaded Tick detour
+ran on the game thread before `host.Hook` had returned and called a null original. The host
+stored `*original` only after the jump was live, and resuming the game thread as soon as the jump
+was written made that window wide. At c965cbe (Steam 1.53.93354), 17 hot reloads went through
+without a fault, twelve of them back to back. The suites passed 8 of 8 after each of the six
+checks and after `hang`. `hang` logged its stack and wrote a minidump, `crash` logged its stack
+and UE wrote its dump, and the log had no other error. One case is still open (Open).
+
 **Recommendation** (as made, and taken): move game-mod-libs' host to safetyhook, and have the host
 refuse a hook whose patch would run past the function's end into other code: it asks
 `RtlLookupFunctionEntry` for the function's extent and compares it with the bytes safetyhook
@@ -241,3 +254,6 @@ inside `gml::archipelago`, not on the mod's include path.
     would be much smaller than the amalgamation; not measured.
 *   safetyhook 0.8.0 was four days old when tested (2026-12-18); its thread-trapping fix is in it.
     Run 1's crash at 2,000 cycles wasn't analysed (no dump was kept).
+*   game-mod-libs#27: a thread inside a callee reached by a short call in a hooked function's first
+    bytes can still return into the middle of the jump. It matters only for a hooked function whose
+    first bytes make a call.

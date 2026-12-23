@@ -11,8 +11,10 @@ while the game keeps running. After `OnShutdown` returns, the mod's code and glo
 *   **Start in `OnInit`, stop in `OnShutdown`.** Threads are stopped *and joined*
     (`threads`). Exception handlers, callbacks and anything the game or Windows holds a pointer to
     are removed, and in-flight calls into them have left before `OnShutdown` returns.
-*   **Hook only through the host** (`host.Hook`). The host removes its hooks after `OnShutdown`,
-    waiting for calls inside them to leave. Anything patched by hand is undone in `OnShutdown`.
+*   **Hook only through the host** (`host.Hook`). The host removes its hooks after `OnShutdown`
+    and never frees a trampoline or unmaps an old copy of the mod, so a call still inside a detour
+    across a reload finishes; an unhook that fails is logged ("it stays hooked"). Anything patched
+    by hand is undone in `OnShutdown`.
 *   **State that must survive a reload** lives in `host.State<T>(name)`: plain, trivially copyable
     data, with no pointers into the mod's own code or globals (they change on reload). If `T`'s
     layout changes, give it a new name.
