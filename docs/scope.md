@@ -79,13 +79,16 @@ The game gives us most keys for free (co-op mod findings, prior-art):
 So a location's key is a flag name or a placed object's hold-state identity, whichever the game
 uses for it. M1 settles which, per kind. One hook on the flag setter plus a hook on the
 hold-state write detect almost every check; the type-specific hooks below give context (which
-actor, which vanilla item) and are needed for suppression, not for detection.
+actor, which vanilla item) and are needed for suppression, not for detection. Each hook is on
+the result (the flag set, the hold state saved, the item given), not on the interaction: a
+trigger's `ProcessInputButtonEvent` only says a button was pressed on it, and every
+interactable shares it.
 
 ### Kinds
 
 | Kind | Game object | Detect | Count | Default |
 |---|---|---|---|---|
-| Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state / pickup flag; `ProcessInputButtonEvent` | ~500 | on |
+| Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state / pickup flag; `ItemComponent::RPCServer_GainItem` | ~500 | on |
 | Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` / `SpawnContents` | ~67 | on |
 | Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | ~72 incl. minibosses and Depths | on |
 | Vestige pickup | ground item, `IAF_BloodCrystal_…` | as ground items | ~77 | on |
@@ -427,7 +430,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Game state | the player pawn and its components, the game instance, whether a save is loaded, title vs field, loading, cutscene, menus open | `BP_Player_C` components (notes-2025), `CharacterHelper` |
 | Save | which slot is loaded, new game vs continue, the save write, where saves live | `UAppSaveManager` (`SaveASync`, `SetGameProgress`); `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\<account>\` |
 | Progress flags | read and set story/`IAF_`/`WAF_` flags; watch them change; reapply to the world | `UGameProgressFlagTable` (`BoolMap`, `ValMap`); `ScenarioProgressLoader:ReloadProgress` |
-| Checks | detect every location kind | flag setter; hold-state write; `FieldTriggerBase::ProcessInputButtonEvent`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
+| Checks | detect every location kind | flag setter; hold-state write (`HoldStateEvent_OnNotifySave`); `ItemComponent::RPCServer_GainItem`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
 | Vanilla suppression | stop the vanilla item at a randomized location, keep the pickup's animation and flag | `ItemComponent::RPCServer_GainItem` path; chest `SpawnItemInfos`; boss reward lists; scripted Blood Code grants |
 | Granting | give any article, count and upgrade level; Blood Codes; vestiges; gifts; haze | `CharacterHelper::GetItemOrWeaponOrJinkaku`, `UpdateWeaponInventoryInfo`, `UpdateJinkakuInventoryInfo`, `AcquireBloodCode`, `UpdateAllBloodCodeStatus`, `HumanContextComponent::Client_AddExp` |
 | Equipment | equip a weapon (main/sub slot), veil or Blood Code (auto-equip) | `WeaponComponent`, `JinkakuComponent`, `BloodCodeComponent` on the player (notes-2025); the functions to find |

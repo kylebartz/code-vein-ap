@@ -298,7 +298,7 @@ Measured with Frida on Steam 1.53.93354 (2026-12-23), resting at a Mistle in a t
 function's thunk calls the implementation directly, but after helpers that vary with the
 parameters (an `FString` copy `0x5B71E60`, the `memcpy` import `0x2ABC6D0`, `FMemory::Free`
 `0xBDF9B0`), so "the first call" or "the last call" each pick the wrong one somewhere; the member
-functions #7 needs (`ProcessInputButtonEvent`, `RPCServer_GainItem`, `ReloadProgress`) call it
+functions looked at (`ProcessInputButtonEvent`, `RPCServer_GainItem`, `ReloadProgress`) call it
 through the vtable, and `MulticastGainRewards`'s thunk makes no call at all. A disassembler
 (Zydis, 543 KB) would still need a rule per thunk. So each implementation has a pattern, searched
 in the first `within` bytes of its thunk, where it must match once: thunks lie back to back, and
