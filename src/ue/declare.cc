@@ -41,6 +41,11 @@ constexpr std::size_t kMapValueProperty = 0x78;
 constexpr std::size_t kMapValueOffset = 0x84;
 constexpr std::size_t kMapElementSize = 0x94;
 constexpr std::size_t kSetElementSize = 0x84;
+// An enum property's UEnum: UEnumProperty's after its UnderlyingProp (at 0x70), UByteProperty's
+// (a TEnumAsByte) at 0x70, null for a plain byte (stock 4.18, checked in the live game:
+// research/engine.md, "Enums").
+constexpr std::size_t kEnumPropertyEnum = 0x78;
+constexpr std::size_t kBytePropertyEnum = 0x70;
 
 // EFunctionFlags and EPropertyFlags (4.18).
 constexpr uint32_t kFuncStatic = 0x2000;
@@ -94,6 +99,38 @@ Result<Shape> CheckStruct(Property property, std::string_view name) {
   if (info.size != StructSize(structure)) {
     return Fail(std::format("is {} bytes, but its struct {} is {}", info.size, name,
                             StructSize(structure)));
+  }
+  return Shape{};
+}
+
+Result<Shape> CheckEnum(Property property, std::string_view name, std::size_t size) {
+  const PropertyInfo info = Describe(property);
+  Object enumeration;
+  std::size_t underlying_size = 0;
+  if (info.type == "EnumProperty") {
+    enumeration = Object(Read<Address>(property.Address() + kEnumPropertyEnum));
+    const Property underlying = InnerAt(property, kPropertyInner);
+    // One EnumProperty in the game has neither (research/engine.md, "Enums").
+    if (!enumeration || !underlying) {
+      return Fail(std::format("is an EnumProperty of no enum, declared {}", name));
+    }
+    underlying_size = static_cast<std::size_t>(Describe(underlying).size);
+  } else if (info.type == "ByteProperty") {
+    enumeration = Object(Read<Address>(property.Address() + kBytePropertyEnum));
+    underlying_size = 1;
+    if (!enumeration) return Fail(std::format("is a ByteProperty of no enum, declared {}", name));
+  } else {
+    return Fail(std::format("is {}, declared the enum {}", info.type, name));
+  }
+
+  if (const std::string found = ObjectName(enumeration); found != name) {
+    return Fail(std::format("is the enum {}, declared {}", found, name));
+  }
+  if (underlying_size != size) {
+    return Fail(std::format("is {} bytes, declared {} ({} bytes)", underlying_size, name, size));
+  }
+  if (info.array_dim != 1) {
+    return Fail(std::format("is an array of {}, declared one {}", info.array_dim, name));
   }
   return Shape{};
 }
@@ -163,6 +200,14 @@ Member::Member(Bind& owner, std::string_view name) : owner_(owner), name_(name) 
   owner.members_.push_back(this);
 }
 
+void Member::UsesEnum(const EnumDeclaration& declaration) {
+  std::vector<Declarations::UsedEnum>& enums = owner_.group_.enums_;
+  for (const Declarations::UsedEnum& used : enums) {
+    if (used.declaration == &declaration) return;
+  }
+  enums.push_back({.declaration = &declaration, .found = {}, .problems = {}});
+}
+
 std::string Member::FullName() const {
   return std::format("{}{}{}", owner_.Name(), IsFunction() ? ":" : ".", name_);
 }
@@ -180,6 +225,11 @@ void Bind::SetOutcome(Struct type, Object default_object, std::string problem) {
   type_ = type;
   default_object_ = default_object;
   problem_ = std::move(problem);
+}
+
+void Declarations::SetEnumOutcome(std::size_t index, Enum found, std::string problems) {
+  enums_.at(index).found = found;
+  enums_.at(index).problems = std::move(problems);
 }
 
 Result<void> Declarations::Ready() const {
@@ -201,12 +251,13 @@ bool IsScriptStruct(Object object) {
   return kind == "ScriptStruct" || kind == "UserDefinedStruct";
 }
 
-// Whether an object is a class, a script struct or neither depends only on its class: worked out
-// for the first object of each class and kept, so the walk reads a name or a chain of supers once
-// per class of objects (a few thousand), not once per object (about 500,000 in a level).
+// Whether an object is a class, a script struct, an enum or none of them depends only on its
+// class: worked out for the first object of each class and kept, so the walk reads a name or a
+// chain of supers once per class of objects (a few thousand), not once per object (about 500,000
+// in a level).
 class TypeKinds {
  public:
-  enum class Kind : uint8_t { kNone, kClass, kStruct };
+  enum class Kind : uint8_t { kNone, kClass, kStruct, kEnum };
 
   Kind Of(Object object) {
     const Address of = ClassOf(object).Address();
@@ -221,7 +272,8 @@ class TypeKinds {
  private:
   static Kind KindOf(Object object) {
     if (IsClass(object)) return Kind::kClass;
-    return IsScriptStruct(object) ? Kind::kStruct : Kind::kNone;
+    if (IsScriptStruct(object)) return Kind::kStruct;
+    return AsEnum(object) ? Kind::kEnum : Kind::kNone;
   }
 
   std::unordered_map<Address, Kind> kinds_;
@@ -229,15 +281,22 @@ class TypeKinds {
   Kind last_kind_ = Kind::kNone;
 };
 
-// Every bound type of `groups`, found in one pass over the object array, with a class's default
-// object read from the class; the pass timed in `resolution`.
-void FindTypes(GameThread game_thread, std::span<Declarations* const> groups,
-               Resolution& resolution) {
+// Every bound type and used enum of `groups`, found in one pass over the object array, with a
+// class's default object read from the class; the pass timed in `resolution`. Returns the enums
+// found, by name.
+std::map<std::string, Enum, std::less<>> FindTypes(GameThread game_thread,
+                                                   std::span<Declarations* const> groups,
+                                                   Resolution& resolution) {
   std::map<std::string, std::vector<Bind*>, std::less<>> wanted;
-  for (const Declarations* group : groups) {
+  std::map<std::string, Enum, std::less<>> enums;
+  for (Declarations* group : groups) {
     for (Bind* bind : group->Binds()) {
       bind->SetOutcome({}, {}, {});
       wanted[std::string(bind->Name())].push_back(bind);
+    }
+    for (std::size_t i = 0; i < group->Enums().size(); ++i) {
+      group->SetEnumOutcome(i, {}, {});
+      enums.try_emplace(std::string(group->Enums()[i].declaration->name));
     }
   }
 
@@ -247,6 +306,11 @@ void FindTypes(GameThread game_thread, std::span<Declarations* const> groups,
     ++resolution.objects;
     const TypeKinds::Kind kind = kinds.Of(object);
     if (kind == TypeKinds::Kind::kNone) return true;
+    if (kind == TypeKinds::Kind::kEnum) {
+      const auto it = enums.find(ObjectName(object));
+      if (it != enums.end() && !it->second) it->second = Enum(object.Address());
+      return true;
+    }
     const bool is_class = kind == TypeKinds::Kind::kClass;
     const auto it = wanted.find(ObjectName(object));
     if (it == wanted.end()) return true;
@@ -260,6 +324,40 @@ void FindTypes(GameThread game_thread, std::span<Declarations* const> groups,
     return true;
   });
   resolution.types = timing::Clock::now() - start;
+  return enums;
+}
+
+// The game's value named `name` in `values`, stored as "ECharacterDownType::Prone" (an enum class
+// or a namespaced enum) or "Prone" (research/engine.md, "Enums").
+const EnumValue* FindValue(std::span<const EnumValue> values, std::string_view enum_name,
+                           std::string_view name) {
+  for (const EnumValue& v : values) {
+    const std::string_view stored = v.name;
+    if (stored == name) return &v;
+    if (stored.size() == enum_name.size() + 2 + name.size() && stored.starts_with(enum_name) &&
+        stored.substr(enum_name.size(), 2) == "::" && stored.ends_with(name)) {
+      return &v;
+    }
+  }
+  return nullptr;
+}
+
+// What differs between a declared enum and the game's (empty if none is found), one line each.
+std::vector<std::string> EnumProblems(const EnumDeclaration& declared, Enum enumeration) {
+  if (!enumeration) return {std::format("{}: no enum of that name", declared.name)};
+
+  std::vector<std::string> problems;
+  const std::vector<EnumValue> values = EnumValues(enumeration);
+  for (const EnumEntry& entry : declared.values) {
+    const EnumValue* value = FindValue(values, declared.name, entry.name);
+    if (value == nullptr) {
+      problems.push_back(std::format("{}::{}: no such value", declared.name, entry.name));
+    } else if (value->value != entry.value) {
+      problems.push_back(std::format("{}::{}: is {}, declared {}", declared.name, entry.name,
+                                     value->value, entry.value));
+    }
+  }
+  return problems;
 }
 
 // Resolves the members of `bind`, whose type was found or not, adding one error per failure;
@@ -289,16 +387,36 @@ int ResolveMembers(Bind& bind, std::vector<Error>& errors) {
   return failures;
 }
 
+// Checks the enums `group` uses against the ones found, adding one error per difference; returns
+// how many there were.
+int ResolveEnums(Declarations& group, const std::map<std::string, Enum, std::less<>>& found,
+                 std::vector<Error>& errors) {
+  int failures = 0;
+  for (std::size_t i = 0; i < group.Enums().size(); ++i) {
+    const EnumDeclaration& declared = *group.Enums()[i].declaration;
+    const Enum enumeration = found.find(declared.name)->second;
+    std::string joined;
+    for (const std::string& problem : EnumProblems(declared, enumeration)) {
+      errors.push_back({std::format("{}: {}", group.Name(), problem)});
+      joined += (joined.empty() ? "" : "; ") + problem;
+      ++failures;
+    }
+    group.SetEnumOutcome(i, enumeration, std::move(joined));
+  }
+  return failures;
+}
+
 }  // namespace
 
 Resolution Resolve(GameThread game_thread, std::span<Declarations* const> groups) {
   Resolution resolution;
-  FindTypes(game_thread, groups, resolution);
+  const std::map<std::string, Enum, std::less<>> enums = FindTypes(game_thread, groups, resolution);
 
   const timing::Clock::time_point start = timing::Clock::now();
   for (Declarations* group : groups) {
     int failures = 0;
     for (Bind* bind : group->Binds()) failures += ResolveMembers(*bind, resolution.errors);
+    failures += ResolveEnums(*group, enums, resolution.errors);
     group->SetFailures(failures);
   }
   resolution.members = timing::Clock::now() - start;

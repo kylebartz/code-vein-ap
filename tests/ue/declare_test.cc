@@ -3,6 +3,7 @@
 
 #include "ue/declare.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -12,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -430,6 +432,223 @@ TEST_CASE("a native function's implementation comes from its thunk, through the 
   const Result<Address> not_native = helper.log.Implementation();  // its Func is 0
   REQUIRE_FALSE(not_native);
   CHECK_EQ(not_native.error().message, "CharacterHelper:Log isn't a native function");
+}
+
+}  // namespace cvap
+
+// Enums: declared in C++, checked against the game's by name and value.
+namespace cvap::test_enums {
+enum class DownType : uint8_t { kNone = 0, kProne = 1, kSupine = 2 };
+enum class Missing : uint8_t { kAny = 0 };
+}  // namespace cvap::test_enums
+
+template <>
+struct cvap::ue::GameEnum<cvap::test_enums::DownType> {
+  static constexpr std::string_view kName = "ECharacterDownType";
+  static constexpr std::array<EnumValueName<test_enums::DownType>, 3> kValues = {
+      {{test_enums::DownType::kNone, "None"},
+       {test_enums::DownType::kProne, "Prone"},
+       {test_enums::DownType::kSupine, "Supine"}}};
+};
+template <>
+struct cvap::ue::GameEnum<cvap::test_enums::Missing> {
+  static constexpr std::string_view kName = "ENoSuchEnum";
+  static constexpr std::array<EnumValueName<test_enums::Missing>, 1> kValues = {
+      {{test_enums::Missing::kAny, "Any"}}};
+};
+
+namespace cvap {
+
+namespace {
+
+using test_enums::DownType;
+
+// research/engine.md, "Enums": CharacterHelper:TryExecuteDeath's DownType, an EnumProperty of
+// ECharacterDownType (UnderlyingProp a 1-byte ByteProperty at 0x70, the UEnum at 0x78), its
+// names stored "ECharacterDownType::Prone"; a TEnumAsByte field (a ByteProperty with the UEnum at
+// 0x70); and the wrong cases: an int, a plain byte, another enum, a 4-byte underlying property.
+struct EnumEngine {
+  test::FakeMemory memory;
+  FakeEngine fake{memory};
+  Address byte = fake.PropertyClass("ByteProperty");
+  Address integer = fake.PropertyClass("IntProperty");
+  Address enum_property = fake.PropertyClass("EnumProperty");
+  Address down_type = fake.MakeEnum("ECharacterDownType", kDownTypeValues);
+  Address other = fake.MakeEnum("EOtherType", kOtherValues);
+  Address helper = fake.MakeClass("CharacterHelper", fake.ObjectClass(), 0x40);
+  Address helper_default =
+      fake.AddObject("Default__CharacterHelper", helper, 0, FakeEngine::kRfClassDefaultObject);
+  Address try_death = fake.AddFunction(helper, "TryExecuteDeath", kNativeStatic, 3, 2, 0);
+  Address vtable = memory.Allocate(std::size_t{0x40} * 8);
+
+  static constexpr std::array<std::pair<std::string_view, int64_t>, 4> kDownTypeValues = {{
+      {"ECharacterDownType::None", 0},
+      {"ECharacterDownType::Prone", 1},
+      {"ECharacterDownType::Supine", 2},
+      {"ECharacterDownType::ECharacterDownType_MAX", 3},
+  }};
+  static constexpr std::array<std::pair<std::string_view, int64_t>, 1> kOtherValues = {
+      {{"EOtherType::None", 0}}};
+
+  EnumEngine() {
+    ue::SetGlobals(fake.Globals());
+    AddEnumProperty(helper, "DownType", 0x28, down_type, byte, 1);
+    const Address as_byte = fake.AddProperty(helper, "LastDownType", byte, 0x29, 1);
+    memory.Write(as_byte + FakeEngine::kPropertyInner, down_type);
+    fake.AddProperty(helper, "Count", integer, 0x2C, 4);
+    fake.AddProperty(helper, "PlainByte", byte, 0x30, 1);
+    AddEnumProperty(helper, "OtherType", 0x31, other, byte, 1);
+    AddEnumProperty(helper, "WideType", 0x34, down_type, integer, 4);
+    fake.AddProperty(helper, "NoEnum", enum_property, 0x38, 1);  // no underlying property, no enum
+    AddEnumProperty(try_death, "DownType", 0, down_type, byte, 1, kParm);
+    AddEnumProperty(try_death, "IsForce", 1, down_type, byte, 1, kParm);  // an enum, for the test
+    AddEnumProperty(try_death, "ReturnValue", 2, down_type, byte, 1, kReturnParm);
+  }
+
+  Address AddEnumProperty(Address owner, std::string_view name, int32_t offset, Address enumeration,
+                          Address underlying_type, int32_t size, uint64_t flags = 0) {
+    const Address property = fake.AddProperty(owner, name, enum_property, offset, size, flags);
+    const Address underlying =
+        fake.AddInnerProperty(property, "UnderlyingType", underlying_type, 0, size);
+    memory.Write(property + FakeEngine::kPropertyInner, underlying);
+    memory.Write(property + FakeEngine::kEnumPropertyEnum, enumeration);
+    return property;
+  }
+};
+
+struct EnumHelper : ue::Bind {
+  explicit EnumHelper(ue::Declarations& group) : Bind(group, "CharacterHelper") {}
+  ue::Field<DownType> down_type{*this, "DownType"};
+  ue::Field<DownType> last_down_type{*this, "LastDownType"};
+  ue::StaticFunction<DownType(DownType down_type, DownType is_force)> try_death{
+      *this, "TryExecuteDeath", {"DownType", "IsForce"}};
+};
+
+// TryExecuteDeath: returns the larger of its two arguments.
+void TryDeathEvent(Address object, Address function, void* params) {
+  const std::span bytes(static_cast<std::byte*>(params), 3);
+  seen = {
+      .object = object, .function = function, .params = {bytes.begin(), bytes.end()}, .text = {}};
+  bytes[2] = std::max(bytes[0], bytes[1]);
+}
+
+}  // namespace
+
+TEST_CASE("an enum field and parameter resolve, read and pass their values") {
+  EnumEngine e;
+  ue::Declarations group("helper");
+  const EnumHelper helper(group);
+  REQUIRE(group.Enums().size() == 1);  // one entry, however many members use it
+  CHECK_EQ(Resolve(group), std::vector<std::string>{});
+  REQUIRE(group.Ready());
+  CHECK_EQ(group.Enums()[0].found.Address(), e.down_type);
+  CHECK(group.Enums()[0].problems.empty());
+  CHECK_EQ(helper.down_type.Declared(), "ECharacterDownType");
+
+  const Address instance = e.fake.AddObject("CharacterHelper_0", e.helper);
+  e.memory.Write<uint8_t>(instance + 0x28, 2);
+  e.memory.Write<uint8_t>(instance + 0x29, 1);
+  CHECK(helper.down_type.Read(ue::Object(instance)) == DownType::kSupine);
+  CHECK(helper.last_down_type.Read(ue::Object(instance)) == DownType::kProne);
+
+  e.memory.Write(
+      e.vtable + (Address{0x3F} * 8),
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- as the game has it
+      reinterpret_cast<Address>(&TryDeathEvent));
+  e.memory.Write(e.helper_default, e.vtable);
+  OnGameThread([&](ue::GameThread game_thread) {
+    CHECK(helper.try_death.Call(game_thread, DownType::kProne, DownType::kSupine) ==
+          DownType::kSupine);
+    REQUIRE_EQ(seen.params.size(), 3);
+    CHECK_EQ(seen.params[0], std::byte{1});
+    CHECK_EQ(seen.params[1], std::byte{2});
+  });
+}
+
+TEST_CASE("an enum whose values differ fails once per difference") {
+  test::FakeMemory memory;
+  FakeEngine fake(memory);
+  ue::SetGlobals(fake.Globals());
+  // Names stored without the prefix (a regular enum), Supine at 3, no Prone.
+  constexpr std::array<std::pair<std::string_view, int64_t>, 2> kValues = {
+      {{"None", 0}, {"Supine", 3}}};
+  const Address down_type = fake.MakeEnum("ECharacterDownType", kValues);
+  const Address helper = fake.MakeClass("CharacterHelper", fake.ObjectClass(), 0x40);
+  const Address byte = fake.PropertyClass("ByteProperty");
+  const Address as_byte = fake.AddProperty(helper, "LastDownType", byte, 0x29, 1);
+  memory.Write(as_byte + FakeEngine::kPropertyInner, down_type);
+  ue::Declarations group("helper");
+  struct Uses : ue::Bind {
+    explicit Uses(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::Field<DownType> last_down_type{*this, "LastDownType"};
+  };
+  const Uses uses(group);
+
+  const std::vector<std::string> errors = Resolve(group);
+  REQUIRE_EQ(errors.size(), 2);
+  CHECK_EQ(errors[0], "helper: ECharacterDownType::Prone: no such value");
+  CHECK_EQ(errors[1], "helper: ECharacterDownType::Supine: is 3, declared 2");
+  CHECK_EQ(
+      group.Enums()[0].problems,
+      "ECharacterDownType::Prone: no such value; ECharacterDownType::Supine: is 3, declared 2");
+  const Result<void> ready = group.Ready();
+  REQUIRE_FALSE(ready);
+  CHECK_EQ(ready.error().message, "helper: 2 declarations didn't resolve (see the log)");
+}
+
+TEST_CASE("an enum property of another kind, enum or size, or a missing enum, fails") {
+  const EnumEngine e;
+  ue::Declarations group("helper");
+  struct Wrong : ue::Bind {
+    explicit Wrong(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::Field<DownType> count{*this, "Count"};
+    ue::Field<DownType> plain_byte{*this, "PlainByte"};
+    ue::Field<DownType> other_type{*this, "OtherType"};
+    ue::Field<DownType> wide_type{*this, "WideType"};
+    ue::Field<DownType> no_enum{*this, "NoEnum"};
+    ue::Field<test_enums::Missing> missing{*this, "DownType"};
+  };
+  const Wrong wrong(group);
+
+  const std::vector<std::string> errors = Resolve(group);
+  REQUIRE_EQ(errors.size(), 7);
+  CHECK_EQ(errors[0],
+           "helper: CharacterHelper.Count: is IntProperty, declared the enum ECharacterDownType");
+  CHECK_EQ(errors[1],
+           "helper: CharacterHelper.PlainByte: is a ByteProperty of no enum, declared "
+           "ECharacterDownType");
+  CHECK_EQ(
+      errors[2],
+      "helper: CharacterHelper.OtherType: is the enum EOtherType, declared ECharacterDownType");
+  CHECK_EQ(errors[3],
+           "helper: CharacterHelper.WideType: is 4 bytes, declared ECharacterDownType (1 bytes)");
+  CHECK_EQ(errors[4],
+           "helper: CharacterHelper.NoEnum: is an EnumProperty of no enum, declared "
+           "ECharacterDownType");
+  CHECK_EQ(
+      errors[5],
+      "helper: CharacterHelper.DownType: is the enum ECharacterDownType, declared ENoSuchEnum");
+  CHECK_EQ(errors[6], "helper: ENoSuchEnum: no enum of that name");
+  CHECK_FALSE(group.Ready());
+}
+
+}  // namespace cvap
+
+namespace cvap {
+
+TEST_CASE("a function's enum parameters are checked like a field's") {
+  const EnumEngine e;
+  ue::Declarations group("helper");
+  struct OnlyFunction : ue::Bind {
+    explicit OnlyFunction(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::StaticFunction<void(test_enums::Missing down_type)> try_death{
+        *this, "TryExecuteDeath", {"DownType"}};
+  };
+  const OnlyFunction only(group);
+  REQUIRE_EQ(group.Enums().size(), 1);
+  const std::vector<std::string> errors = Resolve(group);
+  REQUIRE_FALSE(errors.empty());
+  CHECK_EQ(errors.back(), "helper: ENoSuchEnum: no enum of that name");
 }
 
 }  // namespace cvap

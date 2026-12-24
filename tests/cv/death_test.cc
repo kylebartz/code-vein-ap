@@ -3,11 +3,13 @@
 
 #include "cv/death.h"
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -59,8 +61,9 @@ namespace {
 using memory::Address;
 using test::FakeEngine;
 
-// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm; FUNC_Native|FUNC_Static.
+// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_ReturnParm; FUNC_Native|FUNC_Static.
 constexpr uint64_t kParm = 0x80;
+constexpr uint64_t kReturnParm = 0x480;
 constexpr uint32_t kNativeStatic = 0x400 | 0x2000;
 
 // The implementation the game's C++ has: what the hook's original runs.
@@ -77,7 +80,10 @@ Result<Address> FindImplementations(std::string_view function, Address /*thunk*/
 }
 
 // research/engine.md's AIDataManager:OnPlayerDeath(WorldContextObject, target), static and native,
-// and a player character as the game has one: BP_Player_C_0 in MainGame's PersistentLevel.
+// and a player character as the game has one: BP_Player_C_0 in MainGame's PersistentLevel. Also
+// the module's other declaration, CharacterHelper:TryExecuteDeath(target, DownType,
+// IsSkipDeathAnimation, IsForce) -> bool, whose DownType is an EnumProperty of ECharacterDownType
+// ("Enums").
 struct DeathEngine {
   test::FakeMemory memory;
   FakeEngine fake{memory};
@@ -100,6 +106,35 @@ struct DeathEngine {
     const Address object = fake.PropertyClass("ObjectProperty");
     fake.AddProperty(on_death, "WorldContextObject", object, 0, 8, kParm);
     fake.AddProperty(on_death, "target", object, 8, 8, kParm);
+    AddTryExecuteDeath(object);
+  }
+
+  void AddTryExecuteDeath(Address object) {
+    static constexpr std::array<std::pair<std::string_view, int64_t>, 6> kDownTypes = {{
+        {"ECharacterDownType::None", 0},
+        {"ECharacterDownType::Prone", 1},
+        {"ECharacterDownType::Supine", 2},
+        {"ECharacterDownType::Stun", 3},
+        {"ECharacterDownType::Custom", 4},
+        {"ECharacterDownType::ECharacterDownType_MAX", 5},
+    }};
+    const Address down_types = fake.MakeEnum("ECharacterDownType", kDownTypes);
+    const Address helper = fake.MakeClass("CharacterHelper", fake.ObjectClass());
+    const Address death = fake.AddFunction(helper, "TryExecuteDeath", kNativeStatic, 12, 11, 0);
+    const Address boolean = fake.PropertyClass("BoolProperty");
+    fake.AddProperty(death, "target", object, 0, 8, kParm);
+    const Address down_type =
+        fake.AddProperty(death, "DownType", fake.PropertyClass("EnumProperty"), 8, 1, kParm);
+    const Address underlying = fake.AddInnerProperty(down_type, "UnderlyingType",
+                                                     fake.PropertyClass("ByteProperty"), 0, 1);
+    memory.Write(down_type + FakeEngine::kPropertyInner, underlying);
+    memory.Write(down_type + FakeEngine::kEnumPropertyEnum, down_types);
+    for (const auto& [name, offset, flags] :
+         {std::tuple{"IsSkipDeathAnimation", 9, kParm}, std::tuple{"IsForce", 10, kParm},
+          std::tuple{"ReturnValue", 11, kReturnParm}}) {
+      const Address flag = fake.AddProperty(death, name, boolean, offset, 1, flags);
+      memory.Write<uint8_t>(flag + FakeEngine::kBoolFieldMask, 0xFF);
+    }
   }
 };
 

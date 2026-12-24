@@ -21,9 +21,9 @@
 namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
-  static const std::array kGroups = {&DeathDeclarations(), &FlowDeclarations(),
-                                     &InstanceDeclarations(), &PlayerDeclarations(),
-                                     &ProgressDeclarations()};
+  static const std::array kGroups = {&DeathDeclarations(),    &FlowDeclarations(),
+                                     &InstanceDeclarations(), &PickupDeclarations(),
+                                     &PlayerDeclarations(),   &ProgressDeclarations()};
   return kGroups;
 }
 

@@ -35,10 +35,21 @@ struct GameProgressFlagTable : ue::Bind {
     still holds it (a new object in the same slot at the same address would pass, #61).
     Declarations and hooks are on classes and functions, which stay loaded, so they outlive any one
     object.
-*   **Bind the studio's native classes** (`App*`, `HumanCommonBase`, `GameProgressFlagTable`),
-    not the `_C` Blueprint classes, unless the data exists only in the Blueprint (then a comment
-    says so). A native class exists from the first tick, when declarations resolve; a Blueprint
-    class loads with its level, and its layout changes when the studio edits the Blueprint.
+*   **Enums are declared too.** A field or parameter of one of the game's enums is a C++
+    `enum class` with the values the module uses, and a `ue::GameEnum` beside it with the game's
+    enum's name and each value's name there (`cv::CharacterDownType` in `cv/death.h`). `Resolve`
+    checks the property is that enum (an `EnumProperty`, or a `ByteProperty` of it) of that size,
+    and the enum once per group, one line per value that is missing or differs. Values the
+    declaration leaves out (the `_MAX`s) are no error. No call site writes the number.
+*   **Bind only classes that exist at the first tick:** the studio's native classes (`App*`,
+    `HumanCommonBase`, `GameProgressFlagTable`, `FieldTriggerItemBase`), never a level's `_C`
+    Blueprint class. `Resolve` runs once, and a level's Blueprint class isn't there yet: it loads
+    seconds after the first tick and after the save, leaves at the return to the title and at any
+    garbage collection, and its layout changes when the studio edits the Blueprint
+    (research/engine.md, "Blueprint classes: when they load"). The item, chest and boss Blueprints
+    add nothing the mod reads (#63 decided to keep them out). Data found only in a Blueprint is a
+    new issue: the way in would be a bind resolved from an instance's class in a job, refused
+    again once the class's slot no longer holds it, not a walk of the object array.
 *   **Only what reflection names.** A field reflection doesn't name (the `Pad_` gaps of a Dumper-7
     dump) is reached through a reflected function that returns it if there is one. Otherwise it is
     an offset found by signature in `build/`, with a research note, never a constant in `cv/`.
@@ -62,7 +73,7 @@ files and would tie the mod to one build's offsets (AGENTS.md, "Decisions").
 ## Boundary test
 
 *Does a changed line outside `ue/` name a game class, member or offset, or does a declaration bind a
-`_C` class or a `Pad_` gap without saying why?*
+level's `_C` class, or a `Pad_` gap without saying why?*
 
 *   Passes: `types.statics.get_player_character.Call(game_thread, *instance, 0)` in
     `cv/player.cc`.
@@ -72,8 +83,10 @@ files and would tie the mod to one build's offsets (AGENTS.md, "Decisions").
     `build/` signature with a research note).
 *   Fails: a `static ue::Object player` in `cv/` kept from one command to the next (find it
     again, or keep its slot and check it with `ue::StillAt`).
-*   Fails: `ue::Bind(group, "BP_Player_C")` for a field `HumanCommonBase` also has, without a
-    comment saying why the Blueprint is needed.
+*   Fails: `ue::Bind(group, "BP_FieldTriggerItem_C")` (bind `FieldTriggerItemBase`, its native
+    class).
+*   Fails: `ue::Field<uint8_t> down_type{*this, "DownType"}` compared with `0` at the call site
+    (declare `cv::CharacterDownType` with a `ue::GameEnum`).
 
 Enforced by review; resolving is checked in the game by the `declarations` suite
 (`task game-test`).

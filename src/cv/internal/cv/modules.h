@@ -16,10 +16,11 @@
 
 namespace cvap::cv {
 
-// death.cc, flow.cc, instance.cc, player.cc, progress.cc: each module's declarations.
+// death.cc, flow.cc, instance.cc, pickups.cc, player.cc, progress.cc: each module's declarations.
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
+[[nodiscard]] ue::Declarations& PickupDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
 

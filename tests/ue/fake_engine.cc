@@ -3,10 +3,13 @@
 
 #include "ue/fake_engine.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "base/memory.h"
 #include "support/fake_memory.h"
@@ -136,6 +139,21 @@ memory::Address FakeEngine::MakeStruct(std::string_view name, int32_t size) {
   const memory::Address at = AddObject(name, script_struct_class_, package_);
   memory_.Write(at + kStructPropertiesSize, size);
   memory_.Write<int32_t>(at + kStructMinAlignment, 8);
+  return at;
+}
+
+memory::Address FakeEngine::MakeEnum(std::string_view name,
+                                     std::span<const std::pair<std::string_view, int64_t>> values) {
+  if (enum_class_ == 0) enum_class_ = MakeClass("Enum", object_);
+  const memory::Address at = AddObject(name, enum_class_, package_);
+  // Names: a TArray<TPair<FName, int64>>, 16-byte elements.
+  const memory::Address pairs = memory_.Allocate(16 * std::max<std::size_t>(values.size(), 1));
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    memory_.Write<int32_t>(pairs + (16 * i), Name(values[i].first));
+    memory_.Write<int64_t>(pairs + (16 * i) + 8, values[i].second);
+  }
+  memory_.Write(at + kEnumNames, pairs);
+  memory_.Write(at + kEnumNames + 8, static_cast<int32_t>(values.size()));
   return at;
 }
 

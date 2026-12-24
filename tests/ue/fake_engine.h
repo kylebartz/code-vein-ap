@@ -9,8 +9,10 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "base/memory.h"
 #include "support/fake_memory.h"
@@ -55,6 +57,9 @@ class FakeEngine {
   static constexpr memory::Address kMapValueOffset = 0x84;  // FScriptMapLayout::ValueOffset
   static constexpr memory::Address kMapElementSize = 0x94;  // its FScriptSetLayout::Size
   static constexpr memory::Address kSetElementSize = 0x84;  // USetProperty's FScriptSetLayout::Size
+  // An enum property's UEnum (research/engine.md, "Enums"): UEnumProperty's after its
+  // UnderlyingProp (at kPropertyInner), UByteProperty's at kPropertyInner.
+  static constexpr memory::Address kEnumPropertyEnum = 0x78;
   static constexpr int32_t kRfClassDefaultObject = 0x10;
   static constexpr int32_t kRfNeedLoad = 0x400;
   static constexpr int32_t kIfPendingKill = 1 << 29;
@@ -86,6 +91,10 @@ class FakeEngine {
                                    memory::Address type, int32_t offset, int32_t size);
   // A script struct (its class is ScriptStruct) of `size` bytes.
   memory::Address MakeStruct(std::string_view name, int32_t size);
+  // An enum (its class is Enum) with these names, as stored ("E::Name"), and values.
+  memory::Address MakeEnum(std::string_view name,
+                           std::span<const std::pair<std::string_view, int64_t>> values);
+
   // A function appended to `owner`'s fields.
   memory::Address AddFunction(memory::Address owner, std::string_view name, uint32_t flags,
                               uint16_t parms_size, uint16_t return_offset, memory::Address func);
@@ -104,7 +113,7 @@ class FakeEngine {
   memory::Address gnames_ = 0, names_ = 0, chunk_ = 0, array_ = 0, items_ = 0;
   int names_count_ = 0, objects_count_ = 0;
   memory::Address class_ = 0, package_class_ = 0, package_ = 0, object_ = 0, function_class_ = 0;
-  memory::Address script_struct_class_ = 0;
+  memory::Address script_struct_class_ = 0, enum_class_ = 0;
   std::map<std::string, memory::Address, std::less<>> property_classes_;
 };
 

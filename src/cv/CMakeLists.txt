@@ -9,6 +9,7 @@ cvap_layer(
     flag_journal.cc
     flow.cc
     instance.cc
+    pickups.cc
     player.cc
     progress.cc
   USES cvap::ue cvap::base gml::mod

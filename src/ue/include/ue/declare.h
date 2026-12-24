@@ -21,6 +21,7 @@
 
 #include <array>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -220,6 +221,98 @@ struct Reflected<FString> {
   static FString FromRaw(Raw raw) { return FString(memory::AddressOf(raw)); }
 };
 
+// The game's enums. A module declares a C++ enum with the values it uses, and says beside it which
+// of the game's enums it stands for and what each value is called there:
+//
+//   enum class CharacterDownType : uint8_t { kNone = 0, kProne = 1 };
+//   template <>
+//   struct ue::GameEnum<cv::CharacterDownType> {
+//     static constexpr std::string_view kName = "ECharacterDownType";
+//     static constexpr std::array<ue::EnumValueName<cv::CharacterDownType>, 2> kValues = {
+//         {{cv::CharacterDownType::kNone, "None"}, {cv::CharacterDownType::kProne, "Prone"}}};
+//   };
+//
+// It is then a type for a Field or a parameter like a number. Resolve checks each enum once per
+// group that uses it: the game's UEnum must have every declared name at the declared value. The
+// game's other values (its _MAX, values the mod doesn't use) are no error: a field may hold one,
+// and so may the C++ enum, whose underlying type is fixed.
+template <typename E>
+struct EnumValueName {
+  constexpr EnumValueName(E game_value, std::string_view game_name)
+      : value(game_value), name(game_name) {}
+  E value;
+  std::string_view name;  // as the game has it, without the "ECharacterDownType::" prefix
+};
+
+template <typename E>
+struct GameEnum;
+
+template <typename E>
+concept GameEnumType = std::is_enum_v<E> && requires {
+  { GameEnum<E>::kName } -> std::convertible_to<std::string_view>;
+  GameEnum<E>::kValues;
+};
+
+// A declared enum without its C++ type, as Resolve and the inventory see it.
+struct EnumEntry {
+  std::string_view name;
+  int64_t value = 0;
+};
+struct EnumDeclaration {
+  std::string_view name;
+  std::span<const EnumEntry> values;
+};
+
+namespace detail {
+
+template <GameEnumType E>
+struct DeclaredEnum {
+  static constexpr auto kEntries = [] {
+    std::array<EnumEntry, GameEnum<E>::kValues.size()> entries{};
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      entries.at(i) = {.name = GameEnum<E>::kValues.at(i).name,
+                       .value = static_cast<int64_t>(GameEnum<E>::kValues.at(i).value)};
+    }
+    return entries;
+  }();
+  static constexpr EnumDeclaration kDeclaration{.name = GameEnum<E>::kName, .values = kEntries};
+};
+
+// An EnumProperty of the enum named `name` whose underlying property is `size` bytes, or a
+// ByteProperty of it (TEnumAsByte) when `size` is 1.
+[[nodiscard]] Result<Shape> CheckEnum(Property property, std::string_view name, std::size_t size);
+
+}  // namespace detail
+
+template <GameEnumType E>
+struct Reflected<E> {
+  using Underlying = std::underlying_type_t<E>;
+  static std::string Name() { return std::string(GameEnum<E>::kName); }
+  static Result<Shape> Check(Property property) {
+    return detail::CheckEnum(property, GameEnum<E>::kName, sizeof(E));
+  }
+  static E Read(memory::Address at, const Shape& /*shape*/) {
+    return static_cast<E>(memory::Read<Underlying>(at));
+  }
+  using Argument = E;
+  static void Encode(std::span<std::byte> to, E value, const Shape& /*shape*/) {
+    std::memcpy(to.data(), &value, sizeof(E));
+  }
+  static E Decode(std::span<const std::byte> from, const Shape& /*shape*/) {
+    E value{};
+    std::memcpy(&value, from.data(), sizeof(E));
+    return value;
+  }
+  using Raw = E;  // the game's C++ passes an enum class as its underlying integer
+  static E FromRaw(Raw raw) { return raw; }
+};
+template <GameEnumType E>
+struct Element<E> {
+  static E Read(memory::Address address) {
+    return static_cast<E>(memory::Read<std::underlying_type_t<E>>(address));
+  }
+};
+
 // A struct property whose struct is the one D binds (D has `static constexpr std::string_view
 // kName`): a handle to it, whose fields D's Field members read.
 template <typename D>
@@ -364,6 +457,9 @@ class Member {
     problem_ = std::move(problem);
   }
 
+  // Adds an enum its type uses to its group, for Resolve to check once. Its constructor's.
+  void UsesEnum(const EnumDeclaration& declaration);
+
  private:
   Bind& owner_;
   std::string_view name_;
@@ -425,17 +521,28 @@ class Declarations {
   [[nodiscard]] std::string_view Name() const { return name_; }
   [[nodiscard]] std::span<Bind* const> Binds() const { return binds_; }
 
+  // An enum the group's members use, once however many use it, and what it resolved to.
+  struct UsedEnum {
+    const EnumDeclaration* declaration = nullptr;
+    Enum found;            // empty before, or if no enum has its name
+    std::string problems;  // what didn't match, "; " between them; empty if all did
+  };
+  [[nodiscard]] std::span<const UsedEnum> Enums() const { return enums_; }
+
   // Succeeds once Resolve found every declaration of the group; else says it hasn't run yet, or how
   // many declarations failed (each was logged).
   [[nodiscard]] Result<void> Ready() const;
-  // Resolve's: how many declarations failed (-1 before it ran).
+  // Resolve's: how many declarations failed (-1 before it ran), and what each enum resolved to.
   void SetFailures(int failures) { failures_ = failures; }
+  void SetEnumOutcome(std::size_t index, Enum found, std::string problems);
 
  private:
-  friend class Bind;  // a bind adds itself
+  friend class Bind;    // a bind adds itself
+  friend class Member;  // a member adds the enums it uses
 
   std::string_view name_;
   std::vector<Bind*> binds_;
+  std::vector<UsedEnum> enums_;
   int failures_ = -1;
 };
 
@@ -454,11 +561,38 @@ struct Resolution {
 // (after a hot reload, a new load of the DLL) starts over.
 [[nodiscard]] Resolution Resolve(GameThread game_thread, std::span<Declarations* const> groups);
 
+namespace detail {
+
+// The game enums a declared type uses, added to its member's group: itself, or a container's.
+template <typename T>
+struct EnumsOf {
+  static void Add(Member& /*member*/) {}
+};
+template <GameEnumType E>
+struct EnumsOf<E> {
+  static void Add(Member& member) { member.UsesEnum(DeclaredEnum<E>::kDeclaration); }
+};
+template <typename E>
+struct EnumsOf<TArray<E>> : EnumsOf<E> {};
+template <typename E>
+struct EnumsOf<TSet<E>> : EnumsOf<E> {};
+template <typename K, typename V>
+struct EnumsOf<TMap<K, V>> {
+  static void Add(Member& member) {
+    EnumsOf<K>::Add(member);
+    EnumsOf<V>::Add(member);
+  }
+};
+
+}  // namespace detail
+
 // A property of the bound type, read as a T through base/memory.
 template <typename T>
 class Field final : public Member {
  public:
-  Field(Bind& owner, std::string_view name) : Member(owner, name) {}
+  Field(Bind& owner, std::string_view name) : Member(owner, name) {
+    detail::EnumsOf<T>::Add(*this);
+  }
 
   // The field of `object` (an instance of the bound class) or of a struct (StructRef).
   template <typename Handle>
@@ -531,7 +665,10 @@ class FunctionDeclaration<R(A...), Static> : public Member {
  public:
   FunctionDeclaration(Bind& owner, std::string_view name,
                       std::array<std::string_view, sizeof...(A)> parameters)
-      : Member(owner, name), names_(parameters) {}
+      : Member(owner, name), names_(parameters) {
+    (detail::EnumsOf<A>::Add(*this), ...);
+    detail::EnumsOf<R>::Add(*this);
+  }
 
   [[nodiscard]] std::string Declared() const override {
     return (Static ? "static " : "") + detail::Signature<R, A...>(names_);

@@ -74,6 +74,16 @@ void DumpBind(std::string& out, const Bind& bind, Address image) {
   }
 }
 
+void DumpEnum(std::string& out, Enum enumeration) {
+  Line(out, "enum\t{}\t{}", Path(enumeration), ClassName(enumeration));
+  for (const EnumValue& v : EnumValues(enumeration)) Line(out, "value\t{}\t{}", v.name, v.value);
+}
+
+void DumpUsedEnum(std::string& out, const Declarations::UsedEnum& used) {
+  Line(out, "decl\t{}\tenum\t{}", used.declaration->name, Outcome(used.problems));
+  if (used.found) DumpEnum(out, used.found);
+}
+
 }  // namespace
 
 std::string DumpTypes(GameThread game_thread) {
@@ -88,10 +98,7 @@ std::string DumpTypes(GameThread game_thread) {
       for (const PropertyInfo& p : Properties(type)) DumpProperty(out, "prop", p);
       for (const Function f : Functions(type)) DumpFunction(out, f, image);
     } else if (const Enum enumeration = AsEnum(object)) {
-      Line(out, "enum\t{}\t{}", Path(enumeration), ClassName(enumeration));
-      for (const EnumValue& v : EnumValues(enumeration)) {
-        Line(out, "value\t{}\t{}", v.name, v.value);
-      }
+      DumpEnum(out, enumeration);
     }
     return true;
   });
@@ -106,6 +113,7 @@ std::string DumpDeclarations(GameThread game_thread, std::span<Declarations* con
     const Result<void> ready = group->Ready();
     Line(out, "group\t{}\t{}", group->Name(), ready ? "ok" : ready.error().message);
     for (const Bind* bind : group->Binds()) DumpBind(out, *bind, image);
+    for (const Declarations::UsedEnum& used : group->Enums()) DumpUsedEnum(out, used);
   }
   return out;
 }

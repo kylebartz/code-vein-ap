@@ -33,6 +33,16 @@ struct DeathTypes {
     ue::StaticFunction<void(ue::Object world_context, ue::Object target)> on_player_death{
         *this, "OnPlayerDeath", {"WorldContextObject", "target"}};
   } manager{group};
+
+  // Kills a character (research/engine.md, "The player character across a death"): what #8's
+  // kill command calls.
+  struct CharacterHelper : ue::Bind {
+    explicit CharacterHelper(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::StaticFunction<bool(ue::Object target, CharacterDownType down_type,
+                            bool is_skip_death_animation, bool is_force)>
+        try_execute_death{
+            *this, "TryExecuteDeath", {"target", "DownType", "IsSkipDeathAnimation", "IsForce"}};
+  } helper{group};
 };
 
 DeathTypes& Types() {

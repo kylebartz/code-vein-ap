@@ -164,7 +164,7 @@ except `UFunction`:
     `Offset_Internal + ByteOffset` (e.g. `Actor.bNetLoadOnClient` at `0x8C + 1`, bit `0x02`).
 *   `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
     (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
-*   `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
+*   `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40 ("Enums", below).
 *   `UClass` (**not stock**): `ClassDefaultObject` +0xF8. The mod's `ue::DefaultObject` reads it
     instead of walking the object array for the object flagged `RF_ClassDefaultObject`.
 
@@ -212,6 +212,39 @@ above, their key and value properties `StrProperty` `BoolMap_Key` (16 bytes) and
 `BoolMap` (1 byte, offset 16)). No map had a removed slot, so the free-slot case is checked only
 by the unit tests (`tests/ue/containers_test.cc`), from the layout above.
 
+## Enums
+
+**What:** how an enum-typed property names its enum, and how a `UEnum` stores its values
+(`ue::GameEnum` in `src/ue/include/ue/declare.h`, checked by `ue::Resolve`).
+
+*   **`UEnumProperty`** (a native `enum class`): `UnderlyingProp` +0x70 (a property of its own,
+    `ByteProperty` 1 byte for almost all), `Enum` +0x78. Stock 4.18.
+*   **`UByteProperty`** with an enum (`TEnumAsByte`, and a Blueprint's user-defined enums): `Enum`
+    +0x70, null for a plain byte.
+*   **`UEnum`**: `CppType` (an `FString`) +0x30, `Names` (`TArray<TPair<FName, int64>>`, 16-byte
+    elements) +0x40, `CppForm` (u8) +0x50. A native enum class (`CppForm` 2) stores each name with
+    its enum's, `ECharacterDownType::Prone`; a user-defined enum (`UserDefinedEnum`, form 1)
+    stores `EN_AITargeting::NewEnumerator1`; a regular one (form 0) the bare name. Each ends with
+    a `_MAX` value, and some have another `MAX` of their own (`EArmamentDegenerationBuildType`).
+
+Measured on Steam 1.53.93354 (2026-12-24) in the test save at the Underground Entrance Mistle, with
+the mod's `dump` and a Frida pass over every property: 3,153 `EnumProperty`s, 3,146 of them over
+a 1-byte `ByteProperty`, 6 over an `IntProperty`, one with neither (`UnderlyingProp` and `Enum`
+null); 1,265 of 4,907 `ByteProperty`s have an enum. 927 enums are `Enum` and 21 `UserDefinedEnum`.
+The first uses, all `EnumProperty` over a 1-byte `ByteProperty`:
+
+| Where | Enum | Values |
+|---|---|---|
+| `CharacterHelper:TryExecuteDeath`'s `DownType` (offset 8 of 12) | `ECharacterDownType` | None 0, Prone 1, Supine 2, Stun 3, Custom 4 |
+| `FieldTriggerItemBase.DegenerationType` (`0x678`) | `EArmamentDegenerationBuildType` | None 0, LightWeight 1, HeavyWeight 2, Sharpen 3, KetsugiSpecialization 4, SuckSpecialization 5, ElementalFire/Ice/ThunderProperty 6 to 8, Venom/Stun/Vanish/SlowStatusAilmentProperty 9 to 12, MAX 13 |
+| `ChestBase.ChestState` (`0x648`, #69) | `EFieldTriggerChestState` | Wait 0, Opening 1, Opened 2 |
+
+**Status:** verified (live, as above). The mod's declarations of the first two (`cv/death`,
+`cv/pickups`) resolved in the game on Steam 1.53.93354 at a start and after three hot reloads,
+with no error; `tools/sdk_diff.py --declared` found both enums' values the same as the SDK's.
+Finding the enums in the first tick's walk left it at 21.9 ms at a start, as before, and the
+members' part went from 0.26 to 0.46 ms (0.29 ms after a reload).
+
 ## Type dump against the Dumper-7 SDK
 
 The mod's `dump` command writes every class, struct and enum the load guard lets through, with
@@ -245,6 +278,41 @@ enums, 17406 functions. Of what both have:
 The SDK also gives `OFFSET_GWORLD` `0x3F2B4B0` (RVA): a lead for `GWorld`, not checked.
 
 **Status:** verified (live dump, compared as above).
+
+## Blueprint classes: when they load
+
+**What:** when the Blueprint (`_C`) classes a level uses exist, for declarations
+(docs/standards/game-types.md, #63).
+
+Measured on Steam 1.53.93354 (2026-12-24) with Frida counting the objects whose class is
+`BlueprintGeneratedClass` or `WidgetBlueprintGeneratedClass` every 2.5 s, from Frida's thread, and
+the mod's journal for the flow's events; in the test save at the Underground Entrance Mistle:
+
+*   **At a start**, the mod's first tick (331,429 objects, 1,039 Blueprint classes) came 6.5 s
+    before `SaveLoaded`. `BP_FieldTriggerItem_C`, `BP_FieldTriggerItemWithin_C` and
+    `BP_ItemChestBase_C` appeared within 4 s of `SaveLoaded`, the boss areas'
+    (`BP_BossArea_C`, `BP_BossArea_St02_C`) within 7 s; 1,717 Blueprint classes in the world.
+    `BP_FieldTriggerItemBase_C`, `BP_FieldTriggerMessage_C` and `BP_Player_C` were there before.
+*   **At the return to the title** (`SaveUnloaded`), 651 Blueprint classes left within a second,
+    the items', chests' and boss areas' among them; `BP_FieldTriggerItemBase_C` stayed.
+    Continuing loaded them again within 4 s of `SaveLoaded`.
+*   **In the world**, standing still, 10 Blueprint classes (`BP_FieldTrigger_DecreaseDifficulty_C`
+    among them, from the hideout) left the object array 68 s after the first tick, with no flow
+    event: a garbage collection.
+*   **What they add** (the mod's `dump` in the world): `BP_FieldTriggerItem_C` only
+    `UberGraphFrame` (and `ReceiveBeginPlay`, `ReceiveDestroyed`, Blueprint events);
+    `BP_FieldTriggerItemWithin_C` and `BP_FieldTriggerItemBase_C` nothing but
+    `GetActionButtonString`; `BP_ItemChestBase_C` the lid's meshes and hinge and four animation
+    floats; `BP_BossArea_C` `PreBattleScale` and a BGM object. Every field and function #7, #8,
+    #69 and #70 name is on a native class (`FieldTriggerItemBase`, `ItemChestBase`, `ChestBase`,
+    `BossAreaBase`, `ItemComponent`, `CharacterHelper`).
+
+So a declaration bound to a level's Blueprint class could not resolve at the first tick after a
+start, would resolve after a hot reload in the world, and could lose its class at any collection.
+Walking the object array to watch for them costs 24 to 35 ms a walk at about 500,000 objects ("The
+first tick, part by part"), and nothing in the flow marks when they arrive or go.
+
+**Status:** verified (live, as above, one start, one return to the title and one Continue).
 
 ## Calling and hooking functions found by reflection
 
@@ -678,4 +746,6 @@ Anything that reads names or objects must wait for the engine (#2, #4).
     across a death"); `FUObjectItem`'s serial number, which `FWeakObjectPtr` uses, would. Its
     offset and how the engine assigns it haven't been looked at (#61).
 *   Whether leaving a level removes its actors from the object array at once, and what happens to
-    the player character on a level change, hasn't been measured.
+    the player character on a level change, hasn't been measured. Its Blueprint classes leave
+    within a second of the return to the title ("Blueprint classes: when they load"); travel
+    between areas wasn't tried.

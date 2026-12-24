@@ -24,6 +24,9 @@ namespace cvap::ue {
 //
 //   group  <name>  <ok, or why it is refused>
 //   decl   <Class, Class.Property or Class:Function>  <as declared>  <ok, or why it didn't resolve>
+//   decl   <Enum>  enum  <ok, or what differs>
+//
+// An enum the group's members use follows its binds, with all the game's values.
 [[nodiscard]] std::string DumpDeclarations(GameThread game_thread,
                                            std::span<Declarations* const> groups);
 

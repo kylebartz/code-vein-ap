@@ -8,9 +8,40 @@
 #ifndef SRC_CV_INCLUDE_CV_DEATH_H_
 #define SRC_CV_INCLUDE_CV_DEATH_H_
 
+#include <array>
+#include <cstdint>
+#include <string_view>
+
 #include "base/error.h"
 #include "base/memory.h"
+#include "ue/declare.h"
 #include "ue/game_thread.h"
+
+namespace cvap::cv {
+
+// How a character falls when it is downed or dies: the game's ECharacterDownType, the DownType
+// that CharacterHelper:TryExecuteDeath takes (#8's kill passes kNone). Values as the game has them
+// (research/engine.md, "Enums").
+enum class CharacterDownType : uint8_t {
+  kNone = 0,
+  kProne = 1,
+  kSupine = 2,
+  kStun = 3,
+  kCustom = 4,
+};
+
+}  // namespace cvap::cv
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::CharacterDownType> {
+  using E = cvap::cv::CharacterDownType;
+  static constexpr std::string_view kName = "ECharacterDownType";
+  static constexpr std::array<EnumValueName<E>, 5> kValues = {{{E::kNone, "None"},
+                                                               {E::kProne, "Prone"},
+                                                               {E::kSupine, "Supine"},
+                                                               {E::kStun, "Stun"},
+                                                               {E::kCustom, "Custom"}}};
+};
 
 namespace cvap::cv {
 
