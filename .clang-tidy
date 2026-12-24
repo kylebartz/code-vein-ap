@@ -105,3 +105,7 @@ CheckOptions:
   readability-identifier-naming.MacroDefinitionPrefix: CVAP_
   # Include guards end in an underscore, as cpplint spells them (SRC_UE_INCLUDE_UE_UE_H_).
   readability-identifier-naming.MacroDefinitionIgnoredRegexp: "^(SRC|TESTS)_[A-Z0-9_]+_H_$"
+  # The names range-for and the iterator concepts look up keep the standard library's spelling,
+  # as Google's guide allows for a name like an existing C++ entity (docs/standards/naming.md).
+  readability-identifier-naming.MethodIgnoredRegexp: "^(begin|end)$"
+  readability-identifier-naming.TypeAliasIgnoredRegexp: "^(value_type|difference_type)$"

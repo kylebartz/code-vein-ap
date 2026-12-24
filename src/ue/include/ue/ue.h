@@ -70,6 +70,10 @@ void SetGlobals(const Globals& globals);
 // True once the engine has names and objects (it may not have ticked yet: game_thread.h).
 [[nodiscard]] bool Started();
 
+// UTF-16 text (an FString's, a wide name's) as UTF-8; an unpaired surrogate is kept as its own
+// three bytes.
+[[nodiscard]] std::string ToUtf8(std::u16string_view text);
+
 // The text of a name (an FName's ComparisonIndex and Number), "" if it can't be read. Wide names
 // come back as UTF-8. A Number above 0 is appended as _<Number - 1>, as the engine does.
 [[nodiscard]] std::string Name(int32_t index, int32_t number = 0);

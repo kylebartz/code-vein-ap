@@ -38,6 +38,9 @@ what Google leaves open:
 *   **The game's own names** for game things (`ProcessEvent`, `GUObjectArray`, `CharacterHelper`),
     so a reader can search for them in `research/` and the SDK. Abbreviations only where the engine
     uses them (`parms`, `cdo`); Google's rule spells out the rest.
+*   **What the language looks up by name** keeps the standard library's spelling, as Google allows
+    for a name like an existing C++ entity: a container handle's `begin` and `end` (range-for), its
+    iterator's `value_type` and `difference_type`.
 
 ## Why
 

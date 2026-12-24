@@ -70,7 +70,10 @@ Globals g;
 
 Address NamesArray() { return g.gnames != 0 ? Read<Address>(g.gnames) : 0; }
 
-void AppendUtf8(std::string& out, std::u16string_view text) {
+}  // namespace
+
+std::string ToUtf8(std::u16string_view text) {
+  std::string out;
   for (std::size_t i = 0; i < text.size(); ++i) {
     char32_t c = text[i];
     if (c >= 0xD800 && c < 0xDC00 && i + 1 < text.size() && text[i + 1] >= 0xDC00 &&
@@ -94,7 +97,10 @@ void AppendUtf8(std::string& out, std::u16string_view text) {
       out += static_cast<char>(0x80 | (c & 0x3F));
     }
   }
+  return out;
 }
+
+namespace {
 
 // An index scaled to a byte offset: index * size.
 Address Scaled(int index, std::size_t size) { return static_cast<std::size_t>(index) * size; }
@@ -119,12 +125,9 @@ std::string Name(int32_t index, int32_t number) {
   const Address entry = chunk != 0 ? Read<Address>(chunk + Scaled(index % kNamesPerChunk, 8)) : 0;
   if (entry == 0) return {};
 
-  std::string out;
-  if ((Read<int32_t>(entry) & 1) != 0) {
-    AppendUtf8(out, memory::ReadU16string(entry + kNameEntryText));
-  } else {
-    out = memory::ReadString(entry + kNameEntryText);
-  }
+  std::string out = (Read<int32_t>(entry) & 1) != 0
+                        ? ToUtf8(memory::ReadU16string(entry + kNameEntryText))
+                        : memory::ReadString(entry + kNameEntryText);
 
   if (number > 0) out += "_" + std::to_string(number - 1);
   return out;

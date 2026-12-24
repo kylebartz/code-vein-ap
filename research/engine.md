@@ -171,6 +171,41 @@ except `UFunction`:
 `BaseUIComponent:Close(bAborted, bForced) -> bool` with the return at 2; `EAppNetworkMode` read
 as `Online` 0, `Offline` 1; the type dump below, against the Dumper-7 SDK).
 
+## Containers
+
+**What:** how `TArray`, `FString`, `TSet` and `TMap` are laid out, and how reflection describes a
+container property's contents (`src/ue/include/ue/containers.h`). UE 4.18's, checked in the live
+game on `UGameProgressFlagTable` (`/Engine/Transient.GameProgressFlagTable_0`, also
+`App_GameInstance_C_0`'s `GameProgressFlagTable` at `0x160`).
+
+*   **`TArray`**: `Data` +0, `Num` +8, `Max` +0xC (16 bytes). An **`FString`** is a
+    `TArray<TCHAR>` of UTF-16 characters whose `Num` counts the NUL; an empty one has no buffer.
+*   **`TSet`** (and a **`TMap`**, a `TSet` of pairs), 0x50 bytes: a `TSparseArray` of elements,
+    `Data` (a `TArray`) +0, `AllocationFlags` (a `TBitArray`: 4 inline words +0x10, the heap
+    words +0x20, null while the bits fit inline, `NumBits` +0x28, `MaxBits` +0x2C),
+    `FirstFreeIndex` +0x30, `NumFreeIndices` +0x34; then the hash: one inline bucket +0x38, the
+    heap buckets +0x40, `HashSize` +0x48. A slot is occupied when its bit is set; a removed one
+    holds free-list links instead of an element. The mod reads elements by slot and doesn't use
+    the hash.
+*   **An element** (`TSetElement`): the value (for a map, the key then the value), then
+    `HashNextId` and `HashIndex`. Where each part sits comes from reflection, below.
+*   **Reflection** (stock 4.18 after `UProperty`'s 0x70 bytes): `UArrayProperty::Inner` +0x70;
+    `UMapProperty::KeyProp` +0x70, `ValueProp` +0x78, then its `FScriptMapLayout` +0x80:
+    `KeyOffset` +0x80, `ValueOffset` +0x84, and the `FScriptSetLayout` +0x88 (`ElementOffset`,
+    `HashNextIdOffset` +0x8C, `HashIndexOffset` +0x90, `Size` +0x94, then the sparse array's
+    `ElementOffset`, `Alignment`, `Size`). A `TMap<FString, bool>` or `<FString, int32>` element
+    is 0x20 bytes with the value at 0x10 (`HashNextId` 0x18, `HashIndex` 0x1C); with an `FName`
+    key (`DevSymbolMap`) the value is at 8.
+
+**Status:** verified (live, Frida: `BoolMap` (`0x88`) holds 1,950 entries, its bits on the heap
+(`MaxBits` 3072), `NumFreeIndices` 0; `ValMap` (`0x38`) 30 entries, the bits inline (`MaxBits`
+128, heap pointer null); `TempBoolMap` (`0xD8`) empty, `Data` null; `DevSymbolMap` 144 entries;
+every key read as text (`"Reached_St17"`, `"NormalShopCnt"`, `"e00450"`), every value 0 or 1 in
+`BoolMap`, `HashNextId` −1, `HashIndex` below `HashSize`; the map properties' bytes from +0x70 as
+above, their key and value properties `StrProperty` `BoolMap_Key` (16 bytes) and `BoolProperty`
+`BoolMap` (1 byte, offset 16)). No map had a removed slot, so the free-slot case is checked only
+by the unit tests (`tests/ue/containers_test.cc`), from the layout above.
+
 ## Type dump against the Dumper-7 SDK
 
 The mod's `dump` command writes every class, struct and enum the load guard lets through, with
