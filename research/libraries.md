@@ -134,6 +134,11 @@ The suites passed 8 of 8 after the 1st, 8th and 14th reloads, and after `hang`.
 `hang` logged its stack and wrote a minidump, `crash` logged its stack and UE wrote its dump, the
 log had no refusal and no error beyond theirs, and the saves were unchanged.
 
+**CI only** (#64, 2026-12-24): the mod is pinned to game-mod-libs 05ca320. From 375a7a3 it
+changes only game-mod-libs' own CI, tasks, presets and test registration (CTest runs the
+fake-server cases one test each): no host or library source and no interface, so nothing new runs
+in the game. The archive's hash was the same from two downloads.
+
 **Recommendation** (as made, and taken): move game-mod-libs' host to safetyhook, and have the host
 refuse a hook whose patch would run past the function's end into other code: it asks
 `RtlLookupFunctionEntry` for the function's extent and compares it with the bytes safetyhook
