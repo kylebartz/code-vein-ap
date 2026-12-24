@@ -41,7 +41,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
-| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick function, and in dev builds the diagnostics and the commands; stops them in reverse |
+| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick function, and in dev builds the diagnostics and the commands; stops the diagnostics, then the game thread (which waits for a first tick in progress), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
 | `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
 | `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
@@ -70,7 +70,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | Thread | Runs | Started and stopped by |
 |---|---|---|
-| The host's start thread | `OnInit`, `OnShutdown` | the hot-reload host (a release loader the same way) |
+| The host's start thread | `OnInit`, `OnShutdown`; in `OnShutdown`, `StopGameThread` waits for a `cv::OnFirstTick` running on the game thread (it can't deadlock: the hooks it installs take only the host's hook-set lock, not the one held around `OnShutdown`) | the hot-reload host (a release loader the same way) |
 | The host's command thread | the command handler (dev builds: the registry's `Dispatch`), one command at a time | the host; the handler is forgotten on unload |
 | The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), then the work queued by `RunOnGameThread`, which gets the `GameThread` token; detours of game functions (`IsDying`'s implementation) | the game |
 | The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::StartGameThread` / `StopGameThread` (joined) |

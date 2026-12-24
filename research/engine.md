@@ -323,6 +323,33 @@ reloads). A call through `ProcessEvent` reaches the implementation through the t
 Mistle, the last on an enemy, `BP_TmpEnmy_SlaveVamp_Sw_St02_2440`), which the thunk hook had
 never seen.
 
+## The player character across a death
+
+Dying replaces the player character: the game destroys the `BP_Player_C` object and spawns
+another. Measured on Steam 1.53.93354 (2026-12-23) in the test save at the Underground Entrance
+Mistle, killing the player with `CharacterHelper:TryExecuteDeath(target, DownType 0,
+IsSkipDeathAnimation false, IsForce true)` through `ProcessEvent` (Frida), twice:
+
+*   `BP_Player_C_0` (slot 486619) stayed the only `BP_Player_C` through the death animation,
+    about 10 s; then `BP_Player_C_1` took its place, at another address and in another slot
+    (485021, a free one reused), and the old one was gone from the object array within 4 s. The
+    second death gave `BP_Player_C_2` the same way.
+*   `GameplayStatics:GetPlayerCharacter` gave the old object until the new one existed, then the
+    new one: the mod's `player` command, asking it every 3 s, moved from `_0` to `_1` and from `_1`
+    to `_2` without a reload. The `IsDying` hook kept counting (it is on a function, not on an
+    object), and the in-game suites passed 9 of 9 after the respawn and after a reload.
+*   During the death, `CharacterHelper:IsDeath` on the dying character was `true` within 2.5 s;
+    `CharacterHelper:IsDying` stayed `false` throughout (polled every 100 ms, and every 3 s by the
+    `player` command). `IsDying` isn't the death flag; for #7, detect a death from `IsDeath` or a
+    hook on the death path (`TryExecuteDeath`, `AIDataManager:OnPlayerDeath`), not `IsDying`.
+
+So a handle to the player character is good only for the game-thread call that found it: find it
+again each time (`cv::Player::Find`), or keep its slot and check it with `ue::StillAt`. A new
+object can reuse a freed slot, and in principle the same address too, which a slot and an address
+together don't tell apart ("Open", below).
+
+**Status:** verified (live, twice, as above).
+
 ## Boot path
 
 From the logo screen to the world with no input, by `ProcessEvent` calls on the game thread
@@ -369,3 +396,8 @@ Anything that reads names or objects must wait for the engine (#2, #4).
 *   `AActor::ProcessEvent` overrides slot `0x3F` for actors (`0x141AF9090`, "Calling and hooking
     functions found by reflection"); it is expected to call `UObject::ProcessEvent`, so a hook on
     the body still sees every call, but that hasn't been checked.
+*   A slot and an address don't identify an object across a reuse of both ("The player character
+    across a death"); `FUObjectItem`'s serial number, which `FWeakObjectPtr` uses, would. Its
+    offset and how the engine assigns it haven't been looked at (#61).
+*   Whether leaving a level removes its actors from the object array at once, and what happens to
+    the player character on a level change, hasn't been measured.
