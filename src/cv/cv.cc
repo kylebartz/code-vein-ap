@@ -17,8 +17,8 @@
 namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
-  static const std::array kGroups = {&InstanceDeclarations(), &PlayerDeclarations(),
-                                     &ProgressDeclarations()};
+  static const std::array kGroups = {&DeathDeclarations(), &InstanceDeclarations(),
+                                     &PlayerDeclarations(), &ProgressDeclarations()};
   return kGroups;
 }
 
@@ -34,13 +34,13 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   // The parts of the first tick, for its budget (docs/standards/performance.md).
   const timing::Clock::time_point start = timing::Clock::now();
   Result<void> installed;
-  if (PlayerDeclarations().Ready()) installed = InstallPlayerHooks(host);  // else logged above
+  if (DeathDeclarations().Ready()) installed = InstallDeathHooks(host);  // else logged above
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
   return installed;
 }
 
-void Stop() { ForgetPlayerHooks(); }
+void Stop() { ForgetDeathHooks(); }
 
 }  // namespace cvap::cv

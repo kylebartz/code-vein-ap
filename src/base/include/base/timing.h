@@ -76,7 +76,7 @@ class Scope {
 // "<count>, mean <d>, worst <d>, <slow> over <d>", or "none" for an empty window.
 [[nodiscard]] std::string Describe(const Summary& summary, nanoseconds slow);
 
-// A Timing under the name the `perf` command shows ("frame", "hook CharacterHelper:IsDying").
+// A Timing under the name the `perf` command shows ("frame", "hook AIDataManager:OnPlayerDeath").
 struct Named {
   std::string name;
   Timing* timing = nullptr;

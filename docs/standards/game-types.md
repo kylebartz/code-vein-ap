@@ -21,10 +21,10 @@ struct GameProgressFlagTable : ue::Bind {
     is one log line, and its module's group is refused: the module's `Find` returns
     `group.Ready()`'s error, so nothing reads through a wrong offset.
 *   **Typed accessors only.** A call site reads `table.bool_map.Read(object)` or calls
-    `helper.is_dying.Call(game_thread, target)`; it holds no class name, member name, offset or
-    `ue::Params`. Those, `ue::FindClass` and `ue::FindFunction` stay in `ue/` and the engine
-    suites. Where an object is found from (the game instance, the player character) belongs to its
-    module's handle (`cv::Player::Find`), not to each caller.
+    `statics.get_player_character.Call(game_thread, instance, 0)`; it holds no class name, member
+    name, offset or `ue::Params`. Those, `ue::FindClass` and `ue::FindFunction` stay in `ue/` and
+    the engine suites. Where an object is found from (the game instance, the player character)
+    belongs to its module's handle (`cv::Player::Find`), not to each caller.
 *   **A handle is for the call that found it.** The game destroys and spawns objects while it
     runs: a death replaces the player character with a new object (research/engine.md, "The
     player character across a death"), and in UE a level's actors go with the level (not yet
@@ -64,9 +64,10 @@ files and would tie the mod to one build's offsets (AGENTS.md, "Decisions").
 *Does a changed line outside `ue/` name a game class, member or offset, or does a declaration bind a
 `_C` class or a `Pad_` gap without saying why?*
 
-*   Passes: `types.helper.is_dying.Call(game_thread, character_)` in `cv/player.cc`.
-*   Fails: `ue::FindFunction(game_thread, "CharacterHelper:IsDying")` in a `dev/` command (declare
-    it in the module, and call it through the module's handle).
+*   Passes: `types.statics.get_player_character.Call(game_thread, *instance, 0)` in
+    `cv/player.cc`.
+*   Fails: `ue::FindFunction(game_thread, "AIDataManager:OnPlayerDeath")` in a `dev/` suite (declare
+    it in the module, and call it through the module, as `cv::CallDeathHookIdle` does).
 *   Fails: `memory::Read<int32_t>(player.Address() + 0x5A0)` in `cv/` (a reflected field, or a
     `build/` signature with a research note).
 *   Fails: a `static ue::Object player` in `cv/` kept from one command to the next (find it

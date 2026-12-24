@@ -34,7 +34,10 @@ thousand.
     behind the work queued meanwhile, so it holds up nothing. A step can't be stopped: one that
     takes longer still runs to its end, and `perf` counts it.
 *   **Budgets.** A hook's observer averages at most **1 us** per call (`IsDying`'s measured 33 ns
-    over 318,689 calls in 30 s at a Mistle); a call over 10 us counts as slow. The first tick,
+    over 318,689 calls in 30 s at a Mistle, until #68 removed that hook); a call over 10 us counts
+    as slow. A hook the game seldom calls, such as the death hook, is judged all the same: the
+    `performance` suite calls it 1,000 times itself, with arguments nothing acts on
+    (`cv::CallDeathHookIdle`). The first tick,
     which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
     (measured 24.5 to 27.5 ms after a start, with 331,429 objects, and 26.5 to 28 ms after a hot
     reload at a Mistle, with about 501,000; once per load). The walk of the object array is most

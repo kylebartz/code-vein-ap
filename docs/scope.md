@@ -375,11 +375,13 @@ Option `death_link`, both directions:
 
 *   **Sending**: when the player's death is final, the mod sends a death (`bounce` with the
     DeathLink tag, the cause in the message). With a partner or in co-op, the game first puts a
-    downed player into a revivable "dying" state (`CharacterHelper:IsDying`) before the death is
-    decided; with no partner nobody can revive, so solo that state (if the game uses it at all)
-    always ends in death. The mod sends at the decision (the death sequence:
-    `DeathComponent::Multicast_MigrationToDeath`), never at being downed, so a death is sent once,
-    and only if it really happened. M1 confirms the solo sequence.
+    downed player into a revivable "dying" state before the death is decided (not
+    `CharacterHelper:IsDying`, which stayed false through a solo death); with no partner nobody can
+    revive, so solo that state (if the game uses it at all) always ends in death. The mod sends at
+    the decision, never at being downed, so a death is sent once, and only if it really happened:
+    the `PlayerDied` event, from `AIDataManager:OnPlayerDeath`, which the death sequence calls once
+    per death as the death fade begins (research/engine.md, "Detecting the player's death"). #10
+    confirms the solo sequence on a death the game decides by itself, and a revive.
 *   **Receiving**: the player dies at once, through the game's own death path
     (`CharacterHelper:RequestTryExecuteDeath`), skipping the dying state: haze dropped, respawn at
     the last Mistle, as for any death. If the player is in a cutscene, loading or a menu, the death
@@ -438,7 +440,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Travel | teleport to a Mistle or a point; detect stage boundaries | `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)`, `CharacterHelper::RequestPlayerTeleport` |
 | Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
 | Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
-| Death | detect the player's death; kill the player | `DeathComponent::Multicast_MigrationToDeath`; `CharacterHelper::RequestTryExecuteDeath` / `SetHealth` |
+| Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68); `CharacterHelper::TryExecuteDeath` (killed the player through `ProcessEvent`), `RequestTryExecuteDeath` / `SetHealth` |
 | Rendering/UI | draw the overlay; show game-style notices | DX11 `Present`; the game's pickup message (`UpdateWeaponInventoryInfo` shows one) |
 
 Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on
@@ -487,7 +489,8 @@ The contracts between them:
 *   **`cv` → `ap`: events**, game thread only: `SaveLoaded{slot, binding text}`, `SaveUnloaded`,
     `NewGame`, `SaveWriting` (the moment to store the binding), `FlagSet{name}`,
     `LocationTaken{game key, vanilla article}`, `ShopOpened{vendor, slots}`, `EnteringArea`,
-    `PlayerDied`, `SafePoint{kind}`.
+    `PlayerDied{character, level}`, `SafePoint{kind}`. Each carries the tick its hook saw it in
+    (`cv/events.h`), and dev's journal logs each as one line.
 *   **`ap` → `cv`: commands**: `grant(article, count, level)`, `ensure_unique(article)`,
     `equip(article, slot)`,
     `mark_taken(location)` (collected locations), `suppress(location)`,

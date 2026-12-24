@@ -68,12 +68,12 @@ later).
 |---|---|---|---|---|---|
 | GObjects, FName pool signatures | verified | [engine.md](engine.md): signatures, stock 4.18 layouts, checked live; rechecked per build by the in-game suites (`task game-test`) | | M0 | #1 |
 | `ProcessEvent` | verified | [engine.md](engine.md): body signature, vtable `0x3F` stub, hooked live; `AActor` overrides the slot, so calls go through the vtable | | M0 | #1 |
-| Native function pointers via reflection | verified | [engine.md](engine.md): `UFunction` layout (not stock: `Func` at `0xB0`); the mod calls `CharacterHelper:IsDying` by name; the game's C++ calls the implementation, not the thunk, so hooks go on the implementation, found by a pattern inside the thunk | a member function's implementation (a vtable call) | M0 | #3, #60 |
+| Native function pointers via reflection | verified | [engine.md](engine.md): `UFunction` layout (not stock: `Func` at `0xB0`); the mod calls `GameplayStatics:GetPlayerCharacter` and `AIDataManager:OnPlayerDeath` by name; the game's C++ calls the implementation, not the thunk, so hooks go on the implementation, found by a pattern inside the thunk | a member function's implementation (a vtable call) | M0 | #3, #60 |
 | Exe layout (Denuvo stubs, no ASLR, no RTTI) | verified | [engine.md](engine.md): stubs in `.xtls` jump to bodies in `.code`, re-encoded (no stock MSVC signatures); signatures go on bodies | RTTI not rechecked | M0 | #1 |
 | Object iteration safety (load guard, first tick) | verified | [engine.md](engine.md): the co-op flag set, dumps through a loading screen without an assert | | M0 | #2 |
 | Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload (in-game suites `tick`, `reload`) | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
 | Containers (`TArray`, `FString`, `TSet`, `TMap`) | verified | [engine.md](engine.md): UE 4.18's layouts, and reflection's map layout, read live on `UGameProgressFlagTable`'s maps (`BoolMap` 1,950 entries) | a removed slot not seen live (unit tests only) | M1 | #60 |
-| The mod's cost in the game | verified | [engine.md](engine.md): frames 16.7 ms at a Mistle with the mod in, its tick work 1.3 us, the first tick 100 to 136 ms, then 24.5 to 28 ms after #66 (one walk, default objects from `UClass+0xF8`, prefetched; behind the Continue loading screen at a start), the queue's 2 ms per tick holding 50 ms of bulk work to frames under 34 ms, `IsDying`'s observer 33 ns over about 10,600 calls a second, no walk of the object array after the first tick | busier hooks (#6, #7) to be measured as they land | M1 | #65, #66, #67 |
+| The mod's cost in the game | verified | [engine.md](engine.md): frames 16.7 ms at a Mistle with the mod in, its tick work 1.3 us, the first tick 100 to 136 ms, then 24.5 to 28 ms after #66 (one walk, default objects from `UClass+0xF8`, prefetched; behind the Continue loading screen at a start), the queue's 2 ms per tick holding 50 ms of bulk work to frames under 34 ms, `IsDying`'s observer 33 ns over about 10,600 calls a second (the hook was removed in #68), no walk of the object array after the first tick | busier hooks (#6, #7) to be measured as they land | M1 | #65, #66, #67 |
 | Type dump vs the Dumper-7 SDK | verified | [engine.md](engine.md): the mod's `dump` against the public SDK: every member offset, function flag and address the same; sizes differ only by Dumper-7's rounding | | M0 | #5 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |
 
@@ -81,7 +81,7 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| Player pawn and components | partial | component list (notes-2025); `cv::Player` finds it through `GameplayStatics:GetPlayerCharacter` on the game instance, a `HumanCommonBase` (`BP_Player_C_0`, live); a death replaces it with a new object, which `GetPlayerCharacter` then gives (engine.md, "The player character across a death") | the death path to hook for #7 | M1 | #7, #60 |
+| Player pawn and components | partial | component list (notes-2025); `cv::Player` finds it through `GameplayStatics:GetPlayerCharacter` on the game instance, a `HumanCommonBase` (`BP_Player_C_0`, live); a death replaces it with a new object, which `GetPlayerCharacter` then gives (engine.md, "The player character across a death") | a level change | M1 | #7, #60, #68 |
 | Progress flags (`UGameProgressFlagTable`, `SetGameProgress`) | partial | co-op: BoolMap/ValMap, `IAF_`/`WAF_`, story symbols; [engine.md](engine.md): the setter's implementation `0x6D4FF40` and its thunk pattern, 60 calls at a Mistle | which symbols are checks | M1 | #6 |
 | Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state | M1 | #6, #9 |
 | Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState` | suppression point | M1/M4 | #7 |
@@ -97,7 +97,7 @@ later).
 | Mistles and teleport | third-party | co-op: `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
-| Death (solo) | third-party | co-op: dying state, death paths | the solo sequence; DeathLink kill path | M1/M7 | #10 |
+| Death (solo) | partial | [engine.md](engine.md), "Detecting the player's death": `AIDataManager:OnPlayerDeath` once per player death, as the death fade begins, not for an enemy's; hooked, `PlayerDied` in the journal; `CharacterHelper:TryExecuteDeath` kills through `ProcessEvent`; `IsDying` stays false (co-op: dying state, death paths) | a death the game decides itself (hits, a fall), a revive, the cause; DeathLink kill path | M1/M7 | #10, #68 |
 | Save format and binding storage | none | co-op: save path (Steam), `SaveASync` | format, a place for the binding | M3 | #17 |
 | Story order (R1) | none | speedrun skips exist (prior-art) | static graph, dynamic tests | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | co-op: pickup message from `Update…InventoryInfo` | showing our own text | M6 | #22 |

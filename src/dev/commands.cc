@@ -20,6 +20,7 @@
 #include "base/timing.h"
 #include "build/build.h"
 #include "cv/cv.h"
+#include "cv/death.h"
 #include "cv/player.h"
 #include "dev/game_tests.h"
 #include "dev/registry.h"
@@ -104,30 +105,14 @@ static Result<void> ListTypes(const Call& call) {
   return {};
 }
 
-// What the player module says of the player, and what its IsDying hook saw while asking: the call
-// through ProcessEvent is one of the calls the hook counts.
-struct PlayerReport {
-  std::string path;
-  bool dying = false;
-  cv::IsDyingCalls before, after;
-  std::string game_target;  // the last call's before the command's own
-  std::string last_target;
-};
-
+// The player character (cv::Player), and what the death hook has seen since this load hooked it.
 static Result<void> ShowPlayer(const Call& call) {
   Result<cv::Player> player = cv::Player();
-  PlayerReport report;
+  std::string path;
   const Result<void> ran = ue::RunOnGameThread(
       [&](ue::GameThread game_thread) {
         player = cv::Player::Find(game_thread);
-        if (!player || !*player) return;
-        report.path = ue::Path(player->Character());
-        report.before = cv::SeenIsDyingCalls(game_thread);
-        report.game_target = report.before.last_target ? ue::Path(report.before.last_target)
-                                                       : "an object destroyed since";
-        report.dying = player->Dying(game_thread);
-        report.after = cv::SeenIsDyingCalls(game_thread);
-        report.last_target = ue::Path(report.after.last_target);
+        if (player && *player) path = ue::Path(player->Character());
       },
       std::chrono::seconds(30));
   if (!ran) return ran;
@@ -135,16 +120,15 @@ static Result<void> ShowPlayer(const Call& call) {
   if (!*player) return Fail("no player character (load a save)");
 
   const gml::mod::Reply& reply = call.Reply();
-  reply.Print("player {}\nCharacterHelper:IsDying(player) = {}\n", report.path, report.dying);
-  if (report.after.implementation == 0) {
-    reply.Print("IsDying's implementation isn't hooked (see `log`)\n");
+  reply.Print("player {}\n", path);
+  const cv::DeathsSeen seen = cv::SeenDeaths();
+  if (seen.implementation == 0) {
+    reply.Print("AIDataManager:OnPlayerDeath's implementation isn't hooked (see `log`)\n");
     return {};
   }
   reply.Print(
-      "IsDying's implementation at {:016X}: {} call(s) since the hook, the game's last on {}; "
-      "{} during this one, the last on {}\n",
-      report.after.implementation, report.before.count, report.game_target,
-      report.after.count - report.before.count, report.last_target);
+      "AIDataManager:OnPlayerDeath's implementation at {:016X}: {} death(s) since the hook\n",
+      seen.implementation, seen.deaths);
   return {};
 }
 
@@ -219,8 +203,8 @@ static constexpr std::array kCommands = {
             .run = &ListTypes},
     Command{.name = "player",
             .arguments = {},
-            .help = "the player character (cv::Player) and CharacterHelper:IsDying called on it, "
-                    "with what the hook on its implementation counted",
+            .help = "the player character (cv::Player), and the deaths the hook on "
+                    "AIDataManager:OnPlayerDeath's implementation saw",
             .needs_game_thread = true,
             .run = &ShowPlayer},
     Command{.name = "perf",

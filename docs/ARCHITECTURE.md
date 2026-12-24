@@ -41,7 +41,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
-| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick function, and in dev builds the diagnostics and the commands; stops the diagnostics, then the game thread (which waits for a first tick in progress), then `cv/` |
+| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick function, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which waits for a first tick in progress), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, a prefetch hint for walks, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
 | `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
 | `base/timing.h`, `timing.cc` (portable) | `Timing` (durations of one kind of work: count, mean, worst, slow ones; cheap enough for a hot hook), `Scope`, and the registry of named timings the `perf` command lists |
@@ -60,11 +60,14 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `cv/cv.h`, `cv.cc` (portable) | the layer's start: `OnFirstTick` resolves every module's declarations (one log line per failure), installs the hooks of the modules that resolved, and logs what each part took; `Stop`; `Declarations()` for the inventory |
 | `cv/modules.h` (internal) | what each module gives `cv.cc`: its declarations group, and its hooks to install and forget |
 | `cv/instance.h`, `instance.cc` (portable) | the game instance (`AppGameInstance`, from the kept engine object's `GameEngine.GameInstance`) |
-| `cv/player.h`, `player.cc` (portable) | `cv::Player`, the player character (`HumanCommonBase`, through `GameplayStatics:GetPlayerCharacter`), `Dying` through `CharacterHelper:IsDying`, and the hook on `IsDying`'s implementation, which counts the game's calls and keeps the last target |
+| `cv/events.h`, `events.cc` (portable) | the events the layer emits (`PlayerDied`, each with the tick the hook saw it in), the subscribers (`Subscribe`, `Unsubscribe`, from `OnInit` and `OnShutdown`), and `Emit`, which modules call on the game thread from a queued job |
+| `cv/death.h`, `death.cc` (portable) | the hook on `AIDataManager:OnPlayerDeath`'s implementation, whose observer queues a job that emits `PlayerDied`; the deaths seen (`SeenDeaths`), and the idle calls the `performance` suite times it with |
+| `cv/player.h`, `player.cc` (portable) | `cv::Player`, the player character (`HumanCommonBase`, through `GameplayStatics:GetPlayerCharacter`) |
 | `cv/progress.h`, `progress.cc` (portable) | `cv::ProgressFlags`, the game instance's `GameProgressFlagTable`: its `BoolMap` and `ValMap` read in place |
 | `dev/diagnostics.h`, `diagnostics.cc` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
 | `dev/registry.h`, `registry.cc` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `Dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
-| `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `types` (the inventory), `player` (through `cv::Player`, with what its `IsDying` hook counted), `perf` (the timings, the queue's summary and object-array walks), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
+| `dev/journal.h`, `journal.cc` (portable) | the journal: subscribes to the game layer's events and logs one parseable line per event (`journal <Event> tick=… key=value …`) |
+| `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `types` (the inventory), `player` (through `cv::Player`, with the deaths the death hook saw), `perf` (the timings, the queue's summary and object-array walks), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
 | `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, declarations, performance, tick, reload), each replying pass, fail or skip |
 
 ## Threads
@@ -73,7 +76,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 |---|---|---|
 | The host's start thread | `OnInit`, `OnShutdown`; in `OnShutdown`, `StopGameThread` waits for a `cv::OnFirstTick` running on the game thread (it can't deadlock: the hooks it installs take only the host's hook-set lock, not the one held around `OnShutdown`) | the hot-reload host (a release loader the same way) |
 | The host's command thread | the command handler (dev builds: the registry's `Dispatch`), one command at a time | the host; the handler is forgotten on unload |
-| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`IsDying`'s implementation) | the game |
+| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`OnPlayerDeath`'s implementation), and the events their jobs emit, delivered to the subscribers (dev's journal) | the game |
 | The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::StartGameThread` / `StopGameThread` (joined) |
 | The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::StartDiagnostics` / `StopDiagnostics` (joined) |
 | Any thread (dev) | the vectored exception handler | added and removed by the diagnostics, which wait for calls in progress |
@@ -100,7 +103,7 @@ Three places where the mod meets something it doesn't control, each one place in
 *   **Entry points** ([standards/entry-points.md](standards/entry-points.md)): `base/entry`. Each
     place the game or the host calls the mod is a thin `noexcept` function made with it: `OnInit`
     and `OnShutdown` in `code_vein_ap.cc` (`entry::Run`); the command handler (`entry::Command`, in
-    `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `IsDying`'s
+    `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `OnPlayerDeath`'s
     implementation (`ue::NativeHook` over `entry::Hook`), generated: the observer, then the
     original; the first-tick function (`entry::Run` in the tick's detour); the waiter's and the
     watchdog's thread functions and the exception handler (`entry::Run`). An error or exception
@@ -112,7 +115,9 @@ Three places where the mod meets something it doesn't control, each one place in
 layer, `cvap_<layer>_test`, linking that layer and `tests/support/`: a fake host (logging collected,
 hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory into.
 `tests/ue/fake_engine` lays out a name pool, an object array, classes, script structs, properties
-(containers among them) and functions in it as the live engine does (research/engine.md). The
+(containers among them) and functions in it as the live engine does (research/engine.md).
+`tests/cv/death_test.cc` fakes the game thread's queue (`QueueOnGameThread`, `TickCount`), which
+needs the engine's tick, so a test runs the jobs a hook queued itself. The
 in-game suites are in `dev/` above; their expected list is `tests/game/suites.txt`, checked by
 `tools/game_test.py`.
 

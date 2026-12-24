@@ -27,6 +27,7 @@
 #include "base/timing.h"
 #include "build/build.h"
 #include "cv/cv.h"
+#include "cv/death.h"
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "dev/registry.h"
@@ -256,6 +257,15 @@ static Outcome Performance(const Call& /*call*/) {
                               timing::Describe(kLongStep)));
     }
 
+    // Deaths are rare: the suite calls the death hook itself, with nothing for the game or the
+    // observer to act on (no death is counted), so it has kJudgedCalls calls to judge.
+    const int deaths = cv::SeenDeaths().deaths;
+    if (const Result<void> called =
+            cv::CallDeathHookIdle(game_thread, static_cast<int>(kJudgedCalls));
+        !called) {
+      return std::unexpected(called.error());
+    }
+    CVAP_REQUIRE("deaths counted from the idle calls", deaths, cv::SeenDeaths().deaths);
     int judged = 0;
     for (const timing::Named& named : timing::Registered()) {
       if (!named.name.starts_with("hook ")) continue;
@@ -268,7 +278,12 @@ static Outcome Performance(const Call& /*call*/) {
                                 timing::Describe(kHookBudget)));
       }
     }
-    if (judged == 0) return Skipped(std::format("no hook has run {} times yet", kJudgedCalls));
+    if (judged == 0) {
+      return Fail(
+          std::format("no hook has run {} times, though the suite called the death hook "
+                      "that often",
+                      kJudgedCalls));
+    }
     return Passed();
   });
 }
@@ -321,9 +336,10 @@ static Outcome CallFunction(const Call& /*call*/) {
   });
 }
 
-// Every declaration of cv/ resolved on this build (each failure is a line in the log), the IsDying
-// hook went on its implementation (on Steam 1.53.93354 at RVA 0x6130A10, research/engine.md), and
-// with a save loaded the progress flags are there (BoolMap held 1,950 flags in a test save).
+// Every declaration of cv/ resolved on this build (each failure is a line in the log), the death
+// hook went on AIDataManager::OnPlayerDeath's implementation (on Steam 1.53.93354 at RVA
+// 0x6BF2560, research/engine.md), and with a save loaded the progress flags are there (BoolMap
+// held 1,950 flags in a test save).
 static Outcome DeclarationsResolved(const Call& /*call*/) {
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {
     std::string refused;
@@ -334,12 +350,13 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
     }
     if (!refused.empty()) return Fail(refused);
 
-    const memory::Address is_dying = cv::SeenIsDyingCalls(game_thread).implementation;
-    if (is_dying == 0) return Fail("CharacterHelper:IsDying's implementation isn't hooked");
+    const memory::Address on_death = cv::SeenDeaths().implementation;
+    if (on_death == 0) return Fail("AIDataManager:OnPlayerDeath's implementation isn't hooked");
     const build::Build* build = build::Detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
       const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
-      CVAP_REQUIRE("IsDying's implementation RVA", memory::Address{0x6130A10}, is_dying - image);
+      CVAP_REQUIRE("OnPlayerDeath's implementation RVA", memory::Address{0x6BF2560},
+                   on_death - image);
     }
 
     const Result<cv::ProgressFlags> flags = cv::ProgressFlags::Find(game_thread);

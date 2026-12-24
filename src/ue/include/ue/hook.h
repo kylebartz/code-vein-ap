@@ -10,9 +10,9 @@
 // every caller reaches with the arguments as plain C++ values (research/engine.md, "Hooking a
 // native function", measured on SetGameProgress and CheckGameProgress).
 //
-//   void CountIsDying(ue::Object target);  // or returning Result<void>
-//   using IsDyingHook = ue::NativeHook<decltype(Helper::is_dying), &CountIsDying>;
-//   IsDyingHook::Install(host, helper.is_dying);
+//   Result<void> RecordDeath(ue::Object world_context, ue::Object target);  // or returning void
+//   using DeathHook = ue::NativeHook<decltype(AIDataManager::on_player_death), &RecordDeath>;
+//   DeathHook::Install(host, manager.on_player_death);
 //
 // Only static functions: a member function's thunk calls its implementation through the vtable,
 // which needs another way to find it.

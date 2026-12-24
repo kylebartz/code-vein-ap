@@ -138,7 +138,7 @@ class SigscanTest(unittest.TestCase):
     def test_mod_signatures_parse(self) -> None:
         sigs = sigscan.parse(sigscan.SIGNATURES.read_text(encoding="utf-8"))
         self.assertEqual(
-            [s.name for s in sigs], ["gnames", "guobjectarray", "process_event", "is_dying"]
+            [s.name for s in sigs], ["gnames", "guobjectarray", "process_event", "on_player_death"]
         )
         self.assertTrue(all(s.expect for s in sigs))
         self.assertTrue(

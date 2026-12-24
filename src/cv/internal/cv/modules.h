@@ -13,15 +13,16 @@
 
 namespace cvap::cv {
 
-// instance.cc, player.cc, progress.cc: each module's declarations.
+// death.cc, instance.cc, player.cc, progress.cc: each module's declarations.
+[[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
 
-// player.cc: the hook on CharacterHelper::IsDying, once its declarations resolved; and forgetting
-// it in OnShutdown.
-[[nodiscard]] Result<void> InstallPlayerHooks(const gml::mod::Host& host);
-void ForgetPlayerHooks();
+// death.cc: the hook on AIDataManager::OnPlayerDeath, once its declarations resolved; and
+// forgetting it in OnShutdown.
+[[nodiscard]] Result<void> InstallDeathHooks(const gml::mod::Host& host);
+void ForgetDeathHooks();
 
 }  // namespace cvap::cv
 

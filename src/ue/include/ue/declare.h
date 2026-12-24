@@ -8,7 +8,7 @@
 //
 //   struct CharacterHelper : ue::Bind {
 //     explicit CharacterHelper(ue::Declarations& group) : Bind(group, "CharacterHelper") {}
-//     ue::StaticFunction<bool(ue::Object target)> is_dying{*this, "IsDying", {"target"}};
+//     ue::StaticFunction<float(ue::Object target)> get_health{*this, "GetHealth", {"target"}};
 //   };
 //
 // A module keeps its group and its binds in one object, made on first use and never destroyed

@@ -316,9 +316,13 @@ IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
 | `AppSaveManager:IsLockProgress` | | | `0x6D1E390` |
 | `KismetSystemLibrary:GetGameTimeInSeconds` | `0x10ABB570` | the call at `+0x68`, after `FFrame::Step` and `StepExplicitProperty` | `0xEC36190` |
 | `CharacterHelper:RequestPlayerTeleport` | | | `0x617C500` |
+| `AIDataManager:OnPlayerDeath` | `0x74E3250` | `+0x87`, `48 8B 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8` (the call at `+0x9F`; the thunk is `0xB0` bytes) | stub `0x7673E0` to `0x6BF2560` (`void(UObject* WorldContextObject, AActor* target)`) |
+| `CharacterHelper:RequestTryExecuteDeath` | `0x7DA98F0` | the call at `+0x16E` | `0x617DEE0` |
+| `AIDataManager:GetDeathCount` | `0x74E0650` | the call at `+0xA5` | `0x6BC83B0` |
 
-Only IsDying's pattern is in `signatures.inc`; the others are for the issues that hook them
-(#6, #7), which add their own lines and `task sigscan` checks.
+Only OnPlayerDeath's pattern is in `signatures.inc` (since #68; IsDying's was until then, the first
+example of a native hook); the others are for the issues that hook them (#6, #7), which add their
+own lines and `task sigscan` checks.
 
 **Status:** verified (live, Steam 1.53.93354, 2026-12-23): the measurement (Frida), IsDying's
 pattern (`task sigscan` finds `0x6130A10` from the thunk), and the mod's hook on it
@@ -436,8 +440,8 @@ IsSkipDeathAnimation false, IsForce true)` through `ProcessEvent` (Frida), twice
     object), and the in-game suites passed 9 of 9 after the respawn and after a reload.
 *   During the death, `CharacterHelper:IsDeath` on the dying character was `true` within 2.5 s;
     `CharacterHelper:IsDying` stayed `false` throughout (polled every 100 ms, and every 3 s by the
-    `player` command). `IsDying` isn't the death flag; for #7, detect a death from `IsDeath` or a
-    hook on the death path (`TryExecuteDeath`, `AIDataManager:OnPlayerDeath`), not `IsDying`.
+    `player` command). `IsDying` isn't the death flag; a death is detected on the death path
+    instead, at `AIDataManager:OnPlayerDeath` ("Detecting the player's death", below).
 
 So a handle to the player character is good only for the game-thread call that found it: find it
 again each time (`cv::Player::Find`), or keep its slot and check it with `ue::StillAt`. A new
@@ -445,6 +449,61 @@ object can reuse a freed slot, and in principle the same address too, which a sl
 together don't tell apart ("Open", below).
 
 **Status:** verified (live, twice, as above).
+
+## Detecting the player's death
+
+`AIDataManager:OnPlayerDeath(WorldContextObject, target)`, a static native function, is called
+once per death of the player character, by the game's own death sequence, and not for an enemy's
+death; the mod hooks its implementation (`cv/death.cc`) and emits `PlayerDied`. Measured with Frida
+on Steam 1.53.93354 (2026-12-24) in the test save at the Underground Entrance Mistle, with hooks on
+the implementations of `OnPlayerDeath`, `CharacterHelper:TryExecuteDeath`,
+`CharacterHelper:RequestTryExecuteDeath` and `AIDataManager:GetDeathCount`, and every
+`ProcessEvent` call to a function whose name holds Death, Dead, Dying, Respawn or Revive:
+
+*   **The player, twice in a row**, killed with `CharacterHelper:TryExecuteDeath(player, DownType
+    0, IsSkipDeathAnimation false, IsForce true)` through `ProcessEvent`: `OnPlayerDeath`'s
+    implementation ran once each time, 2.85 s after the call, from the game's C++ (return address
+    RVA `0x6334993`, not the call's own path), with `WorldContextObject` and `target` both the
+    dying character (`BP_Player_C_0`, then `BP_Player_C_1`). In the same tick: the Blood Code's
+    `KetsugiFunctionBase:OnDying` and `OnDeath`, `FadeUIComponentIF:RequestDeathFade`,
+    `BP_FadeUIComponent_C:ExecuteDeathFade` and the player's
+    `FadeCallbackEventIF:OnNotifyBeginDeathFade`; 3 s later `OnNotifyEndDeathFade`, and the player
+    respawned at the Mistle. So it marks the start of the death fade, when the death is decided.
+*   **An enemy** (`BP_SlaveVampire_Bayonet_St02Underpass_1741`) killed the same way:
+    `EnemyCommonBase:OnDeath` through `ProcessEvent`, and no `OnPlayerDeath`.
+*   Neither `RequestTryExecuteDeath` nor `GetDeathCount` was called, and
+    `DeathComponent:Multicast_MigrationToDeath` (docs/scope.md's guess for the decision) never went
+    through `ProcessEvent` offline. The hook on `0x61B1BF0`, taken from `TryExecuteDeath`'s thunk by
+    disassembly, didn't see the call either: that thunk's implementation wasn't found.
+*   **No cause:** the arguments are the world context and the dying character. What killed the
+    player would have to come from elsewhere (`CharacterHelper:GetTakeDamageHistory` is a
+    candidate, not looked at).
+*   **Called with no world and no target** (`OnPlayerDeath(nullptr, nullptr)` through
+    `ProcessEvent`, as the `performance` suite does a thousand times): the implementation ran each
+    time and did nothing seen. No other function above was called, the flow state stayed
+    `FieldAsHost` and the game carried on (1,000 calls, with the hooks above attached).
+*   **The flow state** (`AppGameInstance.FlowManager`'s `CurrentFlowState`, sampled every 50 ms)
+    stayed `FieldAsHost` through each death and respawn: a death is not a flow transition.
+
+Not measured: a death the game decides by itself (an enemy's hits, a fall), and a partner reviving
+the player. `GameplayStatics:ApplyDamage` with 100,000 damage left the player's health as it was
+(the game has its own damage), and teleporting the player next to enemies (`K2_SetActorLocation`)
+left it stuck in the level's geometry, unharmed. The forced death runs the game's own sequence (the
+call came from it, 2.85 s later), so it is taken as the death path; #10 checks a combat death and a
+revive.
+
+**The mod's hook** (`cv/death.cc`, 2026-12-24, the same save): installed at the first tick of
+each load at `0x6BF2560` (the pattern found it; `task sigscan` finds it in the exe). Three deaths
+forced as above, two in a row and one after a hot reload, gave one journal line each (`journal
+PlayerDied tick=5862 character=BP_Player_C_0 level=MainGame`, then `BP_Player_C_1`, then
+`BP_Player_C_2` after the reload), and the `player` command counted one death since the reload.
+The observer averaged 18 to 27 ns over the `performance` suite's 1,000 idle calls (worst 300 to
+400 ns). The suites passed 10 of 10; the suite failed once with a 10 ns hook budget and once with
+a wrong RVA expected. A death while the DLL reloads is missed (the hook is out), and a job queued
+before a reload is dropped with the queue.
+
+**Status:** verified (live, as above), but only on deaths forced through `TryExecuteDeath`
+(#10 checks one the game decides by itself).
 
 ## Boot path
 

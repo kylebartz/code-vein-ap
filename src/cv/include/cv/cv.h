@@ -3,7 +3,7 @@
 
 // The game layer (docs/ARCHITECTURE.md): Code Vein's systems, one module each, which owns its
 // declarations of the game's types (docs/standards/game-types.md) and its hooks, and exposes typed
-// handles and, later, events. This header starts and stops the layer.
+// handles and events (cv/events.h). This header starts and stops the layer.
 #ifndef SRC_CV_INCLUDE_CV_CV_H_
 #define SRC_CV_INCLUDE_CV_CV_H_
 

@@ -36,8 +36,9 @@ CVAP_EXPECT(process_event, "Steam 1.53.93354", 0x9F35790)
 
 // Implementations. Thunks lie back to back, so `within` stops short of the next one's call.
 
-// CharacterHelper:IsDying(target): the thunk's call to the C++ function, after it reads the
-// argument (match at +0x55; the thunks after it have the same bytes at +0x255 and +0x375).
-CVAP_IMPLEMENTATION(is_dying, "CharacterHelper:IsDying", "48 8B 4C 24 38 48 85 C0 40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ?? 48 8B 5C 24 30 88 06", 20, kRip32, 0x100)
-CVAP_THUNK(is_dying, "Steam 1.53.93354", 0x7D7C160)
-CVAP_EXPECT(is_dying, "Steam 1.53.93354", 0x6130A10)
+// AIDataManager:OnPlayerDeath(WorldContextObject, target): the thunk's call to the C++ function,
+// after it reads both arguments (match at +0x87, the call at +0x9F through a jmp stub; the thunk is
+// 0xB0 bytes).
+CVAP_IMPLEMENTATION(on_player_death, "AIDataManager:OnPlayerDeath", "48 8B 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ??", 25, kRip32, 0xB0)
+CVAP_THUNK(on_player_death, "Steam 1.53.93354", 0x74E3250)
+CVAP_EXPECT(on_player_death, "Steam 1.53.93354", 0x6BF2560)

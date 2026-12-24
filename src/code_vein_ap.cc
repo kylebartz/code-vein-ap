@@ -17,15 +17,16 @@
 #ifdef CVAP_DEV
 #include "dev/commands.h"
 #include "dev/diagnostics.h"
+#include "dev/journal.h"
 #endif
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
 namespace cvap {
 
-// The engine's entry points, then the game thread on them, then (dev) the diagnostics and the
-// commands. On the first load the engine may not have started yet; a reload later checks the
-// entry points against the live engine.
+// The engine's entry points, then the game thread on them, then (dev) the diagnostics, the
+// commands and the journal of the game layer's events. On the first load the engine may not have
+// started yet; a reload later checks the entry points against the live engine.
 static Result<void> Start(const gml::mod::Host& host) {
   host.Info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.Generation(),
             GetCurrentProcessId());
@@ -45,6 +46,7 @@ static Result<void> Start(const gml::mod::Host& host) {
 #ifdef CVAP_DEV
   dev::StartDiagnostics(host);
   dev::StartCommands(host);
+  dev::StartJournal();
 #endif
   return {};
 }
@@ -52,6 +54,7 @@ static Result<void> Start(const gml::mod::Host& host) {
 // Stops the threads and fails queued work. The host removes the hooks after this returns.
 static void Stop() {
 #ifdef CVAP_DEV
+  dev::StopJournal();
   dev::StopDiagnostics();
 #endif
   ue::StopGameThread();  // first: it waits for a first tick that may be installing cv/'s hooks
