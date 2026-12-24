@@ -262,7 +262,11 @@ through `ProcessEvent` runs the thunk once, but the game's own calls mostly don'
 hook the C++ implementation the thunk calls instead ("Hooking a native function", below).
 
 On Steam 1.53.93354: `CharacterHelper:IsDying(target: Object) -> bool` has 2 parameters, 9
-bytes, the return at 8; its `Func` is the stub `0x140A6C800` to `0x147D7C160`. The player pawn
+bytes, the return at 8; its `Func` is the stub `0x140A6C800` to `0x147D7C160`.
+`GameplayStatics:GetPlayerCharacter(WorldContextObject: Object, PlayerIndex: int32) -> Object`
+(flags `0x14022401`) has 3 parameters, 24 bytes, the return at 16; its `Func` is the stub
+`0x142334B60` to `0x1506B2F00` (read with Frida, 2026-12-24). The `functions` suite checks these
+since #68 removed the IsDying hook: it is the function `cv::Player::Find` calls. The player pawn
 in the prologue is `/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_Tutorial_C_0`
 (a subclass of `BP_Player_C`).
 

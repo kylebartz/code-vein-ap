@@ -288,24 +288,25 @@ static Outcome Performance(const Call& /*call*/) {
   });
 }
 
-// CharacterHelper:IsDying as research/engine.md records it: flags 0x14022401, 9 bytes of
-// parameters with the return at 8, a native thunk; on Steam 1.53.93354 its Func is at RVA
-// 0xA6C800.
+// GameplayStatics:GetPlayerCharacter, which cv::Player::Find calls, as research/engine.md records
+// it: flags 0x14022401, 24 bytes of parameters with the return at 16, a native thunk; on Steam
+// 1.53.93354 its Func is at RVA 0x2334B60.
 static Outcome Functions(const Call& /*call*/) {
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {
-    const ue::Function function = ue::FindFunction(game_thread, "CharacterHelper:IsDying");
-    if (!function) return Fail("CharacterHelper:IsDying not found");
+    const ue::Function function =
+        ue::FindFunction(game_thread, "GameplayStatics:GetPlayerCharacter");
+    if (!function) return Fail("GameplayStatics:GetPlayerCharacter not found");
 
     const ue::FunctionInfo info = ue::ReadFunctionInfo(function);
-    CVAP_REQUIRE("IsDying's flags", uint32_t{0x14022401}, info.flags);
-    CVAP_REQUIRE("IsDying's parameter size", 9, info.parms_size);
-    CVAP_REQUIRE("IsDying's return offset", 8, info.return_offset);
-    if (info.native == 0) return Fail("IsDying has no native thunk");
+    CVAP_REQUIRE("GetPlayerCharacter's flags", uint32_t{0x14022401}, info.flags);
+    CVAP_REQUIRE("GetPlayerCharacter's parameter size", 24, info.parms_size);
+    CVAP_REQUIRE("GetPlayerCharacter's return offset", 16, info.return_offset);
+    if (info.native == 0) return Fail("GetPlayerCharacter has no native thunk");
 
     const build::Build* build = build::Detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
       const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
-      CVAP_REQUIRE("IsDying's Func RVA", memory::Address{0xA6C800}, info.func - image);
+      CVAP_REQUIRE("GetPlayerCharacter's Func RVA", memory::Address{0x2334B60}, info.func - image);
     }
     return Passed();
   });
