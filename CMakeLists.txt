@@ -58,8 +58,8 @@ include(FetchContent)
 FetchContent_Declare(
   game-mod-libs
   URL
-    https://github.com/kylebartz/game-mod-libs/archive/375a7a3f2d06d73581e4cbd842b802b58b25e88f.tar.gz
-  URL_HASH SHA256=e92a2bf82046d8649ba4012954991f399086a547896e272a5214a8fe194a373f
+    https://github.com/kylebartz/game-mod-libs/archive/05ca3206ac2be5d16e9a17c051301acae2a435f7.tar.gz
+  URL_HASH SHA256=d714361b0738ceae3cad49c741a71be03ddfcb8f2e3d9e0f2e118308ae86f174
   SYSTEM
 )
 set(GML_HOT_RELOAD ON)
