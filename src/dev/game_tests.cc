@@ -6,6 +6,7 @@
 #include <windows.h>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "gml/mod.h"
@@ -28,9 +30,14 @@
 #include "build/build.h"
 #include "cv/cv.h"
 #include "cv/death.h"
+#include "cv/events.h"
+#include "cv/flag_copy.h"
+#include "cv/flag_journal.h"
+#include "cv/flow.h"
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "dev/registry.h"
+#include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/task_queue.h"
@@ -368,6 +375,159 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
   });
 }
 
+// The flag journal (cv/progress.h), with a save loaded: its hooks went on the setters'
+// implementations (on Steam 1.53.93354 at RVAs 0x6D4FF40 and 0x6D50700, research/engine.md), its
+// copy holds as many flags and values as the table, and rewriting a flag and a value with what they
+// hold, as resting at a Mistle does 60 times, is seen by each hook and reported as writes that
+// changed nothing, with no FlagSet. Each setter is called kJudgedCalls times, for the performance
+// suite to judge its observer, in ticks of kRewritesPerTick: under the 1,024 writes the journal
+// holds between two ticks (cv::FlagJournal::kMaxPending).
+static constexpr int64_t kRewrites = static_cast<int64_t>(kJudgedCalls);
+static constexpr int kRewritesPerTick = 500;
+
+// The events during the suite: FlagSets, and the writes FlagWritesUnchanged counted, per setter.
+static std::atomic<int> rewritten_set{0};
+static std::atomic<int> rewritten_bools{0};
+static std::atomic<int> rewritten_values{0};
+static void CountRewrites(ue::GameThread /*game_thread*/, const cv::Event& event) {
+  if (std::holds_alternative<cv::FlagSet>(event.data)) ++rewritten_set;
+  if (const auto* unchanged = std::get_if<cv::FlagWritesUnchanged>(&event.data)) {
+    if (unchanged->setter == cv::Setter::kSetGameProgress) rewritten_bools += unchanged->count;
+    if (unchanged->setter == cv::Setter::kSetGameProgressInt) rewritten_values += unchanged->count;
+  }
+}
+
+// Asks `done` on the game thread, each call waiting for the queue, until it holds or 600 ticks
+// (10 s at 60 frames a second) have gone by.
+template <typename Done>
+static Result<bool> WaitOnGameThread(Done done) {
+  static constexpr uint64_t kTicks = 600;
+  std::optional<uint64_t> first;
+  while (true) {
+    bool now = false;
+    bool late = false;
+    const Result<void> ran = ue::RunOnGameThread(
+        [&](ue::GameThread game_thread) {
+          now = done(game_thread);
+          const uint64_t tick = ue::TickCount();
+          first = first.value_or(tick);
+          late = tick - first.value_or(tick) >= kTicks;
+        },
+        std::chrono::seconds(30));
+    if (!ran) return std::unexpected(ran.error());
+    if (now) return true;
+    if (late) return false;
+  }
+}
+
+// The flag and the value the suite rewrites: BoolMap's and ValMap's first.
+struct Rewritten {
+  std::u16string flag;
+  std::u16string value;
+};
+
+// On the game thread: the hooks on their implementations, the copy taken and holding as many
+// entries as the table.
+static Outcome CheckJournal(ue::GameThread game_thread, bool taken, cv::FlagWrites& before,
+                            Rewritten& rewritten) {
+  before = cv::SeenFlagWrites(game_thread);
+  if (before.set_game_progress == 0 || before.set_game_progress_int == 0) {
+    return Fail("AppSaveManager's setters aren't hooked");
+  }
+  const build::Build* build = build::Detect();
+  if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+    const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+    CVAP_REQUIRE("SetGameProgress's implementation RVA", memory::Address{0x6D4FF40},
+                 before.set_game_progress - image);
+    CVAP_REQUIRE("SetGameProgressInt's implementation RVA", memory::Address{0x6D50700},
+                 before.set_game_progress_int - image);
+  }
+  if (!cv::InField(game_thread)) return Skipped("not in a save's world (load a save)");
+  if (!taken) return Fail("the flag journal's copy wasn't taken within 10 s in the world");
+
+  const Result<cv::ProgressFlags> flags = cv::ProgressFlags::Find(game_thread);
+  if (!flags) return std::unexpected(flags.error());
+  if (!*flags) return Fail("no progress flag table in the world");
+  const ue::TMap<ue::FString, bool> bools = flags->Bools();
+  const ue::TMap<ue::FString, int32_t> values = flags->Values();
+  CVAP_REQUIRE("the copy's flags", static_cast<std::size_t>(bools.Num()), before.bools);
+  CVAP_REQUIRE("the copy's values", static_cast<std::size_t>(values.Num()), before.values);
+  if (bools.begin() == bools.end() || values.begin() == values.end()) {
+    return Fail("BoolMap or ValMap is empty with a save loaded");
+  }
+  rewritten = {.flag = (*bools.begin()).key.Wide(), .value = (*values.begin()).key.Wide()};
+  return Passed();
+}
+
+// Rewrites `symbol` kRewrites times, kRewritesPerTick a tick, each batch compared before the next.
+static Outcome Rewrite(cv::FlagMap map, const std::u16string& symbol) {
+  for (int64_t done = 0; done < kRewrites; done += kRewritesPerTick) {
+    int64_t compared = 0;
+    const Outcome rewrote = OnGameThread([&](ue::GameThread game_thread) -> Outcome {
+      const cv::FlagWrites before = cv::SeenFlagWrites(game_thread);
+      compared = before.unchanged + before.changed + before.unknown + before.outside;
+      return cv::RewriteFlag(game_thread, map, symbol, kRewritesPerTick).transform(Passed);
+    });
+    if (!rewrote) return rewrote;
+    const Result<bool> drained = WaitOnGameThread([&](ue::GameThread game_thread) {
+      const cv::FlagWrites now = cv::SeenFlagWrites(game_thread);
+      return now.unchanged + now.changed + now.unknown + now.outside >= compared + kRewritesPerTick;
+    });
+    if (!drained) return std::unexpected(drained.error());
+    if (!*drained) return Fail("the journal didn't compare a batch of rewrites within 10 s");
+  }
+  return Passed();
+}
+
+// What the journal counted for the rewrites, against what it had before.
+static Outcome CheckRewrites(const cv::FlagWrites& before, const cv::FlagWrites& after) {
+  CVAP_REQUIRE("writes dropped", before.dropped, after.dropped);
+  if (after.recorded - before.recorded < 2 * kRewrites) {
+    return Fail(std::format("the hooks recorded {} of {} rewrites",
+                            after.recorded - before.recorded, 2 * kRewrites));
+  }
+  if (after.unchanged - before.unchanged < 2 * kRewrites) {
+    return Fail(std::format("{} of {} rewrites compared unchanged",
+                            after.unchanged - before.unchanged, 2 * kRewrites));
+  }
+  CVAP_REQUIRE("FlagSet events while rewriting", 0, rewritten_set.load());
+  if (rewritten_bools < kRewrites || rewritten_values < kRewrites) {
+    return Fail(std::format("FlagWritesUnchanged counted {} and {} of {} rewrites each",
+                            rewritten_bools.load(), rewritten_values.load(), kRewrites));
+  }
+  return Passed();
+}
+
+static Outcome FlagJournal(const Call& /*call*/) {
+  if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
+  // After a reload the copy is taken over the first ticks.
+  const Result<bool> taken = WaitOnGameThread([](ue::GameThread game_thread) {
+    return !cv::InField(game_thread) || cv::SeenFlagWrites(game_thread).taken;
+  });
+  if (!taken) return std::unexpected(taken.error());
+  Rewritten rewritten;
+  cv::FlagWrites before;
+  const Outcome checked = OnGameThread([&](ue::GameThread game_thread) {
+    return CheckJournal(game_thread, *taken, before, rewritten);
+  });
+  if (!checked || checked->skipped) return checked;
+
+  rewritten_set = 0;
+  rewritten_bools = 0;
+  rewritten_values = 0;
+  cv::Subscribe(&CountRewrites);
+  Outcome rewrote = Rewrite(cv::FlagMap::kBool, rewritten.flag);
+  if (rewrote) rewrote = Rewrite(cv::FlagMap::kValue, rewritten.value);
+  cv::FlagWrites after;
+  const Result<void> read = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) { after = cv::SeenFlagWrites(game_thread); },
+      std::chrono::seconds(30));
+  cv::Unsubscribe(&CountRewrites);
+  if (!rewrote) return rewrote;
+  if (!read) return std::unexpected(read.error());
+  return CheckRewrites(before, after);
+}
+
 // The tick hook runs queued work on the game thread, once a tick.
 static Outcome Tick(const Call& /*call*/) {
   if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
@@ -416,6 +576,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "functions", .run = &Functions},
     Suite{.name = "call", .run = &CallFunction},
     Suite{.name = "declarations", .run = &DeclarationsResolved},
+    Suite{.name = "progress", .run = &FlagJournal},
     Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},

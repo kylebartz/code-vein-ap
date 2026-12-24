@@ -57,13 +57,21 @@ class GameThread {
 // where the game layer resolves its declarations and installs its hooks. A failure is logged.
 using FirstTick = Result<void> (*)(GameThread game_thread);
 
-// Starts waiting for the engine object, hooking its vtable slot `tick_slot` when it appears; the
-// first tick after that calls `first_tick`.
-void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_tick);
+// What runs at every engine tick from the first on, after the first-tick function and before the
+// queued work: what must happen once a tick, which a job can't do (a job that has more steps runs
+// again in the same tick until the budget is used). It must cost O(1) (docs/standards/
+// performance.md); it is timed with the rest of the tick's work. It reports its own failures: one
+// that repeated would be a line every frame.
+using EveryTick = void (*)(GameThread game_thread);
 
-// Stops waiting, waits for a first-tick function that is running (it doesn't wait for other
-// threads), and fails the work still queued. Call from OnShutdown, before stopping what the
-// first-tick function started; the host removes the hook afterwards.
+// Starts waiting for the engine object, hooking its vtable slot `tick_slot` when it appears; the
+// first tick after that calls `first_tick`, and every tick `every_tick`.
+void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_tick,
+                     EveryTick every_tick);
+
+// Stops waiting, waits for a first-tick or every-tick function that is running (it doesn't wait
+// for other threads), and fails the work still queued. Call from OnShutdown, before stopping what
+// those functions started; the host removes the hook afterwards.
 void StopGameThread();
 
 // How long this load's first tick took (resolving the declarations, installing the hooks), for its

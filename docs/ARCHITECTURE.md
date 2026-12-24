@@ -28,8 +28,9 @@ sources, and the unit tests against them (`tests/`, below).
 itself, so it doesn't depend on the build layer; the same way, it finds a native function's
 implementation through the finder it is given there (`build::FindImplementation`). `cv/` starts at
 the engine's first tick, which `code_vein_ap.cc` hands it (`cv::OnFirstTick`, given to
-`ue::StartGameThread`). The layers planned next (`ap/`, `ui/`, `data/`) are added here, with their
-edges, in the change that creates them.
+`ue::StartGameThread` with `cv::OnEveryTick`, which runs every tick, the first included, after
+the first-tick function). The layers planned
+next (`ap/`, `ui/`, `data/`) are added here, with their edges, in the change that creates them.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
@@ -41,7 +42,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
-| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick function, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which waits for a first tick in progress), then `cv/` |
+| `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick and every-tick functions, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which waits for `cv/`'s tick functions in progress), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, a prefetch hint for walks, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
 | `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
 | `base/timing.h`, `timing.cc` (portable) | `Timing` (durations of one kind of work: count, mean, worst, slow ones; cheap enough for a hot hook), `Scope`, and the registry of named timings the `perf` command lists |
@@ -54,40 +55,43 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `ue/containers.h`, `containers.cc` (portable) | the engine's values and containers read in place: `FName`, `FString`, `TArray`, `TSet`, `TMap` (slots in order, removed ones left out) |
 | `ue/declare.h`, `declare.cc` (portable) | declarations of the game's types: a module's `Declarations` group of `Bind`s (a class or struct by name) with their `Field<T>`s, `StaticFunction`s and `MemberFunction`s; `Resolve` finds them all by reflection (one walk of the object array, a class's default object read from the class) and checks each type, size and signature, refuses a group with any failure (`Ready`), and times its parts for the first tick's log line; typed calls through `ProcessEvent`, and a native function's implementation found from its thunk |
 | `ue/hook.h` (portable) | `NativeHook<>`: an `entry::Hook` on a static native function's implementation, found through its declaration, whose observer gets the arguments typed as the declaration has them and is timed (listed as `hook <Class>:<Function>`) |
-| `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, the engine object it keeps with its slot (`ue::Engine`, O(1), through `StillAt`), the first-tick function it calls once per load, the frame and tick-work timings, the first tick's duration (`FirstTickDuration`), `RunOnGameThread`, which queues work for the tick and waits for it, and `QueueOnGameThread`, which queues a job of steps and doesn't (both refused before the first tick), with the queue's summary for `perf` |
+| `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, the engine object it keeps with its slot (`ue::Engine`, O(1), through `StillAt`), the first-tick function it calls once per load and the every-tick function it calls on every tick, the first included, after the first-tick function (before the queue), the frame and tick-work timings, the first tick's duration (`FirstTickDuration`), `RunOnGameThread`, which queues work for the tick and waits for it, and `QueueOnGameThread`, which queues a job of steps and doesn't (both refused before the first tick), with the queue's summary for `perf` |
 | `ue/task_queue.h`, `task_queue.cc` (portable) | the queue under it: `Run` waits for the work with a timeout, `Queue` queues a named job of steps and returns, `RunQueued` runs work in order on the thread that pumps it until the tick's budget (`kTickBudget`, measured on a clock a test can replace) is used and carries the rest, putting a job with more steps behind the rest; `Peek` and `Take` give what it ran (`QueueSummary`); `Close` refuses new work, fails what is waited for and drops queued jobs |
 | `ue/dump.h`, `dump.cc` | the type dump for `tools/sdk_diff.py`, and the inventory of declarations in its format (`DumpDeclarations`) |
-| `cv/cv.h`, `cv.cc` (portable) | the layer's start: `OnFirstTick` resolves every module's declarations (one log line per failure), installs the hooks of the modules that resolved, and logs what each part took; `Stop`; `Declarations()` for the inventory |
-| `cv/modules.h` (internal) | what each module gives `cv.cc`: its declarations group, and its hooks to install and forget |
+| `cv/cv.h`, `cv.cc` (portable) | the layer's start: `OnFirstTick` resolves every module's declarations (one log line per failure), installs the hooks of the modules that resolved, and logs what each part took; `OnEveryTick` reads the flow, emits its events and runs the flag journal's tick; `Stop`; `Declarations()` for the inventory |
+| `cv/modules.h` (internal) | what each module gives `cv.cc`: its declarations group, its hooks to install and forget, and the flag journal's part of each tick |
 | `cv/instance.h`, `instance.cc` (portable) | the game instance (`AppGameInstance`, from the kept engine object's `GameEngine.GameInstance`) |
-| `cv/events.h`, `events.cc` (portable) | the events the layer emits (`PlayerDied`, each with the tick the hook saw it in), the subscribers (`Subscribe`, `Unsubscribe`, from `OnInit` and `OnShutdown`), and `Emit`, which modules call on the game thread from a queued job |
+| `cv/events.h`, `events.cc` (portable) | the events the layer emits (`PlayerDied`; `FlagSet`, `FlagWritesUnchanged`, `SaveLoaded`, `SaveUnloaded`, `NewGame`; each with the tick it was observed in: the hook's call, the flow read or the pass that found it), the subscribers (`Subscribe`, `Unsubscribe`, from `OnInit` and `OnShutdown`), and `Emit`, which modules call on the game thread, from a queued job or from `cv::OnEveryTick` (the flow's events) |
 | `cv/death.h`, `death.cc` (portable) | the hook on `AIDataManager:OnPlayerDeath`'s implementation, whose observer queues a job that emits `PlayerDied`; the deaths seen (`SeenDeaths`), and the idle calls the `performance` suite times it with |
+| `cv/flag_copy.h`, `flag_copy.cc` (portable) | the flag journal's copy of the progress flag table, plain data: compares a hook's write in O(1) through its index, and the whole table in a pass of steps, a fixed number of slots each; the `FlagSet` and `FlagWritesUnchanged` events |
+| `cv/flag_journal.h`, `flag_journal.cc` (portable) | `cv::FlagJournal`, the flag journal's logic, plain data: the writes the observers record (`Record`, under a mutex, into a buffer reserved beforehand; dropped past `kMaxPending`), what each tick asks for (`OnTick`: the copy kept, dropped, retaken or compared after a flow change, a pass every 300 ticks in the world, the jobs to queue), the writes compared in steps (`CompareWrites`) and the pass (`PassStep`, which first compares the writes recorded so far, so that a change a hook saw keeps its setter); what it saw (`Seen`) |
+| `cv/flow.h`, `flow.cc` (portable) | the game's flow (`AppFlowManager.CurrentFlowState` and `ActiveTransition`), read once a tick (`WatchFlow`); `FlowWatch` (pure) turns the states into the `SaveLoaded`, `SaveUnloaded` and `NewGame` events and what the copy must do |
 | `cv/player.h`, `player.cc` (portable) | `cv::Player`, the player character (`HumanCommonBase`, through `GameplayStatics:GetPlayerCharacter`) |
-| `cv/progress.h`, `progress.cc` (portable) | `cv::ProgressFlags`, the game instance's `GameProgressFlagTable`: its `BoolMap` and `ValMap` read in place |
+| `cv/progress.h`, `progress.cc` (portable) | `cv::ProgressFlags`, the game instance's `GameProgressFlagTable`: its `BoolMap` and `ValMap` read in place; the flag journal: the hooks on `AppSaveManager:SetGameProgress` and `SetGameProgressInt`, whose observers record each write into the `cv::FlagJournal`, and the jobs that compare the writes (`progress: writes`) and pass over the table (`progress: pass`, every 5 s in the world and after a transition); `SeenFlagWrites`, and `RewriteFlag` for the `progress` suite |
 | `dev/diagnostics.h`, `diagnostics.cc` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
 | `dev/registry.h`, `registry.cc` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `Dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
 | `dev/journal.h`, `journal.cc` (portable) | the journal: subscribes to the game layer's events and logs one parseable line per event (`journal <Event> tick=… key=value …`) |
-| `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `types` (the inventory), `player` (through `cv::Player`, with the deaths the death hook saw), `perf` (the timings, the queue's summary and object-array walks), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
-| `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, declarations, performance, tick, reload), each replying pass, fail or skip |
+| `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `types` (the inventory), `player` (through `cv::Player`, with the deaths the death hook saw), `flags` (what the flag journal saw), `perf` (the timings, the queue's summary and object-array walks), `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
+| `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, declarations, progress, performance, tick, reload), each replying pass, fail or skip |
 
 ## Threads
 
 | Thread | Runs | Started and stopped by |
 |---|---|---|
-| The host's start thread | `OnInit`, `OnShutdown`; in `OnShutdown`, `StopGameThread` waits for a `cv::OnFirstTick` running on the game thread (it can't deadlock: the hooks it installs take only the host's hook-set lock, not the one held around `OnShutdown`) | the hot-reload host (a release loader the same way) |
+| The host's start thread | `OnInit`, `OnShutdown`; in `OnShutdown`, `StopGameThread` waits for a `cv::OnFirstTick` or `cv::OnEveryTick` running on the game thread (it can't deadlock: the hooks it installs take only the host's hook-set lock, not the one held around `OnShutdown`) | the hot-reload host (a release loader the same way) |
 | The host's command thread | the command handler (dev builds: the registry's `Dispatch`), one command at a time | the host; the handler is forgotten on unload |
-| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`OnPlayerDeath`'s implementation), and the events their jobs emit, delivered to the subscribers (dev's journal) | the game |
+| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), `cv::OnEveryTick` on every tick, the first included, after the first-tick function (the flow read and its events emitted, the flag journal's tick), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`OnPlayerDeath`'s, `SetGameProgress`'s and `SetGameProgressInt`'s implementations), and the events their jobs emit, delivered to the subscribers (dev's journal) | the game |
 | The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::StartGameThread` / `StopGameThread` (joined) |
 | The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::StartDiagnostics` / `StopDiagnostics` (joined) |
 | Any thread (dev) | the vectored exception handler | added and removed by the diagnostics, which wait for calls in progress |
 
 Game objects are only read or called on the game thread, after the first tick. The functions that
 walk the object array or call into the game take a `GameThread` token, which only the queue makes
-(`GameThreadAccess` in `game_thread.cc`), and the tick hook for the first-tick function; dev builds
-also check the thread a token is used on. The
-one exception is the waiter's read-only pass over the object array before the engine has ticked, to
-find the engine object (no object is called): `game_thread.cc` makes it a token too. Commands that
-need game objects queue the work and wait.
+(`GameThreadAccess` in `game_thread.cc`), and the tick hook for the first-tick and every-tick
+functions; dev builds also check the thread a token is used on. The one exception is the waiter's
+read-only pass over the object array before the engine has ticked, to find the engine object (no
+object is called): `game_thread.cc` makes it a token too. Commands that need game objects queue the
+work and wait.
 
 ## Boundaries
 
@@ -103,11 +107,11 @@ Three places where the mod meets something it doesn't control, each one place in
 *   **Entry points** ([standards/entry-points.md](standards/entry-points.md)): `base/entry`. Each
     place the game or the host calls the mod is a thin `noexcept` function made with it: `OnInit`
     and `OnShutdown` in `code_vein_ap.cc` (`entry::Run`); the command handler (`entry::Command`, in
-    `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `OnPlayerDeath`'s
-    implementation (`ue::NativeHook` over `entry::Hook`), generated: the observer, then the
-    original; the first-tick function (`entry::Run` in the tick's detour); the waiter's and the
-    watchdog's thread functions and the exception handler (`entry::Run`). An error or exception
-    stops there, logged once.
+    `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `OnPlayerDeath`'s,
+    `SetGameProgress`'s and `SetGameProgressInt`'s implementations (`ue::NativeHook` over
+    `entry::Hook`), generated: the observer, then the original; the first-tick and every-tick
+    functions (`entry::Run` in the tick's detour); the waiter's and the watchdog's thread functions
+    and the exception handler (`entry::Run`). An error or exception stops there, logged once.
 
 ## Tests
 
@@ -117,9 +121,9 @@ hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory
 `tests/ue/fake_engine` lays out a name pool, an object array, classes, script structs, properties
 (containers among them) and functions in it as the live engine does (research/engine.md).
 `tests/cv/death_test.cc` fakes the game thread's queue (`QueueOnGameThread`, `TickCount`), which
-needs the engine's tick, so a test runs the jobs a hook queued itself. The
-in-game suites are in `dev/` above; their expected list is `tests/game/suites.txt`, checked by
-`tools/game_test.py`.
+needs the engine's tick, so a test runs the jobs a hook queued itself. `tests/cv/fake_table` lays
+out the progress flag table's two maps for the flag journal's tests. The in-game suites are in
+`dev/` above; their expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
 
 ## Dependencies
 

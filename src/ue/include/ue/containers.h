@@ -11,7 +11,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 #include "base/memory.h"
@@ -39,6 +41,11 @@ class FString {
   [[nodiscard]] int Length() const;
   [[nodiscard]] std::u16string Wide() const;
   [[nodiscard]] std::string Text() const { return ToUtf8(Wide()); }  // UTF-8
+  // Whether it holds `text`, read without copying it.
+  [[nodiscard]] bool Is(std::u16string_view text) const;
+  // Copies as many characters as fit into `to`, without allocating (for a hook's observer);
+  // returns the whole length, which is more than to.size() if it didn't fit.
+  [[nodiscard]] int Copy(std::span<char16_t> to) const;
 
  private:
   memory::Address address_ = 0;
@@ -233,6 +240,13 @@ class TMap {
   [[nodiscard]] memory::Address Address() const { return address_; }
   [[nodiscard]] int Num() const { return slots_.Num(); }
   [[nodiscard]] bool Empty() const { return Num() <= 0; }
+
+  // By slot, as the map keeps them (an entry stays in its slot until it is removed): how many
+  // slots, occupied or not; whether one holds an entry; and the entry in an occupied one, which
+  // must be below Slots().
+  [[nodiscard]] int Slots() const { return slots_.Slots(); }
+  [[nodiscard]] bool Occupied(int slot) const { return slots_.Occupied(slot); }
+  [[nodiscard]] Entry At(int slot) const { return ReadEntry{value_offset_}(slots_.At(slot)); }
 
   struct ReadEntry {
     std::size_t value_offset = 0;

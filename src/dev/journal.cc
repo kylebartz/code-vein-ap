@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,6 +15,8 @@
 #include "gml/mod.h"
 
 #include "cv/events.h"
+#include "cv/flag_copy.h"
+#include "cv/flow.h"
 #include "ue/game_thread.h"
 
 namespace cvap::dev {
@@ -79,6 +82,58 @@ std::string Describe(uint64_t tick, const cv::PlayerDied& died) {
   line.Add("character", died.character);
   line.Add("level", died.level);
   return std::move(line).Text();
+}
+
+std::string_view MapName(cv::FlagMap map) {
+  return map == cv::FlagMap::kBool ? "BoolMap" : "ValMap";
+}
+std::string_view SetterName(cv::Setter setter) {
+  switch (setter) {
+    case cv::Setter::kSetGameProgress:
+      return "SetGameProgress";
+    case cv::Setter::kSetGameProgressInt:
+      return "SetGameProgressInt";
+    case cv::Setter::kNone:
+      break;
+  }
+  return "none";
+}
+// A value before or after a change; "none" when the key wasn't there.
+std::string Value(const std::optional<int32_t>& value) {
+  return value ? std::to_string(*value) : "none";
+}
+
+std::string Describe(uint64_t tick, const cv::FlagSet& set) {
+  Line line("FlagSet", tick);
+  line.Add("name", set.name);
+  line.Add("map", MapName(set.map));
+  line.Add("old", Value(set.old));
+  line.Add("new", Value(set.now));
+  line.Add("setter", SetterName(set.setter));
+  return std::move(line).Text();
+}
+
+std::string Describe(uint64_t tick, const cv::FlagWritesUnchanged& unchanged) {
+  Line line("FlagWritesUnchanged", tick);
+  line.Add("count", std::to_string(unchanged.count));
+  line.Add("setter", SetterName(unchanged.setter));
+  return std::move(line).Text();
+}
+
+std::string Describe(uint64_t tick, const cv::SaveLoaded& loaded) {
+  Line line("SaveLoaded", tick);
+  line.Add("via", loaded.via);
+  return std::move(line).Text();
+}
+
+std::string Describe(uint64_t tick, const cv::SaveUnloaded& unloaded) {
+  Line line("SaveUnloaded", tick);
+  line.Add("via", unloaded.via);
+  return std::move(line).Text();
+}
+
+std::string Describe(uint64_t tick, const cv::NewGame& /*new_game*/) {
+  return Line("NewGame", tick).Text();
 }
 
 void Log(ue::GameThread /*game_thread*/, const cv::Event& event) {

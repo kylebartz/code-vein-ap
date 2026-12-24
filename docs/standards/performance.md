@@ -27,7 +27,16 @@ thousand.
 *   **Hooks only record.** An observer copies what it needs (into atomics, or a plain struct it
     queues) and returns. Anything heavier, such as calling into the game, comparing the progress
     flags or granting an item, is a job queued with `ue::QueueOnGameThread`, which never runs it
-    at once, even on the game thread.
+    at once, even on the game thread. A hook the game calls in bursts may instead record into a
+    buffer allocated beforehand and leave the queueing to the every-tick function, one job for
+    the whole burst: the flag journal's observers copy each write's symbol into a fixed buffer
+    (159 ns a write), and the Mistle's 60 writes are one job.
+*   **Every tick is O(1).** `cv::OnEveryTick` (`ue::StartGameThread`'s every-tick function) runs on
+    every tick, the first included (after the first-tick function), before the queue, and counts in
+    the mod's tick work: it reads a few fields (the flow's state and transition), compares them with
+    the last tick's, and queues jobs; anything that grows with the table or the objects is a job.
+    With the flow read and the flag journal's tick, the tick work went from a mean of 1.3 us to 6.2
+    us standing still at a Mistle (research/engine.md, "The flag journal's cost").
 *   **Bulk work goes in steps.** The queue runs work in order each tick until it has used its
     budget, and carries the rest to the next tick. A job that would take longer is given as steps
     (`ue::Step::kMore` until the last), each well under the budget; after each step it goes
@@ -51,7 +60,9 @@ thousand.
     `task game-test`, and queues 50 ms of bulk work in 100 steps of 0.5 ms: no tick may start a
     step of it once it has run the budget's worth, and no frame may reach 50 ms meanwhile
     (measured: about 25 ticks, at most 4 steps in one, frames at most 33.5 ms; run at once it made
-    a 55.5 ms frame). A new budget is written here with its measurement.
+    a 55.5 ms frame). The flag journal's pass over the whole table (1,950 flags) takes 512 slots
+    a step, measured at 108 us at most, every 5 s. A new budget is written here with its
+    measurement.
 *   **Measured in the game.** `base/timing.h` keeps the frame time (over 50 ms is a hitch), the
     mod's tick work and each `NativeHook`'s observer; the queue keeps what it ran
     (`ue::QueueSummary`: steps per tick, ticks that carried work over, the worst tick, the
@@ -91,6 +102,10 @@ observer, or queue work that runs as one long step?*
     (one item, or a few, per step).
 *   Fails: an observer that calls `ue::RunOnGameThread` (it runs at once there: queue a job with
     `ue::QueueOnGameThread`).
+*   Passes: the flow read in `cv::OnEveryTick`: two fields and an `FName` compared with the last
+    tick's, names read only when they changed.
+*   Fails: comparing the whole progress flag table in `cv::OnEveryTick` (a job of steps, a fixed
+    number of slots each).
 *   Fails: `ue.instances("BP_Player_C")` inside `ue.onTick` in a Frida script (`ue.watch` and
     `ue.seen`).
 

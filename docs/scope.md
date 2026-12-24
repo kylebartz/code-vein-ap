@@ -72,7 +72,10 @@ The game gives us most keys for free (co-op mod findings, prior-art):
 
 *   **Progress flags** in `UGameProgressFlagTable` (`BoolMap`, `ValMap`, ~2,000 entries), written
     through `UAppSaveManager::SetGameProgress`: story symbols (`Boss_St02`, `Reached_St05`, …),
-    item and weapon pickups (`IAF_…`, `WAF_…`), vestiges (`IAF_BloodCrystal_…`).
+    item and weapon pickups (`IAF_…`, `WAF_…`), vestiges (`IAF_BloodCrystal_…`). The flag
+    journal (#6) hooks `SetGameProgress` and `SetGameProgressInt` and reports a flag that changed,
+    not each write (resting at a Mistle rewrites 60); a pass over the table every 5 s catches a
+    change no hook saw (research/engine.md, "The progress flags: setters and loads").
 *   **Per-object hold state**: each placed `AFieldTriggerItemBase` saves whether it was taken in its
     own `HoldState`, under its `HoldStateFlagName` (bool or int), with `bGetItem` at run time.
 
@@ -486,11 +489,15 @@ The contracts between them:
     "Hooking a native function"). It's a candidate to move into game-mod-libs once it works.
 *   **`cv`** modules expose typed handles (`cv::Player`, `cv::ProgressFlags`), events and commands
     only; their declarations and hooks stay inside them ([game-types](standards/game-types.md)).
-*   **`cv` → `ap`: events**, game thread only: `SaveLoaded{slot, binding text}`, `SaveUnloaded`,
-    `NewGame`, `SaveWriting` (the moment to store the binding), `FlagSet{name}`,
+*   **`cv` → `ap`: events**, game thread only: `SaveLoaded{via}` (the flow's transition; the slot
+    and the binding text come with the save binding), `SaveUnloaded{via}`, `NewGame`,
+    `SaveWriting` (the moment to store the binding), `FlagSet{name, map, old, new, setter}` (a
+    change only: a write of the value a flag holds is counted in `FlagWritesUnchanged{count,
+    setter}`, and a load or a new game replaces the table without a `FlagSet`),
     `LocationTaken{game key, vanilla article}`, `ShopOpened{vendor, slots}`, `EnteringArea`,
-    `PlayerDied{character, level}`, `SafePoint{kind}`. Each carries the tick its hook saw it in
-    (`cv/events.h`), and dev's journal logs each as one line.
+    `PlayerDied{character, level}`, `SafePoint{kind}`. Each carries the tick it was observed in (the
+    hook's call, the flow read, or the pass that found it; `cv/events.h`), and dev's journal logs
+    each as one line.
 *   **`ap` → `cv`: commands**: `grant(article, count, level)`, `ensure_unique(article)`,
     `equip(article, slot)`,
     `mark_taken(location)` (collected locations), `suppress(location)`,

@@ -21,7 +21,10 @@
 #include "build/build.h"
 #include "cv/cv.h"
 #include "cv/death.h"
+#include "cv/flag_journal.h"
+#include "cv/flow.h"
 #include "cv/player.h"
+#include "cv/progress.h"
 #include "dev/game_tests.h"
 #include "dev/registry.h"
 #include "ue/dump.h"
@@ -132,6 +135,35 @@ static Result<void> ShowPlayer(const Call& call) {
   return {};
 }
 
+// What the flag journal saw since the load (cv/progress.h), and where the flow is.
+static Result<void> ShowFlags(const Call& call) {
+  cv::FlagWrites seen;
+  bool in_field = false;
+  const Result<void> ran = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) {
+        seen = cv::SeenFlagWrites(game_thread);
+        in_field = cv::InField(game_thread);
+      },
+      std::chrono::seconds(30));
+  if (!ran) return ran;
+
+  const gml::mod::Reply& reply = call.Reply();
+  if (seen.set_game_progress == 0) {
+    reply.Print("the progress hooks aren't installed (see `log`)\n");
+    return {};
+  }
+  reply.Print(
+      "SetGameProgress's implementation at {:016X}, SetGameProgressInt's at {:016X}\n"
+      "{} write(s) recorded, {} dropped: {} changed, {} unchanged, {} unknown, {} outside the "
+      "world or before the copy\n"
+      "{} pass(es), which found {} change(s); the copy {} ({} flags, {} values); {}\n",
+      seen.set_game_progress, seen.set_game_progress_int, seen.recorded, seen.dropped, seen.changed,
+      seen.unchanged, seen.unknown, seen.outside, seen.passes, seen.found,
+      seen.taken ? "is taken" : "isn't taken", seen.bools, seen.values,
+      in_field ? "in the world" : "not in the world");
+  return {};
+}
+
 static Result<void> Hang(const Call& call) {
   const int seconds = call.Arguments().Integer(0);
   const Result<void> ran =
@@ -207,6 +239,12 @@ static constexpr std::array kCommands = {
                     "AIDataManager:OnPlayerDeath's implementation saw",
             .needs_game_thread = true,
             .run = &ShowPlayer},
+    Command{.name = "flags",
+            .arguments = {},
+            .help = "what the progress flag journal saw: the hooks' writes, how they compared "
+                    "with its copy of the table, and its passes",
+            .needs_game_thread = true,
+            .run = &ShowFlags},
     Command{.name = "perf",
             .arguments = {},
             .help =

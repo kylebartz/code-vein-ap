@@ -93,6 +93,30 @@ TEST_CASE("an FString's text, and an empty one") {
   CHECK(ue::FString(empty).Text().empty());
 }
 
+TEST_CASE("an FString compared and copied in place") {
+  test::FakeMemory memory;
+  const Address flag = memory.Allocate(16);
+  const Address empty = memory.Allocate(16);
+  WriteFString(memory, flag, u"Boss_St02");
+
+  CHECK(ue::FString(flag).Is(u"Boss_St02"));
+  CHECK_FALSE(ue::FString(flag).Is(u"Boss_St03"));
+  CHECK_FALSE(ue::FString(flag).Is(u"Boss_St0"));  // a prefix isn't the text
+  CHECK_FALSE(ue::FString(flag).Is(u"Boss_St02x"));
+  CHECK(ue::FString(empty).Is(u""));
+
+  std::u16string whole(9, u'-');
+  CHECK_EQ(ue::FString(flag).Copy(whole), 9);
+  CHECK_EQ(whole, u"Boss_St02");
+  // Too short: what fits, and the whole length, which says it didn't.
+  std::u16string cut(4, u'-');
+  CHECK_EQ(ue::FString(flag).Copy(cut), 9);
+  CHECK_EQ(cut, u"Boss");
+  std::u16string none(4, u'-');
+  CHECK_EQ(ue::FString(empty).Copy(none), 0);
+  CHECK_EQ(none, u"----");
+}
+
 TEST_CASE("a TArray's elements in order, and an empty one") {
   test::FakeMemory memory;
   const Address array = memory.Allocate(16);
@@ -167,6 +191,26 @@ TEST_CASE("a TMap<FString, bool> skips removed slots, in slot order") {
   const std::vector<std::pair<std::string, bool>> expected = {
       {"Reached_St17", true}, {"e00450", false}, {"Boss_St02", true}};
   CHECK_EQ(seen, expected);
+}
+
+TEST_CASE("a TMap's slots read one by one, removed ones included") {
+  test::FakeMemory memory;
+  const Address map = memory.Allocate(0x50);
+  const Address data = WriteSparse(memory, map, kStringMapElement, {true, false, true});
+  WriteFString(memory, data, u"Boss_St02");
+  memory.Write<int32_t>(data + kStringMapValue, 3);
+  WriteFString(memory, data + (2 * kStringMapElement), u"CountedVoiceNum");
+  memory.Write<int32_t>(data + (2 * kStringMapElement) + kStringMapValue, 15);
+
+  const ue::TMap<ue::FString, int32_t> values(
+      map, {.value_offset = kStringMapValue, .element_size = kStringMapElement});
+  CHECK_EQ(values.Slots(), 3);
+  CHECK(values.Occupied(0));
+  CHECK_FALSE(values.Occupied(1));
+  CHECK(values.Occupied(2));
+  CHECK_EQ(values.At(2).key.Text(), "CountedVoiceNum");
+  CHECK_EQ(values.At(2).value, 15);
+  CHECK_EQ(values.At(0).value, 3);
 }
 
 TEST_CASE("a map past 128 slots keeps its bits on the heap") {

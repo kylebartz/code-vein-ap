@@ -3,9 +3,13 @@
 
 #include "ue/containers.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 
 #include "base/memory.h"
 
@@ -31,13 +35,26 @@ int FString::Length() const {
 }
 
 std::u16string FString::Wide() const {
+  std::u16string text(static_cast<std::size_t>(Length()), u'\0');
+  static_cast<void>(Copy(text));
+  return text;
+}
+
+bool FString::Is(std::u16string_view text) const {
+  if (std::cmp_not_equal(Length(), text.size())) return false;
+  const auto data = Read<memory::Address>(address_ + layout::kArrayData);
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (Read<char16_t>(data + (2 * i)) != text[i]) return false;
+  }
+  return true;
+}
+
+int FString::Copy(std::span<char16_t> to) const {
   const int length = Length();
   const auto data = Read<memory::Address>(address_ + layout::kArrayData);
-  std::u16string text(static_cast<std::size_t>(length), u'\0');
-  for (int i = 0; i < length; ++i) {
-    text[static_cast<std::size_t>(i)] = Read<char16_t>(data + (2 * static_cast<std::size_t>(i)));
-  }
-  return text;
+  const std::size_t fits = std::min(to.size(), static_cast<std::size_t>(length));
+  for (std::size_t i = 0; i < fits; ++i) to[i] = Read<char16_t>(data + (2 * i));
+  return length;
 }
 
 int SparseSlots::Slots() const {

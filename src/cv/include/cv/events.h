@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // What the game layer saw the game do, as events (docs/scope.md, "The client mod": cv -> ap).
-// cv/'s modules emit them on the game thread, from a job their hook queued, never from the hook's
-// observer (docs/standards/performance.md); the subscribers are dev/'s journal and, later, ap/.
+// cv/'s modules emit them on the game thread, from a queued job or from cv's every-tick function
+// (the flow's events), never from a hook's observer (docs/standards/performance.md); the
+// subscribers are dev/'s journal and, later, ap/.
 //
 // An event is plain data copied out of the game, with no handles, so a subscriber may keep it.
 #ifndef SRC_CV_INCLUDE_CV_EVENTS_H_
@@ -13,6 +14,8 @@
 #include <string>
 #include <variant>
 
+#include "cv/flag_copy.h"
+#include "cv/flow.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
@@ -26,10 +29,15 @@ struct PlayerDied {
 };
 
 // Each kind of event; a module adds its own here.
-using EventData = std::variant<PlayerDied>;
+// The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
+// nothing, and the loads that replace the table.
+using EventData =
+    std::variant<PlayerDied, FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
-  uint64_t tick = 0;  // ue::TickCount() when the hook saw it happen, not when it was delivered
+  // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found
+  // it), not when it was delivered.
+  uint64_t tick = 0;
   EventData data;
 };
 

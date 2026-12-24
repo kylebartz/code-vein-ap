@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "doctest/doctest.h"
 
 #include "cv/events.h"
+#include "cv/flag_copy.h"
+#include "cv/flow.h"
 #include "support/fake_host.h"
 #include "ue/game_thread.h"
 #include "ue/task_queue.h"
@@ -42,6 +45,43 @@ TEST_CASE("a value that is empty or holds a separator or a control character is 
   CHECK_EQ(dev::JournalLine(Death("BP_Player_C_0", "Säule_St02:Persistent.Level")),
            "journal PlayerDied tick=48211 character=BP_Player_C_0 "
            "level=Säule_St02:Persistent.Level");
+}
+
+TEST_CASE("the flag journal's lines: a change, a key added or removed, unchanged writes, loads") {
+  CHECK_EQ(dev::JournalLine({.tick = 7,
+                             .data = cv::FlagSet{.name = "Boss_St03",
+                                                 .map = cv::FlagMap::kBool,
+                                                 .old = 0,
+                                                 .now = 1,
+                                                 .setter = cv::Setter::kSetGameProgress}}),
+           "journal FlagSet tick=7 name=Boss_St03 map=BoolMap old=0 new=1 setter=SetGameProgress");
+  CHECK_EQ(dev::JournalLine({.tick = 8,
+                             .data = cv::FlagSet{.name = "None",
+                                                 .map = cv::FlagMap::kValue,
+                                                 .old = 0,
+                                                 .now = std::nullopt,
+                                                 .setter = cv::Setter::kNone}}),
+           "journal FlagSet tick=8 name=None map=ValMap old=0 new=none setter=none");
+  CHECK_EQ(dev::JournalLine({.tick = 9,
+                             .data = cv::FlagSet{.name = "CountedVoiceNum",
+                                                 .map = cv::FlagMap::kValue,
+                                                 .old = std::nullopt,
+                                                 .now = 2,
+                                                 .setter = cv::Setter::kSetGameProgressInt}}),
+           "journal FlagSet tick=9 name=CountedVoiceNum map=ValMap old=none new=2 "
+           "setter=SetGameProgressInt");
+  CHECK_EQ(
+      dev::JournalLine(
+          {.tick = 10,
+           .data = cv::FlagWritesUnchanged{.count = 60, .setter = cv::Setter::kSetGameProgress}}),
+      "journal FlagWritesUnchanged tick=10 count=60 setter=SetGameProgress");
+  CHECK_EQ(dev::JournalLine(
+               {.tick = 11,
+                .data = cv::SaveLoaded{.via = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad"}}),
+           "journal SaveLoaded tick=11 via=ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad");
+  CHECK_EQ(dev::JournalLine({.tick = 12, .data = cv::SaveUnloaded{.via = ""}}),
+           R"(journal SaveUnloaded tick=12 via="")");
+  CHECK_EQ(dev::JournalLine({.tick = 13, .data = cv::NewGame{}}), "journal NewGame tick=13");
 }
 
 TEST_CASE("the journal logs each event the game layer emits, until it stops") {

@@ -42,3 +42,16 @@ CVAP_EXPECT(process_event, "Steam 1.53.93354", 0x9F35790)
 CVAP_IMPLEMENTATION(on_player_death, "AIDataManager:OnPlayerDeath", "48 8B 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ??", 25, kRip32, 0xB0)
 CVAP_THUNK(on_player_death, "Steam 1.53.93354", 0x74E3250)
 CVAP_EXPECT(on_player_death, "Steam 1.53.93354", 0x6BF2560)
+
+// AppSaveManager:SetGameProgress(Symbol, WorldContextObject, Flag): the call after the thunk loads
+// the bool into r8d (match at +0x11B); through the stub 0x7C88B0. SetGameTempProgress's thunk has
+// the same bytes, but it lies 0x480 bytes on.
+CVAP_IMPLEMENTATION(set_game_progress, "AppSaveManager:SetGameProgress", "48 8B 55 38 48 8D 4D E8 44 0F B6 C7 E8 ?? ?? ?? ??", 13, kRip32, 0x140)
+CVAP_THUNK(set_game_progress, "Steam 1.53.93354", 0x76C5390)
+CVAP_EXPECT(set_game_progress, "Steam 1.53.93354", 0x6D4FF40)
+
+// AppSaveManager:SetGameProgressInt(Symbol, WorldContextObject, Value): the call after it loads the
+// int into r8d (match at +0x10A); through the stub 0x7C8E10.
+CVAP_IMPLEMENTATION(set_game_progress_int, "AppSaveManager:SetGameProgressInt", "44 8B 45 28 48 8D 4D E8 48 8B 55 38 E8 ?? ?? ?? ??", 13, kRip32, 0x140)
+CVAP_THUNK(set_game_progress_int, "Steam 1.53.93354", 0x76C5640)
+CVAP_EXPECT(set_game_progress_int, "Steam 1.53.93354", 0x6D50700)

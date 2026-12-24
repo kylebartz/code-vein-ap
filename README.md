@@ -109,15 +109,16 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
     `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
     Any other command goes to the mod's development commands, which `task host -- help` lists:
-    `engine` finds and checks the engine's entry points again and replies with the build and
-    their addresses; `classes` lists every class, `dump` every type with its fields (for
-    `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), `types` the game layer's
-    declarations and what each resolved to (for `tools/sdk_diff.py --declared`), `player`
-    names the player character and the deaths the hook on `AIDataManager:OnPlayerDeath` has seen
-    since this load (those on the game
-    thread work only once a save is loading or loaded: the engine doesn't tick at the title), and
-    `perf` replies with the frame times, the mod's tick work, each hook's cost and the walks of the
-    object array since the last `perf` (docs/standards/performance.md).
+    `engine` finds and checks the engine's entry points again and replies with the build and their
+    addresses; `classes` lists every class, `dump` every type with its fields (for `task sdk-diff`:
+    `task host -- -o local/dump/types.txt dump`), `types` the game layer's declarations and what
+    each resolved to (for `tools/sdk_diff.py --declared`), `player` names the player character and
+    the deaths the hook on `AIDataManager:OnPlayerDeath` has seen since this load, `flags` what the
+    flag journal saw (the hooks' writes and how they compared, its passes, the copy's size, whether
+    the game is in the world), and `perf` replies with the frame times, the mod's tick work, each
+    hook's cost and the walks of the object array since the last `perf`
+    (docs/standards/performance.md). Those on the game thread work only once a save is loading or
+    loaded: the engine doesn't tick at the title at a start, though it does after a return to it.
     Release builds have no commands.
     The host only listens on localhost; from another machine, forward the port
     (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.

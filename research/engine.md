@@ -313,8 +313,8 @@ IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
 | `CharacterHelper:IsDying` | `0x7D7C160` | `+0x55`, the call after `48 89 7B 20` | `0x6130A10` (`bool(AActor*)`) |
 | `AppSaveManager:SetGameProgress` | `0x76C5390` | `+0x11B`, `48 8B 55 38 48 8D 4D E8 44 0F B6 C7 E8` | stub `0x7C88B0` to `0x6D4FF40` |
 | `AppSaveManager:CheckGameProgress` | | `48 8B 54 24 68 48 8D 4C 24 38 E8` | `0x6CE4480` |
-| `AppSaveManager:SetGameProgressInt` | `0x76C5640` | | `0x6D50700` |
-| `AppSaveManager:SetGameTempProgress` | `0x76C5810` | | `0x6D50AB0` |
+| `AppSaveManager:SetGameProgressInt` | `0x76C5640` | `+0x10A`, `44 8B 45 28 48 8D 4D E8 48 8B 55 38 E8` | stub `0x7C8E10` to `0x6D50700` |
+| `AppSaveManager:SetGameTempProgress` | `0x76C5810` | `+0x11B`, `SetGameProgress`'s bytes | `0x6D50AB0` |
 | `ScenarioManager:SetProgressFlag` | `0x8DDFDF0` | | `0x7086090` |
 | `ScenarioActor:SetProgressFlag` | `0x8D71060` | | `0x6FE5D90` |
 | `AppSaveManager:IsLockProgress` | | | `0x6D1E390` |
@@ -324,9 +324,10 @@ IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
 | `CharacterHelper:RequestTryExecuteDeath` | `0x7DA98F0` | the call at `+0x16E` | `0x617DEE0` |
 | `AIDataManager:GetDeathCount` | `0x74E0650` | the call at `+0xA5` | `0x6BC83B0` |
 
-Only OnPlayerDeath's pattern is in `signatures.inc` (since #68; IsDying's was until then, the first
-example of a native hook); the others are for the issues that hook them (#6, #7), which add their
-own lines and `task sigscan` checks.
+`signatures.inc` has OnPlayerDeath's pattern (since #68; IsDying's was until then, the first
+example of a native hook) and SetGameProgress's and SetGameProgressInt's (since #6, "The progress
+flags: setters and loads"); the others are for the issues that hook them (#7), which add their own
+lines and `task sigscan` checks.
 
 **Status:** verified (live, Steam 1.53.93354, 2026-12-23): the measurement (Frida), IsDying's
 pattern (`task sigscan` finds `0x6130A10` from the thunk), and the mod's hook on it
@@ -508,6 +509,124 @@ before a reload is dropped with the queue.
 
 **Status:** verified (live, as above), but only on deaths forced through `TryExecuteDeath`
 (#10 checks one the game decides by itself).
+
+## The progress flags: setters and loads
+
+The game instance's `UGameProgressFlagTable` (`AppGameInstance+0x160`) holds the progress flags:
+`ValMap` (`TMap<FString, int32>`, `+0x38`), `BoolMap` (`TMap<FString, bool>`, `+0x88`) and
+`TempBoolMap` (`+0xD8`); each element is `0x20` bytes, the value at `+0x10`. The mod keeps a copy
+of the two maps and reports each flag that changes (`cv/flag_copy.h`, `cv/progress.cc`, #6).
+Measured on Steam 1.53.93354 (2026-12-24) in the test saves at the Underground Entrance Mistle,
+first in the exe, then with Frida (hooks on the eight setters below, and the whole table compared
+with a copy every second), then with the mod's journal.
+
+**The setters.** Every `AppSaveManager` setter ends in one of the table's own:
+
+| Setter | Implementation | Calls |
+|---|---|---|
+| the table's bool setter `(table, const FString&, bool)` | `0x6E31B60` | from `SetGameProgress` (`0x6D501B6`), a load (`0x6D28328`, `0x6D2858D`), the entitlement flags (`0x6C23C3D`) |
+| the table's int setter | `0x6E31F20` | from `SetGameProgressInt`, a load (`0x6D2847C`) |
+| the table's temp setter | `0x6E32D20` | from `SetGameTempProgress`, and the bool setter while the byte at `table+0x129` is set (the write goes to `TempBoolMap`) |
+| `AppSaveManager:SetGameProgress` | `0x6D4FF40` | the game's logic |
+| `AppSaveManager:SetGameProgressInt` | `0x6D50700` | the game's logic |
+| `ScenarioActor:SetProgressFlag` | `0x6FE5D90` | calls `ScenarioManager:SetProgressFlag` (`0x7086090`), which calls `SetGameProgress`'s implementation |
+
+So the mod hooks `SetGameProgress` and `SetGameProgressInt` only (their thunk patterns are in
+"Hooking a native function"; `SetGameTempProgress`'s thunk has `SetGameProgress`'s bytes at the
+same offset, `0x480` bytes on, so its pattern is searched only inside its own thunk).
+
+*   **Every write ran on the game thread**, the engine tick's.
+*   **Resting at a Mistle:** 60 `Boss_…` writes through `SetGameProgress` from one caller
+    (`0x6D3B8D0`), each with the value the flag held. The temp byte was never set.
+*   **A save loaded** (Continue, or Load of another slot), in one burst of about 30 ms: the same
+    60 `Boss_` writes (before the save's flags are in the table), then the save copied in
+    **through the table's own setters, not the UFunctions** (30 int and 1,951 bool writes), then
+    59 entitlement flags (`DLC_Pack…`, `BNF_…`), also through the table's setter. About 4 s later
+    the game writes item flags (`WAF_`, `JAF_`, `IAF_`) through `SetGameProgress`, all unchanged,
+    among them two with an empty symbol.
+*   **A symbol the table lacks adds nothing:** `SetGameProgress("CVAP_Test_NewKey", true)` through
+    `ProcessEvent` left `BoolMap` at 1,950 entries and `TempBoolMap` empty. The empty symbols at a
+    load are writes of this kind (the mod counts them "unknown", and a pass finds nothing).
+*   **The return to the title:** nothing writes the table, which keeps the last save's flags. The
+    engine ticks at the title after a return (about 60 a second), unlike at a start.
+*   **A new game:** the table is cleared with no setter when character creation opens: 13 bools
+    from 1 to 0, `CountedVoiceNum` from 15 to 0, and `ValMap`'s key `None` removed (29 entries
+    left).
+*   Comparing the whole table every second through loads and rests, the only changes no hook saw
+    were a load's (the save copied in, the entitlement flags) and the new game's clearing.
+
+**Loads: the flow.** The game instance's `FlowManager` (`AppFlowManager`) keeps where the game is
+as a reflected `FName`, `CurrentFlowState`, and the move in progress as `ActiveTransition` (an
+`AppFlowTransition` object named for it, null when there is none); the mod reads both once a tick
+(`cv/flow.cc`):
+
+| What | Flow states | Transition |
+|---|---|---|
+| In the world | `FieldAsHost` | none |
+| The return to the title (pause menu, Quit Game) | `FieldAsHost` → `None` → `Title` | `ToTitle_FromFieldAsHost_ViaQuitGameNormaly` |
+| Continue or Load | `Title` → `None` → `FieldAsHost` | `ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad` |
+| A new game | `Title` → `AvatarCreation` | none seen |
+| A death and respawn | `FieldAsHost` throughout ("Detecting the player's death") | none |
+
+The load's transition began in the tick the save was copied in (seen within 11 ms, polled every
+50 ms), and `FieldAsHost` came about 1.5 s later, after the entitlement flags. So the journal
+takes its copy of the table without reporting when the game enters `FieldAsHost` from `Title`, or
+first after a start (the mod's first tick comes during Continue's load), or after a hot reload;
+it drops the copy at the title and at character creation, and compares and reports when the game
+settles in the world after any other transition.
+
+**The mod's journal** (`cv/progress.cc`, 2026-12-24, the same save; the log's `journal` lines and
+the `flags` command):
+
+*   Continue gave `SaveLoaded via=ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad`; the load's
+    60 `Boss_` writes were counted as outside the world (the copy not yet taken), and the item
+    flags 3 s later as `FlagWritesUnchanged count=6` and `count=3`. The copy held 1,950 flags and
+    30 values, as the table. In a later load of the same save the `flags` command counted 14
+    writes after the copy was taken: 9 unchanged and 5 of symbols the table lacks (added nothing;
+    the passes they started found no change).
+*   Resting at the Mistle gave one line, `FlagWritesUnchanged count=60 setter=SetGameProgress`, and
+    no `FlagSet`.
+*   `SetGameProgress("Boss_St17", true)` through `ProcessEvent` (the flag held 0) gave `FlagSet
+    name=Boss_St17 map=BoolMap old=0 new=1 setter=SetGameProgress`; 7 s later the table's own bool
+    setter called with `false` (no hook sees it) gave `old=1 new=0 setter=none` 3.4 s after the
+    write, from the pass every 5 s.
+*   Quit Game gave `SaveUnloaded via=ToTitle_FromFieldAsHost_ViaQuitGameNormaly`; Continue again
+    `SaveLoaded` and no `FlagSet`; New from the title `NewGame` and no `FlagSet` (the copy had been
+    dropped at the title, and the clearing wasn't reported).
+*   The `progress` suite rewrites a bool flag and a value with what they hold, 1,000 times each
+    through `SetGameProgress` and `SetGameProgressInt`, in batches of 500 a tick: each batch was
+    one `FlagWritesUnchanged count=500` with its setter, and no `FlagSet`.
+*   The longest key (a Frida read of the table, the same save): `BoolMap`'s is 44 characters
+    (`IAF_BloodCrystal_CrystalNormal_DLC1_Support1`, and its DLC2 and DLC3 twins), `ValMap`'s 24
+    (`WeaponShop_CheckProgress`); `TempBoolMap` was empty. The journal keeps 96 characters of a
+    symbol (`cv::FlagJournal::kSymbolChars`) and leaves a longer one to a pass.
+
+### The flag journal's cost
+
+Measured with `perf` in the same session, after a hot reload, standing still for 30 s:
+
+*   **The hooks' observer** (the symbol copied into a fixed buffer under a lock): over the suite's
+    500 writes, mean 159 ns, worst 4.5 us; in a later run over its 1,000 writes per setter,
+    `SetGameProgress` a mean of 95 ns (worst 6.2 us) and `SetGameProgressInt` 109 ns (worst 700 ns),
+    both judged by the `performance` suite.
+*   **A pass over the whole table** (1,950 flags and 30 values, each key compared in place): one
+    pass every 5 s, 4 steps of 512 slots in one tick, the longest step 108 us, the tick 368 us.
+*   **A step of the writes job** (500 writes compared through the copy's index, the `progress`
+    suite's batches; a step may compare 512): at most 503 to 563 us in four runs of the suites, at
+    most 1.1 ms in the fifth. `perf` keeps one longest step for all the mod's jobs, and in each run
+    it was the `performance` suite's own bulk step, so no step of `progress: writes` or `progress:
+    pass` took longer; the writes job's own time wasn't measured apart.
+*   **The mod's tick work** (the flow read, the journal's tick and the queue): mean 6.2 us, worst
+    378 us (a pass's tick), against 1.3 us before #6; frames a mean of 16.7 ms, worst 17.9 ms.
+*   **The first tick:** 31.2 ms after a hot reload (three hooks now; installing them took 8.9 ms
+    after a start).
+
+**Status:** verified (live, as above; the in-game suites passed 11 of 11 after a reload, twice).
+Not measured: an item picked up (a walk from the Underground Entrance Mistle found none before a
+dead end; #7 measures a real pickup), a boss beaten or any other change the game makes in play (the
+changes above were made through `ProcessEvent` and the table's setter; #7 measures those), the
+world entered from character creation, travel between areas, and whether `TempBoolMap` is ever
+used (the temp byte stayed 0).
 
 ## Boot path
 

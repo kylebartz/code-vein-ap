@@ -4,12 +4,16 @@
 #include "cv/cv.h"
 
 #include <array>
+#include <optional>
 #include <span>
+#include <variant>
 
 #include "gml/mod.h"
 
 #include "base/error.h"
 #include "base/timing.h"
+#include "cv/events.h"
+#include "cv/flow.h"
 #include "cv/modules.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -17,8 +21,9 @@
 namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
-  static const std::array kGroups = {&DeathDeclarations(), &InstanceDeclarations(),
-                                     &PlayerDeclarations(), &ProgressDeclarations()};
+  static const std::array kGroups = {&DeathDeclarations(), &FlowDeclarations(),
+                                     &InstanceDeclarations(), &PlayerDeclarations(),
+                                     &ProgressDeclarations()};
   return kGroups;
 }
 
@@ -35,12 +40,29 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   const timing::Clock::time_point start = timing::Clock::now();
   Result<void> installed;
   if (DeathDeclarations().Ready()) installed = InstallDeathHooks(host);  // else logged above
+  if (installed && ProgressDeclarations().Ready() && FlowDeclarations().Ready()) {
+    installed = InstallProgressHooks(host);
+  }
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
   return installed;
 }
 
-void Stop() { ForgetDeathHooks(); }
+void OnEveryTick(ue::GameThread game_thread) {
+  if (!ProgressDeclarations().Ready() || !FlowDeclarations().Ready()) return;  // logged at first
+  const std::optional<FlowChange> change = WatchFlow(game_thread);
+  if (change && change->event) {
+    std::visit(
+        [&](const auto& event) { Emit(game_thread, {.tick = ue::TickCount(), .data = event}); },
+        *change->event);
+  }
+  OnProgressTick(game_thread, change);
+}
+
+void Stop() {
+  ForgetDeathHooks();
+  ForgetProgressHooks();
+}
 
 }  // namespace cvap::cv

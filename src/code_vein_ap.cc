@@ -41,7 +41,7 @@ static Result<void> Start(const gml::mod::Host& host) {
                   .guobjectarray = engine->guobjectarray,
                   .process_event_slot = engine->process_event_slot,
                   .find_implementation = &build::FindImplementation});
-  ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick);
+  ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &cv::OnEveryTick);
 
 #ifdef CVAP_DEV
   dev::StartDiagnostics(host);
@@ -57,7 +57,7 @@ static void Stop() {
   dev::StopJournal();
   dev::StopDiagnostics();
 #endif
-  ue::StopGameThread();  // first: it waits for a first tick that may be installing cv/'s hooks
+  ue::StopGameThread();  // first: it waits for cv/'s tick functions, which may be installing hooks
   cv::Stop();
 }
 

@@ -20,6 +20,11 @@ namespace cvap::cv {
 // the modules whose declarations all did. Fails if a hook couldn't be installed.
 [[nodiscard]] Result<void> OnFirstTick(ue::GameThread game_thread);
 
+// Every tick, the first included, after OnFirstTick (ue::StartGameThread's EveryTick): reads the
+// game's flow and emits what changed (cv/flow.h), and runs the flag journal's part of the tick
+// (cv/progress.h).
+void OnEveryTick(ue::GameThread game_thread);
+
 // In OnShutdown: forgets the hooks, which the host removes after OnShutdown returns.
 void Stop();
 
