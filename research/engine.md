@@ -369,9 +369,9 @@ Measured with Frida on Steam 1.53.93354 (2026-12-23), resting at a Mistle in a t
 **Finding the implementation:** no rule without a pattern works for every thunk. A static
 function's thunk calls the implementation directly, but after helpers that vary with the
 parameters (an `FString` copy `0x5B71E60`, the `memcpy` import `0x2ABC6D0`, `FMemory::Free`
-`0xBDF9B0`), so "the first call" or "the last call" each pick the wrong one somewhere; the member
-functions looked at (`ProcessInputButtonEvent`, `RPCServer_GainItem`, `ReloadProgress`) call it
-through the vtable, and `MulticastGainRewards`'s thunk makes no call at all. A disassembler
+`0xBDF9B0`), so "the first call" or "the last call" each pick the wrong one somewhere; a member
+function's thunk calls it through the vtable, or jumps to it there (`MulticastGainRewards`'s "makes
+no call"), which "Hooking a member function" below covers. A disassembler
 (Zydis, 543 KB) would still need a rule per thunk. So each implementation has a pattern, searched
 in the first `within` bytes of its thunk, where it must match once: thunks lie back to back, and
 IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
@@ -405,6 +405,87 @@ reloads). A call through `ProcessEvent` reaches the implementation through the t
 (711,221 calls between the first tick and the first `player` command, a minute or two at the
 Mistle, the last on an enemy, `BP_TmpEnmy_SlaveVamp_Sw_St02_2440`), which the thunk hook had
 never seen.
+
+## Hooking a member function
+
+A member native function's thunk ends in a virtual call to its C++ implementation: `mov rax,
+[rcx]`, then `call` or `jmp qword ptr [rax+disp]`, where the displacement is the slot's byte
+offset in the object's vtable. UHT gives an RPC (`Server`, `Client`, `NetMulticast`) and a
+`BlueprintNativeEvent` a virtual `_Implementation`, and an RPC with validation a virtual
+`_Validate`, called first; that is what the thunk calls. The mod reads the displacement from the
+thunk (`CVAP_IMPLEMENTATION` with resolve `kVtable`, decoded by `build::VirtualCallOffset`) and the
+entry from the vtable of the bound class's default object (`Implementation` in `ue/declare.h`),
+then follows the jmp stubs. `task sigscan` does the same from the exe with the vtable's RVA
+recorded (`CVAP_VTABLE`): vtables are in `.rdata`, and the static read matched the live one.
+
+Measured on Steam 1.53.93354 (2026-12-24), in the exe (`llvm-objdump`, Func from the Dumper-7
+dump's `FunctionsInfo`) and live with Frida in the test save at the Underground Entrance Mistle
+(each default object's first qword, the entry, its stubs followed):
+
+| Function | Kind | Thunk | Virtual call | Vtable (RVA) | Entry → implementation |
+|---|---|---|---|---|---|
+| `ItemComponent:RPCServer_GainItem` | server RPC | stub `0xAE10C0` → `0x85B2030` (`0xF8` bytes) | `call [rax+0x478]` (`_Validate`), then `call [rax+0x480]` at `+0xE2` | `0x2CCE598` | `0x478`: `0x1406670` (`mov al, 1; ret`); `0x480`: stub `0x5AF5B0` → `0x84F6810` |
+| `ItemComponent:RPCClient_GainItem` | client RPC | stub `0xAE0FC0` → `0x85B1E20` | `call [rax+0x468]`, then `+0x470` | `0x2CCE598` | `0x470`: stub `0x5AF5A0` → `0x63069E0` |
+| `ItemComponent:Multicast_AddArticleToInventory` | multicast RPC | stub `0xAE0790` → `0x85AF1A0` | `call [rax+0x448]`, then `+0x450` | `0x2CCE598` | `0x450`: stub `0x5A3DA0` → `0x62FFF10` |
+| `BossAreaBase:MulticastGainRewards` (#70) | multicast RPC | `0x23A7C90` (no stub) | `jmp [rax+0x5F0]` at `+0x18`, a tail jump | `0x2D06FD0` | stub `0x6B1CB0` → `0x6A0B170` |
+| `ScenarioProgressLoader:ReloadProgress` (#8) | BlueprintNativeEvent | `0xB53920` | `jmp [rax+0x5E0]` | `0x2D8FE38` | `0x1C2DBB0`: a bare `ret` |
+| `ChestBase:SpawnContents` (#69) | BlueprintNativeEvent | stub `0xA8E0F0` → `0x7E7CA40` | `call [rax+0x730]` | `ChestBase` `0x2D0A1F0`, `ItemChestBase` `0x2D1E6C0` | `ChestBase`: `0x48F360` (`xor al, al; ret`); `ItemChestBase`: stub `0x6FEF40` → `0x6B0D960` |
+| `ChestBase:Server_SetChestState` (#69) | server RPC | stub `0xA8CB00` → `0x7E77F10` | `call [rax+0x6F8]` (`_Validate`: `0x1406670` in both classes); the implementation's call not looked at | | |
+| `FieldTriggerBase:HoldStateEvent_OnNotifySave_Implementation` (#7) | interface implementation | `0xAD3DF0` | `add rcx, 0x380`, then `jmp [rax+8]` | the interface's sub-object, at `+0x380` | `0x1C2DBB0`: a bare `ret` |
+
+*   **The bound class's implementation.** All five `ItemComponent`s seen (the player's, Oliver's,
+    and the Blueprint templates of `BP_Player_C`, `BP_Player_Tutorial_C` and `BP_ActionNPCCommon_C`)
+    have `ItemComponent`'s vtable: a Blueprint subclass shares its native parent's. A native
+    subclass may override: `ItemChestBase`'s `SpawnContents` is not `ChestBase`'s, so #69 binds
+    `ItemChestBase`.
+*   **An empty native implementation.** `ReloadProgress`'s and the hold-state event's are the same
+    bare `ret` (the linker folded them): the Blueprint's override does the work, and a hook on the
+    native implementation would see nothing. #8 calls `ReloadProgress` through `ProcessEvent`,
+    which runs the Blueprint's; #7 needs another way into the hold state's save (the Blueprint's
+    event, #63).
+*   **Interface functions** aren't covered: the thunk adds the interface's offset in the object
+    (`+0x380`) before it reads the vtable. The offset is in the class's reflected `Interfaces`
+    (`PointerOffset`), not read here.
+*   **`MulticastGainRewards`** is reached the same way as a `call` (the decoder takes `jmp` too);
+    its entry is a real function (`0x6A0B170`). It wasn't seen called (no boss was beaten): #70
+    adds its `CVAP_IMPLEMENTATION` line (`48 FF A0` and the displacement, resolve `kVtable`, within
+    `0x1F`) and checks a defeat.
+
+**A pickup** (the mod's hook, `cv/items.cc`, and Frida's trace of `ProcessEvent` before it): the
+ground item `FieldTrigger_Item_C11_12` near the Underground Entrance Mistle, the player moved next
+to it (`K2_SetActorLocation`) and E pressed. `FieldTriggerBase:OnElected`, then
+`ProcessInputButtonEvent` twice (press and release), then `RPCServer_GainItem` through
+`ProcessEvent` on `BP_Player_C_0.Item`, whose implementation ran with the component, the article
+`DA_Item_Expendables_NonEssential_9` and the count 1 (returning into the thunk, `0x85B2118`), then
+`RPCClient_GainItem` and `Multicast_AddArticleToInventory` (the server implementation is only
+`this->ProcessEvent(FindFunctionChecked(RPCClient_GainItem), …)`), then `CheckContinueBinding` a
+few dozen times, `ProcessFinish` and `OnDefeated`. With the mod alone, the same pickup in the
+restored save logged `journal ItemGained tick=6538 article=DA_Item_Expendables_NonEssential_9
+count=1 owner=BP_Player_C_0` and, in the same tick, `journal FlagSet tick=6538
+name=IAF_Expendables_NonEssential_9 map=BoolMap old=0 new=1 setter=SetGameProgress`: the first
+flag seen changed by play, written through `SetGameProgress` (#6). Before it, `bGetItem` (`+0x6A0`,
+Dumper-7) read 0 on all 23 ground items of the area.
+
+**`CharacterHelper:GainItem`**, called through `ProcessEvent` on the player with an article,
+didn't reach `RPCServer_GainItem`'s implementation as Frida counted it. Frida doesn't run its hooks
+for calls made from inside its own callbacks, which is where the probe made its calls, so that
+count proves nothing; it wasn't checked with the mod.
+
+**Idle calls** (the `performance` suite's, `cv::CallItemHookIdle`): `RPCServer_GainItem` with
+no article and a count of 0 on the player's component, through `ProcessEvent`, 1,000 times. The
+mod finds that component with `Actor:GetComponentByClass`: the Dumper-7 SDK's only
+`UItemComponent*` field is the Blueprint field `BP_Player_C.Item` (`+0xDC0`), and no native class
+holds one. Each
+ran the implementation, then `RPCClient_GainItem` and `Multicast_AddArticleToInventory` with the
+null article (1,000 of each, traced with Frida); the multicast's implementation returns at once on
+a null article (`test rax, rax; je`, at its start). The game carried on, nothing showed on screen,
+the log had no error, and the hook counted no item. The observer averaged 20 ns (worst 300 ns).
+
+**Status:** verified (live, Steam 1.53.93354, 2026-12-24: the hook at `0x84F6810` on two loads of
+the DLL, one a hot reload; one real pickup; the suites passed 11 of 11 after a reload, and again
+on the build with #63's changes, the observer then 22 ns). Not
+measured: an item given another way (a chest's contents, a shop, a boss's reward), which #7, #69
+and #70 add.
 
 ## The mod's cost in the game
 
@@ -469,6 +550,13 @@ The mod logs each part of the first tick (`first tick: <objects>; types …, mem
 
 (Walk times are after a start / after a reload.) The members took 0.21 ms (0.35 ms after a
 start) and installing the `IsDying` hook 2.2 to 3.4 ms throughout.
+
+With #62's items group and its hook (four hooks and six groups), the first tick took 32.3 ms after
+a hot reload, against 31.2 ms with #6's three hooks; after a start (331,429 objects) the types took
+21.9 ms, the members 0.36 ms and installing the four hooks 11.3 ms (the `performance` suite and the
+first tick's log line, Steam 1.53.93354, 2026-12-24). With #63's pickups group as well (seven
+groups), 33.5 ms after a hot reload: types 24.8 ms, members 0.33 ms, hooks 8.1 ms (501,131
+objects); after a start, types 23.9 ms, members 0.46 ms, hooks 11.1 ms.
 
 *   **What the walk cost.** Before, the types walk built every object's class name as a
     `std::string` to tell script structs apart, and checked every object against the class
@@ -749,3 +837,7 @@ Anything that reads names or objects must wait for the engine (#2, #4).
     the player character on a level change, hasn't been measured. Its Blueprint classes leave
     within a second of the return to the title ("Blueprint classes: when they load"); travel
     between areas wasn't tried.
+*   Whether `CharacterHelper:GainItem`, a candidate for the mod's own grants (#14), reaches
+    `RPCServer_GainItem`'s implementation, so that a grant would also come out as `ItemGained`
+    ("Hooking a member function": Frida's count can't say). Check it with the mod's hook, not
+    Frida.

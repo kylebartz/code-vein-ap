@@ -1,0 +1,65 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "cv/fake_game_thread.h"
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "doctest/doctest.h"
+
+#include "base/error.h"
+#include "ue/game_thread.h"
+#include "ue/task_queue.h"
+#include "ue/ue.h"
+
+namespace cvap {
+
+namespace {
+uint64_t tick = 0;
+}  // namespace
+
+namespace ue {
+
+Result<void> QueueOnGameThread(std::string_view name, Job job) {
+  test::Jobs().push_back({.name = std::string(name), .job = std::move(job)});
+  return {};
+}
+uint64_t TickCount() { return tick; }
+Object Engine(GameThread /*game_thread*/) { return {}; }
+
+}  // namespace ue
+
+namespace test {
+
+std::vector<QueuedJob>& Jobs() {
+  static std::vector<QueuedJob> jobs;
+  return jobs;
+}
+
+void SetTick(uint64_t now) { tick = now; }
+
+void OnGameThread(const std::function<void(ue::GameThread)>& fn) {
+  ue::TaskQueue queue;
+  queue.RunQueued();
+  REQUIRE(queue.Run(fn, std::chrono::seconds(1)));
+}
+
+void RunJobs() {
+  OnGameThread([](ue::GameThread game_thread) {
+    for (const QueuedJob& queued : Jobs()) {
+      while (queued.job(game_thread) == ue::Step::kMore) {
+      }
+    }
+  });
+  Jobs().clear();
+}
+
+}  // namespace test
+
+}  // namespace cvap

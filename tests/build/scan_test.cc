@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -169,6 +170,99 @@ TEST_CASE("only the thunk's first bytes are searched, and they must match once")
   REQUIRE_FALSE(unreadable);
   CHECK_EQ(unreadable.error().message,
            std::format("the thunk at {:016X} can't be read", late.thunk + 0x300));
+}
+
+namespace {
+
+// The displacement of the virtual call in `bytes`, written to fake memory.
+std::optional<int32_t> OffsetOf(std::span<const uint8_t> bytes) {
+  test::FakeMemory fake;
+  const memory::Address at = fake.Allocate(16);
+  fake.WriteBytes(at, std::as_bytes(bytes));
+  return build::VirtualCallOffset(at);
+}
+
+}  // namespace
+
+TEST_CASE("a virtual call's displacement is read from its instruction") {
+  // As the thunks have them (research/engine.md, "Hooking a member function"): RPCServer_GainItem's
+  // call [rax+0x480], MulticastGainRewards's jmp [rax+0x5F0] (REX.W), FieldTriggerBase's
+  // jmp [rax+8] (disp8).
+  CHECK_EQ(OffsetOf(std::array<uint8_t, 6>{0xFF, 0x90, 0x80, 0x04, 0x00, 0x00}), 0x480);
+  CHECK_EQ(OffsetOf(std::array<uint8_t, 7>{0x48, 0xFF, 0xA0, 0xF0, 0x05, 0x00, 0x00}), 0x5F0);
+  CHECK_EQ(OffsetOf(std::array<uint8_t, 4>{0x48, 0xFF, 0x60, 0x08}), 8);
+  CHECK_EQ(OffsetOf(std::array<uint8_t, 3>{0xFF, 0x51, 0xF8}), -8);  // call [rcx-8]
+
+  // Not one: a direct call, no displacement, a SIB byte, another operation (push), not FF.
+  CHECK_FALSE(OffsetOf(std::array<uint8_t, 5>{0xE8, 0x10, 0x00, 0x00, 0x00}));
+  CHECK_FALSE(OffsetOf(std::array<uint8_t, 2>{0xFF, 0x10}));
+  CHECK_FALSE(OffsetOf(std::array<uint8_t, 4>{0xFF, 0x54, 0x24, 0x08}));
+  CHECK_FALSE(OffsetOf(std::array<uint8_t, 6>{0xFF, 0xB0, 0x80, 0x04, 0x00, 0x00}));
+  CHECK_FALSE(OffsetOf(std::array<uint8_t, 3>{0x48, 0x8B, 0x06}));
+}
+
+namespace {
+
+// A member function's thunk as RPCServer_GainItem's is laid out (research/engine.md, "Hooking a
+// member function"): filler, then `mov rax, [rsi]; call [rax+0x478]` (_Validate) at +0x20 and
+// `mov rax, [rsi]; mov rcx, rsi; call [rax+0x480]` (_Implementation) at +0x40; a vtable whose
+// slot 0x480 holds a jmp stub to the implementation.
+struct MemberThunk {
+  test::FakeMemory fake;
+  memory::Address thunk = fake.Allocate(0x100);
+  memory::Address vtable = fake.Allocate(0x500);
+  memory::Address stub = fake.Allocate(16);
+  memory::Address implementation = stub + 5 + 0x40;
+
+  MemberThunk() {
+    for (std::size_t i = 0; i < 0x100; ++i) fake.Write<uint8_t>(thunk + i, 0x90);
+    constexpr std::array<uint8_t, 9> kValidate = {0x48, 0x8B, 0x06, 0xFF, 0x90,
+                                                  0x78, 0x04, 0x00, 0x00};
+    constexpr std::array<uint8_t, 12> kImplementation = {0x48, 0x8B, 0x06, 0x48, 0x89, 0xF1,
+                                                         0xFF, 0x90, 0x80, 0x04, 0x00, 0x00};
+    fake.WriteBytes(thunk + 0x20, std::as_bytes(std::span(kValidate)));
+    fake.WriteBytes(thunk + 0x40, std::as_bytes(std::span(kImplementation)));
+    fake.Write<memory::Address>(vtable + 0x478, 0x1234);
+    fake.Write<memory::Address>(vtable + 0x480, stub);
+    fake.Write<uint8_t>(stub, 0xE9);
+    fake.Write<int32_t>(stub + 1, 0x40);
+  }
+};
+
+build::Pattern ImplementationCall() {
+  build::Pattern pattern;
+  REQUIRE(pattern.Parse("48 89 F1 FF 90 ?? ?? ?? ??"));
+  return pattern;
+}
+
+}  // namespace
+
+TEST_CASE("a member function's implementation is its class's vtable entry the thunk calls") {
+  const MemberThunk t;
+  const Result<memory::Address> found = build::FindInThunk(t.thunk, 0x100, ImplementationCall(), 3,
+                                                           build::Resolve::kVtable, t.vtable);
+  CHECK_EQ(found, Result<memory::Address>(t.implementation));
+}
+
+TEST_CASE("a virtual call needs a vtable, the match must be one, and the vtable must be readable") {
+  const MemberThunk t;
+  const Result<memory::Address> no_vtable =
+      build::FindInThunk(t.thunk, 0x100, ImplementationCall(), 3, build::Resolve::kVtable);
+  REQUIRE_FALSE(no_vtable);
+  CHECK_EQ(no_vtable.error().message,
+           std::format("the virtual call at +0x46 of the thunk at {:016X} needs its class's vtable",
+                       t.thunk));
+
+  const Result<memory::Address> not_a_call = build::FindInThunk(
+      t.thunk, 0x100, ImplementationCall(), 0, build::Resolve::kVtable, t.vtable);
+  REQUIRE_FALSE(not_a_call);
+  CHECK_EQ(not_a_call.error().message,
+           std::format("the thunk at {:016X} has no virtual call at +0x43", t.thunk));
+
+  const Result<memory::Address> unreadable =
+      build::FindInThunk(t.thunk, 0x100, ImplementationCall(), 3, build::Resolve::kVtable, 0x10);
+  REQUIRE_FALSE(unreadable);
+  CHECK_EQ(unreadable.error().message, "the vtable at 0000000000000010 can't be read at +0x480");
 }
 
 }  // namespace cvap

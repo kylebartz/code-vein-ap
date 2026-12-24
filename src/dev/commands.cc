@@ -23,6 +23,7 @@
 #include "cv/death.h"
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
+#include "cv/items.h"
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "dev/game_tests.h"
@@ -108,7 +109,8 @@ static Result<void> ListTypes(const Call& call) {
   return {};
 }
 
-// The player character (cv::Player), and what the death hook has seen since this load hooked it.
+// The player character (cv::Player), and what the death and item hooks have seen since this load
+// hooked them.
 static Result<void> ShowPlayer(const Call& call) {
   Result<cv::Player> player = cv::Player();
   std::string path;
@@ -124,14 +126,23 @@ static Result<void> ShowPlayer(const Call& call) {
 
   const gml::mod::Reply& reply = call.Reply();
   reply.Print("player {}\n", path);
-  const cv::DeathsSeen seen = cv::SeenDeaths();
-  if (seen.implementation == 0) {
+  const cv::DeathsSeen deaths = cv::SeenDeaths();
+  if (deaths.implementation == 0) {
     reply.Print("AIDataManager:OnPlayerDeath's implementation isn't hooked (see `log`)\n");
-    return {};
+  } else {
+    reply.Print(
+        "AIDataManager:OnPlayerDeath's implementation at {:016X}: {} death(s) since the hook\n",
+        deaths.implementation, deaths.deaths);
   }
-  reply.Print(
-      "AIDataManager:OnPlayerDeath's implementation at {:016X}: {} death(s) since the hook\n",
-      seen.implementation, seen.deaths);
+  const cv::GainsSeen gains = cv::SeenGains();
+  if (gains.implementation == 0) {
+    reply.Print("ItemComponent:RPCServer_GainItem's implementation isn't hooked (see `log`)\n");
+  } else {
+    reply.Print(
+        "ItemComponent:RPCServer_GainItem's implementation at {:016X}: {} item(s) given since "
+        "the hook\n",
+        gains.implementation, gains.gains);
+  }
   return {};
 }
 
@@ -235,8 +246,9 @@ static constexpr std::array kCommands = {
             .run = &ListTypes},
     Command{.name = "player",
             .arguments = {},
-            .help = "the player character (cv::Player), and the deaths the hook on "
-                    "AIDataManager:OnPlayerDeath's implementation saw",
+            .help = "the player character (cv::Player), and the deaths and items given the hooks "
+                    "on AIDataManager:OnPlayerDeath's and ItemComponent:RPCServer_GainItem's "
+                    "implementations saw",
             .needs_game_thread = true,
             .run = &ShowPlayer},
     Command{.name = "flags",

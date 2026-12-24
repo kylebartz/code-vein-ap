@@ -113,7 +113,8 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     addresses; `classes` lists every class, `dump` every type with its fields (for `task sdk-diff`:
     `task host -- -o local/dump/types.txt dump`), `types` the game layer's declarations and what
     each resolved to (for `tools/sdk_diff.py --declared`), `player` names the player character and
-    the deaths the hook on `AIDataManager:OnPlayerDeath` has seen since this load, `flags` what the
+    the deaths the hook on `AIDataManager:OnPlayerDeath` and the items the hook on
+    `ItemComponent:RPCServer_GainItem` have seen since this load, `flags` what the
     flag journal saw (the hooks' writes and how they compared, its passes, the copy's size, whether
     the game is in the world), and `perf` replies with the frame times, the mod's tick work, each
     hook's cost and the walks of the object array since the last `perf`

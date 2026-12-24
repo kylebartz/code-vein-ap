@@ -14,11 +14,16 @@
 //   The C++ function a native UFunction's exec thunk calls, which is what the mod hooks
 //   (research/engine.md, "Hooking a native function"). The thunk is found by reflection at run time
 //   (UFunction::Func); the pattern is searched only in its first `within` bytes, where it must
-//   match exactly once, and is resolved as above; the jmp stubs it leads to are followed.
+//   match exactly once, and is resolved as above, or for a member function (resolve kVtable) as the
+//   entry of its class's vtable (the default object's, at run time) at the displacement of the
+//   `call` or `jmp qword ptr [reg+disp]` at match + offset (research/engine.md, "Hooking a member
+//   function"); the jmp stubs it leads to are followed.
 // CVAP_EXPECT(name, "build", rva): where the address was on a build it was checked on, relative
 //   to the image base. Only sigscan reads it; the mod finds everything by signature.
 // CVAP_THUNK(name, "build", rva): for an implementation, where its thunk was on that build (after
 //   Func's jmp stub), for sigscan to search as the mod does.
+// CVAP_VTABLE(name, "build", rva): for a member function's implementation, where its class's vtable
+//   was on that build (read live from the default object), for sigscan to read the entry.
 //
 // One macro call per line: sigscan reads them with a regex.
 
@@ -55,3 +60,11 @@ CVAP_EXPECT(set_game_progress, "Steam 1.53.93354", 0x6D4FF40)
 CVAP_IMPLEMENTATION(set_game_progress_int, "AppSaveManager:SetGameProgressInt", "44 8B 45 28 48 8D 4D E8 48 8B 55 38 E8 ?? ?? ?? ??", 13, kRip32, 0x140)
 CVAP_THUNK(set_game_progress_int, "Steam 1.53.93354", 0x76C5640)
 CVAP_EXPECT(set_game_progress_int, "Steam 1.53.93354", 0x6D50700)
+
+// ItemComponent:RPCServer_GainItem(ItemArticle, ItemCount), a server RPC: the thunk calls
+// _Validate through [rax+0x478], then _Implementation through [rax+0x480] (this match, at +0xD2;
+// the call at +0xE2; the thunk is 0xF8 bytes).
+CVAP_IMPLEMENTATION(rpc_server_gain_item, "ItemComponent:RPCServer_GainItem", "48 8B 06 48 89 F1 44 8B 44 24 30 48 8B 54 24 38 FF 90 ?? ?? ?? ??", 16, kVtable, 0xF8)
+CVAP_THUNK(rpc_server_gain_item, "Steam 1.53.93354", 0x85B2030)
+CVAP_VTABLE(rpc_server_gain_item, "Steam 1.53.93354", 0x2CCE598)
+CVAP_EXPECT(rpc_server_gain_item, "Steam 1.53.93354", 0x84F6810)

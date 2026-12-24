@@ -524,10 +524,11 @@ The contracts between them:
     `SaveWriting` (the moment to store the binding), `FlagSet{name, map, old, new, setter}` (a
     change only: a write of the value a flag holds is counted in `FlagWritesUnchanged{count,
     setter}`, and a load or a new game replaces the table without a `FlagSet`),
-    `LocationTaken{game key, vanilla article}`, `ShopOpened{vendor, slots}`, `EnteringArea`,
-    `PlayerDied{character, level}`, `SafePoint{kind}`. Each carries the tick it was observed in (the
-    hook's call, the flow read, or the pass that found it; `cv/events.h`), and dev's journal logs
-    each as one line.
+    `ItemGained{article, count, owner}` (the item given, from `ItemComponent:RPCServer_GainItem`;
+    what a location is still comes from #7), `LocationTaken{game key, vanilla article}`,
+    `ShopOpened{vendor, slots}`, `EnteringArea`, `PlayerDied{character, level}`,
+    `SafePoint{kind}`. Each carries the tick it was observed in (the hook's call, the flow read, or
+    the pass that found it; `cv/events.h`), and dev's journal logs each as one line.
 *   **`ap` → `cv`: commands**: `grant(article, count, level)`, `ensure_unique(article)`,
     `equip(article, slot)`,
     `mark_taken(location)` (collected locations), `suppress(location)`,

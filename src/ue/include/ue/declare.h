@@ -189,6 +189,19 @@ struct Reflected<Object> {
   static Object FromRaw(Raw raw) { return Object(memory::AddressOf(raw)); }
 };
 
+// A class pointer (ClassProperty, a TSubclassOf), as a parameter: Actor:GetComponentByClass's.
+template <>
+struct Reflected<Class> {
+  static std::string Name() { return "Class"; }
+  static Result<Shape> Check(Property property) {
+    return detail::CheckProperty(property, "ClassProperty", 8, "Class");
+  }
+  using Argument = Class;
+  static void Encode(std::span<std::byte> to, Class value, const Shape& shape) {
+    Reflected<Object>::Encode(to, value, shape);
+  }
+};
+
 template <>
 struct Reflected<FName> {
   static std::string Name() { return "FName"; }
@@ -680,7 +693,8 @@ class FunctionDeclaration<R(A...), Static> : public Member {
   [[nodiscard]] ue::Function Get() const { return found_.function; }
   // The C++ function its native exec thunk calls (research/engine.md, "Hooking a native
   // function"), found by the thunk's pattern in build/; fails if it isn't native or the pattern
-  // isn't there.
+  // isn't there. A member function's is the bound class's, from its default object's vtable: a
+  // native subclass that overrides it has its own (a Blueprint subclass shares the native one).
   [[nodiscard]] Result<memory::Address> Implementation() const;
 
  protected:
@@ -798,7 +812,13 @@ Result<void> FunctionDeclaration<R(A...), Static>::Find(Struct owner) {
 template <typename R, typename... A, bool Static>
 Result<memory::Address> FunctionDeclaration<R(A...), Static>::Implementation() const {
   if (!found_.function) return Fail(FullName() + " isn't resolved");
-  return FindImplementation(found_.function, FullName());
+  if constexpr (Static) {
+    return FindImplementation(found_.function, FullName());
+  } else {
+    const Object self = Owner().DefaultObject();
+    if (!self) return Fail(FullName() + ": its class has no default object");
+    return FindImplementation(found_.function, FullName(), self);
+  }
 }
 
 template <typename R, typename... A, bool Static>

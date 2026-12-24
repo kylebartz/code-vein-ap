@@ -46,11 +46,13 @@ thousand.
     over 318,689 calls in 30 s at a Mistle, until #68 removed that hook); a call over 10 us counts
     as slow. A hook the game seldom calls, such as the death hook, is judged all the same: the
     `performance` suite calls it 1,000 times itself, with arguments nothing acts on
-    (`cv::CallDeathHookIdle`). The first tick,
-    which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
-    (measured 24.5 to 27.5 ms after a start, with 331,429 objects, and 26.5 to 28 ms after a hot
-    reload at a Mistle, with about 501,000; once per load). The walk of the object array is most
-    of it, 48 to 69 ns per object as measured; the declarations' members took 0.2 ms. At a start
+    (`cv::CallDeathHookIdle`; `cv::CallItemHookIdle`, no article, measured 20 ns). The first
+    tick, which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
+    (measured 35.5 ms after a start, with 331,429 objects, and 32.3 to 33.5 ms after a hot reload
+    at a Mistle, with about 501,000, seven groups and four hooks; once per load; research/engine.md,
+    "The first tick, part by part"). The walk of the object array is most of it, 48 to 69 ns per
+    object as measured, then installing the hooks, 8 to 11 ms; the declarations' members took 0.3
+    to 0.5 ms. At a start
     it runs behind the Continue loading screen, so only a hot reload during play shows it. The
     queue starts no new step once it has used **2 ms** of a tick (`ue::kTickBudget`, 12% of a
     16.7 ms frame; it always runs one step), and a step of the mod's jobs takes at most **10 ms**,

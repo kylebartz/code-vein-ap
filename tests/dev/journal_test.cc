@@ -33,6 +33,18 @@ TEST_CASE("a PlayerDied line: the prefix, the name, the tick, then its fields") 
            "journal PlayerDied tick=48211 character=BP_Player_C_0 level=MainGame");
 }
 
+TEST_CASE("an ItemGained line: the article, the count and the owner") {
+  // As the pickup of FieldTrigger_Item_C11_12 gave it (research/engine.md, "Hooking a member
+  // function").
+  const cv::Event gained{
+      .tick = 9120,
+      .data = cv::ItemGained{
+          .article = "DA_Item_Expendables_NonEssential_9", .count = 1, .owner = "BP_Player_C_0"}};
+  CHECK_EQ(dev::JournalLine(gained),
+           "journal ItemGained tick=9120 article=DA_Item_Expendables_NonEssential_9 count=1 "
+           "owner=BP_Player_C_0");
+}
+
 TEST_CASE("a value that is empty or holds a separator or a control character is quoted") {
   CHECK_EQ(dev::JournalLine(Death("", "a b")),
            R"(journal PlayerDied tick=48211 character="" level="a b")");

@@ -409,13 +409,15 @@ FunctionInfo ReadFunctionInfo(Function function) {
   return info;
 }
 
-Result<Address> FindImplementation(Function function, std::string_view name) {
+Result<Address> FindImplementation(Function function, std::string_view name, Object self) {
   const FunctionInfo info = ReadFunctionInfo(function);
   if (info.native == 0) return Fail(std::format("{} isn't a native function", name));
   if (g.find_implementation == nullptr) {
     return Fail(std::format("{}: no way to find implementations was given", name));
   }
-  return g.find_implementation(name, info.native);
+  // A UObject starts with its vtable pointer, as any C++ object with virtual functions.
+  const Address vtable = self ? Read<Address>(self.Address()) : 0;
+  return g.find_implementation(name, info.native, vtable);
 }
 
 Params::Params(ue::Function function)

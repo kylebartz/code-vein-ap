@@ -7,7 +7,10 @@ includes) and looks for each one in the exe's executable sections. A signature p
 matches exactly once and, if the file records where it resolved on this exe's build (CVAP_EXPECT),
 it resolves there. An implementation's pattern is searched as the mod searches it, in the first
 `within` bytes of its thunk, at the thunk's RVA recorded for this build (CVAP_THUNK); without one
-it is skipped. The game folder defaults to local/game/ (`task game-copy`). Exits 1 if any fails.
+it is skipped. A member function's (resolve `kVtable`) is read from its class's vtable at the
+virtual call's displacement, as the mod reads the default object's: the vtable's RVA on this build
+is recorded too (CVAP_VTABLE); without one only the slot is shown. The game folder defaults to
+local/game/ (`task game-copy`). Exits 1 if any fails.
 
 The file's format (one macro call per line; the file's own comment has the details):
 
@@ -15,11 +18,13 @@ The file's format (one macro call per line; the file's own comment has the detai
     CVAP_IMPLEMENTATION(name, "Class:Function", "E8 ?? ?? ?? ??", offset, resolve, within)
     CVAP_EXPECT(name, "Steam 1.53.93354", 0x1234567)
     CVAP_THUNK(name, "Steam 1.53.93354", 0x1234567)
+    CVAP_VTABLE(name, "Steam 1.53.93354", 0x1234567)
 
 The result is match + offset (resolve `kNone`), or the target of the rel32 at match + offset,
-taken as the last field of its instruction (resolve `kRip32`); an implementation's then has the jmp
-stubs it leads to followed, at most three. RVAs are relative to the image base, as in the research
-notes.
+taken as the last field of its instruction (resolve `kRip32`), or for an implementation the vtable
+entry at the displacement of the `call` or `jmp qword ptr [reg+disp]` at match + offset (resolve
+`kVtable`); an implementation's then has the jmp stubs it leads to followed, at most three. RVAs
+are relative to the image base, as in the research notes.
 """
 
 import argparse
@@ -50,8 +55,9 @@ IMPLEMENTATION_RE = re.compile(
 )
 EXPECT_RE = re.compile(r'^\s*CVAP_EXPECT\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
 THUNK_RE = re.compile(r'^\s*CVAP_THUNK\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
+VTABLE_RE = re.compile(r'^\s*CVAP_VTABLE\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
 MAX_JMPS = 3  # the stubs an implementation's call leads through (build/scan.cc's FindInThunk)
-RESOLVES = ("kNone", "kRip32")
+RESOLVES = ("kNone", "kRip32", "kVtable")
 
 IMAGE_SCN_CNT_CODE = 0x20
 IMAGE_SCN_MEM_EXECUTE = 0x20000000
@@ -61,7 +67,8 @@ IMAGE_SCN_MEM_EXECUTE = 0x20000000
 class Signature:
     """A CVAP_SIGNATURE or CVAP_IMPLEMENTATION line, with the RVAs its other lines give.
 
-    An implementation has `within` (the thunk bytes searched) and, by build, its thunks.
+    An implementation has `within` (the thunk bytes searched) and, by build, its thunks and, for
+    a member function (kVtable), its class's vtables.
     """
 
     name: str
@@ -73,6 +80,7 @@ class Signature:
     expect: dict[str, int] = field(default_factory=dict)
     within: int = 0
     thunks: dict[str, int] = field(default_factory=dict)
+    vtables: dict[str, int] = field(default_factory=dict)
 
     @property
     def is_implementation(self) -> bool:
@@ -112,15 +120,21 @@ def parse(text: str) -> list[Signature]:
         sig.within = int(within, 0)
         if m.re is IMPLEMENTATION_RE and sig.within <= 0:
             raise ValueError(f"line {line(m)}: {name}: within must be positive")
+        if m.re is SIGNATURE_RE and resolve == "kVtable":
+            raise ValueError(f"line {line(m)}: {name}: kVtable is for an implementation only")
         sig.regex()  # reject a bad pattern now
         sigs[name] = sig
-    for regex, what in ((EXPECT_RE, "CVAP_EXPECT"), (THUNK_RE, "CVAP_THUNK")):
+    tables = (
+        (EXPECT_RE, "CVAP_EXPECT", lambda s: s.expect, lambda s: True),
+        (THUNK_RE, "CVAP_THUNK", lambda s: s.thunks, lambda s: s.is_implementation),
+        (VTABLE_RE, "CVAP_VTABLE", lambda s: s.vtables, lambda s: s.resolve == "kVtable"),
+    )
+    for regex, what, table, applies in tables:
         for m in regex.finditer(text):
             name, build, rva = m.groups()
-            if name not in sigs or (what == "CVAP_THUNK" and not sigs[name].is_implementation):
+            if name not in sigs or not applies(sigs[name]):
                 raise ValueError(f"line {line(m)}: {what} for unknown {name}")
-            table = sigs[name].expect if what == "CVAP_EXPECT" else sigs[name].thunks
-            table[build] = int(rva, 0)
+            table(sigs[name])[build] = int(rva, 0)
     return list(sigs.values())
 
 
@@ -153,6 +167,33 @@ def sections(image: bytes | mmap.mmap) -> list[Section]:
     return result
 
 
+def image_base(image: bytes | mmap.mmap) -> int:
+    """The PE32+ optional header's ImageBase, which a vtable's entries are relative to."""
+    (pe,) = struct.unpack_from("<I", image, 0x3C)
+    (base,) = struct.unpack_from("<Q", image, pe + 24 + 24)
+    return base
+
+
+def virtual_call_offset(code: bytes) -> int | None:
+    """The displacement of `call`/`jmp qword ptr [reg+disp]` at the start of `code`, or None.
+
+    As build/scan.cc's VirtualCallOffset: FF /2 or FF /4, after a REX prefix or none, ModRM mod 01
+    (disp8) or 10 (disp32), no SIB byte.
+    """
+    at = 1 if code[0] & 0xF0 == 0x40 else 0
+    if len(code) < at + 3 or code[at] != 0xFF:
+        return None
+    modrm = code[at + 1]
+    mod, operation, base = modrm >> 6, (modrm >> 3) & 7, modrm & 7
+    if operation not in (2, 4) or base == 4:
+        return None
+    if mod == 1:
+        return struct.unpack_from("<b", code, at + 2)[0]
+    if mod == 2 and len(code) >= at + 6:
+        return struct.unpack_from("<i", code, at + 2)[0]
+    return None
+
+
 def section_of(secs: list[Section], rva: int) -> Section:
     for s in secs:
         if s.rva <= rva < s.rva + min(s.size or s.raw_size, s.raw_size):
@@ -172,6 +213,7 @@ class Result:
     resolved: int | None = None
     error: str = ""
     skipped: str = ""
+    slot: int | None = None  # kVtable: the virtual call's displacement
 
 
 def matches_in(
@@ -194,11 +236,28 @@ def matches_in(
     return [(s, thunk + m.start() - start) for m in rx.finditer(image, start, end)]
 
 
-def target_of(image: bytes | mmap.mmap, secs: list[Section], sig: Signature, match: int) -> int:
+def virtual_call_at(image: bytes | mmap.mmap, secs: list[Section], rva: int) -> int:
+    file_at = rva_to_file(secs, rva)
+    disp = virtual_call_offset(bytes(image[file_at : file_at + 8]))
+    if disp is None:
+        raise ValueError(f"no virtual call at {rva:#x}")
+    return disp
+
+
+def target_of(
+    image: bytes | mmap.mmap, secs: list[Section], sig: Signature, match: int, build: str
+) -> int | None:
+    """Where the match leads, or None for a kVtable line without a vtable for this build."""
     at = match + sig.offset
     if sig.resolve == "kRip32":
         (rel,) = struct.unpack_from("<i", image, rva_to_file(secs, at))
         at += 4 + rel
+    if sig.resolve == "kVtable":
+        if build not in sig.vtables:
+            return None
+        slot = sig.vtables[build] + virtual_call_at(image, secs, at)
+        (entry,) = struct.unpack_from("<Q", image, rva_to_file(secs, slot))
+        at = entry - image_base(image)
     for _ in range(MAX_JMPS if sig.is_implementation else 0):
         file_at = rva_to_file(secs, at)
         if image[file_at] != 0xE9:
@@ -219,7 +278,10 @@ def scan(image: bytes | mmap.mmap, sigs: list[Signature], build: str = "") -> li
         try:
             result = Result(sig, matches_in(image, secs, sig, build))
             if len(result.matches) == 1:
-                result.resolved = target_of(image, secs, sig, result.matches[0][1])
+                match = result.matches[0][1]
+                if sig.resolve == "kVtable":
+                    result.slot = virtual_call_at(image, secs, match + sig.offset)
+                result.resolved = target_of(image, secs, sig, match, build)
         except (ValueError, struct.error, IndexError) as e:
             result.error = str(e)
         results.append(result)
@@ -251,6 +313,9 @@ def report(results: list[Result], build: str) -> bool:
         noun = "match" if len(r.matches) == 1 else "matches"
         if r.sig.is_implementation:
             noun += f" in the thunk's first {r.sig.within:#x} bytes"
+        if r.slot is not None:
+            vtable = "" if build in r.sig.vtables else ", no vtable recorded for this build"
+            noun += f", vtable slot {r.slot:#x}{vtable}"
         listed = where or "-"
         print(f"{r.sig.name}: {len(r.matches)} {noun} [{listed}] -> {resolved}{check}: {status}")
     return ok

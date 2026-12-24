@@ -20,39 +20,12 @@
 #include "base/memory.h"
 #include "cv/cv.h"
 #include "cv/events.h"
+#include "cv/fake_game_thread.h"
 #include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/fake_engine.h"
 #include "ue/game_thread.h"
-#include "ue/task_queue.h"
 #include "ue/ue.h"
-
-// The game thread's queue, faked: game_thread.cc hooks the engine's tick, which a test has none
-// of. A queued job waits here until the test runs it.
-namespace cvap::ue {
-
-namespace {
-
-struct Queued {
-  std::string name;
-  Job job;
-};
-std::vector<Queued>& Jobs() {
-  static std::vector<Queued> jobs;
-  return jobs;
-}
-uint64_t tick = 0;
-
-}  // namespace
-
-Result<void> QueueOnGameThread(std::string_view name, Job job) {
-  Jobs().push_back({.name = std::string(name), .job = std::move(job)});
-  return {};
-}
-uint64_t TickCount() { return tick; }
-Object Engine(GameThread /*game_thread*/) { return {}; }
-
-}  // namespace cvap::ue
 
 namespace cvap {
 
@@ -73,7 +46,8 @@ void OnPlayerDeathImplementation(void* /*world_context*/, void* /*target*/) {
 }
 using OnPlayerDeathFn = void (*)(void*, void*);
 
-Result<Address> FindImplementations(std::string_view function, Address /*thunk*/) {
+Result<Address> FindImplementations(std::string_view function, Address /*thunk*/,
+                                    Address /*vtable*/) {
   if (function != "AIDataManager:OnPlayerDeath") return Fail("no pattern");
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
   return reinterpret_cast<Address>(&OnPlayerDeathImplementation);
@@ -138,24 +112,6 @@ struct DeathEngine {
   }
 };
 
-// Runs fn with a GameThread token: on this thread, as the queue's own.
-void OnGameThread(const std::function<void(ue::GameThread)>& fn) {
-  ue::TaskQueue queue;
-  queue.RunQueued();
-  REQUIRE(queue.Run(fn, std::chrono::seconds(1)));
-}
-
-// Runs the jobs queued so far, each to its last step.
-void RunJobs() {
-  OnGameThread([](ue::GameThread game_thread) {
-    for (const ue::Queued& queued : ue::Jobs()) {
-      while (queued.job(game_thread) == ue::Step::kMore) {
-      }
-    }
-  });
-  ue::Jobs().clear();
-}
-
 std::vector<cv::Event>& Received() {
   static std::vector<cv::Event> received;
   return received;
@@ -180,7 +136,7 @@ OnPlayerDeathFn Detour() {
 TEST_CASE("a death the hook sees is one PlayerDied, emitted from a job, never from the observer") {
   const DeathEngine e;
   test::AcceptHooks();
-  OnGameThread([](ue::GameThread game_thread) { CHECK(cv::OnFirstTick(game_thread)); });
+  test::OnGameThread([](ue::GameThread game_thread) { CHECK(cv::OnFirstTick(game_thread)); });
   const OnPlayerDeathFn detour = Detour();
   REQUIRE(detour != nullptr);
   CHECK_EQ(cv::SeenDeaths().implementation,
@@ -192,18 +148,18 @@ TEST_CASE("a death the hook sees is one PlayerDied, emitted from a job, never fr
   detour(nullptr, nullptr);
   CHECK_EQ(implementation_ran, 1);
   CHECK_EQ(cv::SeenDeaths().deaths, 0);
-  CHECK(ue::Jobs().empty());
+  CHECK(test::Jobs().empty());
 
   // A death as the game calls it: the dying character as both arguments.
-  ue::tick = 5862;
+  test::SetTick(5862);
   detour(memory::Pointer(e.character), memory::Pointer(e.character));
   CHECK_EQ(implementation_ran, 2);
   CHECK_EQ(cv::SeenDeaths().deaths, 1);
   CHECK(Received().empty());  // only queued
-  REQUIRE_EQ(ue::Jobs().size(), 1);
-  CHECK_EQ(ue::Jobs()[0].name, "death: PlayerDied");
-  ue::tick = 5863;  // the job runs a tick or more later: the event keeps the hook's tick
-  RunJobs();
+  REQUIRE_EQ(test::Jobs().size(), 1);
+  CHECK_EQ(test::Jobs()[0].name, "death: PlayerDied");
+  test::SetTick(5863);  // the job runs a tick or more later: the event keeps the hook's tick
+  test::RunJobs();
   REQUIRE_EQ(Received().size(), 1);
   CHECK_EQ(Received()[0].tick, 5862);
   const auto& died = std::get<cv::PlayerDied>(Received()[0].data);
@@ -213,7 +169,7 @@ TEST_CASE("a death the hook sees is one PlayerDied, emitted from a job, never fr
   // A character the engine destroyed before the job ran: still a death, without its names.
   test::Logged().clear();
   detour(memory::Pointer(e.destroyed), memory::Pointer(e.destroyed));
-  RunJobs();
+  test::RunJobs();
   REQUIRE_EQ(Received().size(), 2);
   CHECK_EQ(std::get<cv::PlayerDied>(Received()[1].data).character, "");
   CHECK_EQ(std::get<cv::PlayerDied>(Received()[1].data).level, "");

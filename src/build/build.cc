@@ -57,6 +57,8 @@ struct Implementation {
 #define CVAP_EXPECT(name, build, rva)
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
 #define CVAP_THUNK(name, build, rva)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_VTABLE(name, build, rva)
 struct Signatures {
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
 #define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
@@ -81,11 +83,16 @@ constexpr std::array kImplementations = {
 };
 #undef CVAP_EXPECT
 #undef CVAP_THUNK
+#undef CVAP_VTABLE
 
 Result<Address> Find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
   Pattern pattern;
   if (!pattern.Parse(sig.pattern)) {
     return Fail(std::format("signature {}: malformed pattern", sig.name));
+  }
+
+  if (sig.resolve == Resolve::kVtable) {
+    return Fail(std::format("signature {}: kVtable is for an implementation only", sig.name));
   }
 
   const auto hits = Scan(image, pattern, 2);
@@ -256,15 +263,16 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
                 .engine_tick_slot = kEngineTickSlot};
 }
 
-Result<Address> FindImplementation(std::string_view function, Address thunk) {
+Result<Address> FindImplementation(std::string_view function, Address thunk, Address vtable) {
   for (const Implementation& implementation : kImplementations) {
     if (function != implementation.function) continue;
     Pattern pattern;
     if (!pattern.Parse(implementation.pattern)) {
       return Fail(std::format("{}: malformed pattern", function));
     }
-    const Result<Address> found = FindInThunk(thunk, implementation.within, pattern,
-                                              implementation.offset, implementation.resolve);
+    const Result<Address> found =
+        FindInThunk(thunk, implementation.within, pattern, implementation.offset,
+                    implementation.resolve, vtable);
     if (!found) {
       return Fail(std::format("{}'s implementation: {}", function, found.error().message));
     }

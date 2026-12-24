@@ -84,6 +84,14 @@ std::string Describe(uint64_t tick, const cv::PlayerDied& died) {
   return std::move(line).Text();
 }
 
+std::string Describe(uint64_t tick, const cv::ItemGained& gained) {
+  Line line("ItemGained", tick);
+  line.Add("article", gained.article);
+  line.Add("count", std::to_string(gained.count));
+  line.Add("owner", gained.owner);
+  return std::move(line).Text();
+}
+
 std::string_view MapName(cv::FlagMap map) {
   return map == cv::FlagMap::kBool ? "BoolMap" : "ValMap";
 }

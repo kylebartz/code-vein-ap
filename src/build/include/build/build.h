@@ -48,9 +48,12 @@ struct Engine {
 
 // The C++ function the native exec thunk of `function` ("Class:Function") calls, by the pattern
 // signatures.inc gives for it, searched only inside the thunk (research/engine.md, "Hooking a
-// native function"). Fails if no pattern is listed for it or it doesn't match once there.
+// native function"). A member function's thunk calls it through the vtable: `vtable` is its
+// class's (0 for a static function). Fails if no pattern is listed for it, it doesn't match once
+// there, or a member function's has no vtable.
 [[nodiscard]] Result<memory::Address> FindImplementation(std::string_view function,
-                                                         memory::Address thunk);
+                                                         memory::Address thunk,
+                                                         memory::Address vtable);
 
 // Checks the found addresses against the live engine (the first name is "None", object 0 is
 // /Script/CoreUObject, vtable slot 0x3F leads to ProcessEvent) and logs what it sees. False,

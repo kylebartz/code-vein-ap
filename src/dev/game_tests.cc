@@ -34,6 +34,7 @@
 #include "cv/flag_copy.h"
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
+#include "cv/items.h"
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "dev/registry.h"
@@ -235,6 +236,27 @@ static Result<void> QueueKeepsItsBudget() {
   return {};
 }
 
+// Deaths and items given are rare: the suite calls their hooks itself, kJudgedCalls times each,
+// with nothing for the game or the observers to act on (none is counted), so each has calls to
+// judge.
+static Result<void> CallRareHooks(ue::GameThread game_thread) {
+  const int deaths = cv::SeenDeaths().deaths;
+  if (const Result<void> called =
+          cv::CallDeathHookIdle(game_thread, static_cast<int>(kJudgedCalls));
+      !called) {
+    return called;
+  }
+  CVAP_REQUIRE("deaths counted from the idle calls", deaths, cv::SeenDeaths().deaths);
+
+  const int gains = cv::SeenGains().gains;
+  if (const Result<void> called = cv::CallItemHookIdle(game_thread, static_cast<int>(kJudgedCalls));
+      !called) {
+    return called;
+  }
+  CVAP_REQUIRE("items counted from the idle calls", gains, cv::SeenGains().gains);
+  return {};
+}
+
 static Outcome Performance(const Call& /*call*/) {
   if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
   if (const Result<void> queue = QueueKeepsItsBudget(); !queue) {
@@ -264,15 +286,9 @@ static Outcome Performance(const Call& /*call*/) {
                               timing::Describe(kLongStep)));
     }
 
-    // Deaths are rare: the suite calls the death hook itself, with nothing for the game or the
-    // observer to act on (no death is counted), so it has kJudgedCalls calls to judge.
-    const int deaths = cv::SeenDeaths().deaths;
-    if (const Result<void> called =
-            cv::CallDeathHookIdle(game_thread, static_cast<int>(kJudgedCalls));
-        !called) {
+    if (const Result<void> called = CallRareHooks(game_thread); !called) {
       return std::unexpected(called.error());
     }
-    CVAP_REQUIRE("deaths counted from the idle calls", deaths, cv::SeenDeaths().deaths);
     int judged = 0;
     for (const timing::Named& named : timing::Registered()) {
       if (!named.name.starts_with("hook ")) continue;
@@ -287,8 +303,8 @@ static Outcome Performance(const Call& /*call*/) {
     }
     if (judged == 0) {
       return Fail(
-          std::format("no hook has run {} times, though the suite called the death hook "
-                      "that often",
+          std::format("no hook has run {} times, though the suite called the death and item "
+                      "hooks that often",
                       kJudgedCalls));
     }
     return Passed();
@@ -346,8 +362,9 @@ static Outcome CallFunction(const Call& /*call*/) {
 
 // Every declaration of cv/ resolved on this build (each failure is a line in the log), the death
 // hook went on AIDataManager::OnPlayerDeath's implementation (on Steam 1.53.93354 at RVA
-// 0x6BF2560, research/engine.md), and with a save loaded the progress flags are there (BoolMap
-// held 1,950 flags in a test save).
+// 0x6BF2560, research/engine.md), the item hook on ItemComponent::RPCServer_GainItem's, read from
+// the class's vtable (at RVA 0x84F6810, "Hooking a member function"), and with a save loaded the
+// progress flags are there (BoolMap held 1,950 flags in a test save).
 static Outcome DeclarationsResolved(const Call& /*call*/) {
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {
     std::string refused;
@@ -360,11 +377,17 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
 
     const memory::Address on_death = cv::SeenDeaths().implementation;
     if (on_death == 0) return Fail("AIDataManager:OnPlayerDeath's implementation isn't hooked");
+    const memory::Address rpc_server_gain_item = cv::SeenGains().implementation;
+    if (rpc_server_gain_item == 0) {
+      return Fail("ItemComponent:RPCServer_GainItem's implementation isn't hooked");
+    }
     const build::Build* build = build::Detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
       const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
       CVAP_REQUIRE("OnPlayerDeath's implementation RVA", memory::Address{0x6BF2560},
                    on_death - image);
+      CVAP_REQUIRE("RPCServer_GainItem's implementation RVA", memory::Address{0x84F6810},
+                   rpc_server_gain_item - image);
     }
 
     const Result<cv::ProgressFlags> flags = cv::ProgressFlags::Find(game_thread);

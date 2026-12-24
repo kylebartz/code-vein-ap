@@ -9,6 +9,7 @@ cvap_layer(
     flag_journal.cc
     flow.cc
     instance.cc
+    items.cc
     pickups.cc
     player.cc
     progress.cc

@@ -28,11 +28,20 @@ struct PlayerDied {
   std::string level;      // the world its level belongs to, e.g. MainGame
 };
 
+// An item was given to a character: ItemComponent:RPCServer_GainItem, which a ground item's pickup
+// calls (research/engine.md, "Hooking a member function"). Once per call that gives an article
+// (a call with none, as the performance suite's, emits nothing); #7 ties it to the pickup.
+struct ItemGained {
+  std::string article;  // the article's object name, e.g. DA_Item_Expendables_NonEssential_9
+  int32_t count = 0;
+  std::string owner;  // the character whose item component it went to, e.g. BP_Player_C_0
+};
+
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData =
-    std::variant<PlayerDied, FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
+using EventData = std::variant<PlayerDied, ItemGained, FlagSet, FlagWritesUnchanged, SaveLoaded,
+                               SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

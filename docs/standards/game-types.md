@@ -57,7 +57,12 @@ struct GameProgressFlagTable : ue::Bind {
     function its exec thunk calls, found by a pattern inside the thunk (`CVAP_IMPLEMENTATION` in
     `build/`): the game's own C++ calls the implementation, not the thunk, and a thunk called from
     a Blueprint has its arguments as bytecode (research/engine.md, "Hooking a native function").
-    Hooks go in at the first tick, with the declarations they need.
+    A member function's thunk calls its implementation through the vtable: its line resolves
+    `kVtable`, and the entry is read from the vtable of the bound class's default object, so bind
+    the class whose implementation runs (a native subclass may override it; a Blueprint subclass
+    shares its parent's). A Blueprint-overridden event's native implementation may be empty, and
+    an interface function's thunk isn't covered ("Hooking a member function"). Hooks go in at the
+    first tick, with the declarations they need.
 *   **The inventory** is the declarations themselves: the `types` command lists them and what each
     resolved to, and `tools/sdk_diff.py --declared` compares that with a Dumper-7 SDK or a new
     build's dump. Nothing generated from the game is committed (README, "Repository rules").

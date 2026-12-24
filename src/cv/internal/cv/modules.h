@@ -16,10 +16,12 @@
 
 namespace cvap::cv {
 
-// death.cc, flow.cc, instance.cc, pickups.cc, player.cc, progress.cc: each module's declarations.
+// death.cc, flow.cc, instance.cc, items.cc, pickups.cc, player.cc, progress.cc: each module's
+// declarations.
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
+[[nodiscard]] ue::Declarations& ItemDeclarations();
 [[nodiscard]] ue::Declarations& PickupDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
@@ -28,6 +30,11 @@ namespace cvap::cv {
 // forgetting it in OnShutdown.
 [[nodiscard]] Result<void> InstallDeathHooks(const gml::mod::Host& host);
 void ForgetDeathHooks();
+
+// items.cc: the hook on ItemComponent::RPCServer_GainItem's implementation, once its declarations
+// resolved; and forgetting it in OnShutdown.
+[[nodiscard]] Result<void> InstallItemHooks(const gml::mod::Host& host);
+void ForgetItemHooks();
 
 // progress.cc: the hooks on AppSaveManager's SetGameProgress and SetGameProgressInt, once its
 // declarations resolved, and forgetting them; and the flag journal's part of each tick, after

@@ -35,9 +35,11 @@ namespace {
 using memory::Address;
 using test::FakeEngine;
 
-// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_ReturnParm; FUNC_Native|FUNC_Static.
+// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_ReturnParm; FUNC_Native,
+// FUNC_Native|FUNC_Static.
 constexpr uint64_t kParm = 0x80;
 constexpr uint64_t kReturnParm = 0x480;
+constexpr uint32_t kNative = 0x400;
 constexpr uint32_t kNativeStatic = 0x400 | 0x2000;
 
 // The implementations the game's C++ would have: what a hook's original runs.
@@ -54,8 +56,29 @@ void SetGameProgressImplementation(const void* symbol, void* /*world*/, bool /*f
   SetSymbol() = ue::FString(memory::AddressOf(symbol)).Text();
 }
 
-// The finder build/ gives, here by name: the functions above.
-Result<Address> FindImplementations(std::string_view function, Address /*thunk*/) {
+struct Gained {
+  Address component = 0;
+  Address article = 0;
+  int32_t count = 0;
+};
+Gained gained;
+void RpcServerGainItemImplementation(void* component, void* article, int32_t count) {
+  gained = {.component = memory::AddressOf(component),
+            .article = memory::AddressOf(article),
+            .count = count};
+}
+
+// ItemComponent's vtable, which its default object starts with.
+Address item_vtable = 0;
+
+// The finder build/ gives, here by name: the functions above; a member function's only with its
+// class's vtable.
+Result<Address> FindImplementations(std::string_view function, Address /*thunk*/, Address vtable) {
+  if (function == "ItemComponent:RPCServer_GainItem") {
+    if (vtable != item_vtable) return Fail("not ItemComponent's vtable");
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
+    return reinterpret_cast<Address>(&RpcServerGainItemImplementation);
+  }
   if (function == "CharacterHelper:IsDying") {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
     return reinterpret_cast<Address>(&IsDyingImplementation);
@@ -68,7 +91,8 @@ Result<Address> FindImplementations(std::string_view function, Address /*thunk*/
 }
 
 // research/engine.md's CharacterHelper:IsDying(target) -> bool and
-// AppSaveManager:SetGameProgress(Symbol, WorldContextObject, Flag), both static and native.
+// AppSaveManager:SetGameProgress(Symbol, WorldContextObject, Flag), both static and native, and
+// ItemComponent:RPCServer_GainItem(ItemArticle, ItemCount), a native member function.
 struct NativeEngine {
   test::FakeMemory memory;
   FakeEngine fake{memory};
@@ -78,9 +102,16 @@ struct NativeEngine {
   Address save = fake.MakeClass("AppSaveManager", fake.ObjectClass());
   Address set_progress = fake.AddFunction(save, "SetGameProgress", kNativeStatic, 25, 0xFFFF, code);
   Address not_native = fake.AddFunction(save, "Unbound", kNativeStatic, 0, 0xFFFF, 0);
+  Address component = fake.MakeClass("ItemComponent", fake.ObjectClass());
+  Address component_default =
+      fake.AddObject("Default__ItemComponent", component, 0, FakeEngine::kRfClassDefaultObject);
+  Address rpc_server_gain_item =
+      fake.AddFunction(component, "RPCServer_GainItem", kNative, 12, 0xFFFF, code);
 
   NativeEngine() {
     memory.Write<uint8_t>(code, 0xC3);
+    item_vtable = memory.Allocate(16);
+    memory.Write(component_default, item_vtable);
     ue::Globals globals = fake.Globals();
     globals.find_implementation = &FindImplementations;
     ue::SetGlobals(globals);
@@ -95,6 +126,9 @@ struct NativeEngine {
     fake.AddProperty(set_progress, "WorldContextObject", object, 16, 8, kParm);
     const Address flag = fake.AddProperty(set_progress, "Flag", boolean, 24, 1, kParm);
     memory.Write<uint8_t>(flag + FakeEngine::kBoolFieldMask, 0xFF);
+    fake.AddProperty(rpc_server_gain_item, "ItemArticle", object, 0, 8, kParm);
+    fake.AddProperty(rpc_server_gain_item, "ItemCount", fake.PropertyClass("IntProperty"), 8, 4,
+                     kParm);
   }
 };
 
@@ -110,6 +144,11 @@ struct Natives {
         *this, "SetGameProgress", {"Symbol", "WorldContextObject", "Flag"}};
     ue::StaticFunction<void()> unbound{*this, "Unbound", {}};
   } save{group};
+  struct ItemComponent : ue::Bind {
+    explicit ItemComponent(ue::Declarations& g) : Bind(g, "ItemComponent") {}
+    ue::MemberFunction<void(ue::Object article, int32_t count)> rpc_server_gain_item{
+        *this, "RPCServer_GainItem", {"ItemArticle", "ItemCount"}};
+  } component{group};
 
   void Resolve() {
     ue::TaskQueue queue;
@@ -137,11 +176,17 @@ Result<void> ObserveSetGameProgress(ue::FString symbol, ue::Object /*world*/, bo
   return Fail("observed");  // logged; the implementation still runs
 }
 void ObserveNothing() {}
+Gained observed_gain;
+void ObserveRpcServerGainItem(ue::Object component, ue::Object article, int32_t count) {
+  observed_gain = {.component = component.Address(), .article = article.Address(), .count = count};
+}
 
 using IsDyingHook = ue::NativeHook<decltype(Natives::Helper::is_dying), &ObserveIsDying>;
 using SetProgressHook =
     ue::NativeHook<decltype(Natives::Save::set_progress), &ObserveSetGameProgress>;
 using UnboundHook = ue::NativeHook<decltype(Natives::Save::unbound), &ObserveNothing>;
+using ItemHook = ue::NativeHook<decltype(Natives::ItemComponent::rpc_server_gain_item),
+                                &ObserveRpcServerGainItem>;
 
 // The detour the fake host was given for `target`.
 template <typename Fn>
@@ -200,6 +245,28 @@ TEST_CASE("a native hook gets the implementation's arguments typed, then runs it
   CHECK(observed_flag);
   CHECK_EQ(SetSymbol(), "Boss_PDFixed09_Main");
   CHECK_EQ(test::Logged(), std::vector<std::string>{"error: hook: observed"});
+}
+
+TEST_CASE("a member function's hook is on its class's implementation and gets the object first") {
+  const NativeEngine e;
+  Natives natives;
+  natives.Resolve();
+  test::AcceptHooks();
+
+  // The finder was given the default object's vtable (it fails with any other).
+  const Result<Address> target =
+      ItemHook::Install(gml::mod::CurrentHost(), natives.component.rpc_server_gain_item);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
+  REQUIRE_EQ(target, Result<Address>(reinterpret_cast<Address>(&RpcServerGainItemImplementation)));
+
+  // As the thunk's virtual call passes them: the component in rcx, then the article and count.
+  DetourOf<ItemHook::Fn> (*target)(memory::Pointer(0x2000), memory::Pointer(0x3000), 3);
+  CHECK_EQ(observed_gain.component, 0x2000);
+  CHECK_EQ(observed_gain.article, 0x3000);
+  CHECK_EQ(observed_gain.count, 3);
+  CHECK_EQ(gained.component, 0x2000);
+  CHECK_EQ(gained.article, 0x3000);
+  CHECK_EQ(gained.count, 3);
 }
 
 TEST_CASE("a native hook fails when there is no implementation to hook, or the host refuses") {

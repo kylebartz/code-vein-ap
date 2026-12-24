@@ -59,9 +59,11 @@ class Enum : public Object {
 };
 
 // The C++ function a native function's exec thunk calls, found from the thunk (build/'s
-// FindImplementation): "Class:Function" and the thunk; fails if build/ knows none for it.
+// FindImplementation): "Class:Function", the thunk, and for a member function its class's vtable
+// (0 for a static one); fails if build/ knows none for it.
 using ImplementationFinder = Result<memory::Address> (*)(std::string_view function,
-                                                         memory::Address thunk);
+                                                         memory::Address thunk,
+                                                         memory::Address vtable);
 
 // The engine's globals, found by build/: set before anything else here is used.
 struct Globals {
@@ -209,9 +211,12 @@ struct FunctionInfo {
 
 // The C++ function the exec thunk of `function` (native, named "Class:Function") calls, which is
 // where a hook sees every call: from C++, from Blueprints and through ProcessEvent
-// (research/engine.md, "Hooking a native function"). Fails if the function isn't native or build/
-// has no pattern for its thunk.
-[[nodiscard]] Result<memory::Address> FindImplementation(Function function, std::string_view name);
+// (research/engine.md, "Hooking a native function"). A member function's thunk calls it through
+// the vtable of the object it is called on: `self` is an object of the class whose implementation
+// is wanted (its default object), empty for a static function. Fails if the function isn't native
+// or build/ has no pattern for its thunk.
+[[nodiscard]] Result<memory::Address> FindImplementation(Function function, std::string_view name,
+                                                         Object self = {});
 
 // An enum's names and values.
 struct EnumValue {

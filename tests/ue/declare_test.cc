@@ -407,8 +407,12 @@ TEST_CASE("a function whose signature isn't the declared one fails") {
 
 namespace {
 
-// The finder build/ gives: here, the thunk's address plus 0x100.
-Result<Address> FindByThunk(std::string_view /*function*/, Address thunk) { return thunk + 0x100; }
+// The finder build/ gives: here, the thunk's address plus 0x100, and the vtable it was given.
+Address given_vtable = 0;
+Result<Address> FindByThunk(std::string_view /*function*/, Address thunk, Address vtable) {
+  given_vtable = vtable;
+  return thunk + 0x100;
+}
 
 }  // namespace
 
@@ -419,6 +423,8 @@ TEST_CASE("a native function's implementation comes from its thunk, through the 
   e.memory.Write<uint8_t>(code, 0xE9);
   e.memory.Write<int32_t>(code + 1, 11);  // to code + 16
   e.memory.Write(e.is_dying + FakeEngine::kFunctionNative, code);
+  e.memory.Write(e.add + FakeEngine::kFunctionNative, code + 16);
+  e.memory.Write(e.helper_default, e.vtable);  // a UObject starts with its vtable pointer
   ue::Globals globals = e.fake.Globals();
   globals.find_implementation = &FindByThunk;
   ue::SetGlobals(globals);
@@ -428,7 +434,14 @@ TEST_CASE("a native function's implementation comes from its thunk, through the 
   CHECK_FALSE(helper.is_dying.Implementation());  // not resolved yet
   REQUIRE(Resolve(group).empty());
 
+  // A static function's thunk is given no vtable; a member function's, its class's default
+  // object's (research/engine.md, "Hooking a member function").
+  given_vtable = 1;
   CHECK_EQ(helper.is_dying.Implementation(), Result<Address>(code + 16 + 0x100));
+  CHECK_EQ(given_vtable, 0);
+  CHECK_EQ(helper.add.Implementation(), Result<Address>(code + 16 + 0x100));
+  CHECK_EQ(given_vtable, e.vtable);
+
   const Result<Address> not_native = helper.log.Implementation();  // its Func is 0
   REQUIRE_FALSE(not_native);
   CHECK_EQ(not_native.error().message, "CharacterHelper:Log isn't a native function");

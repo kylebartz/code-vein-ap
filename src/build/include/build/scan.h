@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "base/error.h"
@@ -45,17 +46,28 @@ struct Pattern {
 [[nodiscard]] memory::Address FollowJmp(memory::Address address);
 
 // How a signature's match leads to the address it is for (signatures.inc): match + offset, or the
-// target of the rel32 there, read as the last field of its instruction.
-enum class Resolve : uint8_t { kNone, kRip32 };
+// target of the rel32 there, read as the last field of its instruction; for an implementation only,
+// the entry of its class's vtable that the virtual call there reads (VirtualCallOffset).
+enum class Resolve : uint8_t { kNone, kRip32, kVtable };
+// kNone's and kRip32's address (kVtable needs a vtable: FindInThunk).
 [[nodiscard]] memory::Address Resolved(memory::Address match, int offset, Resolve resolve);
 
+// The displacement of the virtual call or jump at `insn`: `call` or `jmp qword ptr [reg+disp]`
+// (FF /2 or FF /4, after a REX prefix or none, with an 8- or 32-bit displacement), as a member
+// function's thunk calls its implementation, `mov rax, [rcx]` first (research/engine.md, "Hooking
+// a member function"). It is the slot's byte offset in the vtable. Empty if the bytes aren't one,
+// or can't be read.
+[[nodiscard]] std::optional<int32_t> VirtualCallOffset(memory::Address insn);
+
 // A native function's implementation, from its exec thunk (research/engine.md, "Hooking a native
-// function"): the one place in the `within` bytes from `thunk` where `pattern` matches, resolved,
-// then the jmp stubs it leads to followed (at most three). Fails if the bytes can't be read or the
-// pattern matches none or more than once there.
+// function"): the one place in the `within` bytes from `thunk` where `pattern` matches, resolved
+// (kVtable: the entry of `vtable`, the function's class's, at the virtual call's displacement),
+// then the jmp stubs it leads to followed (at most three). Fails if the bytes can't be read, the
+// pattern matches none or more than once there, or a kVtable match is no virtual call or has no
+// vtable.
 [[nodiscard]] Result<memory::Address> FindInThunk(memory::Address thunk, std::size_t within,
                                                   const Pattern& pattern, int offset,
-                                                  Resolve resolve);
+                                                  Resolve resolve, memory::Address vtable = 0);
 
 }  // namespace cvap::build
 
