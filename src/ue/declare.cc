@@ -3,6 +3,7 @@
 
 #include "ue/declare.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -12,11 +13,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "ue/containers.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -198,9 +201,38 @@ bool IsScriptStruct(Object object) {
   return kind == "ScriptStruct" || kind == "UserDefinedStruct";
 }
 
-// Every bound type of `groups`, found in one pass over the object array, then the classes' default
-// objects in a second.
-void FindTypes(GameThread game_thread, std::span<Declarations* const> groups) {
+// Whether an object is a class, a script struct or neither depends only on its class: worked out
+// for the first object of each class and kept, so the walk reads a name or a chain of supers once
+// per class of objects (a few thousand), not once per object (about 500,000 in a level).
+class TypeKinds {
+ public:
+  enum class Kind : uint8_t { kNone, kClass, kStruct };
+
+  Kind Of(Object object) {
+    const Address of = ClassOf(object).Address();
+    if (of == last_class_) return last_kind_;
+    auto [it, added] = kinds_.try_emplace(of, Kind::kNone);
+    if (added) it->second = KindOf(object);
+    last_class_ = of;
+    last_kind_ = it->second;
+    return last_kind_;
+  }
+
+ private:
+  static Kind KindOf(Object object) {
+    if (IsClass(object)) return Kind::kClass;
+    return IsScriptStruct(object) ? Kind::kStruct : Kind::kNone;
+  }
+
+  std::unordered_map<Address, Kind> kinds_;
+  Address last_class_ = 0;  // objects of one class are often next to each other in the array
+  Kind last_kind_ = Kind::kNone;
+};
+
+// Every bound type of `groups`, found in one pass over the object array, with a class's default
+// object read from the class; the pass timed in `resolution`.
+void FindTypes(GameThread game_thread, std::span<Declarations* const> groups,
+               Resolution& resolution) {
   std::map<std::string, std::vector<Bind*>, std::less<>> wanted;
   for (const Declarations* group : groups) {
     for (Bind* bind : group->Binds()) {
@@ -209,36 +241,25 @@ void FindTypes(GameThread game_thread, std::span<Declarations* const> groups) {
     }
   }
 
-  std::map<Address, Struct> found;  // class address -> the class, for the default objects
+  const timing::Clock::time_point start = timing::Clock::now();
+  TypeKinds kinds;
   ForEachObject(game_thread, [&](Object object) {
-    const bool is_class = IsClass(object);
-    if (!is_class && !IsScriptStruct(object)) return true;
+    ++resolution.objects;
+    const TypeKinds::Kind kind = kinds.Of(object);
+    if (kind == TypeKinds::Kind::kNone) return true;
+    const bool is_class = kind == TypeKinds::Kind::kClass;
     const auto it = wanted.find(ObjectName(object));
     if (it == wanted.end()) return true;
 
     for (Bind* bind : it->second) {
       if (bind->Type() || (bind->TypeKind() == Bind::Kind::kClass) != is_class) continue;
-      bind->SetOutcome(Struct(object.Address()), {}, {});
-      if (is_class) found.emplace(object.Address(), Struct(object.Address()));
+      const Object default_object =
+          is_class ? DefaultObject(game_thread, Class(object.Address())) : Object();
+      bind->SetOutcome(Struct(object.Address()), default_object, {});
     }
     return true;
   });
-
-  std::map<Address, Object> defaults;
-  ForEachObject(game_thread, [&](Object object) {
-    if (IsDefaultObject(object) && found.contains(ClassOf(object).Address())) {
-      defaults.emplace(ClassOf(object).Address(), object);
-    }
-    return true;
-  });
-
-  for (const auto& [name, binds] : wanted) {
-    for (Bind* bind : binds) {
-      if (!bind->Type()) continue;
-      const auto it = defaults.find(bind->Type().Address());
-      bind->SetOutcome(bind->Type(), it != defaults.end() ? it->second : Object(), {});
-    }
-  }
+  resolution.types = timing::Clock::now() - start;
 }
 
 // Resolves the members of `bind`, whose type was found or not, adding one error per failure;
@@ -270,16 +291,18 @@ int ResolveMembers(Bind& bind, std::vector<Error>& errors) {
 
 }  // namespace
 
-std::vector<Error> Resolve(GameThread game_thread, std::span<Declarations* const> groups) {
-  FindTypes(game_thread, groups);
+Resolution Resolve(GameThread game_thread, std::span<Declarations* const> groups) {
+  Resolution resolution;
+  FindTypes(game_thread, groups, resolution);
 
-  std::vector<Error> errors;
+  const timing::Clock::time_point start = timing::Clock::now();
   for (Declarations* group : groups) {
     int failures = 0;
-    for (Bind* bind : group->Binds()) failures += ResolveMembers(*bind, errors);
+    for (Bind* bind : group->Binds()) failures += ResolveMembers(*bind, resolution.errors);
     group->SetFailures(failures);
   }
-  return errors;
+  resolution.members = timing::Clock::now() - start;
+  return resolution;
 }
 
 }  // namespace cvap::ue

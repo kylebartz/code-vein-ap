@@ -20,6 +20,7 @@
 #define SRC_UE_INCLUDE_UE_DECLARE_H_
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -438,12 +439,20 @@ class Declarations {
   int failures_ = -1;
 };
 
+// What Resolve found wrong, and what it cost (docs/standards/performance.md): one error per
+// declaration that failed, "<group>: <declaration>: <what>", for the caller to log, and how long
+// each part took.
+struct Resolution {
+  std::vector<Error> errors;
+  int objects = 0;                      // objects walked (what the walk's cost grows with)
+  std::chrono::nanoseconds types{0};    // the walk of the object array for the bound types
+  std::chrono::nanoseconds members{0};  // the members, from the types found
+};
+
 // Finds every class, struct, property and function the groups declare, by reflection, and checks
-// each against its declaration; a group with any failure is refused (Ready fails). Returns one
-// error per declaration that failed, "<group>: <declaration>: <what>", for the caller to log.
-// Resolving again (after a hot reload, a new load of the DLL) starts over.
-[[nodiscard]] std::vector<Error> Resolve(GameThread game_thread,
-                                         std::span<Declarations* const> groups);
+// each against its declaration; a group with any failure is refused (Ready fails). Resolving again
+// (after a hot reload, a new load of the DLL) starts over.
+[[nodiscard]] Resolution Resolve(GameThread game_thread, std::span<Declarations* const> groups);
 
 // A property of the bound type, read as a T through base/memory.
 template <typename T>

@@ -101,6 +101,7 @@ namespace detail {
 [[nodiscard]] int ObjectCount();
 [[nodiscard]] Object ObjectAt(int index, int32_t* internal_flags = nullptr);
 void CountWalk();
+inline constexpr int kPrefetchAhead = 16;  // 16, 32 and 64 measured the same in the game
 }  // namespace detail
 
 // How many times ForEachObject has started a walk of the object array since the DLL loaded: the
@@ -123,6 +124,14 @@ int ForEachObject(GameThread game_thread, Fn fn) {
   detail::CountWalk();
   int skipped = 0;
   for (int i = 0, n = detail::ObjectCount(); i < n; ++i) {
+    // Each object is a cache miss (about 67 ns, 33 ms over a level's 500,000); loading the one
+    // kPrefetchAhead slots on while this one is read cut a walk by 40% in the game
+    // (research/engine.md, "The mod's cost in the game").
+    if (i + detail::kPrefetchAhead < n) {
+      if (const Object ahead = detail::ObjectAt(i + detail::kPrefetchAhead)) {
+        memory::Prefetch(ahead.Address());
+      }
+    }
     int32_t flags = 0;
     const Object object = detail::ObjectAt(i, &flags);
     if (!object) continue;
@@ -145,7 +154,8 @@ int ForEachObject(GameThread game_thread, Fn fn) {
 [[nodiscard]] bool IsDefaultObject(Object object);  // a class default object (Default__X)
 // By short name ("GameEngine"); empty if none.
 [[nodiscard]] Class FindClass(GameThread game_thread, std::string_view name);
-// The class's default object; empty if none.
+// The class's default object, read from the class (no walk); empty if it has none yet or the
+// load guard leaves it out.
 [[nodiscard]] Object DefaultObject(GameThread game_thread, Class cls);
 // The first object that IsA cls and isn't a default object; empty if none.
 [[nodiscard]] Object FindInstance(GameThread game_thread, Class cls);

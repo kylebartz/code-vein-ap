@@ -5,11 +5,11 @@
 
 #include <array>
 #include <span>
-#include <vector>
 
 #include "gml/mod.h"
 
 #include "base/error.h"
+#include "base/timing.h"
 #include "cv/modules.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -26,13 +26,19 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   const gml::mod::Host& host = gml::mod::CurrentHost();
   // Each failure is its own line, as the declarations are listed: Resolve's report, not this
   // function's failure.
-  const std::vector<Error> errors = ue::Resolve(game_thread, Declarations());
-  for (const Error& error : errors) host.Error("declaration {}", error.message);
+  const ue::Resolution resolved = ue::Resolve(game_thread, Declarations());
+  for (const Error& error : resolved.errors) host.Error("declaration {}", error.message);
   host.Info("declarations: {} groups resolved, {} declaration error(s)", Declarations().size(),
-            errors.size());
+            resolved.errors.size());
 
-  if (!PlayerDeclarations().Ready()) return {};  // logged above; its hook needs them
-  return InstallPlayerHooks(host);
+  // The parts of the first tick, for its budget (docs/standards/performance.md).
+  const timing::Clock::time_point start = timing::Clock::now();
+  Result<void> installed;
+  if (PlayerDeclarations().Ready()) installed = InstallPlayerHooks(host);  // else logged above
+  host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
+            timing::Describe(resolved.types), timing::Describe(resolved.members),
+            timing::Describe(timing::Clock::now() - start));
+  return installed;
 }
 
 void Stop() { ForgetPlayerHooks(); }

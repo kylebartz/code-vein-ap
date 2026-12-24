@@ -165,11 +165,17 @@ except `UFunction`:
 *   `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E
     (u16), `ReturnValueOffset` +0x90 (u16, 0xFFFF without one), the native `Func` +0xB0.
 *   `UEnum`: `Names` (`TArray<TPair<FName, int64>>`, 16-byte elements) at +0x40.
+*   `UClass` (**not stock**): `ClassDefaultObject` +0xF8. The mod's `ue::DefaultObject` reads it
+    instead of walking the object array for the object flagged `RF_ClassDefaultObject`.
 
 **Status:** verified (live: hexdumps of three functions against their known parameters, e.g.
 `AppSaveManager:Load(WorldContextObject, SlotId)` with 2 parameters, 12 bytes, no return;
 `BaseUIComponent:Close(bAborted, bForced) -> bool` with the return at 2; `EAppNetworkMode` read
-as `Online` 0, `Offline` 1; the type dump below, against the Dumper-7 SDK).
+as `Online` 0, `Offline` 1; the type dump below, against the Dumper-7 SDK. `ClassDefaultObject`:
+on Steam 1.53.93354 (2026-12-24) at the Underground Entrance Mistle, a Frida pass over every
+class found each one's default object by its flag and looked for it in the class's first 0x300
+bytes: all 4,255 classes with a default object held it at +0xF8 and at no other offset, and the
+6 without one held null there; the in-game suites passed with the mod reading it).
 
 ## Containers
 
@@ -333,9 +339,8 @@ Measured with the mod's `perf` command (`base/timing.h`, docs/standards/performa
     game's own loading, before and around the first tick.
 *   **The mod's tick work** (the queue, nothing queued): mean 1.3 us, worst 14.2 us.
 *   **The first tick** (resolving the three declaration groups and installing the `IsDying` hook):
-    99.7 ms after a start, 134 to 136 ms after hot reloads. About eight frames, once per load of
-    the DLL; how it splits between `ue::Resolve`'s walks of the object array and the rest isn't
-    measured yet.
+    99.7 ms after a start, 134 to 136 ms after hot reloads, before #66; 24.5 to 27.5 ms and 26.5
+    to 28 ms after it ("The first tick, part by part", below).
 *   **The `IsDying` hook's observer:** 318,689 calls in the 30 s (about 10,600 a second), mean
     33 ns, worst 97.7 us, 3 calls over 10 us (why those few took longer, preemption or a page
     fault, wasn't looked at): about 0.35 ms a second of the game thread. The two clock reads that
@@ -348,6 +353,49 @@ Measured with the mod's `perf` command (`base/timing.h`, docs/standards/performa
 
 **Status:** verified (live, as above; the in-game `performance` suite passed after each of three
 hot reloads, and failed once with each of its checks broken).
+
+### The first tick, part by part
+
+The mod logs each part of the first tick (`first tick: <objects>; types …, members …, hooks …`,
+`cv::OnFirstTick`). Measured on Steam 1.53.93354 (2026-12-24), in the same save, after a start
+(331,429 objects at the Continue loading screen) and after hot reloads at the Mistle (about
+501,000 objects), each change on its own, in order:
+
+| Change | Start | Hot reload | Types walk | Default-object walk |
+|---|---|---|---|---|
+| Before (#65) | 98 ms | 132 ms | 74 / 95 ms | 21 / 34 ms |
+| Classes and structs told apart by their class, once per class | | 77 ms | 41 ms | 34 ms |
+| Default objects read from the class (`UClass+0xF8`), no second walk | | 44 ms | 41 ms | none |
+| The walk prefetches the object 16 slots ahead (`memory::Prefetch`) | 24.5 to 27.5 ms | 26.5 to 28 ms | 21 to 23 / 24 to 25 ms | none |
+
+(Walk times are after a start / after a reload.) The members took 0.21 ms (0.35 ms after a
+start) and installing the `IsDying` hook 2.2 to 3.4 ms throughout.
+
+*   **What the walk cost.** Before, the types walk built every object's class name as a
+    `std::string` to tell script structs apart, and checked every object against the class
+    `Class` through its whole chain of supers. Whether an object is a class, a struct or neither
+    depends only on its class, so that is now worked out once per class (`TypeKinds` in
+    `declare.cc`). The default-object walk did almost nothing per object, and still took 34 ms:
+    about 67 ns per object, a cache miss on each object's header. Prefetching the object 16
+    slots ahead overlaps those misses (16, 32 and 64 slots measured the same, 23.1 to 23.5 ms).
+*   **Matching on FName indices wasn't done.** Once only classes and structs reach the name
+    lookup, 5,909 objects do, and reading and looking up their names took 0.74 to 0.81 ms of the
+    walk's 41 ms (timed separately in an experiment): not worth a second way of comparing names.
+*   **When a player's first tick happens.** At a start, the engine's first tick comes with
+    Continue: in the game's log the frame counter went from 0 to 1 about 0.4 s after the mod's
+    first tick, the frame after the first tick took 2.30 s (the game's own load, `perf`), and the
+    world appeared about 6 s after Continue. Screenshots taken during Continue's stall, before
+    the first tick, and in the seconds after it showed the loading screen (an item's lore page)
+    each time. So players never see the first tick; only a hot reload during play does, as one
+    or two long frames.
+*   **Spreading the resolving over ticks wasn't needed:** at 28 ms at most, the first tick is well under
+    its budget of 50 ms (docs/standards/performance.md). The walk cost 63 to 69 ns per object
+    after a start (331,429 objects) and 48 to 50 ns after a reload (about 501,000): at the
+    costlier rate, the budget holds up to about 680,000 objects, and #6's and #7's declarations
+    add members, which cost little (0.2 ms for the three groups).
+
+**Status:** verified (live, as above: each row after at least two hot reloads, the start rows
+after two starts; the in-game suites passed 10 of 10 after the changes).
 
 ## The player character across a death
 

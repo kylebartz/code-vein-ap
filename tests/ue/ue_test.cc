@@ -99,6 +99,21 @@ TEST_CASE("an object's name, class and path as the engine prints them") {
   CHECK_EQ(ue::Path(ue::Object()), "None");
 }
 
+// A default object the engine is still loading is left out, as a walk of the array leaves it out.
+TEST_CASE("a class's default object, behind the load guard") {
+  Classes c;
+  FakeEngine& f = c.fake;
+  const Address loading = f.AddObject("Default__AppGameEngine", c.app_game_engine, c.engine_package,
+                                      FakeEngine::kRfClassDefaultObject | FakeEngine::kRfNeedLoad);
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    CHECK_FALSE(ue::DefaultObject(game_thread, ue::Class(c.app_game_engine)));
+    f.Memory().Write<int32_t>(loading + FakeEngine::kObjectFlags,
+                              FakeEngine::kRfClassDefaultObject);
+    CHECK_EQ(ue::DefaultObject(game_thread, ue::Class(c.app_game_engine)).Address(), loading);
+  });
+}
+
 TEST_CASE("classes, their supers, and what an object is") {
   Classes c;
   FakeEngine& f = c.fake;
@@ -124,9 +139,12 @@ TEST_CASE("classes, their supers, and what an object is") {
     CHECK_FALSE(ue::IsA(ue::Object(c.engine_package), game_engine));
 
     CHECK_EQ(ue::FindInstance(game_thread, game_engine).Address(), engine);
+    const uint64_t before_default = ue::ObjectWalks();
     CHECK_EQ(ue::DefaultObject(game_thread, ue::Class(c.app_game_engine)).Address(),
              default_engine);
+    CHECK_EQ(ue::ObjectWalks(), before_default);  // read from the class, not found by a walk
     CHECK(ue::IsDefaultObject(ue::Object(default_engine)));
+    CHECK_FALSE(ue::DefaultObject(game_thread, game_engine));  // it has none
 
     CHECK_EQ(ue::StructSize(game_engine), 0x50);
     CHECK_EQ(ue::StructAlignment(game_engine), 8);

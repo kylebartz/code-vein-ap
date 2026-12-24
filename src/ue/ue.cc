@@ -51,6 +51,9 @@ constexpr std::size_t kPropertyOffset = 0x44;
 constexpr std::size_t kBoolByteOffset = 0x71;
 constexpr std::size_t kBoolFieldMask = 0x73;
 constexpr std::size_t kEnumNames = 0x40;  // TArray<TPair<FName, int64>>
+// UClass::ClassDefaultObject: found in the live game, where all 4,255 classes with a default
+// object held it there and the 6 without held null (research/engine.md, "Reflection layouts").
+constexpr std::size_t kClassDefaultObject = 0xF8;
 // UFunction, not stock: found with tools/frida/inspect.js and checked against known signatures.
 constexpr std::size_t kFunctionFlags = 0x88;
 constexpr std::size_t kFunctionParmsSize = 0x8E;
@@ -256,12 +259,10 @@ bool IsDefaultObject(Object object) {
 }
 
 Object DefaultObject(GameThread game_thread, Class cls) {
-  Object found;
-  ForEachObject(game_thread, [&](Object object) {
-    if (ClassOf(object) == cls && IsDefaultObject(object)) found = object;
-    return !found;
-  });
-  return found;
+  if (!cls) return {};
+  const auto found = ReadHandle<Object>(cls.Address() + kClassDefaultObject);
+  if (!found || ClassOf(found) != cls || !IsDefaultObject(found)) return {};
+  return StillAt(game_thread, ObjectIndex(found), found);  // the load guard, as a walk has it
 }
 
 Object FindInstance(GameThread game_thread, Class cls) {

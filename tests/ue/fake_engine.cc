@@ -81,6 +81,7 @@ memory::Address FakeEngine::AddObject(std::string_view name, memory::Address cls
   memory_.Write(item, at);
   memory_.Write(item + kObjItemFlags, internal_flags);
   memory_.Write<int32_t>(array_ + kObjNum, ++objects_count_);
+  if ((flags & kRfClassDefaultObject) != 0) memory_.Write(cls + kClassDefaultObject, at);
   return at;
 }
 

@@ -13,10 +13,11 @@ thousand.
 *   **Discovery is O(1).** After the first tick, a module's `Find` reaches its object from a root
     the mod holds through fields and reflected getters: the engine object (`ue::Engine`, kept by
     the tick hook with its slot and given through `ue::StillAt`), its `GameInstance`,
-    `GameplayStatics:GetPlayerCharacter`. Nothing on the game thread walks the object array
-    (`ForEachObject`, `FindClass`, `FindFunction`, `FindInstance`,
-    `DefaultObject`, `FindEngineObject`) except resolving the declarations at the first tick, the
-    tick-hook waiter, the engine suites and dev commands that list objects. The `performance` suite
+    `GameplayStatics:GetPlayerCharacter`, a class's default object (`DefaultObject` reads it
+    from the class). Nothing on the game thread walks the object array (`ForEachObject`,
+    `FindClass`, `FindFunction`, `FindInstance`, `FindEngineObject`) except resolving the
+    declarations at the first tick (one walk), the tick-hook waiter, the engine suites and dev
+    commands that list objects. The `performance` suite
     counts the walks (`ue::ObjectWalks`) while finding the player and the flags, and fails on any.
 *   **Find again rather than keep.** Since finding is O(1), a module finds its object again on each
     game-thread call: that always gives the current one (a death replaces the player character,
@@ -24,11 +25,14 @@ thousand.
     hook's argument kept for later, and it only says whether that object still exists, not which
     one is current.
 *   **Budgets.** A hook's observer averages at most **1 us** per call (`IsDying`'s measured 33 ns
-    over 318,689 calls in 30 s at a Mistle); a call over 10 us counts as slow. The first tick, which
-    resolves every declaration and installs the hooks, takes at most **250 ms** (measured 100 to
-    136 ms: about eight frames, once per load). An observer that needs more queues the work and
-    returns. The `performance` suite checks both budgets on every `task game-test`; a new budget
-    is written here with its measurement.
+    over 318,689 calls in 30 s at a Mistle); a call over 10 us counts as slow. The first tick,
+    which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
+    (measured 24.5 to 27.5 ms after a start, with 331,429 objects, and 26.5 to 28 ms after a hot
+    reload at a Mistle, with about 501,000; once per load). The walk of the object array is most
+    of it, 48 to 69 ns per object as measured; the declarations' members took 0.2 ms. At a start
+    it runs behind the Continue loading screen, so only a hot reload during play shows it. An
+    observer that needs more queues the work and returns. The `performance` suite checks both
+    budgets on every `task game-test`; a new budget is written here with its measurement.
 *   **Measured in the game.** `base/timing.h` keeps the frame time (over 50 ms is a hitch), the
     mod's tick work and each `NativeHook`'s observer; `ue::FirstTickDuration` keeps the load's
     first tick. The `perf` command replies with the timings since the last `perf` and with the

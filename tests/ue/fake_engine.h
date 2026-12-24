@@ -43,6 +43,7 @@ class FakeEngine {
   static constexpr memory::Address kPropertyOffset = 0x44;
   static constexpr memory::Address kBoolByteOffset = 0x71;
   static constexpr memory::Address kBoolFieldMask = 0x73;
+  static constexpr memory::Address kClassDefaultObject = 0xF8;  // UClass::ClassDefaultObject
   static constexpr memory::Address kFunctionFlags = 0x88;
   static constexpr memory::Address kFunctionParmsSize = 0x8E;
   static constexpr memory::Address kFunctionReturnOffset = 0x90;
@@ -68,7 +69,8 @@ class FakeEngine {
   int Name(std::string_view text);
   int WideName(std::u16string_view text);
 
-  // An object in the array (internal_flags on its item), of class `cls`, named and inside `outer`.
+  // An object in the array (internal_flags on its item), of class `cls`, named and inside `outer`;
+  // with kRfClassDefaultObject in `flags`, `cls`'s default object too.
   memory::Address AddObject(std::string_view name, memory::Address cls, memory::Address outer = 0,
                             int32_t flags = 0, int32_t internal_flags = 0);
   // A class (its class is `Class`), deriving from `super`, of `size` bytes.

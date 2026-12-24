@@ -128,7 +128,7 @@ static Outcome Classes(const Call& /*call*/) {
 // the first tick took at most kFirstTickBudget.
 static constexpr auto kHookBudget = std::chrono::microseconds(1);
 static constexpr uint64_t kJudgedCalls = 1000;
-static constexpr auto kFirstTickBudget = std::chrono::milliseconds(250);
+static constexpr auto kFirstTickBudget = std::chrono::milliseconds(50);
 
 static Outcome Performance(const Call& /*call*/) {
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {

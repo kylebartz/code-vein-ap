@@ -117,7 +117,7 @@ struct Natives {
     REQUIRE(queue.Run(
         [&](ue::GameThread game_thread) {
           const std::array groups = {&group};
-          CHECK(ue::Resolve(game_thread, groups).empty());
+          CHECK(ue::Resolve(game_thread, groups).errors.empty());
         },
         std::chrono::seconds(1)));
   }

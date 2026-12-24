@@ -6,6 +6,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <xmmintrin.h>
+#endif
 
 #include <cstddef>
 #include <optional>
@@ -52,6 +55,15 @@ std::basic_string<Char> ReadText(Address address) {
 }  // namespace
 
 void SetSource(const Source* source) { fake = source; }
+
+void Prefetch(Address address) {
+  if (fake != nullptr) return;
+#if defined(_MSC_VER) && !defined(__clang__)
+  _mm_prefetch(static_cast<const char*>(Pointer(address)), _MM_HINT_T0);
+#else
+  __builtin_prefetch(Pointer(address));
+#endif
+}
 
 std::span<const std::byte> View(Address address, std::size_t size) {
   if (fake != nullptr) return fake->View(address, size);

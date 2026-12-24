@@ -50,7 +50,9 @@ std::vector<std::string> Resolve(ue::Declarations& group) {
   std::vector<std::string> messages;
   OnGameThread([&](ue::GameThread game_thread) {
     std::array groups = {&group};
-    for (const Error& error : ue::Resolve(game_thread, groups)) messages.push_back(error.message);
+    for (const Error& error : ue::Resolve(game_thread, groups).errors) {
+      messages.push_back(error.message);
+    }
   });
   return messages;
 }

@@ -79,6 +79,11 @@ template <Readable T>
 // a character can't be read. Guarded.
 [[nodiscard]] std::optional<std::string> TryReadString(Address address, std::size_t max_length);
 
+// Asks the processor to start loading the cache line at `address`, so that a read of it soon after
+// doesn't wait: for a walk that reads objects scattered in memory (ue::ForEachObject). A hint,
+// not a read: it never faults, whatever the address, and does nothing for fake memory.
+void Prefetch(Address address);
+
 // An address as the pointer Win32, the host or a log line wants, and back.
 [[nodiscard]] void* Pointer(Address address);
 template <typename T>
