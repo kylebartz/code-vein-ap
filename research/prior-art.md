@@ -134,3 +134,31 @@ Used by `docs/scope.md`; verify in the game before relying on them.
 *   **Endings** depend on how many Successors' vestiges are restored (none: Heirs; some: To
     Eternity; all, plus the Eos vestiges: Dweller in the Dark)
     ([Fextralife: Endings](https://codevein.wiki.fextralife.com/Endings)).
+
+## Location lists (2026-12-24)
+
+Read for the census (#72, `research/locations.md`); each was summarized and counted, and the
+lists the census reads are kept under `local/census/community/`, never committed.
+
+*   **Archipelago Manual**
+    ([Ishmahl/Code-Vein-Manual](https://github.com/Ishmahl/Code-Vein-Manual), `4a3b6ab`,
+    2026-03-26): its apworld's `data/locations.json` has 771 locations; by their names,
+    578 ground items, 58 chests, 29 bosses, 8 enemy drops and 98 others (NPC gifts, quest steps,
+    invasions, Bloodsprings, the starting gear). Each name is `<area>, <landmark> (<vanilla
+    item>)`; three close the parentheses with `_`, and a few misspell an item ("Hunted Vestige",
+    "Harmona Vestige", "Ichor Concetrate"). No DLC Depths.
+*   **Fextralife's wiki**, all loaded:
+    [Locations](https://codevein.wiki.fextralife.com/Locations) (16 main areas, 12 Depths, 3 DLC
+    Depths), [Bosses](https://codevein.wiki.fextralife.com/Bosses) (21, one flat list),
+    [Depths](https://codevein.wiki.fextralife.com/Depths) (18 with the Tower of Trials' three),
+    each area page (`https://codevein.wiki.fextralife.com/<Area+Name>`: an item list without
+    counts, and a walkthrough that gives them), each Depth's page (`Depths:<Name>`),
+    [Vestiges](https://codevein.wiki.fextralife.com/Vestiges) (vestiges and their parts by area;
+    the page is long and was read in part) and
+    [Key Items](https://codevein.wiki.fextralife.com/Key_Items).
+    Dried-up Trenches, Cathedral of the Sacred Blood and Gaol of the Stagnant Blood gave a 404
+    under `+`-joined names and loaded as `Dried-Up_Trenches`, `Cathedral_of_The_Sacred_Blood` and
+    `Gaol_of_The_Stagnant_Blood`. Its Home Base page says it is based on the network test.
+*   **Left out**: [Fandom](https://codevein.fandom.com/wiki/Ruined_City_Underground) (404) and
+    [PowerPyx's vestige guide](https://www.powerpyx.com/code-vein-all-vestige-locations/), which
+    refuses automated reading (402), as speedrun.com does.

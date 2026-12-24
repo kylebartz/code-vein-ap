@@ -7,6 +7,8 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 | Tool | Task | Does |
 |---|---|---|
+| `census/` (C#) | `task census-extract [GAME_DIR=<install or copy>]` (`task census-build` builds it) | reads the paks with CUE4Parse and writes `local/census/`: every placed actor that holds or gives something (ground items, chests, boss areas, Mistles: map, actor, class chain, position, properties), every article (asset, class, English name, properties) and every data table that names an article, as JSON lines, plus `manifest.json` (counts, failures). Decides nothing; below, "The census" |
+| `census.py` | `task census [-- --manual <file> --guide <tsv>]` | from the extract and the community's lists: placements per area and kind, each candidate key's collisions game-wide, and the community's locations matched to the placements per area by vanilla item; writes `local/census/report.md` and TSVs (placements, articles, collisions, mismatches) (`research/locations.md`) |
 | `frida_bundle.py` | `task frida-bundle SCRIPT=<name>`, `task frida SCRIPT=<name> [PARAMS=<json>]` | bundles a script from `frida/` with the engine helper and the signatures into `local/frida/<name>.js`; `task frida` also attaches it to the running game (below, "Frida scripts") |
 | `game_files.py` | `task game-id GAME_DIR=<install>`, `task game-copy GAME_DIR=<install>` | prints the build of an install (from the exe's SHA-256); copies the exe and paks into `local/game/` with a `VERSION` file |
 | `game_test.py` | `task game-test [HOST_PORT=<host>:<port>] [-- --allow-skip]` | reloads the mod in the running game through the hot-reload host, sends `test` and checks its reply against `tests/game/suites.txt`: exits 1 on a failed or skipped suite, one missing or not listed, or no connection (README, "Tests") |
@@ -45,10 +47,28 @@ and calls `UFunction`s through `ProcessEvent`. Two rules for a script:
 
 Offline only, as for the mod (README): `boot.js` chooses Offline itself.
 
+## The census
+
+`task census-extract` then `task census` (issue #72, `research/locations.md`). The extractor needs
+the [.NET 10 SDK](https://dotnet.microsoft.com/download) (the Nix dev shell has it; on Windows
+`winget install Microsoft.DotNet.SDK.10`): CUE4Parse, the decided reader of levels and data
+tables (docs/scope.md, "Reusing the co-op mod's work"), is a .NET library, so this one tool is C#.
+Its NuGet packages are pinned in `census/packages.lock.json` (AGENTS.md, "Decisions"), which
+`task census-build` checks (locked mode: a package or a lock that changed fails the build). To
+move a package, change its exact version (`[x]`) in `census/Census.csproj` and run `dotnet restore
+tools/census`, which rewrites the lock; Renovate's NuGet manager does the same. Checked on
+Steam 1.53.93354: 214,803 files, 797 maps, no failure, about 4 minutes.
+
+`census.py` also reads the community's lists, which stay under `local/census/community/` like
+everything made from the game: the Archipelago Manual's `locations.json` (from its apworld,
+`data/`) and a guide's TSV, `fextralife.tsv`, one line per area and item: area, item, separate
+pickups, `ground` or `chest` (`#` starts a comment). Where they come from:
+`research/prior-art.md`.
+
 ## Requirements
 
-Python 3.11 or newer, nothing else. The Nix dev shell has it; on Windows, the
-[python.org](https://www.python.org/downloads/windows/) installer or
+Python 3.11 or newer, nothing else (the census extractor alone needs .NET, above). The Nix dev
+shell has it; on Windows, the [python.org](https://www.python.org/downloads/windows/) installer or
 `winget install Python.Python.3.13`.
 
 ## Rules for a tool

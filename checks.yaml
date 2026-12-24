@@ -21,9 +21,9 @@
 - name: Formatting
   rule: each language formatted as its guide has it, at 100 columns (C++ clang-format's Google
     style, includes sorted with windows.h first; Python ruff, its imports grouped as Google's;
-    JavaScript prettier; CMake gersemi; Nix alejandra)
+    JavaScript prettier; C# dotnet format; CMake gersemi; Nix alejandra)
   verify: task fmt-check
-  implementation: [.clang-format, .gersemirc, ruff.toml, .prettierrc.json, flake.nix]
+  implementation: [.clang-format, .gersemirc, ruff.toml, .prettierrc.json, .editorconfig, flake.nix]
   pages: [style]
   read-when: Always; run `task fmt` before committing.
 
@@ -190,13 +190,22 @@
   read-when: Adding files, paths or tooling.
 
 - name: Pinned downloads
-  rule: Every download is a GitHub URL with its version and the archive's URL_HASH; Renovate moves
-    the URL and refreshes the hash
+  rule: Every CMake download is a GitHub URL with its version and the archive's URL_HASH;
+    Renovate moves the URL and refreshes the hash
   verify: task build
   implementation: [CMakeLists.txt, tests/CMakeLists.txt, .renovaterc.json5, .renovate/customManagers.json5,
     .renovate/refresh-url-hashes.sh]
   review: AGENTS.md#decisions
   read-when: Adding or moving a download.
+
+- name: Pinned NuGet packages
+  rule: Every NuGet package (tools/census) is an exact version checked against
+    packages.lock.json's SHA-512, restored in locked mode by task census-build; Renovate moves the
+    version and rewrites the lock
+  verify: task census-build
+  implementation: [tools/census/Census.csproj, tools/census/packages.lock.json, .renovaterc.json5]
+  review: AGENTS.md#decisions
+  read-when: Adding or moving a NuGet package.
 
 - name: Shared copies
   rule: the files copied from game-mod-libs (tools/shared.txt) are byte for byte its own at the

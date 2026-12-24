@@ -80,9 +80,9 @@ The game gives us most keys for free (co-op mod findings, prior-art):
     own `HoldState`, under its `HoldStateFlagName` (bool or int), with `bGetItem` at run time.
 
 So a location's key is a flag name or a placed object's hold-state identity, whichever the game
-uses for it. M1 settles which, per kind. One hook on the flag setter plus a hook on the
-hold-state write detect almost every check; the type-specific hooks below give context (which
-actor, which vanilla item) and are needed for suppression, not for detection. Each hook is on
+uses for it; the census settled which, per kind (below). One hook on the flag setter plus a hook
+on the hold-state write detect almost every check; the type-specific hooks below give context
+(which actor, which vanilla item) and are needed for suppression, not for detection. Each hook is on
 the result (the flag set, the hold state saved, the item given), not on the interaction: a
 trigger's `ProcessInputButtonEvent` only says a button was pressed on it, and every
 interactable shares it.
@@ -97,28 +97,45 @@ A location's key must be:
 *   **known before the vanilla item is given**, so M4 can replace it.
 
 The same holds for an item's article: one ID per article, stable across builds, readable from the
-files. Which candidate meets these, per kind, is settled from a census of the game's files and the
-community's guides (#72) and checked in play (#9).
+files. The census of the game's files and the community's guides (#72,
+[research/locations.md](../research/locations.md)) settled the candidates; #9 checks them in play:
+
+*   **Ground items, vestiges, chests and Mistles: the actor path**, the level's package and the
+    actor's name (`St02_Underpass_GameBP.BP_FieldTriggerItem_Add1`): unique on all 837 placements,
+    in the files, no address. The pickup flags (`IAF_…`, `WAF_…`) are not keys: each is an
+    article's `ArticleFlagSymbol`, set the first time the article is had, and 479 placements share
+    one with another; `HoldStateFlagName` is set on none. Open for #9: that the game's hold state
+    and the mod see the same path at run time.
+*   **Bosses and minibosses: `BossDefeatSymbol`**, a progress flag, unique on the 75 boss areas
+    that have one. Open: the Gaol of the Stagnant Blood's three areas, which have none.
+*   **An article's ID: its asset path** (`CodeVein/Content/Items/Category/BuildUpBc/
+    DA_Item_BuildUp_EnhanceBc_1`), unique on all 1,394; the game's own `ArticleID` is shared by
+    56.
+*   Locations no level places (quests, NPC gifts, shops, Io's restorations, the starting gear)
+    need a key of their own: a progress flag or the grant (#7).
 
 ### Kinds
 
 | Kind | Game object | Detect | Count | Default |
 |---|---|---|---|---|
-| Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state / pickup flag; `ItemComponent::RPCServer_GainItem` | ~500 | on |
-| Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` / `SpawnContents` | ~67 | on |
-| Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | ~72 incl. minibosses and Depths | on |
-| Vestige pickup | ground item, `IAF_BloodCrystal_…` | as ground items | ~77 | on |
-| Vestige restoration | Io's restoration (`RestoreItem`: consume parts, give, set memory symbols) | its flags / `RestoreItem` | one per restorable vestige | on |
+| Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state; `ItemComponent::RPCServer_GainItem` | 552 | on |
+| Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` / `SpawnContents` | 57 | on |
+| Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | 78: 34 bosses, 44 minibosses | on |
+| Vestige pickup | ground item, an article under `Items/Category/BloodCrystal/` | as ground items | 77 | on |
+| Vestige restoration | Io's restoration (`RestoreItem`: consume parts, give, set memory symbols) | its flags / `RestoreItem` | 53 (`DT_VestigeToMemoryResidue`) | on |
 | NPC gift / quest | scenario scripts (Home Base talks, side quests) | progress flag | ~37 | on, missable ones off |
-| Shop slot | Coco, Murasame, Shang ([Shops](#shops)) | purchase | to count | on |
+| Shop slot | Coco, Murasame, Shang ([Shops](#shops)) | purchase | 527 rows in 14 trade tables, to sort | on |
 | Gift purchase | a gift learned at a Mistle ([Gifts](#blood-codes-and-gifts)) | the code's gift state | hundreds | off |
 | Area reached | `Reached_St…` story flags | progress flag | ~15 | off |
-| Mistle | `CheckPointBase` activation; Bloodsprings | its open/save event | to count | off |
-| Depths | the above, inside the 12 Depths | as above | ~217 of the totals above | on (`include_depths`) |
+| Mistle | `CheckPointBase` activation; Bloodsprings | its open/save event | 73 | off |
+| Depths | the above, inside the 12 Depths and the DLC's 3 | as above | 197 in the 12, 42 in the DLC's 3, of the totals above (Mistles not counted) | on (`include_depths`) |
 | Enemy drops | `UDropItemComponent` | n/a | | **not checks** (random, repeatable) |
 
-Counts are rough: from the community Manual (771 locations in all), until our own tables replace
-them. Gift mastery and level milestones are possible later kinds (grindy: off if ever added).
+Counts are the census's placements in the files (#72,
+[research/locations.md](../research/locations.md), which has them per area), the DLC Depths and
+the Tower of Trials included; the other rows are the community Manual's (771 locations in all),
+until our own tables replace them. Gift mastery and level milestones are possible later kinds
+(grindy: off if ever added).
 
 ### Names and groups
 

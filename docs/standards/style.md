@@ -1,5 +1,5 @@
 ---
-rule: Every language follows one published style guide in full (Google's for C++, Python, shell and Markdown; Prettier and ESLint for JavaScript; alejandra for Nix; gersemi for CMake); the only departures are the ones listed here, each with its reason.
+rule: Every language follows one published style guide in full (Google's for C++, Python, C#, shell and Markdown; Prettier and ESLint for JavaScript; alejandra for Nix; gersemi for CMake); the only departures are the ones listed here, each with its reason.
 read-when: Always; a style question is answered from the language's guide, and a new departure is added here first.
 ---
 
@@ -13,6 +13,7 @@ or overrides the guide.
 |---|---|---|
 | C++ | [Google C++ Style Guide](https://google.github.io/styleguide/cppguide.html); the [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines) where Google says nothing | clang-format (`BasedOnStyle: Google`), clang-tidy (`google-*`, `cppcoreguidelines-*`, naming), cpplint |
 | Python (`tools/`) | [Google Python Style Guide](https://google.github.io/styleguide/pyguide.html) | ruff (format, imports in Google's grouping, docstrings in Google's layout), pylint (Google's pylintrc) |
+| C# (`tools/census/`) | [Google C# Style Guide](https://google.github.io/styleguide/csharp-style.html) | `dotnet format whitespace` (`.editorconfig`: Google's 2-space indents and braces), the compiler with warnings as errors (`task census-build`) |
 | Shell | [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html) | shellcheck |
 | Markdown | [Google Markdown style guide](https://google.github.io/styleguide/docguide/style.html) | markdownlint |
 | JavaScript (`tools/frida/`) | [Prettier](https://prettier.io/docs/rationale) and [ESLint's recommended rules](https://eslint.org/docs/latest/rules/) (Google's JavaScript guide is no longer maintained) | prettier, eslint |

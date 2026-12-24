@@ -69,6 +69,9 @@ tasks:
       - task: source-checks
       - task: structure
       - task: sigscan-if-present
+      # Built, so it can't rot: it needs the .NET SDK, which the Nix dev shell has.
+      - task: census-build
+        platforms: [linux, darwin]
 
   verify-build:
     desc: "task verify's strict build"
@@ -198,6 +201,28 @@ tasks:
     cmd: >-
       if [ -f "{{.DIR}}/CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe" ]; then {{.PYTHON}} tools/sigscan.py "{{.DIR}}";
       else echo "sigscan: skipped (no game exe in {{.DIR}}: task game-copy, or GAME_DIR=)"; fi
+
+  census-build:
+    env: &dotnet
+      # The .NET CLI reports usage to Microsoft unless told not to.
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    desc: Build the census extractor (tools/census, C# on CUE4Parse; the .NET 10 SDK, in the dev shell) into build/census, its packages checked against packages.lock.json
+    cmd: dotnet build tools/census --configuration Release --output build/census -p:RestoreLockedMode=true --nologo -clp:ErrorsOnly
+
+  census-extract:
+    desc: Read the game's paks into local/census/ (actors, articles, tables as JSON lines) for task census (GAME_DIR=<install or game copy>, default local/game)
+    deps: [census-build]
+    env: *dotnet
+    dir: '{{.USER_WORKING_DIR}}'
+    vars:
+      GAME: '{{.GAME_DIR | default (print .ROOT_DIR "/local/game")}}'
+    cmd: dotnet "{{.ROOT_DIR}}/build/census/Census.dll" "{{.GAME}}/CodeVein/Content/Paks" "{{.ROOT_DIR}}/local/census"
+
+  census:
+    desc: Count the census's locations and articles, test their keys and match them with the Manual and a guide (tools/census.py; writes local/census/report.md)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/census.py" {{.CLI_ARGS}}'
 
   game-id:
     desc: Print the build of a Code Vein install (GAME_DIR=<install folder>)

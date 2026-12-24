@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The census extractor (tools/README.md, "census"): reads the game's paks with CUE4Parse and
+       writes what it finds as JSON lines under local/census/. CUE4Parse 1.2 targets net10.0
+       only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- packages.lock.json records each package's SHA-512. task census-build restores in locked
+         mode (RestoreLockedMode), where a package that changed upstream, or a lock that no longer
+         matches this file, fails the restore; a plain restore rewrites the lock, which is how a
+         version is moved (tools/README.md, "The census"; Renovate does the same). -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CUE4Parse" Version="[1.2.2.202612]" />
+  </ItemGroup>
+
+</Project>

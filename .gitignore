@@ -8,6 +8,9 @@
 /install/
 
 # Tooling
+# dotnet build of tools/census (task census-build writes to build/census)
+/tools/census/bin/
+/tools/census/obj/
 .direnv/
 .cache/
 *.id0

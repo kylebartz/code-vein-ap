@@ -5,6 +5,8 @@
 *   `prior-skeleton.md`: what the 2025 client skeleton depended on.
 *   `prior-art.md`: existing Code Vein mods and tools (native mods, the co-op mod's findings, SDK
     dump, Archipelago Manual) and what our old IDA database held.
+*   `locations.md`: the census of every location and article from the game's files, matched with
+    the Manual's and Fextralife's lists; the key of each location kind and the article ID (#72).
 *   `engine.md`: the exe's layout (Denuvo stubs and re-encoded bodies), and the signatures and
     layouts of GObjects, the FName pool and ProcessEvent.
 
@@ -85,18 +87,18 @@ later).
 |---|---|---|---|---|---|
 | Player pawn and components | partial | component list (notes-2025); `cv::Player` finds it through `GameplayStatics:GetPlayerCharacter` on the game instance, a `HumanCommonBase` (`BP_Player_C_0`, live); a death replaces it with a new object, which `GetPlayerCharacter` then gives (engine.md, "The player character across a death") | a level change | M1 | #7, #60, #68 |
 | Progress flags (`UGameProgressFlagTable`, `SetGameProgress`) | verified | co-op: BoolMap/ValMap, `IAF_`/`WAF_`, story symbols; [engine.md](engine.md) ("The progress flags: setters and loads"): every setter ends in the table's own; the mod hooks `SetGameProgress` and `SetGameProgressInt` (`0x6D4FF40`, `0x6D50700`, by thunk pattern); a load copies the save in through the table's setters, a new game clears it with none; `AppFlowManager.CurrentFlowState` marks loads, the title and a new game; the journal reports changes, counts the Mistle's 60 rewrites as unchanged, and a pass every 5 s finds changes no hook saw | which symbols are checks; a change made in play (#7); `TempBoolMap`'s use | M1 | #6 |
-| Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state; which key is unique game-wide | M1 | #7, #9, #72 |
-| Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState` | suppression point | M1/M4 | #7 |
-| Boss areas and rewards | third-party | co-op: `MulticastGainRewards`, reward lists, phases | defeat flag per boss | M1 | #7 |
+| Level item hold state | partial | co-op: `HoldState`, `HoldStateFlagName`, save event; [locations.md](locations.md): no placement and no Blueprint default sets `HoldStateFlagName`, each actor keeps its own `HoldState`; the pickup flags (`IAF_`, `WAF_`, `JAF_`) are the article's `ArticleFlagSymbol`, shared by 479 placements; the actor path (level package and actor name) is unique on all 837 placements | the run-time form of a hold state's key (#9) | M1 | #7, #9 |
+| Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState`; [locations.md](locations.md): 57 placed `ItemChestBase`, their `SpawnItemInfos` read from the files | suppression point | M1/M4 | #7 |
+| Boss areas and rewards | partial | co-op: `MulticastGainRewards`, reward lists, phases; [locations.md](locations.md): 78 boss areas (34 bosses, 44 minibosses), `BossDefeatSymbol` unique on 75, `BossAreaRewards` with `GainOnlyOnce` symbols | Gaol's three areas with no symbol; the defeat flag seen in play | M1 | #7, #9 |
 | Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
 | Item granting | third-party | co-op: `GetItemOrWeaponOrJinkaku`, `Update…InventoryInfo`, `AcquireBloodCode`, `Client_AddExp` | upgrade level, counts, notices | M2 | #14 |
 | Blood Code grants after memories | third-party | co-op: granted after the memory, fails in cutscenes | how to suppress reliably | M4 | #20 |
-| Vestige restoration | third-party | co-op: `RestoreItem` steps | detecting it as a check | M1 | #7 |
+| Vestige restoration | partial | co-op: `RestoreItem` steps; [locations.md](locations.md): `DT_VestigeToMemoryResidue`, 53 rows | detecting it as a check | M1 | #7 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
 | Regen factors | none | | how the game stores them | M1 | #10 |
-| Shops (stock data, purchase, UI; Murasame found-stock) | none | guides only (prior-art) | everything | M7 | #23 |
-| Mistles and teleport | third-party | co-op: `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` | activation event, teleport list UI | M1/M8 | #8 |
+| Shops (stock data, purchase, UI; Murasame found-stock) | partial | guides (prior-art); [locations.md](locations.md): 14 `STR_TradeItemInfo` tables, 527 rows, and their trade sets | purchase, UI, the found-stock rule | M7 | #23 |
+| Mistles and teleport | partial | co-op: `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)`; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
 | Death (solo) | partial | [engine.md](engine.md), "Detecting the player's death": `AIDataManager:OnPlayerDeath` once per player death, as the death fade begins, not for an enemy's; hooked, `PlayerDied` in the journal; `CharacterHelper:TryExecuteDeath` kills through `ProcessEvent`; `IsDying` stays false (co-op: dying state, death paths) | a death the game decides itself (hits, a fall), a revive, the cause; DeathLink kill path | M1/M7 | #10, #68 |
@@ -112,10 +114,10 @@ later).
 |---|---|---|---|---|---|
 | Libraries and language level | verified | [libraries.md](libraries.md): C++23, `std::expected`, own Win32 wrappers, hand-coded decoding, doctest, generated tables, `std::format` logging (applied, #45); MinHook vs safetyhook on the exe's 213,849 functions and at run time; safetyhook applied and checked in the game (#45); the host's hook safety fixes checked in the game (#55); its call guard accepts the mod's hooks in the game (#56); a CI-only move (#64) | | Code quality | #36 |
 | Pak format | third-party | co-op: v4, no encryption, zlib | | M5 | #21 |
-| Level placements (items, chests, bosses, Mistles, shops) | none | | extraction with CUE4Parse | M5 | #21 |
-| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types | article table layout; a stable article ID | M1 (census), M5 | #72, #21 |
+| Level placements (items, chests, bosses, Mistles, shops) | partial | [locations.md](locations.md): CUE4Parse reads all 797 maps (`task census-extract`): 837 placements by area and kind | the run-time identity of each (#9) | M5 | #72, #9, #21 |
+| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types; [locations.md](locations.md): 1,394 articles with their English names (`Game.locres` under each string table's namespace); the article ID is the asset path (`ArticleID` collides on 56 articles) | the item table's rows (#21) | M1 (census), M5 | #72, #21 |
 | `DT_ProgressSymbol` (story line) | third-party | co-op: `main_progress.txt`, 195 symbols | | R1 | #11 |
-| Location list and names | partial | Manual: 771 locations, regions | every location from the files and the guides, matched; our IDs, DS3-style names | M1 (census), M5 | #72, #9, #21 |
+| Location list and names | partial | Manual: 771 locations, regions; [locations.md](locations.md): 626 of the Manual's 636 item locations matched to a placement, the 60 placements it lacks (DLC Depths, Tower of Trials, …) listed | the locations no level places (quests, gifts, shops, restorations); our IDs, DS3-style names | M1 (census), M5 | #72, #9, #21 |
 | Building paks from sources | none | | writer choice (UAssetAPI, CUE4Parse, own) | if needed | #21 |
 
 ### Archipelago

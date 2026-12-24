@@ -36,22 +36,34 @@
           prettier # formats tools/frida (nix fmt)
           markdownlint-cli2 # checks the Markdown (task lint-markdown)
           gcovr # the unit tests' coverage (task coverage)
+          dotnet-sdk_10 # the census extractor (tools/census, task census-build) and its formatter
         ];
         # read by cmake/clang-cl-cross.cmake
         WINSDK_DIR = pkgs.windows.sdk;
+        # The .NET CLI reports usage to Microsoft unless told not to.
+        DOTNET_CLI_TELEMETRY_OPTOUT = "1";
+        DOTNET_NOLOGO = "1";
       };
     });
 
     # `nix fmt`: clang-format (the dev shell's, so versions match) for C/C++, gersemi for CMake,
-    # alejandra for Nix, ruff for Python (and its imports), prettier for JavaScript. Markdown is
-    # only checked (task lint-markdown): markdownlint's fixes rewrote `__init__` outside code as
-    # bold. `nix fmt -- --check` changes nothing and fails if a file isn't formatted (task
-    # fmt-check).
+    # alejandra for Nix, ruff for Python (and its imports), prettier for JavaScript, dotnet format
+    # for C# (tools/census, from .editorconfig). Markdown is only checked (task lint-markdown):
+    # markdownlint's fixes rewrote `__init__` outside code as bold. `nix fmt -- --check` changes
+    # nothing and fails if a file isn't formatted (task fmt-check).
     formatter = forAll (pkgs:
       pkgs.writeShellApplication {
         name = "fmt";
-        runtimeInputs = with pkgs; [llvmPackages.clang-unwrapped gersemi alejandra ruff prettier];
+        runtimeInputs = with pkgs; [
+          llvmPackages.clang-unwrapped
+          gersemi
+          alejandra
+          ruff
+          prettier
+          dotnet-sdk_10
+        ];
         text = ''
+          export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
           cd "$(git rev-parse --show-toplevel)"
           files() { git ls-files -z --cached --others --exclude-standard -- "$@"; }
           if [ "''${1:-}" = --check ]; then
@@ -62,6 +74,7 @@
             files '*.py' | xargs -0 -r ruff format -q --check || status=1
             files '*.py' | xargs -0 -r ruff check -q || status=1
             files '*.js' '*.cjs' | xargs -0 -r prettier --check --log-level warn || status=1
+            dotnet format whitespace --folder tools/census --verify-no-changes || status=1
             [ "$status" = 0 ] || echo "Not formatted: run task fmt" >&2
             exit "$status"
           fi
@@ -71,6 +84,7 @@
           files '*.py' | xargs -0 -r ruff check -q --fix
           files '*.py' | xargs -0 -r ruff format -q
           files '*.js' '*.cjs' | xargs -0 -r prettier --write --log-level warn
+          dotnet format whitespace --folder tools/census
         '';
       });
   };

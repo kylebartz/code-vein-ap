@@ -1,0 +1,19 @@
+# C# (tools/census/) in Google's C# style (docs/standards/style.md): 2-space indents, braces on the
+# line of their statement, 100 columns. `dotnet format whitespace` applies it (task fmt).
+root = true
+
+[*.cs]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+end_of_line = lf
+insert_final_newline = true
+charset = utf-8
+csharp_new_line_before_open_brace = none
+csharp_new_line_before_else = false
+csharp_new_line_before_catch = false
+csharp_new_line_before_finally = false
+csharp_new_line_before_members_in_object_initializers = true
+csharp_new_line_before_members_in_anonymous_types = true
+csharp_indent_case_contents = true
+csharp_indent_switch_labels = true
