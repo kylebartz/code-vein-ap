@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -252,6 +253,20 @@ Object FindInstance(GameThread game_thread, Class cls) {
   return found;
 }
 
+Object FindEngineObject(GameThread game_thread) {
+  const Class game_engine = FindClass(game_thread, "GameEngine");
+  if (!game_engine) return {};
+
+  Object engine;
+  ForEachObject(game_thread, [&](Object object) {
+    if (!IsClass(object) && !IsDefaultObject(object) && IsA(object, game_engine)) {
+      engine = object;
+    }
+    return !engine;
+  });
+  return engine;
+}
+
 namespace {
 
 bool IsProperty(Object field) {
@@ -282,24 +297,27 @@ int StructAlignment(Struct structure) {
   return Read<int32_t>(structure.Address() + kStructMinAlignment);
 }
 
+PropertyInfo Describe(Property property) {
+  const Address at = property.Address();
+  PropertyInfo p{.field = property,
+                 .name = ObjectName(property),
+                 .type = ClassName(property),
+                 .offset = Read<int32_t>(at + kPropertyOffset),
+                 .size = Read<int32_t>(at + kPropertyElementSize),
+                 .array_dim = Read<int32_t>(at + kPropertyArrayDim),
+                 .flags = Read<uint64_t>(at + kPropertyFlags)};
+
+  if (p.type == "BoolProperty") {
+    p.offset += Read<uint8_t>(at + kBoolByteOffset);
+    p.bit_mask = Read<uint8_t>(at + kBoolFieldMask);
+  }
+  return p;
+}
+
 std::vector<PropertyInfo> Properties(Struct structure) {
   std::vector<PropertyInfo> out;
   ForEachField(structure, [&](Object f) {
-    if (!IsProperty(f)) return;
-    const Address at = f.Address();
-    PropertyInfo p{.field = Property(at),
-                   .name = ObjectName(f),
-                   .type = ClassName(f),
-                   .offset = Read<int32_t>(at + kPropertyOffset),
-                   .size = Read<int32_t>(at + kPropertyElementSize),
-                   .array_dim = Read<int32_t>(at + kPropertyArrayDim),
-                   .flags = Read<uint64_t>(at + kPropertyFlags)};
-
-    if (p.type == "BoolProperty") {
-      p.offset += Read<uint8_t>(at + kBoolByteOffset);
-      p.bit_mask = Read<uint8_t>(at + kBoolFieldMask);
-    }
-    out.push_back(std::move(p));
+    if (IsProperty(f)) out.push_back(Describe(Property(f.Address())));
   });
   return out;
 }
@@ -325,13 +343,18 @@ std::vector<EnumValue> EnumValues(Enum enumeration) {
   return out;
 }
 
-int PropertyOffset(Struct structure, std::string_view name) {
+std::optional<PropertyInfo> FindProperty(Struct structure, std::string_view name) {
   for (Struct s = structure; s; s = SuperClass(s)) {
-    for (const PropertyInfo& p : Properties(s)) {
-      if (p.name == name) return p.offset;
+    for (PropertyInfo& p : Properties(s)) {
+      if (p.name == name) return std::move(p);
     }
   }
-  return -1;
+  return std::nullopt;
+}
+
+int PropertyOffset(Struct structure, std::string_view name) {
+  const std::optional<PropertyInfo> property = FindProperty(structure, name);
+  return property ? property->offset : -1;
 }
 
 Function FindFunction(GameThread game_thread, std::string_view name) {
@@ -357,6 +380,15 @@ FunctionInfo ReadFunctionInfo(Function function) {
   info.func = Read<Address>(at + kFunctionNative);
   if (info.func != 0 && (info.flags & kFuncNative) != 0) info.native = FollowJmps(info.func);
   return info;
+}
+
+Result<Address> FindImplementation(Function function, std::string_view name) {
+  const FunctionInfo info = ReadFunctionInfo(function);
+  if (info.native == 0) return Fail(std::format("{} isn't a native function", name));
+  if (g.find_implementation == nullptr) {
+    return Fail(std::format("{}: no way to find implementations was given", name));
+  }
+  return g.find_implementation(name, info.native);
 }
 
 Params::Params(ue::Function function)

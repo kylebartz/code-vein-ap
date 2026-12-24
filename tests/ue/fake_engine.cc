@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "base/memory.h"
@@ -107,6 +108,32 @@ memory::Address FakeEngine::AddProperty(memory::Address owner, std::string_view 
   memory_.Write(at + kPropertyOffset, offset);
 
   AppendField(owner, at);
+  return at;
+}
+
+memory::Address FakeEngine::PropertyClass(std::string_view name) {
+  const auto it = property_classes_.find(name);
+  if (it != property_classes_.end()) return it->second;
+  const memory::Address cls = MakeClass(name, object_);
+  property_classes_.emplace(std::string(name), cls);
+  return cls;
+}
+
+memory::Address FakeEngine::AddInnerProperty(memory::Address container, std::string_view name,
+                                             memory::Address type, int32_t offset, int32_t size) {
+  const memory::Address at = AddObject(name, type, container);
+  memory_.Write<int32_t>(at + kPropertyArrayDim, 1);
+  memory_.Write(at + kPropertyElementSize, size);
+  memory_.Write(at + kPropertyOffset, offset);
+  memory_.Write<uint8_t>(at + kBoolFieldMask, 0xFF);  // a whole bool, if it is one
+  return at;
+}
+
+memory::Address FakeEngine::MakeStruct(std::string_view name, int32_t size) {
+  if (script_struct_class_ == 0) script_struct_class_ = MakeClass("ScriptStruct", object_);
+  const memory::Address at = AddObject(name, script_struct_class_, package_);
+  memory_.Write(at + kStructPropertiesSize, size);
+  memory_.Write<int32_t>(at + kStructMinAlignment, 8);
   return at;
 }
 

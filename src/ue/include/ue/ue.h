@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -57,11 +58,17 @@ class Enum : public Object {
   using Object::Object;
 };
 
+// The C++ function a native function's exec thunk calls, found from the thunk (build/'s
+// FindImplementation): "Class:Function" and the thunk; fails if build/ knows none for it.
+using ImplementationFinder = Result<memory::Address> (*)(std::string_view function,
+                                                         memory::Address thunk);
+
 // The engine's globals, found by build/: set before anything else here is used.
 struct Globals {
   memory::Address gnames = 0;         // FName::GetNames()'s static; null until the first name
   memory::Address guobjectarray = 0;  // the FUObjectArray
   int process_event_slot = 0;         // UObject::ProcessEvent's vtable slot
+  ImplementationFinder find_implementation = nullptr;
 };
 
 // Sets the globals build/ found.
@@ -129,6 +136,9 @@ int ForEachObject(GameThread game_thread, Fn fn) {
 [[nodiscard]] Object DefaultObject(GameThread game_thread, Class cls);
 // The first object that IsA cls and isn't a default object; empty if none.
 [[nodiscard]] Object FindInstance(GameThread game_thread, Class cls);
+// The engine object: the first GameEngine (or subclass) that isn't a default object; empty before
+// the engine has made it.
+[[nodiscard]] Object FindEngineObject(GameThread game_thread);
 
 // Reflection: a struct's (class's, function's) own fields, not its super's.
 [[nodiscard]] int StructSize(Struct structure);       // PropertiesSize: a function's ParmsSize
@@ -148,6 +158,10 @@ struct PropertyInfo {
 [[nodiscard]] std::vector<PropertyInfo> Properties(Struct structure);
 [[nodiscard]] std::vector<Function> Functions(Struct structure);
 
+// One property as Properties describes it.
+[[nodiscard]] PropertyInfo Describe(Property property);
+// The property `name` of `structure`, own or inherited; nothing if there is none.
+[[nodiscard]] std::optional<PropertyInfo> FindProperty(Struct structure, std::string_view name);
 // Own or inherited; -1 if none.
 [[nodiscard]] int PropertyOffset(Struct structure, std::string_view name);
 
@@ -165,6 +179,12 @@ struct FunctionInfo {
 
 // Reads what `function` is from the game.
 [[nodiscard]] FunctionInfo ReadFunctionInfo(Function function);
+
+// The C++ function the exec thunk of `function` (native, named "Class:Function") calls, which is
+// where a hook sees every call: from C++, from Blueprints and through ProcessEvent
+// (research/engine.md, "Hooking a native function"). Fails if the function isn't native or build/
+// has no pattern for its thunk.
+[[nodiscard]] Result<memory::Address> FindImplementation(Function function, std::string_view name);
 
 // An enum's names and values.
 struct EnumValue {

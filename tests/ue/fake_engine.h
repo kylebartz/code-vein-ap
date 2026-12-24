@@ -7,6 +7,9 @@
 #define TESTS_UE_FAKE_ENGINE_H_
 
 #include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
 #include <string_view>
 
 #include "base/memory.h"
@@ -44,6 +47,12 @@ class FakeEngine {
   static constexpr memory::Address kFunctionReturnOffset = 0x90;
   static constexpr memory::Address kFunctionNative = 0xB0;
   static constexpr memory::Address kEnumNames = 0x40;
+  // What a container or struct property holds (research/engine.md, "Containers").
+  static constexpr memory::Address kPropertyInner = 0x70;  // Inner, KeyProp, ElementProp, Struct
+  static constexpr memory::Address kMapValueProperty = 0x78;
+  static constexpr memory::Address kMapValueOffset = 0x84;  // FScriptMapLayout::ValueOffset
+  static constexpr memory::Address kMapElementSize = 0x94;  // its FScriptSetLayout::Size
+  static constexpr memory::Address kSetElementSize = 0x84;  // USetProperty's FScriptSetLayout::Size
   static constexpr int32_t kRfClassDefaultObject = 0x10;
   static constexpr int32_t kRfNeedLoad = 0x400;
   static constexpr int32_t kIfPendingKill = 1 << 29;
@@ -67,6 +76,13 @@ class FakeEngine {
   // A property of `type` (a class such as IntProperty) appended to `owner`'s fields.
   memory::Address AddProperty(memory::Address owner, std::string_view name, memory::Address type,
                               int32_t offset, int32_t size, uint64_t flags = 0);
+  // The property class `name` (IntProperty, MapProperty, …), made on first use.
+  memory::Address PropertyClass(std::string_view name);
+  // A property that is in no field list: a container's element, key or value, inside `container`.
+  memory::Address AddInnerProperty(memory::Address container, std::string_view name,
+                                   memory::Address type, int32_t offset, int32_t size);
+  // A script struct (its class is ScriptStruct) of `size` bytes.
+  memory::Address MakeStruct(std::string_view name, int32_t size);
   // A function appended to `owner`'s fields.
   memory::Address AddFunction(memory::Address owner, std::string_view name, uint32_t flags,
                               uint16_t parms_size, uint16_t return_offset, memory::Address func);
@@ -85,6 +101,8 @@ class FakeEngine {
   memory::Address gnames_ = 0, names_ = 0, chunk_ = 0, array_ = 0, items_ = 0;
   int names_count_ = 0, objects_count_ = 0;
   memory::Address class_ = 0, package_class_ = 0, package_ = 0, object_ = 0, function_class_ = 0;
+  memory::Address script_struct_class_ = 0;
+  std::map<std::string, memory::Address, std::less<>> property_classes_;
 };
 
 }  // namespace cvap::test

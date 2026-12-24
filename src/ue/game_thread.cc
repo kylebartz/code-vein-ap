@@ -65,21 +65,6 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
 
 using TickHook = entry::Hook<void (*)(void* self, float delta_seconds, bool idle_mode), &OnTick>;
 
-// The engine object: the first GameEngine (or subclass) that isn't a class default object.
-Object FindEngineObject(GameThread game_thread) {
-  const Class game_engine = FindClass(game_thread, "GameEngine");
-  if (!game_engine) return {};
-
-  Object engine;
-  ForEachObject(game_thread, [&](Object object) {
-    if (!IsClass(object) && !IsDefaultObject(object) && IsA(object, game_engine)) {
-      engine = object;
-    }
-    return !engine;
-  });
-  return engine;
-}
-
 // Read-only passes over the object array from this thread until the engine object exists;
 // nothing is called on any object before the first tick.
 Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {

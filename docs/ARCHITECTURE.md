@@ -45,8 +45,9 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `CheckEngine` against the live engine |
 | `build/internal/build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
 | `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
-| `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent` |
+| `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent`, and `FindImplementation`, which asks the finder given in `Globals` for the C++ function a native thunk calls |
 | `ue/containers.h`, `containers.cc` (portable) | the engine's values and containers read in place: `FName`, `FString`, `TArray`, `TSet`, `TMap` (slots in order, removed ones left out) |
+| `ue/declare.h`, `declare.cc` (portable) | declarations of the game's types: a module's `Declarations` group of `Bind`s (a class or struct by name) with their `Field<T>`s, `StaticFunction`s and `MemberFunction`s; `Resolve` finds them all by reflection and checks each type, size and signature, and refuses a group with any failure (`Ready`); typed calls through `ProcessEvent`, and a native function's implementation found from its thunk |
 | `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, and `RunOnGameThread`, which queues work for the tick (refused before the first tick) |
 | `ue/task_queue.h`, `task_queue.cc` (portable) | the queue under it: `Run` waits for the work with a timeout, `RunQueued` runs it on the thread that pumps it, `Close` refuses new work and fails what is waiting |
 | `ue/dump.h`, `dump.cc` | the type dump for `tools/sdk_diff.py` |
@@ -94,11 +95,12 @@ Three places where the mod meets something it doesn't control, each one place in
 ## Tests
 
 `tests/` (built when `BUILD_TESTING` is on and the DLL is off) holds one doctest executable per
-layer, `cvap_<layer>_test`, linking that layer and `tests/support/`: a fake host (logging
-collected, hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory into.
-`tests/ue/fake_engine` lays out a name pool, an object array, classes, properties and functions in
-it as the live engine does (research/engine.md). The in-game suites are in `dev/` above; their
-expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
+layer, `cvap_<layer>_test`, linking that layer and `tests/support/`: a fake host (logging collected,
+hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory into.
+`tests/ue/fake_engine` lays out a name pool, an object array, classes, script structs, properties
+(containers among them) and functions in it as the live engine does (research/engine.md). The
+in-game suites are in `dev/` above; their expected list is `tests/game/suites.txt`, checked by
+`tools/game_test.py`.
 
 ## Dependencies
 
