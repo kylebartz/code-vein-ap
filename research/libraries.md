@@ -122,7 +122,11 @@ stored `*original` only after the jump was live, and resuming the game thread as
 was written made that window wide. At c965cbe (Steam 1.53.93354), 17 hot reloads went through
 without a fault, twelve of them back to back. The suites passed 8 of 8 after each of the six
 checks and after `hang`. `hang` logged its stack and wrote a minidump, `crash` logged its stack
-and UE wrote its dump, and the log had no other error. One case is still open (Open).
+and UE wrote its dump, and the log had no other error. One case c965cbe leaves, a thread in a
+callee reached by a call in a hooked function's first bytes returning into the middle of the jump,
+was fixed after this pin (game-mod-libs#27, 2063d55): the host refuses such a hook and logs why.
+Moving the pin there needs no change to the mod; a hook on such a target would then fail with that
+error.
 
 **Recommendation** (as made, and taken): move game-mod-libs' host to safetyhook, and have the host
 refuse a hook whose patch would run past the function's end into other code: it asks
@@ -254,6 +258,3 @@ inside `gml::archipelago`, not on the mod's include path.
     would be much smaller than the amalgamation; not measured.
 *   safetyhook 0.8.0 was four days old when tested (2026-12-18); its thread-trapping fix is in it.
     Run 1's crash at 2,000 cycles wasn't analysed (no dump was kept).
-*   game-mod-libs#27: a thread inside a callee reached by a short call in a hooked function's first
-    bytes can still return into the middle of the jump. It matters only for a hooked function whose
-    first bytes make a call.
