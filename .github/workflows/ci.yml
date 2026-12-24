@@ -1,6 +1,7 @@
 # Runs `task verify` (Taskfile.yaml), the same gate as locally: on Linux in the Nix dev shell (as
 # README, "Development"), and on Windows with plain MSVC, Python and Task. Each job is setup, then
-# that one task (on Linux also the coverage report). Actions are pinned to a commit, with the
+# one of verify's parts (verify-*), so the parts run at once; each matrix lists every part verify
+# runs. The Linux tests job adds the coverage report. Actions are pinned to a commit, with the
 # release in a comment.
 name: CI
 
@@ -20,13 +21,19 @@ permissions:
 
 jobs:
   linux:
+    name: linux (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, build, package, tests]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # The dev shell's Windows SDK is unfree, so no public binary cache has it: keep the store.
-      # Restored here and saved at the end even if a step fails, so the download isn't repeated.
+      # Restored here, and saved by one part at the end even if a step fails, so the download isn't
+      # repeated; every part uses the same dev shell.
       - name: Restore the Nix store
         id: nix-cache
         uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
@@ -35,27 +42,33 @@ jobs:
           restore-prefixes-first-match: nix-${{ runner.os }}-
       - name: Dev shell
         run: nix develop -c true
-      - name: Verify
-        run: nix develop -c task verify
+      - name: Verify (${{ matrix.part }})
+        run: nix develop -c task verify-${{ matrix.part }}
         env:
           # task structure asks GitHub whether the issues an `until #N` or a debt entry names are
           # still open (public, read-only).
           GITHUB_TOKEN: ${{ github.token }}
       # A report, not a check (no floor): the unit tests' coverage of src/, in the run's summary.
       - name: Coverage
+        if: matrix.part == 'tests'
         run: |
           nix develop -c task coverage
           { echo '```'; cat build/native-coverage/coverage.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Save the Nix store
-        if: always() && steps.nix-cache.outputs.hit-primary-key != 'true'
+        if: always() && matrix.part == 'checks' && steps.nix-cache.outputs.hit-primary-key != 'true'
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           gc-max-store-size-linux: 8G
 
   windows:
+    name: windows (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, build, package, tests]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The oldest Python the tools support (tools/README.md).
@@ -64,7 +77,7 @@ jobs:
           python-version: "3.11"
       - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
       - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-      - name: Verify
-        run: task verify
+      - name: Verify (${{ matrix.part }})
+        run: task verify-${{ matrix.part }}
         env:
           GITHUB_TOKEN: ${{ github.token }}

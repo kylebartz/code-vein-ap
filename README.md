@@ -74,9 +74,13 @@ AddressSanitizer and UndefinedBehaviorSanitizer, `native-tsan` the same under Th
 (`task fmt`).
 
 CI (`.github/workflows/ci.yml`) runs `task verify` on every push to `main` and every pull
-request: on Linux in the dev shell, and on Windows with MSVC, Python 3.11 and Task. A check that
-runs in CI runs in `task verify` too, and nothing else does; CI adds only the coverage report
-(`task coverage`) to the Linux run's summary.
+request: on Linux in the dev shell, and on Windows with MSVC, Python 3.11 and Task. It runs one
+of verify's parts per job, so they run at once: `verify-checks` (the format check, the linters, the
+markers and structure checks and `sigscan-if-present`, on the strict preset configured but not
+built), `verify-build` (the strict build), `verify-package` (the release build and its zip) and
+`verify-tests`; `task verify` runs the same four in that order. A check that runs in CI runs in
+`task verify` too, and nothing else does; CI adds only the coverage report (`task coverage`) to the
+Linux tests job's summary.
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.

@@ -51,15 +51,38 @@ tasks:
 
   verify:
     desc: "The gate, run as is by CI: format, lint, strict and release builds, tests, and sigscan if local/game/ (or GAME_DIR=) has the exe"
+    # Its parts, which CI runs one per job (.github/workflows/ci.yml lists the same ones).
+    cmds:
+      - task: verify-checks
+      - task: verify-build
+      - task: verify-package
+      - task: verify-tests
+
+  verify-checks:
+    desc: "task verify's checks of the sources: format check and linters (not on Windows), markers, structure, sigscan if the exe is there"
     cmds:
       - task: fmt-check
-      - cmake --workflow --preset {{.PRESET}}-strict
+      # Configured, not built: the linters need its compile database, the checks the
+      # game-mod-libs it fetches.
+      - cmake --preset {{.PRESET}}-strict
       - task: lint
       - task: source-checks
       - task: structure
-      - task: package
-      - task: test
       - task: sigscan-if-present
+
+  verify-build:
+    desc: "task verify's strict build"
+    cmd: cmake --workflow --preset {{.PRESET}}-strict
+
+  verify-package:
+    desc: "task verify's release build and package (task package)"
+    cmds:
+      - task: package
+
+  verify-tests:
+    desc: "task verify's tests (task test)"
+    cmds:
+      - task: test
 
   source-checks:
     desc: Check NOLINT and std-exception markers (game-mod-libs' check_markers.py with tools/markers.toml), the types clang-tidy can't ban (tools/source_checks.py) and the copies of game-mod-libs' files (tools/shared.txt)
