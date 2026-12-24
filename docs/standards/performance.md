@@ -1,6 +1,6 @@
 ---
-rule: The mod's work on the game thread costs O(1) per call after the first tick, each hook's observer and the first tick stay within their measured budgets, and the cost is measured in the game, not assumed.
-read-when: Adding a hook, a module's Find, anything that runs on the game thread every frame or every call, or a Frida script that runs in the game.
+rule: The mod's work on the game thread costs O(1) per call after the first tick, hooks only record and queue the rest, each hook's observer, the first tick and the queue's work per tick stay within their measured budgets, and the cost is measured in the game, not assumed.
+read-when: Adding a hook, a module's Find, anything that runs on the game thread every frame or every call, work queued for the game thread, or a Frida script that runs in the game.
 ---
 
 # Performance
@@ -24,20 +24,38 @@ thousand.
     game-types.md). `ue::StillAt` is for an object that can't be found again from a root, such as a
     hook's argument kept for later, and it only says whether that object still exists, not which
     one is current.
+*   **Hooks only record.** An observer copies what it needs (into atomics, or a plain struct it
+    queues) and returns. Anything heavier, such as calling into the game, comparing the progress
+    flags or granting an item, is a job queued with `ue::QueueOnGameThread`, which never runs it
+    at once, even on the game thread.
+*   **Bulk work goes in steps.** The queue runs work in order each tick until it has used its
+    budget, and carries the rest to the next tick. A job that would take longer is given as steps
+    (`ue::Step::kMore` until the last), each well under the budget; after each step it goes
+    behind the work queued meanwhile, so it holds up nothing. A step can't be stopped: one that
+    takes longer still runs to its end, and `perf` counts it.
 *   **Budgets.** A hook's observer averages at most **1 us** per call (`IsDying`'s measured 33 ns
     over 318,689 calls in 30 s at a Mistle); a call over 10 us counts as slow. The first tick,
     which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
     (measured 24.5 to 27.5 ms after a start, with 331,429 objects, and 26.5 to 28 ms after a hot
     reload at a Mistle, with about 501,000; once per load). The walk of the object array is most
     of it, 48 to 69 ns per object as measured; the declarations' members took 0.2 ms. At a start
-    it runs behind the Continue loading screen, so only a hot reload during play shows it. An
-    observer that needs more queues the work and returns. The `performance` suite checks both
-    budgets on every `task game-test`; a new budget is written here with its measurement.
+    it runs behind the Continue loading screen, so only a hot reload during play shows it. The
+    queue starts no new step once it has used **2 ms** of a tick (`ue::kTickBudget`, 12% of a
+    16.7 ms frame; it always runs one step), and a step of the mod's jobs takes at most **10 ms**,
+    5 times that: a longer one must be split. The commands and suites a caller waits for
+    (`RunOnGameThread`) keep the budget but are not held to the 10 ms, as dev commands that list
+    objects aren't held to the walks rule. The `performance` suite checks every budget on every
+    `task game-test`, and queues 50 ms of bulk work in 100 steps of 0.5 ms: no tick may start a
+    step of it once it has run the budget's worth, and no frame may reach 50 ms meanwhile
+    (measured: about 25 ticks, at most 4 steps in one, frames at most 33.5 ms; run at once it made
+    a 55.5 ms frame). A new budget is written here with its measurement.
 *   **Measured in the game.** `base/timing.h` keeps the frame time (over 50 ms is a hitch), the
-    mod's tick work and each `NativeHook`'s observer; `ue::FirstTickDuration` keeps the load's
-    first tick. The `perf` command replies with the timings since the last `perf` and with the
-    first tick, and `task game-test` prints them after the suites. A change
-    that adds work on the game thread says what `perf` showed before and after.
+    mod's tick work and each `NativeHook`'s observer; the queue keeps what it ran
+    (`ue::QueueSummary`: steps per tick, ticks that carried work over, the worst tick, the
+    longest wait, the jobs' longest step and those over the budget); `ue::FirstTickDuration`
+    keeps the load's first tick. The `perf` command replies with them since the last `perf` and
+    with the first tick, and `task game-test` prints them after the suites. A change that adds
+    work on the game thread says what `perf` showed before and after.
 *   **Frida scripts count too.** A script's `onTick` functions run inside the game's
     `ProcessEvent`. `ue.js`'s `instances`, `findAll` and the first lookup of a class or default
     object walk every object (about 486,000 in a level): call them once, from Frida's thread or
@@ -49,18 +67,27 @@ Nothing else catches this. A hitch fails no unit test, the watchdog only reports
 stalled for 15 s, and a walk of the object array that stops early in one save takes the whole
 array in another. Kyle saw the game freeze while a Frida script polled `instances` from `onTick`
 (#65); the mod's own `cv::GameInstance` walked the array twice on every call until then. Counting
-the walks and timing the observers turns "it seemed fine" into a number a suite can hold.
+the walks and timing the observers turns "it seemed fine" into a number a suite can hold. The
+mod's logic will queue bulk work (items granted on reconnecting to Archipelago, the progress flags
+compared after a save loads); run in one tick, it is a hitch the player sees, as the suite's bulk
+job showed with the budget taken away (a 55.5 ms frame), so the queue holds a budget per tick and
+long work goes in steps.
 
 ## Boundary test
 
 *Does a changed line make the game thread do work that grows with the number of objects after
-the first tick, or add a hook or per-frame work without a measurement?*
+the first tick, add a hook or per-frame work without a measurement, do more than record in an
+observer, or queue work that runs as one long step?*
 
 *   Passes: `types.game_engine.game_instance.Read(ue::Engine(game_thread))` in `cv/instance.cc`.
 *   Fails: `ue::FindInstance(game_thread, app_game_engine)` in a module's `Find` (keep a root and
     read fields from it).
 *   Fails: a hook whose observer formats a string or calls `ue::Path` on every call (keep what is
     needed in atomics, and format when asked).
+*   Fails: a job that calls into the game for every item received while offline in one step
+    (one item, or a few, per step).
+*   Fails: an observer that calls `ue::RunOnGameThread` (it runs at once there: queue a job with
+    `ue::QueueOnGameThread`).
 *   Fails: `ue.instances("BP_Player_C")` inside `ue.onTick` in a Frida script (`ue.watch` and
     `ue.seen`).
 

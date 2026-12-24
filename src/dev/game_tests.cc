@@ -7,14 +7,18 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
 #include <format>
+#include <future>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "gml/mod.h"
 
@@ -28,6 +32,7 @@
 #include "dev/registry.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/task_queue.h"
 #include "ue/ue.h"
 
 // static rather than an anonymous namespace: the suites' lambdas go into std::function (README,
@@ -125,12 +130,109 @@ static Outcome Classes(const Call& /*call*/) {
 
 // The budgets of docs/standards/performance.md: finding the game layer's objects walks no object
 // array; each hook's observer averages at most kHookBudget once it has run kJudgedCalls times;
-// the first tick took at most kFirstTickBudget.
+// the first tick took at most kFirstTickBudget; the queue keeps its budget with bulk work, and no
+// step of the mod's jobs took over kLongStep.
 static constexpr auto kHookBudget = std::chrono::microseconds(1);
 static constexpr uint64_t kJudgedCalls = 1000;
 static constexpr auto kFirstTickBudget = std::chrono::milliseconds(50);
 
+// Bulk work given to the queue as kBulkSteps steps of kBulkStep each (50 ms in all, a hitch if it
+// ran at once) is spread over ticks: no tick starts a step of it once the budget is used, and no
+// frame while it runs reaches 50 ms (docs/standards/performance.md).
+static constexpr int kBulkSteps = 100;
+static constexpr auto kBulkStep = std::chrono::microseconds(500);
+static constexpr auto kHitch = std::chrono::milliseconds(50);  // as the frame timing counts one
+static constexpr auto kTickWait = std::chrono::seconds(5);
+// A step of the mod's jobs over 5 times the queue's budget should have been split.
+static constexpr auto kLongStep = 5 * ue::kTickBudget;
+
+// What the bulk job saw at each step: the tick it ran in, and how long it took.
+struct BulkStep {
+  uint64_t tick = 0;
+  timing::nanoseconds took{0};
+};
+
+// The queue starts a step only while its tick has used less than its budget, so in each tick the
+// steps of the bulk job before its last one there took less than the budget together.
+static Result<void> CheckBulk(const std::vector<BulkStep>& steps) {
+  timing::nanoseconds before_last{0};  // the current tick's steps but its last
+  for (std::size_t i = 1; i <= steps.size(); ++i) {
+    if (i < steps.size() && steps[i].tick == steps[i - 1].tick) {
+      before_last += steps[i - 1].took;
+      continue;
+    }
+    if (before_last >= ue::kTickBudget) {
+      return Fail(
+          std::format("a tick started a step of the bulk job after {} of it, past the "
+                      "queue's budget of {}",
+                      timing::Describe(before_last), timing::Describe(ue::kTickBudget)));
+    }
+    before_last = timing::nanoseconds(0);
+  }
+  return {};
+}
+
+// The tick hook's frame times (ue/game_thread.h registers them as "frame"): their count over
+// 50 ms, since the last `perf`.
+static Result<uint64_t> Hitches() {
+  for (const timing::Named& named : timing::Registered()) {
+    if (named.name == "frame") return named.timing->Peek().slow;
+  }
+  return Fail("no frame timing registered");
+}
+
+// Returns once the game thread has ticked past `tick`: then the frame that ended it is timed.
+static Result<void> TickedPast(uint64_t tick) {
+  for (int tries = 0; ue::TickCount() <= tick; ++tries) {
+    if (tries == 100) return Fail(std::format("the game thread didn't tick past {}", tick));
+    if (const Result<void> ran = ue::RunOnGameThread([](ue::GameThread) {}, kTickWait); !ran) {
+      return ran;
+    }
+  }
+  return {};
+}
+
+static Result<void> QueueKeepsItsBudget() {
+  struct Bulk {
+    std::vector<BulkStep> steps;  // written on the game thread, read after `done`
+    std::promise<void> done;
+  };
+  const Result<uint64_t> before = Hitches();
+  if (!before) return std::unexpected(before.error());
+  const auto bulk = std::make_shared<Bulk>();
+  const std::future<void> done = bulk->done.get_future();
+  const Result<void> queued =
+      ue::QueueOnGameThread("performance suite: bulk", [bulk](ue::GameThread) {
+        const timing::Clock::time_point start = timing::Clock::now();
+        while (timing::Clock::now() - start < kBulkStep) {
+        }
+        bulk->steps.push_back({.tick = ue::TickCount(), .took = timing::Clock::now() - start});
+        if (std::cmp_less(bulk->steps.size(), kBulkSteps)) return ue::Step::kMore;
+        bulk->done.set_value();
+        return ue::Step::kDone;
+      });
+  if (!queued) return queued;
+  if (done.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+    return Fail("the bulk job didn't finish within 10 s");
+  }
+  if (const Result<void> checked = CheckBulk(bulk->steps); !checked) return checked;
+
+  if (const Result<void> ticked = TickedPast(bulk->steps.back().tick); !ticked) return ticked;
+  const Result<uint64_t> after = Hitches();
+  if (!after) return std::unexpected(after.error());
+  if (*after != *before) {
+    return Fail(std::format("{} frame(s) took over {} while the bulk job ran", *after - *before,
+                            timing::Describe(kHitch)));
+  }
+  return {};
+}
+
 static Outcome Performance(const Call& /*call*/) {
+  if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
+  if (const Result<void> queue = QueueKeepsItsBudget(); !queue) {
+    return std::unexpected(queue.error());
+  }
+
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {
     const uint64_t walks = ue::ObjectWalks();
     const Result<cv::Player> player = cv::Player::Find(game_thread);
@@ -145,6 +247,13 @@ static Outcome Performance(const Call& /*call*/) {
     if (*first_tick > kFirstTickBudget) {
       return Fail(std::format("the first tick took {}, over its budget of {}",
                               timing::Describe(*first_tick), timing::Describe(kFirstTickBudget)));
+    }
+
+    const ue::QueueSummary queue = ue::PeekQueueSummary();
+    if (queue.longest_step > kLongStep) {
+      return Fail(std::format("a step of the job \"{}\" took {}, over {}: split it",
+                              queue.longest_step_job, timing::Describe(queue.longest_step),
+                              timing::Describe(kLongStep)));
     }
 
     int judged = 0;

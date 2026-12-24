@@ -7,7 +7,8 @@
 // UAppGameEngine::Tick, which calls UGameEngine::Tick: research/engine.md). The engine object
 // only exists a while after the mod starts, so StartGameThread() waits for it on a thread of
 // its own and hooks it then. Everything that touches game objects runs through
-// RunOnGameThread(), on the game thread, after the first tick.
+// RunOnGameThread() (which waits) or QueueOnGameThread() (which doesn't), on the game thread,
+// after the first tick, within the queue's budget per tick (task_queue.h).
 #ifndef SRC_UE_INCLUDE_UE_GAME_THREAD_H_
 #define SRC_UE_INCLUDE_UE_GAME_THREAD_H_
 
@@ -16,11 +17,14 @@
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <thread>
 
 #include "gml/mod.h"
 
 #include "base/error.h"
+#include "base/timing.h"
 
 namespace cvap::ue {
 
@@ -85,6 +89,41 @@ void StopGameThread();
 // waiting for the game thread.
 [[nodiscard]] Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
                                            std::chrono::milliseconds timeout);
+
+// What a step of a job says when it returns: done, or more to do, at a later step.
+enum class Step : uint8_t { kDone, kMore };
+
+// A job for the game thread: called once per step until it says kDone. Each step should take well
+// under the queue's budget per tick (docs/standards/performance.md); one that doesn't still runs
+// to its end, and counts as a long step.
+using Job = std::function<Step(GameThread)>;
+
+// Queues `job` (named by `name`, a literal, in `perf` and the log) to run on the game thread in
+// steps within the queue's budget per tick, and returns without waiting; from the game thread
+// too, where it never runs at once: this is how a hook's observer hands off what is heavier than
+// recording (docs/standards/performance.md). Fails if the engine hasn't ticked yet or the mod is
+// stopping, which drops the jobs still queued.
+[[nodiscard]] Result<void> QueueOnGameThread(std::string_view name, Job job);
+
+// What the queue did since the last Take, for the `perf` command and the `performance` suite.
+struct QueueSummary {
+  uint64_t ticks = 0;                   // ticks that ran any work
+  uint64_t steps = 0;                   // steps run in them
+  uint64_t most_steps = 0;              // the most steps in one tick
+  uint64_t carried = 0;                 // ticks that used their budget and left work for the next
+  timing::nanoseconds worst_tick{0};    // the queue's time in one tick
+  timing::nanoseconds longest_wait{0};  // from queued to a job's first step
+  // The mod's queued jobs (QueueOnGameThread), not the work a caller waits for (RunOnGameThread:
+  // the commands and the suites):
+  // their longest step, the job's name, and how many steps ran over the budget.
+  timing::nanoseconds longest_step{0};
+  std::string longest_step_job;
+  uint64_t long_steps = 0;
+};
+
+// What the game thread's queue did since the last TakeQueueSummary (Peek doesn't start again).
+[[nodiscard]] QueueSummary PeekQueueSummary();
+[[nodiscard]] QueueSummary TakeQueueSummary();
 
 }  // namespace cvap::ue
 

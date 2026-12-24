@@ -354,6 +354,28 @@ Measured with the mod's `perf` command (`base/timing.h`, docs/standards/performa
 **Status:** verified (live, as above; the in-game `performance` suite passed after each of three
 hot reloads, and failed once with each of its checks broken).
 
+### The queue's budget per tick
+
+The game thread's queue (#67) runs work each tick until it has used 2 ms, then carries the rest;
+a job of steps goes behind the rest after each step. Measured on Steam 1.53.93354 (2026-12-24) at
+the Mistle with the `performance` suite's bulk job, 100 steps of 0.5 ms (50 ms of work), queued
+with `ue::QueueOnGameThread`. The suites run one at a time, so the job ran alone; four runs:
+
+*   It took about 25 ticks, at most 4 steps in one. `perf` over each run gave 109 or 110 steps
+    in 34 or 35 ticks: the bulk job's 100, and the other suites' own steps, each in a tick before
+    or after the job. 24 ticks carried work over. The worst tick was 3.5 to 3.8 ms; a bulk tick
+    can't take that long (its steps before its last took under 2 ms, which the suite checks, and
+    the last about 0.5 ms), so it was a tick with one of the other suites' steps. The longest wait
+    was 16.7 ms (a frame) and the longest step of a job 503 to 563 us. Frames over the window:
+    mean 17.0 ms, worst 31.6 to 33.5 ms, none over 50 ms.
+*   With the game's queue given a 100 ms budget instead, all 100 steps ran in one tick: that
+    tick took 50.0 ms, a frame took 55.5 ms, and the suite failed on the tick (49.5 ms of the job
+    before its last step there) and, with that check taken out, on the frame. With the 10 ms
+    limit on a job's step set to 100 us, it failed on the bulk job's 0.5 ms step.
+
+**Status:** verified (live, as above; the unit tests in `tests/ue/task_queue_test.cc` check the
+budget, the order, carried work, steps and closing on a fake clock).
+
 ### The first tick, part by part
 
 The mod logs each part of the first tick (`first tick: <objects>; types …, members …, hooks …`,

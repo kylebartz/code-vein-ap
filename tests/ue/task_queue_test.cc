@@ -14,6 +14,7 @@
 #include "doctest/doctest.h"
 
 #include "base/error.h"
+#include "base/timing.h"
 #include "support/fake_host.h"
 #include "ue/game_thread.h"
 
@@ -36,7 +37,155 @@ class Pump {
   std::jthread thread_;
 };
 
+// A clock the test moves by hand: the work it queues says how long it takes by moving it.
+class FakeClock {
+ public:
+  [[nodiscard]] ue::TaskQueue::Clock Clock() {
+    return [this] { return timing::Clock::time_point(now_); };
+  }
+  void Advance(std::chrono::nanoseconds by) { now_ += by; }
+
+ private:
+  std::chrono::nanoseconds now_{1'000'000'000};
+};
+
+constexpr auto kMs = std::chrono::milliseconds(1);
+
+// A job of one step that takes `took` on `clock` and records `id` in `ran`.
+ue::Job Takes(FakeClock& clock, std::chrono::nanoseconds took, std::vector<int>& ran, int id) {
+  return [&clock, took, &ran, id](ue::GameThread) {
+    ran.push_back(id);
+    clock.Advance(took);
+    return ue::Step::kDone;
+  };
+}
+
 }  // namespace
+
+TEST_CASE("each tick runs queued work in order until its budget is used, and carries the rest") {
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  std::vector<int> ran;
+  for (int id = 0; id < 5; ++id) REQUIRE(queue.Queue("job", Takes(clock, kMs, ran, id)));
+
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0, 1});  // 2 ms used: the third waits
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0, 1, 2, 3});
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0, 1, 2, 3, 4});
+  queue.RunQueued();  // nothing left: not a tick that ran work
+
+  const ue::QueueSummary summary = queue.Take();
+  CHECK_EQ(summary.ticks, 3);
+  CHECK_EQ(summary.steps, 5);
+  CHECK_EQ(summary.most_steps, 2);
+  CHECK_EQ(summary.carried, 2);
+  CHECK_EQ(summary.worst_tick, 2 * kMs);
+  CHECK_EQ(summary.long_steps, 0);
+  CHECK_EQ(queue.Peek().steps, 0);  // Take started again
+}
+
+TEST_CASE("a step longer than the budget still runs, one per tick, and counts as long") {
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  std::vector<int> ran;
+  REQUIRE(queue.Queue("slow", Takes(clock, 5 * kMs, ran, 0)));
+  REQUIRE(queue.Queue("quick", Takes(clock, kMs, ran, 1)));
+
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0});
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0, 1});
+
+  const ue::QueueSummary summary = queue.Peek();
+  CHECK_EQ(summary.longest_step, 5 * kMs);
+  CHECK_EQ(summary.longest_step_job, "slow");
+  CHECK_EQ(summary.long_steps, 1);
+  CHECK_EQ(summary.carried, 1);
+}
+
+TEST_CASE("a job given as steps goes behind the work queued after it, after each step") {
+  FakeClock clock;
+  ue::TaskQueue queue(10 * kMs, clock.Clock());
+  std::vector<int> ran;
+  int steps_left = 3;
+  REQUIRE(queue.Queue("steps", [&](ue::GameThread) {
+    ran.push_back(10 + steps_left);
+    clock.Advance(kMs);
+    return --steps_left > 0 ? ue::Step::kMore : ue::Step::kDone;
+  }));
+  REQUIRE(queue.Queue("one", Takes(clock, kMs, ran, 1)));
+
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{13, 1, 12, 11});
+  CHECK_EQ(queue.Peek().steps, 4);
+}
+
+TEST_CASE("a job waits from when it was queued until its first step") {
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  std::vector<int> ran;
+  REQUIRE(queue.Queue("job", Takes(clock, kMs, ran, 0)));
+  clock.Advance(7 * kMs);
+  queue.RunQueued();
+  CHECK_EQ(queue.Peek().longest_wait, 7 * kMs);
+}
+
+TEST_CASE("a job queued on the queue's own thread runs later, never at once") {
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  queue.RunQueued();  // this is the queue's thread now
+  std::vector<int> ran;
+  REQUIRE(queue.Queue("first", [&](ue::GameThread) {
+    ran.push_back(0);
+    REQUIRE(queue.Queue("from a step", Takes(clock, kMs, ran, 2)));
+    ran.push_back(1);  // Queue returned without running it
+    return ue::Step::kDone;
+  }));
+  CHECK(ran.empty());
+
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0, 1, 2});
+}
+
+TEST_CASE("closing drops the queued jobs, a job's later steps too, and refuses more") {
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  std::vector<int> ran;
+  REQUIRE(queue.Queue("steps", [&](ue::GameThread) {
+    ran.push_back(0);
+    clock.Advance(kMs);
+    queue.Close();  // a reload while it runs: its next step is dropped
+    return ue::Step::kMore;
+  }));
+  REQUIRE(queue.Queue("waiting", Takes(clock, kMs, ran, 1)));
+
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0});
+  const Result<void> refused = queue.Queue("refused", Takes(clock, kMs, ran, 2));
+  REQUIRE_FALSE(refused);
+  CHECK_EQ(refused.error().message, "the mod is stopping");
+
+  queue.Open();
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{0});
+}
+
+TEST_CASE("a job that throws is logged and dropped, and the work behind it runs") {
+  test::UseFakeHost();
+  FakeClock clock;
+  ue::TaskQueue queue(2 * kMs, clock.Clock());
+  std::vector<int> ran;
+  REQUIRE(queue.Queue("broken job",
+                      [](ue::GameThread) -> ue::Step { throw std::runtime_error("broken"); }));
+  REQUIRE(queue.Queue("next", Takes(clock, kMs, ran, 1)));
+
+  queue.RunQueued();
+  queue.RunQueued();
+  CHECK_EQ(ran, std::vector<int>{1});
+  CHECK_EQ(test::Logged(), std::vector<std::string>{"error: game thread: broken job: broken"});
+}
 
 TEST_CASE("work from many threads runs on the queue's thread, each once") {
   ue::TaskQueue queue;

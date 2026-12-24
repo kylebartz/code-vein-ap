@@ -16,6 +16,7 @@
 #include <mutex>
 #include <optional>
 #include <stop_token>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -183,5 +184,13 @@ Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
   if (const Result<void> ready = GameThreadReady(); !ready) return ready;
   return Objects().queue.Run(fn, timeout);
 }
+
+Result<void> QueueOnGameThread(std::string_view name, Job job) {
+  if (const Result<void> ready = GameThreadReady(); !ready) return ready;
+  return Objects().queue.Queue(name, std::move(job));
+}
+
+QueueSummary PeekQueueSummary() { return Objects().queue.Peek(); }
+QueueSummary TakeQueueSummary() { return Objects().queue.Take(); }
 
 }  // namespace cvap::ue

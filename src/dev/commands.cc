@@ -176,6 +176,14 @@ static Result<void> ShowPerformance(const Call& call) {
     reply.Print("{}: {}\n", named.name,
                 timing::Describe(named.timing->Take(), named.timing->Slow()));
   }
+  const ue::QueueSummary queue = ue::TakeQueueSummary();
+  reply.Print(
+      "queue: {} steps in {} ticks (at most {} in one), {} ticks carried work over, worst tick {}, "
+      "longest wait {}; jobs' longest step {}{}, {} over the budget\n",
+      queue.steps, queue.ticks, queue.most_steps, queue.carried, timing::Describe(queue.worst_tick),
+      timing::Describe(queue.longest_wait), timing::Describe(queue.longest_step),
+      queue.longest_step_job.empty() ? std::string() : std::format(" ({})", queue.longest_step_job),
+      queue.long_steps);
   const std::optional<std::chrono::nanoseconds> first_tick = ue::FirstTickDuration();
   reply.Print("first tick of this load: {}\n",
               first_tick ? timing::Describe(*first_tick) : std::string("not yet"));
@@ -217,8 +225,10 @@ static constexpr std::array kCommands = {
             .run = &ShowPlayer},
     Command{.name = "perf",
             .arguments = {},
-            .help = "frame times, the mod's tick work, each hook's observer time and the walks of "
-                    "the object array, since the last `perf` (task game-test prints them)",
+            .help =
+                "frame times, the mod's tick work, each hook's observer time, the game thread's "
+                "queue and the walks of the object array, since the last `perf` (task "
+                "game-test prints them)",
             .needs_game_thread = false,
             .run = &ShowPerformance},
     Command{.name = "hang",
