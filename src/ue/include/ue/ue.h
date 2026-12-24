@@ -102,6 +102,13 @@ namespace detail {
 [[nodiscard]] Object ObjectAt(int index, int32_t* internal_flags = nullptr);
 }  // namespace detail
 
+// An object's slot in the object array (UObjectBase::InternalIndex).
+[[nodiscard]] int ObjectIndex(Object object);
+
+// `object`, seen earlier in slot `index`, if the slot still holds it and the load guard lets it
+// through; otherwise empty, as the engine may have destroyed it since (and its memory isn't read).
+[[nodiscard]] Object StillAt(GameThread game_thread, int index, Object object);
+
 // Calls fn(object) for every object the load guard lets through, in array order; fn returns false
 // to stop. Returns the number of objects it left out.
 template <typename Fn>

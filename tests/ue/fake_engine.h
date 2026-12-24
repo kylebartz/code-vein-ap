@@ -28,6 +28,7 @@ class FakeEngine {
   static constexpr memory::Address kObjItemSize = 0x18;
   static constexpr memory::Address kObjItemFlags = 8;
   static constexpr memory::Address kObjectFlags = 0x08;
+  static constexpr memory::Address kObjectIndex = 0x0C;
   static constexpr memory::Address kObjectClass = 0x10;
   static constexpr memory::Address kObjectName = 0x18;
   static constexpr memory::Address kObjectOuter = 0x20;

@@ -72,6 +72,7 @@ memory::Address FakeEngine::AddObject(std::string_view name, memory::Address cls
                                       int32_t internal_flags) {
   const memory::Address at = memory_.Allocate(kObjectSize);
   memory_.Write(at + kObjectFlags, flags);
+  memory_.Write<int32_t>(at + kObjectIndex, objects_count_);
   memory_.Write(at + kObjectClass, cls);
   memory_.Write<int32_t>(at + kObjectName, this->Name(name));
   memory_.Write(at + kObjectOuter, outer);

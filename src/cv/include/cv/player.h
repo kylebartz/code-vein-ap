@@ -36,13 +36,13 @@ class Player {
 
 // What the hook on CharacterHelper::IsDying's implementation has seen since this load of the DLL
 // hooked it at the first tick: where it is (0 if it isn't hooked), how many calls, and the last
-// call's target.
+// call's target if it still exists (empty if the engine has destroyed it since, or none was seen).
 struct IsDyingCalls {
   memory::Address implementation = 0;
   int count = 0;
   ue::Object last_target;
 };
-[[nodiscard]] IsDyingCalls SeenIsDyingCalls();
+[[nodiscard]] IsDyingCalls SeenIsDyingCalls(ue::GameThread game_thread);
 
 }  // namespace cvap::cv
 

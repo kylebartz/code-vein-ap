@@ -34,6 +34,7 @@ constexpr std::size_t kObjNum = 0x1C;
 constexpr std::size_t kObjItemSize = 0x18;
 constexpr std::size_t kObjItemFlags = 8;
 constexpr std::size_t kObjectFlags = 0x08;
+constexpr std::size_t kObjectIndex = 0x0C;  // InternalIndex
 constexpr std::size_t kObjectClass = 0x10;
 constexpr std::size_t kObjectName = 0x18;
 constexpr std::size_t kObjectOuter = 0x20;
@@ -178,6 +179,17 @@ Object detail::ObjectAt(int index, int32_t* internal_flags) {
 bool Busy(Object object, int32_t internal_flags) {
   return (internal_flags & kIfBusy) != 0 ||
          (Read<int32_t>(object.Address() + kObjectFlags) & kRfBusy) != 0;
+}
+
+int ObjectIndex(Object object) { return Read<int32_t>(object.Address() + kObjectIndex); }
+
+Object StillAt(GameThread game_thread, int index, Object object) {
+  game_thread.Check();
+  if (!object) return {};
+  int32_t flags = 0;
+  // The slot is read, not the object: an object the engine destroyed may be freed memory.
+  if (detail::ObjectAt(index, &flags) != object || Busy(object, flags)) return {};
+  return object;
 }
 
 namespace {

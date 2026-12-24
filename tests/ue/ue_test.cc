@@ -129,6 +129,26 @@ TEST_CASE("classes, their supers, and what an object is") {
   });
 }
 
+TEST_CASE("an object seen earlier is still there only while its slot holds it, live") {
+  Classes c;
+  FakeEngine& f = c.fake;
+  const Address live = f.AddObject("Live", c.game_engine);
+  const Address dying =
+      f.AddObject("Dying", c.game_engine, 0, 0, FakeEngine::kIfPendingKill);  // the item's flags
+  const int live_index = ue::ObjectIndex(ue::Object(live));
+  const int dying_index = ue::ObjectIndex(ue::Object(dying));
+  CHECK_EQ(dying_index, live_index + 1);  // research/engine.md: InternalIndex is the slot
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    CHECK_EQ(ue::StillAt(game_thread, live_index, ue::Object(live)).Address(), live);
+    // Another object in the slot: the one seen earlier is gone (and isn't read).
+    CHECK_FALSE(ue::StillAt(game_thread, dying_index, ue::Object(0x1234)));
+    CHECK_FALSE(ue::StillAt(game_thread, dying_index, ue::Object(dying)));  // being destroyed
+    CHECK_FALSE(ue::StillAt(game_thread, 100000, ue::Object(live)));        // past the array
+    CHECK_FALSE(ue::StillAt(game_thread, -1, ue::Object(live)));
+  });
+}
+
 TEST_CASE("the load guard leaves out objects being loaded or destroyed") {
   Classes c;
   FakeEngine& f = c.fake;

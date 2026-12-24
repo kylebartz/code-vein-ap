@@ -120,10 +120,11 @@ static Result<void> ShowPlayer(const Call& call) {
         player = cv::Player::Find(game_thread);
         if (!player || !*player) return;
         report.path = ue::Path(player->Character());
-        report.before = cv::SeenIsDyingCalls();
-        report.game_target = ue::Path(report.before.last_target);
+        report.before = cv::SeenIsDyingCalls(game_thread);
+        report.game_target = report.before.last_target ? ue::Path(report.before.last_target)
+                                                       : "an object destroyed since";
         report.dying = player->Dying(game_thread);
-        report.after = cv::SeenIsDyingCalls();
+        report.after = cv::SeenIsDyingCalls(game_thread);
         report.last_target = ue::Path(report.after.last_target);
       },
       std::chrono::seconds(30));

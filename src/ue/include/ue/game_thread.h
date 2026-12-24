@@ -56,8 +56,9 @@ using FirstTick = Result<void> (*)(GameThread game_thread);
 // first tick after that calls `first_tick`.
 void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_tick);
 
-// Stops waiting and fails the work still queued. Call from OnShutdown; the host removes the
-// hook afterwards.
+// Stops waiting, waits for a first-tick function that is running (it doesn't wait for other
+// threads), and fails the work still queued. Call from OnShutdown, before stopping what the
+// first-tick function started; the host removes the hook afterwards.
 void StopGameThread();
 
 // True once the hooked tick has run (lookups before the engine's first tick are not safe).

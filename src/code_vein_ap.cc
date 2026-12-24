@@ -54,8 +54,8 @@ static void Stop() {
 #ifdef CVAP_DEV
   dev::StopDiagnostics();
 #endif
+  ue::StopGameThread();  // first: it waits for a first tick that may be installing cv/'s hooks
   cv::Stop();
-  ue::StopGameThread();
 }
 
 // The mod stays loaded when starting fails, so that a reload can try again.

@@ -179,7 +179,7 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
     }
     if (!refused.empty()) return Fail(refused);
 
-    const memory::Address is_dying = cv::SeenIsDyingCalls().implementation;
+    const memory::Address is_dying = cv::SeenIsDyingCalls(game_thread).implementation;
     if (is_dying == 0) return Fail("CharacterHelper:IsDying's implementation isn't hooked");
     const build::Build* build = build::Detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {

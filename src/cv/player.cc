@@ -51,9 +51,11 @@ PlayerTypes& Types() {
 // The IsDying hook: on the game thread, for every call the game makes.
 std::atomic<int> is_dying_calls{0};
 std::atomic<memory::Address> is_dying_target{0};
+std::atomic<int> is_dying_target_index{-1};  // its slot, to tell later whether it still exists
 void CountIsDying(ue::Object target) {
   ++is_dying_calls;
   is_dying_target = target.Address();
+  is_dying_target_index = target ? ue::ObjectIndex(target) : -1;
 }
 using IsDyingHook = ue::NativeHook<decltype(PlayerTypes::CharacterHelper::is_dying), &CountIsDying>;
 
@@ -92,10 +94,11 @@ bool Player::Dying(ue::GameThread game_thread) const {
   return Types().helper.is_dying.Call(game_thread, character_);
 }
 
-IsDyingCalls SeenIsDyingCalls() {
-  return {.implementation = IsDyingHook::Target(),
-          .count = is_dying_calls,
-          .last_target = ue::Object(is_dying_target)};
+IsDyingCalls SeenIsDyingCalls(ue::GameThread game_thread) {
+  return {
+      .implementation = IsDyingHook::Target(),
+      .count = is_dying_calls,
+      .last_target = ue::StillAt(game_thread, is_dying_target_index, ue::Object(is_dying_target))};
 }
 
 }  // namespace cvap::cv
