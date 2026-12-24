@@ -455,12 +455,12 @@ src/
   build/             build detection (Steam vs Store), signatures, save path: the one place for
                      anything build-specific (AGENTS.md)
   ue/                engine layer, game-agnostic: FName, UObject iteration (with the load guard),
-                     find class/function, call UFunction, property offsets by reflection,
-                     ProcessEvent observer, game-thread task queue
-  cv/                Code Vein facts: player, inventory, articles, flags, hold states, saves,
-                     triggers, chests, boss areas, shops, gifts, equipment, travel, partner, online,
-                     death;
-                     typed wrappers over ue/
+                     containers, declarations of the game's types resolved by reflection, typed
+                     calls through ProcessEvent and hooks on native implementations, game-thread
+                     task queue
+  cv/                Code Vein facts, one module per system, each owning its declarations and
+                     hooks: player, inventory, articles, flags, hold states, saves, triggers,
+                     chests, boss areas, shops, gifts, equipment, travel, partner, online, death
   ap/                the integration: owns the gml::archipelago Client, maps locations and items,
                      runs the per-tick item budget, stores the binding, enforces gates, DeathLink
   ui/                overlay (connect form, status, held items, pending checks, shop contents,
@@ -472,10 +472,15 @@ src/
 
 The contracts between them:
 
-*   **`ue`** knows nothing about Code Vein. It finds native functions through reflection (a
-    `UFunction`'s native pointer, found by name in GObjects), so only GObjects, the FName pool and
-    `ProcessEvent` need byte signatures: this is what keeps the mod working across builds. It's a
-    candidate to move into game-mod-libs once it works.
+*   **`ue`** knows nothing about Code Vein. It finds the game's classes, fields and functions by
+    reflection from the declarations each `cv` module makes (`ue/declare.h`, checked at the first
+    tick), so only GObjects, the FName pool and `ProcessEvent` need byte signatures, plus a short
+    pattern inside a native function's thunk for each implementation the mod hooks: this is what
+    keeps the mod working across builds. There is no `ProcessEvent` observer: the game's own C++
+    calls a native function's implementation directly, so the hooks go there (research/engine.md,
+    "Hooking a native function"). It's a candidate to move into game-mod-libs once it works.
+*   **`cv`** modules expose typed handles (`cv::Player`, `cv::ProgressFlags`), events and commands
+    only; their declarations and hooks stay inside them ([game-types](standards/game-types.md)).
 *   **`cv` → `ap`: events**, game thread only: `SaveLoaded{slot, binding text}`, `SaveUnloaded`,
     `NewGame`, `SaveWriting` (the moment to store the binding), `FlagSet{name}`,
     `LocationTaken{game key, vanilla article}`, `ShopOpened{vendor, slots}`, `EnteringArea`,

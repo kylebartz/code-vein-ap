@@ -13,9 +13,6 @@ namespace cvap::dev {
 // Registers the command handler.
 void StartCommands(const gml::mod::Host& host);
 
-// In OnShutdown: forgets the hooks the commands made (the host removes them).
-void StopCommands();
-
 }  // namespace cvap::dev
 
 #endif  // SRC_DEV_INCLUDE_DEV_COMMANDS_H_

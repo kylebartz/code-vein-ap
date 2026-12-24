@@ -100,6 +100,62 @@ class SdkDiffTest(unittest.TestCase):
         self.assertEqual(d.counts["function flags"], 1)
         self.assertIn("size\tActor: 0x38 vs 0x30", d.lines)
 
+    def test_declared_compares_only_what_it_names(self) -> None:
+        # The `types` reply: Actor with one declared member, its group and decl records skipped.
+        declared = "\n".join(
+            [
+                "group\tplayer\tok",
+                "decl\tActor\tclass\tok",
+                "class\t/Script/Engine.Actor\tClass\t/Script/CoreUObject.Object\t0x31\t0x8",
+                "decl\tActor.Index\tint32\tok",
+                "prop\tIndex\tIntProperty\t0x2C\t0x4\t1\t0x0\t0x00",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as d:
+            sdk(Path(d))
+            theirs = sdk_diff.read_sdk(Path(d))
+        ours = sdk_diff.read_dump(declared)
+        d = sdk_diff.compare(ours, theirs, declared=True)
+        self.assertEqual({k: v for k, v in d.counts.items() if v}, {})
+        self.assertEqual(d.compared["member"], 1)
+        # Without --declared, the SDK's other types and members are differences.
+        self.assertTrue(sdk_diff.compare(ours, theirs).counts["member only in one"])
+
+        # A class declared by two groups is listed twice: its members from both are compared.
+        twice = (
+            declared
+            + "\n"
+            + "\n".join(
+                [
+                    "group\tother\tok",
+                    "class\t/Script/Engine.Actor\tClass\t/Script/CoreUObject.Object\t0x31\t0x8",
+                    "prop\tbHidden\tBoolProperty\t0x30\t0x1\t1\t0x0\t0x02",
+                ]
+            )
+        )
+        d = sdk_diff.compare(sdk_diff.read_dump(twice), theirs, declared=True)
+        self.assertEqual(d.compared["member"], 2)
+        self.assertEqual(d.compared["size"], 1)
+
+        # Against a new build's dump, where Index moved.
+        moved = sdk_diff.read_dump(
+            DUMP.replace("Index\tIntProperty\t0x2C", "Index\tIntProperty\t0x24")
+        )
+        d = sdk_diff.compare(ours, moved, declared=True)
+        self.assertEqual(d.counts["member"], 1)
+        self.assertEqual(d.compared["member"], 1)
+
+    def test_main_takes_a_dump_as_the_other(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            first, second, out = Path(d) / "a.txt", Path(d) / "b.txt", Path(d) / "diff.txt"
+            first.write_text(DUMP, encoding="utf-8")
+            second.write_text(DUMP.replace("0x31\t0x8", "0x41\t0x8"), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                code = sdk_diff.main([str(first), str(second), "--declared", "-o", str(out)])
+            self.assertEqual(code, 0)
+            self.assertIn("size: 1 of 4 different", printed.getvalue())  # 4 types
+            self.assertIn("size\tActor: 0x38 vs 0x48", out.read_text(encoding="utf-8"))
+
     def test_identifier(self) -> None:
         self.assertEqual(sdk_diff.identifier("98"), "Nine8")
         self.assertEqual(sdk_diff.identifier("Create Bullet/Event"), "Create_Bullet_Event")

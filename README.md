@@ -111,10 +111,11 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     Any other command goes to the mod's development commands, which `task host -- help` lists:
     `engine` finds and checks the engine's entry points again and replies with the build and
     their addresses; `classes` lists every class, `dump` every type with its fields (for
-    `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), and `player` names the player
-    pawn and calls `CharacterHelper:IsDying` on it (those on the game thread work only once a
-    save is loading or loaded: the engine doesn't tick at the title). Release builds have no
-    commands.
+    `task sdk-diff`: `task host -- -o local/dump/types.txt dump`), `types` the game layer's
+    declarations and what each resolved to (for `tools/sdk_diff.py --declared`), and `player`
+    names the player character and calls `CharacterHelper:IsDying` on it (those on the game
+    thread work only once a save is loading or loaded: the engine doesn't tick at the title).
+    Release builds have no commands.
     The host only listens on localhost; from another machine, forward the port
     (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 

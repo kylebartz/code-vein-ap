@@ -48,8 +48,13 @@ class GameThread {
 #endif
 };
 
-// Starts waiting for the engine object, hooking its vtable slot `tick_slot` when it appears.
-void StartGameThread(const gml::mod::Host& host, int tick_slot);
+// What runs once per load of the DLL, at the engine's first tick and before the work queued for it:
+// where the game layer resolves its declarations and installs its hooks. A failure is logged.
+using FirstTick = Result<void> (*)(GameThread game_thread);
+
+// Starts waiting for the engine object, hooking its vtable slot `tick_slot` when it appears; the
+// first tick after that calls `first_tick`.
+void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_tick);
 
 // Stops waiting and fails the work still queued. Call from OnShutdown; the host removes the
 // hook afterwards.

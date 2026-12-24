@@ -260,10 +260,10 @@ bytes, the return at 8; its `Func` is the stub `0x140A6C800` to `0x147D7C160`. T
 in the prologue is `/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_Tutorial_C_0`
 (a subclass of `BP_Player_C`).
 
-**Status:** verified (live: the mod's `player` command finds `CharacterHelper:IsDying` by name,
-hooks its thunk through the host, calls it on the player pawn through `ProcessEvent` and reads
-`false`; the hook saw exactly the one call per command, so the game doesn't call `IsDying` while
-nobody is dying; the host removed both hooks on hot reload and the mod hooked them again).
+**Status:** verified (live: the mod calls `CharacterHelper:IsDying` on the player character
+through `ProcessEvent` and reads `false`. A hook on its thunk saw only that call, one per command;
+a hook on its implementation also sees the game's own calls, hundreds of thousands a minute,
+"Hooking a native function").
 
 ## Hooking a native function
 
@@ -314,10 +314,14 @@ IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
 Only IsDying's pattern is in `signatures.inc`; the others are for the issues that hook them
 (#6, #7), which add their own lines and `task sigscan` checks.
 
-**Status:** verified for the measurement (live, Frida) and IsDying's pattern (`task sigscan`
-finds `0x6130A10` from the thunk). Not seen yet: calls made through `ProcessEvent` reaching the
-implementation through the thunk (Frida doesn't intercept the calls its own callbacks make, so it
-was not measurable there).
+**Status:** verified (live, Steam 1.53.93354, 2026-12-23): the measurement (Frida), IsDying's
+pattern (`task sigscan` finds `0x6130A10` from the thunk), and the mod's hook on it
+(`ue::NativeHook`, installed at the first tick on each of 12 loads of the DLL, 11 of them hot
+reloads). A call through `ProcessEvent` reaches the implementation through the thunk: the
+`player` command's own call was counted once each time. The game's own C++ calls it constantly
+(711,221 calls between the first tick and the first `player` command, a minute or two at the
+Mistle, the last on an enemy, `BP_TmpEnmy_SlaveVamp_Sw_St02_2440`), which the thunk hook had
+never seen.
 
 ## Boot path
 

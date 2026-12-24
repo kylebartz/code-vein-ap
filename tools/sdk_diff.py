@@ -1,10 +1,15 @@
 """Compare the mod's type dump with a Dumper-7 SDK, to check the engine layer's reflection.
 
-    python -E -s tools/sdk_diff.py [<dump>] [<Dumpspace folder>] [-o <file>]
+    python -E -s tools/sdk_diff.py [<dump>] [<Dumpspace folder or dump>] [--declared] [-o <file>]
 
 <dump> is the reply of the mod's `dump` command (default local/dump/types.txt); the SDK is the
-Dumpspace folder of a Dumper-7 dump (default: the first one under local/sdk/). Prints a summary
-and writes every difference to local/dump/sdk-diff.txt (or -o). Nothing here touches the game.
+Dumpspace folder of a Dumper-7 dump (default: the first one under local/sdk/), or another dump (a
+new build's). Prints a summary and writes every difference to local/dump/sdk-diff.txt (or -o).
+Nothing here touches the game.
+
+With --declared, <dump> is the reply of the `types` command, the game layer's declarations in the
+same format with only the members they declare, and only what it names is compared: a game update
+shows which declarations moved.
 
 The dump is one record per line, tab-separated, each type followed by its fields:
 
@@ -15,7 +20,8 @@ The dump is one record per line, tab-separated, each type followed by its fields
       value       <name>  <value>
 
 Numbers are hex (0x…) except array dims, return offsets and enum values. A bool's offset is its
-byte, and its mask the bit (0xFF for a whole bool). Function parameters follow their `func`.
+byte, and its mask the bit (0xFF for a whole bool). Function parameters follow their `func`. The
+`types` reply adds `group` and `decl` records (ue/dump.h), which are skipped.
 """
 
 import argparse
@@ -106,14 +112,21 @@ def bit_index(mask: int) -> int | None:
 
 
 def read_dump(text: str) -> dict[str, Type]:
-    """The dump's types by short name (a later one of the same name is left out)."""
+    """The dump's types by short name (a later one of the same name is left out).
+
+    A type whose path comes again (the inventory lists a class once per group that declares it)
+    gets the members of both.
+    """
     types: dict[str, Type] = {}
+    by_path: dict[str, Type] = {}
     current: Type | None = None
     function: Function | None = None
     for line in text.splitlines():
         cols = line.split("\t")
         record = cols[0]
-        if record in ("class", "struct"):
+        if record in ("class", "struct") and cols[1] in by_path:
+            current, function = by_path[cols[1]], None
+        elif record in ("class", "struct"):
             name = short(cols[1])
             super_name = None if cols[3] == "-" else short(cols[3])
             size, alignment = int(cols[4], 16), max(int(cols[5], 16), 1)
@@ -121,6 +134,7 @@ def read_dump(text: str) -> dict[str, Type]:
             current = Type(record, super_name, -(-size // alignment) * alignment)
             function = None
             types.setdefault(name, current)
+            by_path[cols[1]] = current
         elif record == "enum":
             current = Type("enum")
             types.setdefault(short(cols[1]), current)
@@ -248,20 +262,26 @@ class Diff:
         self.counts.setdefault(what, 0)
 
 
-def compare(ours: dict[str, Type], sdk: dict[str, Type]) -> Diff:
+def compare(
+    ours: dict[str, Type],
+    sdk: dict[str, Type],
+    declared: bool = False,
+    names: tuple[str, str] = ("the dump", "the SDK"),
+) -> Diff:
+    """The differences; with `declared`, only in the types and members `ours` has."""
     diff = Diff()
     # Dumper-7 prefixes an enum named without an E.
     ours = {
         f"E{k}" if t.kind == "enum" and k not in sdk and f"E{k}" in sdk else k: t
         for k, t in ours.items()
     }
-    for name in sorted(set(ours) | set(sdk)):
+    for name in sorted(set(ours) if declared else set(ours) | set(sdk)):
         a, b = ours.get(name), sdk.get(name)
         if not b:
-            diff.add(f"only in the dump ({a.kind})", name)
+            diff.add(f"only in {names[0]} ({a.kind})", name)
             continue
         if not a:
-            diff.add(f"only in the SDK ({b.kind})", name)
+            diff.add(f"only in {names[1]} ({b.kind})", name)
             continue
         if a.kind != b.kind:
             diff.add("kind", f"{name}: {a.kind} vs {b.kind}")
@@ -283,10 +303,10 @@ def compare(ours: dict[str, Type], sdk: dict[str, Type]) -> Diff:
         members = {
             pair_names(a.members, b.members, scope).get(k, k): v for k, v in a.members.items()
         }
-        for m in sorted(set(members) | set(b.members)):
+        for m in sorted(set(members) if declared else set(members) | set(b.members)):
             ma, mb = members.get(m), b.members.get(m)
             if not ma or not mb:
-                where = "the dump" if ma else "the SDK"
+                where = names[0] if ma else names[1]
                 diff.add("member only in one", f"{name}.{m}: only in {where}")
             else:
                 diff.same("member")
@@ -295,10 +315,10 @@ def compare(ours: dict[str, Type], sdk: dict[str, Type]) -> Diff:
         functions = {
             pair_names(a.functions, b.functions, scope).get(k, k): v for k, v in a.functions.items()
         }
-        for f in sorted(set(functions) | set(b.functions)):
+        for f in sorted(set(functions) if declared else set(functions) | set(b.functions)):
             fa, fb = functions.get(f), b.functions.get(f)
             if not fa or not fb:
-                where = "the dump" if fa else "the SDK"
+                where = names[0] if fa else names[1]
                 diff.add("function only in one", f"{name}:{f}: only in {where}")
                 continue
             params = [pair_names([p], fb.params, scope).get(p, p) for p in fa.params]
@@ -323,17 +343,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
     parser.add_argument("dump", nargs="?", type=Path, default=DEFAULT_DUMP)
     parser.add_argument("sdk", nargs="?", type=Path, default=None)
+    parser.add_argument(
+        "--declared", action="store_true", help="compare only what the first file names"
+    )
     parser.add_argument("-o", "--output", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args(argv)
     sdk = args.sdk or default_sdk()
-    if not sdk or not (sdk / "ClassesInfo.json").is_file():
-        print("no Dumpspace folder (give one, or put a Dumper-7 dump under local/sdk/)")
-        return 2
     if not args.dump.is_file():
-        print(f"no dump at {args.dump} (the mod's `dump` command writes it)")
+        print(f"no dump at {args.dump} (the mod's `dump` or `types` command writes it)")
+        return 2
+    first = "the declarations" if args.declared else "the dump"
+    if sdk and sdk.is_file():
+        other, names = read_dump(sdk.read_text(encoding="utf-8")), (first, "the other dump")
+    elif sdk and (sdk / "ClassesInfo.json").is_file():
+        other, names = read_sdk(sdk), (first, "the SDK")
+    else:
+        print("no Dumpspace folder (give one or a dump, or put a Dumper-7 dump under local/sdk/)")
         return 2
     ours = read_dump(args.dump.read_text(encoding="utf-8"))
-    diff = compare(ours, read_sdk(sdk))
+    diff = compare(ours, other, args.declared, names)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("\n".join(diff.lines) + "\n", encoding="utf-8")
     for what in sorted(diff.counts):

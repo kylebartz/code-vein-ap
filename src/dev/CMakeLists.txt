@@ -4,7 +4,7 @@ cvap_layer(
   dev
   SOURCES registry.cc
   WINDOWS_SOURCES commands.cc diagnostics.cc game_tests.cc
-  USES cvap::build cvap::ue cvap::base gml::mod
+  USES cvap::build cvap::cv cvap::ue cvap::base gml::mod
 )
 if(WIN32)
   target_link_libraries(cvap_dev PUBLIC dbghelp)

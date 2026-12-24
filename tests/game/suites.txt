@@ -6,5 +6,6 @@ names
 classes
 functions
 call
+declarations
 tick
 reload

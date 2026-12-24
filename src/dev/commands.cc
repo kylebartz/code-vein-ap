@@ -6,7 +6,6 @@
 #include <windows.h>
 
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <expected>
 #include <format>
@@ -18,6 +17,8 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
+#include "cv/cv.h"
+#include "cv/player.h"
 #include "dev/game_tests.h"
 #include "dev/registry.h"
 #include "ue/dump.h"
@@ -89,60 +90,58 @@ static Result<void> Dump(const Call& call) {
   return {};
 }
 
-// The native IsDying, found by reflection and hooked by `player`: counts the calls the game makes.
-static std::atomic<int> is_dying_calls{0};
-static void CountIsDying(void* /*context*/, void* /*stack*/, void* /*result*/) { ++is_dying_calls; }
-using IsDyingHook = entry::Hook<void (*)(void* context, void* stack, void* result), &CountIsDying>;
-
-// CharacterHelper:IsDying is called by name through ProcessEvent; the call itself is one of the
-// calls the hook counts.
-static Result<void> ShowPlayer(const Call& call) {
-  const gml::mod::Reply& reply = call.Reply();
-  ue::Function function;
-  ue::FunctionInfo info;
-
-  // Finding the function and its native thunk: on the game thread, then hooked from here.
-  const Result<void> found = ue::RunOnGameThread(
-      [&](ue::GameThread game_thread) {
-        function = ue::FindFunction(game_thread, "CharacterHelper:IsDying");
-        if (function) info = ue::ReadFunctionInfo(function);
-      },
-      std::chrono::seconds(30));
-  if (!found) return found;
-  if (!function || info.native == 0) return Fail("no native CharacterHelper:IsDying");
-
-  if (const Result<void> hooked = IsDyingHook::Install(call.Host(), info.native); !hooked) {
-    return Fail(std::format("hooking IsDying's native function: {}", hooked.error().message));
-  }
-
-  const int before = is_dying_calls;
-  std::string player = "None";
-  Result<bool> dying = Fail("no player pawn");
+static Result<void> ListTypes(const Call& call) {
+  std::string text;
   const Result<void> ran = ue::RunOnGameThread(
       [&](ue::GameThread game_thread) {
-        const ue::Class helper = ue::FindClass(game_thread, "CharacterHelper");
-        const ue::Object pawn =
-            ue::FindInstance(game_thread, ue::FindClass(game_thread, "BP_Player_C"));
-        if (!helper || !pawn) return;
-
-        player = ue::Path(pawn);
-        ue::Params params(function);
-        if (const Result<void> set = params.Set("target", pawn); !set) {
-          dying = std::unexpected(set.error());
-          return;
-        }
-
-        ue::Call(game_thread, ue::DefaultObject(game_thread, helper), params);
-        dying = params.ReturnValue<bool>();
+        text = ue::DumpDeclarations(game_thread, cv::Declarations());
       },
       std::chrono::seconds(30));
   if (!ran) return ran;
+  call.Reply().Text(text.c_str());
+  return {};
+}
 
-  reply.Print("player {}\n", player);
-  if (!dying) return std::unexpected(dying.error());
-  reply.Print("CharacterHelper:IsDying(player) = {}\n", *dying);
-  reply.Print("native IsDying at {:016X} hooked: {} call(s) during this one, {} since the hook\n",
-              IsDyingHook::Target(), is_dying_calls - before, is_dying_calls.load());
+// What the player module says of the player, and what its IsDying hook saw while asking: the call
+// through ProcessEvent is one of the calls the hook counts.
+struct PlayerReport {
+  std::string path;
+  bool dying = false;
+  cv::IsDyingCalls before, after;
+  std::string game_target;  // the last call's before the command's own
+  std::string last_target;
+};
+
+static Result<void> ShowPlayer(const Call& call) {
+  Result<cv::Player> player = cv::Player();
+  PlayerReport report;
+  const Result<void> ran = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) {
+        player = cv::Player::Find(game_thread);
+        if (!player || !*player) return;
+        report.path = ue::Path(player->Character());
+        report.before = cv::SeenIsDyingCalls();
+        report.game_target = ue::Path(report.before.last_target);
+        report.dying = player->Dying(game_thread);
+        report.after = cv::SeenIsDyingCalls();
+        report.last_target = ue::Path(report.after.last_target);
+      },
+      std::chrono::seconds(30));
+  if (!ran) return ran;
+  if (!player) return std::unexpected(player.error());
+  if (!*player) return Fail("no player character (load a save)");
+
+  const gml::mod::Reply& reply = call.Reply();
+  reply.Print("player {}\nCharacterHelper:IsDying(player) = {}\n", report.path, report.dying);
+  if (report.after.implementation == 0) {
+    reply.Print("IsDying's implementation isn't hooked (see `log`)\n");
+    return {};
+  }
+  reply.Print(
+      "IsDying's implementation at {:016X}: {} call(s) since the hook, the game's last on {}; "
+      "{} during this one, the last on {}\n",
+      report.after.implementation, report.before.count, report.game_target,
+      report.after.count - report.before.count, report.last_target);
   return {};
 }
 
@@ -186,10 +185,16 @@ static constexpr std::array kCommands = {
             .help = "every type with its fields, for tools/sdk_diff.py",
             .needs_game_thread = true,
             .run = &Dump},
+    Command{.name = "types",
+            .arguments = {},
+            .help = "the game layer's declarations and what each resolved to, for "
+                    "tools/sdk_diff.py --declared",
+            .needs_game_thread = true,
+            .run = &ListTypes},
     Command{.name = "player",
             .arguments = {},
-            .help = "the player pawn and CharacterHelper:IsDying called on it, its native "
-                    "function hooked to count the calls",
+            .help = "the player character (cv::Player) and CharacterHelper:IsDying called on it, "
+                    "with what the hook on its implementation counted",
             .needs_game_thread = true,
             .run = &ShowPlayer},
     Command{.name = "hang",
@@ -215,7 +220,5 @@ static Result<bool> Handle(std::string_view line, const gml::mod::Reply& reply) 
 }
 
 void StartCommands(const gml::mod::Host& host) { host.OnCommand(&entry::Command<&Handle>); }
-
-void StopCommands() { IsDyingHook::Forget(); }
 
 }  // namespace cvap::dev

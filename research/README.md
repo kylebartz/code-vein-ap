@@ -80,7 +80,7 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| Player pawn and components | partial | component list (notes-2025) | how to find the current pawn reliably; respawn makes a new one | M1 | #7 |
+| Player pawn and components | partial | component list (notes-2025); `cv::Player` finds it through `GameplayStatics:GetPlayerCharacter` on the game instance, a `HumanCommonBase` (`BP_Player_C_0`, live) | respawn makes a new one | M1 | #7, #60 |
 | Progress flags (`UGameProgressFlagTable`, `SetGameProgress`) | partial | co-op: BoolMap/ValMap, `IAF_`/`WAF_`, story symbols; [engine.md](engine.md): the setter's implementation `0x6D4FF40` and its thunk pattern, 60 calls at a Mistle | which symbols are checks | M1 | #6 |
 | Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state | M1 | #6, #9 |
 | Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState` | suppression point | M1/M4 | #7 |

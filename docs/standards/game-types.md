@@ -1,0 +1,66 @@
+---
+rule: The game's classes, fields and functions are declared once, in the cv/ module that owns them, and reached through typed accessors; no call site names a game class, member or offset.
+read-when: Using a class, field or function of the game, or hooking one of its functions.
+---
+
+# Game types
+
+The game's types are declared with `ue/declare.h`, in the `cv/` module of the system that uses
+them, each member once with its name and the C++ type it is read as:
+
+```cpp
+struct GameProgressFlagTable : ue::Bind {
+  explicit GameProgressFlagTable(ue::Declarations& g) : Bind(g, "GameProgressFlagTable") {}
+  ue::Field<ue::TMap<ue::FString, bool>> bool_map{*this, "BoolMap"};
+};
+```
+
+*   **Declared once, resolved once.** At the engine's first tick after each load of the DLL,
+    `cv::OnFirstTick` resolves every module's declarations by reflection and checks each
+    property's type and size and each function's signature. A declaration that doesn't resolve
+    is one log line, and its module's group is refused: the module's `Find` returns
+    `group.Ready()`'s error, so nothing reads through a wrong offset.
+*   **Typed accessors only.** A call site reads `table.bool_map.Read(object)` or calls
+    `helper.is_dying.Call(game_thread, target)`; it holds no class name, member name, offset or
+    `ue::Params`. Those, `ue::FindClass` and `ue::FindFunction` stay in `ue/` and the engine
+    suites. Where an object is found from (the game instance, the player character) belongs to its
+    module's handle (`cv::Player::Find`), not to each caller.
+*   **Bind the studio's native classes** (`App*`, `HumanCommonBase`, `GameProgressFlagTable`),
+    not the `_C` Blueprint classes, unless the data exists only in the Blueprint (then a comment
+    says so). A native class exists from the first tick, when declarations resolve; a Blueprint
+    class loads with its level, and its layout changes when the studio edits the Blueprint.
+*   **Only what reflection names.** A field reflection doesn't name (the `Pad_` gaps of a Dumper-7
+    dump) is reached through a reflected function that returns it if there is one. Otherwise it is
+    an offset found by signature in `build/`, with a research note, never a constant in `cv/`.
+*   **Hook the implementation.** A native function is hooked with `ue::NativeHook` on the C++
+    function its exec thunk calls, found by a pattern inside the thunk (`CVAP_IMPLEMENTATION` in
+    `build/`): the game's own C++ calls the implementation, not the thunk, and a thunk called from
+    a Blueprint has its arguments as bytecode (research/engine.md, "Hooking a native function").
+    Hooks go in at the first tick, with the declarations they need.
+*   **The inventory** is the declarations themselves: the `types` command lists them and what each
+    resolved to, and `tools/sdk_diff.py --declared` compares that with a Dumper-7 SDK or a new
+    build's dump. Nothing generated from the game is committed (README, "Repository rules").
+
+## Why
+
+A name or offset written at a call site fails only in the game, as a crash or a wrong value,
+and nothing lists what the mod depends on, so a game update can't be checked before it is played.
+Declared types fail at load, one line each, before anything reads through them, and the
+declarations are the list. An SDK of game structs compiled in would be generated from the game's
+files and would tie the mod to one build's offsets (AGENTS.md, "Decisions").
+
+## Boundary test
+
+*Does a changed line outside `ue/` name a game class, member or offset, or does a declaration bind a
+`_C` class or a `Pad_` gap without saying why?*
+
+*   Passes: `types.helper.is_dying.Call(game_thread, character_)` in `cv/player.cc`.
+*   Fails: `ue::FindFunction(game_thread, "CharacterHelper:IsDying")` in a `dev/` command (declare
+    it in the module, and call it through the module's handle).
+*   Fails: `memory::Read<int32_t>(player.Address() + 0x5A0)` in `cv/` (a reflected field, or a
+    `build/` signature with a research note).
+*   Fails: `ue::Bind(group, "BP_Player_C")` for a field `HumanCommonBase` also has, without a
+    comment saying why the Blueprint is needed.
+
+Enforced by review; resolving is checked in the game by the `declarations` suite
+(`task game-test`).

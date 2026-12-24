@@ -20,7 +20,11 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "build/build.h"
+#include "cv/cv.h"
+#include "cv/player.h"
+#include "cv/progress.h"
 #include "dev/registry.h"
+#include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
@@ -162,6 +166,35 @@ static Outcome CallFunction(const Call& /*call*/) {
   });
 }
 
+// Every declaration of cv/ resolved on this build (each failure is a line in the log), the IsDying
+// hook went on its implementation (on Steam 1.53.93354 at RVA 0x6130A10, research/engine.md), and
+// with a save loaded the progress flags are there (BoolMap held 1,950 flags in a test save).
+static Outcome DeclarationsResolved(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    std::string refused;
+    for (const ue::Declarations* group : cv::Declarations()) {
+      if (const Result<void> ready = group->Ready(); !ready) {
+        refused += (refused.empty() ? "" : "; ") + ready.error().message;
+      }
+    }
+    if (!refused.empty()) return Fail(refused);
+
+    const memory::Address is_dying = cv::SeenIsDyingCalls().implementation;
+    if (is_dying == 0) return Fail("CharacterHelper:IsDying's implementation isn't hooked");
+    const build::Build* build = build::Detect();
+    if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+      const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+      CVAP_REQUIRE("IsDying's implementation RVA", memory::Address{0x6130A10}, is_dying - image);
+    }
+
+    const Result<cv::ProgressFlags> flags = cv::ProgressFlags::Find(game_thread);
+    if (!flags) return std::unexpected(flags.error());
+    if (!*flags) return Skipped("no progress flag table (load a save)");
+    if (flags->Bools().Empty()) return Fail("BoolMap is empty with a save loaded");
+    return Passed();
+  });
+}
+
 // The tick hook runs queued work on the game thread, once a tick.
 static Outcome Tick(const Call& /*call*/) {
   if (!ue::GameThreadReady()) return Skipped("the engine hasn't ticked yet (load a save)");
@@ -203,10 +236,15 @@ struct Suite {
 };
 
 static constexpr std::array kSuites = {
-    Suite{.name = "build", .run = &BuildKnown},    Suite{.name = "engine", .run = &EngineFound},
-    Suite{.name = "names", .run = &Names},         Suite{.name = "classes", .run = &Classes},
-    Suite{.name = "functions", .run = &Functions}, Suite{.name = "call", .run = &CallFunction},
-    Suite{.name = "tick", .run = &Tick},           Suite{.name = "reload", .run = &Reload},
+    Suite{.name = "build", .run = &BuildKnown},
+    Suite{.name = "engine", .run = &EngineFound},
+    Suite{.name = "names", .run = &Names},
+    Suite{.name = "classes", .run = &Classes},
+    Suite{.name = "functions", .run = &Functions},
+    Suite{.name = "call", .run = &CallFunction},
+    Suite{.name = "declarations", .run = &DeclarationsResolved},
+    Suite{.name = "tick", .run = &Tick},
+    Suite{.name = "reload", .run = &Reload},
 };
 
 Result<void> RunGameTests(const Call& call) {

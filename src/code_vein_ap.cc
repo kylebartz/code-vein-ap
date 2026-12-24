@@ -13,6 +13,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
+#include "cv/cv.h"
 #ifdef CVAP_DEV
 #include "dev/commands.h"
 #include "dev/diagnostics.h"
@@ -39,7 +40,7 @@ static Result<void> Start(const gml::mod::Host& host) {
                   .guobjectarray = engine->guobjectarray,
                   .process_event_slot = engine->process_event_slot,
                   .find_implementation = &build::FindImplementation});
-  ue::StartGameThread(host, engine->engine_tick_slot);
+  ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick);
 
 #ifdef CVAP_DEV
   dev::StartDiagnostics(host);
@@ -51,9 +52,9 @@ static Result<void> Start(const gml::mod::Host& host) {
 // Stops the threads and fails queued work. The host removes the hooks after this returns.
 static void Stop() {
 #ifdef CVAP_DEV
-  dev::StopCommands();
   dev::StopDiagnostics();
 #endif
+  cv::Stop();
   ue::StopGameThread();
 }
 

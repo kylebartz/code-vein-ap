@@ -49,6 +49,7 @@ GameThreadObjects& Objects() {
 }
 
 std::atomic<bool> has_ticked{false};
+std::atomic<FirstTick> first_tick_function{nullptr};
 std::atomic<DWORD> thread_id{0};
 std::atomic<uint64_t> ticks{0};
 
@@ -59,6 +60,9 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
   if (!has_ticked.exchange(true)) {
     gml::mod::CurrentHost().Info("game thread: first engine tick (thread {})",
                                  GetCurrentThreadId());
+    if (const FirstTick first_tick = first_tick_function) {
+      entry::Run("first tick", [&] { return first_tick(GameThreadAccess::Token()); });
+    }
   }
   Objects().queue.RunQueued();
 }
@@ -99,8 +103,9 @@ Error NotTicked() {
 
 }  // namespace
 
-void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot) {
+void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot, FirstTick first_tick) {
   has_ticked = false;
+  first_tick_function = first_tick;
   Objects().queue.Open();
   Objects().waiter = std::jthread([tick_slot](const std::stop_token& stop) noexcept {
     entry::Run("game thread", [&] { return WaitAndHook(stop, tick_slot); });
