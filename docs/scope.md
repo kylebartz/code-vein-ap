@@ -87,6 +87,19 @@ the result (the flag set, the hold state saved, the item given), not on the inte
 trigger's `ProcessInputButtonEvent` only says a button was pressed on it, and every
 interactable shares it.
 
+A location's key must be:
+
+*   **unique** across the whole game: every area, the Depths, Home Base and the DLC;
+*   **stable** across game updates and save loads (no addresses, no run-time object numbers);
+*   **seen at run time** when the location is taken;
+*   **readable from the game's files** without playing, so the location table can list every
+    location;
+*   **known before the vanilla item is given**, so M4 can replace it.
+
+The same holds for an item's article: one ID per article, stable across builds, readable from the
+files. Which candidate meets these, per kind, is settled from a census of the game's files and the
+community's guides (#72) and checked in play (#9).
+
 ### Kinds
 
 | Kind | Game object | Detect | Count | Default |

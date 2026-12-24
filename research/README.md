@@ -83,7 +83,7 @@ later).
 |---|---|---|---|---|---|
 | Player pawn and components | partial | component list (notes-2025); `cv::Player` finds it through `GameplayStatics:GetPlayerCharacter` on the game instance, a `HumanCommonBase` (`BP_Player_C_0`, live); a death replaces it with a new object, which `GetPlayerCharacter` then gives (engine.md, "The player character across a death") | a level change | M1 | #7, #60, #68 |
 | Progress flags (`UGameProgressFlagTable`, `SetGameProgress`) | verified | co-op: BoolMap/ValMap, `IAF_`/`WAF_`, story symbols; [engine.md](engine.md) ("The progress flags: setters and loads"): every setter ends in the table's own; the mod hooks `SetGameProgress` and `SetGameProgressInt` (`0x6D4FF40`, `0x6D50700`, by thunk pattern); a load copies the save in through the table's setters, a new game clears it with none; `AppFlowManager.CurrentFlowState` marks loads, the title and a new game; the journal reports changes, counts the Mistle's 60 rewrites as unchanged, and a pass every 5 s finds changes no hook saw | which symbols are checks; a change made in play (#7); `TempBoolMap`'s use | M1 | #6 |
-| Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state | M1 | #7, #9 |
+| Level item hold state | third-party | co-op: `HoldState`, `HoldStateFlagName`, save event | which kinds use flags vs hold state; which key is unique game-wide | M1 | #7, #9, #72 |
 | Chests | partial | notes-2025 call flow; co-op: `SpawnItemInfos`, `ChestState` | suppression point | M1/M4 | #7 |
 | Boss areas and rewards | third-party | co-op: `MulticastGainRewards`, reward lists, phases | defeat flag per boss | M1 | #7 |
 | Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
@@ -111,9 +111,9 @@ later).
 | Libraries and language level | verified | [libraries.md](libraries.md): C++23, `std::expected`, own Win32 wrappers, hand-coded decoding, doctest, generated tables, `std::format` logging (applied, #45); MinHook vs safetyhook on the exe's 213,849 functions and at run time; safetyhook applied and checked in the game (#45); the host's hook safety fixes checked in the game (#55); its call guard accepts the mod's hooks in the game (#56); a CI-only move (#64) | | Code quality | #36 |
 | Pak format | third-party | co-op: v4, no encryption, zlib | | M5 | #21 |
 | Level placements (items, chests, bosses, Mistles, shops) | none | | extraction with CUE4Parse | M5 | #21 |
-| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types | article table layout | M5 | #21 |
+| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types | article table layout; a stable article ID | M1 (census), M5 | #72, #21 |
 | `DT_ProgressSymbol` (story line) | third-party | co-op: `main_progress.txt`, 195 symbols | | R1 | #11 |
-| Location list and names | partial | Manual: 771 locations, regions | our IDs, DS3-style names | M5 | #9, #21 |
+| Location list and names | partial | Manual: 771 locations, regions | every location from the files and the guides, matched; our IDs, DS3-style names | M1 (census), M5 | #72, #9, #21 |
 | Building paks from sources | none | | writer choice (UAssetAPI, CUE4Parse, own) | if needed | #21 |
 
 ### Archipelago
