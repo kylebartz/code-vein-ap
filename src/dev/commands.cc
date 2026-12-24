@@ -9,6 +9,7 @@
 #include <chrono>
 #include <expected>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -16,6 +17,7 @@
 
 #include "base/entry.h"
 #include "base/error.h"
+#include "base/timing.h"
 #include "build/build.h"
 #include "cv/cv.h"
 #include "cv/player.h"
@@ -166,6 +168,21 @@ static Result<void> Crash(const Call& call) {
   return Fail("the game thread ran it, and the game is still here");
 }
 
+// Each registered timing since the last `perf` (or the load), which this starts again, and the
+// walks of the object array since the load (docs/standards/performance.md).
+static Result<void> ShowPerformance(const Call& call) {
+  const gml::mod::Reply& reply = call.Reply();
+  for (const timing::Named& named : timing::Registered()) {
+    reply.Print("{}: {}\n", named.name,
+                timing::Describe(named.timing->Take(), named.timing->Slow()));
+  }
+  const std::optional<std::chrono::nanoseconds> first_tick = ue::FirstTickDuration();
+  reply.Print("first tick of this load: {}\n",
+              first_tick ? timing::Describe(*first_tick) : std::string("not yet"));
+  reply.Print("object-array walks since the load: {}\n", ue::ObjectWalks());
+  return {};
+}
+
 static constexpr std::array kHangArguments = {
     Argument{.name = "seconds", .kind = Argument::Kind::kInteger, .min = 1, .max = 120}};
 
@@ -198,6 +215,12 @@ static constexpr std::array kCommands = {
                     "with what the hook on its implementation counted",
             .needs_game_thread = true,
             .run = &ShowPlayer},
+    Command{.name = "perf",
+            .arguments = {},
+            .help = "frame times, the mod's tick work, each hook's observer time and the walks of "
+                    "the object array, since the last `perf` (task game-test prints them)",
+            .needs_game_thread = false,
+            .run = &ShowPerformance},
     Command{.name = "hang",
             .arguments = kHangArguments,
             .help = "blocks the game thread for <seconds>, to test the freeze watchdog",

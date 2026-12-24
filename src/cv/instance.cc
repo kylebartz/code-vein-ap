@@ -45,7 +45,7 @@ Result<ue::Object> GameInstance(ue::GameThread game_thread) {
     return std::unexpected(ready.error());
   }
 
-  const ue::Object engine = ue::FindEngineObject(game_thread);
+  const ue::Object engine = ue::Engine(game_thread);
   if (!types.game_engine.Is(engine)) return ue::Object();
   const ue::Object instance = types.game_engine.game_instance.Read(engine);
   if (instance && !types.app_game_instance.Is(instance)) {

@@ -7,7 +7,8 @@ mod first (so the `reload` suite runs on a reloaded mod), then sends `test` and 
 (`pass <suite>`, `fail <suite>: why`, `skip <suite>: why`) with the expected list
 (tests/game/suites.txt). Exits 1 on any fail, any skip (unless --allow-skip), a suite missing from
 the reply or not in the list, or no connection. After the reload it waits up to 10 s for the
-mod's first tick; at the title screen the game doesn't tick, so load a save first.
+mod's first tick; at the title screen the game doesn't tick, so load a save first. Then prints the
+mod's `perf` reply: frame times, its tick work and each hook's cost since the reload.
 """
 
 import argparse
@@ -71,6 +72,18 @@ def problems(reply: str, expected: list[str], allow_skip: bool) -> tuple[list[st
     return report, wrong
 
 
+def print_performance(where: tuple[str, int]) -> None:
+    """The mod's `perf` reply: its timings since the reload, the suites included."""
+    try:
+        reply = host.send(where, "perf")
+    except OSError as e:
+        print(f"no performance report: {e}", file=sys.stderr)
+        return
+    print("performance since the reload (`perf`):")
+    for line in reply.splitlines():
+        print(f"  {line}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -109,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAILED: {line}", file=sys.stderr)
     passed = sum(line.startswith("pass ") for line in report)
     print(f"{passed} of {len(expected)} suites passed")
+    print_performance(args.host)
     return 1 if wrong else 0
 
 

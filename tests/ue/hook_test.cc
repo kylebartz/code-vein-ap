@@ -3,6 +3,7 @@
 
 #include "ue/hook.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -17,6 +18,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/containers.h"
@@ -167,10 +169,19 @@ TEST_CASE("a native hook gets the implementation's arguments typed, then runs it
   REQUIRE_EQ(target, Result<Address>(reinterpret_cast<Address>(&IsDyingImplementation)));
   CHECK_EQ(IsDyingHook::Target(), *target);
 
+  const uint64_t observed_before = IsDyingHook::ObserverTime().Peek().count;
   const auto is_dying = DetourOf<IsDyingHook::Fn>(*target);
   CHECK(is_dying(memory::Pointer(0x1000)));
   CHECK(is_dying_ran);
   CHECK_EQ(dying_target, ue::Object(0x1000));
+
+  // The observer's time is kept, and listed under the function's name.
+  CHECK_EQ(IsDyingHook::ObserverTime().Peek().count, observed_before + 1);
+  const std::vector<timing::Named> timings = timing::Registered();
+  const auto listed =
+      std::ranges::find(timings, "hook CharacterHelper:IsDying", &timing::Named::name);
+  REQUIRE(listed != timings.end());
+  CHECK_EQ(listed->timing, &IsDyingHook::ObserverTime());
 
   // An FString by address, as the game's C++ passes `const FString&`.
   REQUIRE(SetProgressHook::Install(host, natives.save.set_progress));

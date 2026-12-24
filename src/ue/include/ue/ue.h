@@ -100,7 +100,12 @@ void SetGlobals(const Globals& globals);
 namespace detail {
 [[nodiscard]] int ObjectCount();
 [[nodiscard]] Object ObjectAt(int index, int32_t* internal_flags = nullptr);
+void CountWalk();
 }  // namespace detail
+
+// How many times ForEachObject has started a walk of the object array since the DLL loaded: the
+// in-game suites check that finding an object doesn't walk it (docs/standards/performance.md).
+[[nodiscard]] uint64_t ObjectWalks();
 
 // An object's slot in the object array (UObjectBase::InternalIndex).
 [[nodiscard]] int ObjectIndex(Object object);
@@ -115,6 +120,7 @@ template <typename Fn>
   requires std::is_invocable_r_v<bool, Fn&, Object>
 int ForEachObject(GameThread game_thread, Fn fn) {
   game_thread.Check();
+  detail::CountWalk();
   int skipped = 0;
   for (int i = 0, n = detail::ObjectCount(); i < n; ++i) {
     int32_t flags = 0;
@@ -146,6 +152,10 @@ int ForEachObject(GameThread game_thread, Fn fn) {
 // The engine object: the first GameEngine (or subclass) that isn't a default object; empty before
 // the engine has made it.
 [[nodiscard]] Object FindEngineObject(GameThread game_thread);
+// The engine object whose Tick the game thread's hook is on (game_thread.cc), kept with its slot
+// when it was hooked and given while the slot still holds it (StillAt): O(1), where
+// FindEngineObject walks the object array. Empty before it is hooked, or if the engine is gone.
+[[nodiscard]] Object Engine(GameThread game_thread);
 
 // Reflection: a struct's (class's, function's) own fields, not its super's.
 [[nodiscard]] int StructSize(Struct structure);       // PropertiesSize: a function's ParmsSize

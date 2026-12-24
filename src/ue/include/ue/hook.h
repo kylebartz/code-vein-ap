@@ -19,6 +19,7 @@
 #ifndef SRC_UE_INCLUDE_UE_HOOK_H_
 #define SRC_UE_INCLUDE_UE_HOOK_H_
 
+#include <chrono>
 #include <expected>
 #include <format>
 #include <type_traits>
@@ -28,6 +29,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "ue/declare.h"
 
 namespace cvap::ue {
@@ -54,19 +56,26 @@ class NativeHook<StaticFunction<R(A...)>, Observe> {
       return Fail(std::format("hooking {}'s implementation at {:016X}: {}", declaration.FullName(),
                               *target, hooked.error().message));
     }
+    timing::Register(std::format("hook {}", declaration.FullName()), &observer_time_);
     return *target;
   }
 
   // In OnShutdown, as entry::Hook::Forget.
   static void Forget() { Hook::Forget(); }
   [[nodiscard]] static memory::Address Target() { return Hook::Target(); }
+  // How long the observer took on each call, under "hook <Class>:<Function>" (base/timing.h).
+  [[nodiscard]] static const timing::Timing& ObserverTime() { return observer_time_; }
 
  private:
   // The return type is spelled out: MSVC refuses a deduced one in the Hook alias below, which
   // names &Typed before the class is complete.
   static std::invoke_result_t<decltype(Observe), A...> Typed(typename Reflected<A>::Raw... raw) {
+    const timing::Scope scope(observer_time_);
     return Observe(Reflected<A>::FromRaw(raw)...);
   }
+  // A call over 10 us counts as slow: a hot function's observer has a budget of 1 us on average
+  // (docs/standards/performance.md).
+  static inline timing::Timing observer_time_{std::chrono::microseconds(10)};
   using Hook = entry::Hook<Fn, &Typed>;
 };
 

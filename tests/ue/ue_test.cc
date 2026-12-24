@@ -107,8 +107,12 @@ TEST_CASE("classes, their supers, and what an object is") {
                                              c.engine_package, FakeEngine::kRfClassDefaultObject);
 
   OnGameThread([&](ue::GameThread game_thread) {
+    const uint64_t walks = ue::ObjectWalks();
     const ue::Class game_engine = ue::FindClass(game_thread, "GameEngine");
     CHECK_EQ(game_engine.Address(), c.game_engine);
+    CHECK_EQ(ue::ObjectWalks(), walks + 1);  // each lookup by name is a walk of the array
+    CHECK(ue::IsA(ue::Object(engine), game_engine));
+    CHECK_EQ(ue::ObjectWalks(), walks + 1);  // reading an object's class isn't
     CHECK_FALSE(ue::FindClass(game_thread, "NoSuchClass"));
     CHECK_FALSE(ue::FindClass(game_thread, "AppGameEngine_C"));
 

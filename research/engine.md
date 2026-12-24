@@ -323,6 +323,32 @@ reloads). A call through `ProcessEvent` reaches the implementation through the t
 Mistle, the last on an enemy, `BP_TmpEnmy_SlaveVamp_Sw_St02_2440`), which the thunk hook had
 never seen.
 
+## The mod's cost in the game
+
+Measured with the mod's `perf` command (`base/timing.h`, docs/standards/performance.md) on Steam
+1.53.93354 (2026-12-24), in the test save at the Underground Entrance Mistle, standing still:
+
+*   **Frames:** over 30 s, 1,817 frames, mean 16.7 ms, worst 17.3 ms, none over 50 ms (60 fps,
+    vsync). Loading the save from the title gave 17 frames over 50 ms and one of 2.24 s: the
+    game's own loading, before and around the first tick.
+*   **The mod's tick work** (the queue, nothing queued): mean 1.3 us, worst 14.2 us.
+*   **The first tick** (resolving the three declaration groups and installing the `IsDying` hook):
+    99.7 ms after a start, 134 to 136 ms after hot reloads. About eight frames, once per load of
+    the DLL; how it splits between `ue::Resolve`'s walks of the object array and the rest isn't
+    measured yet.
+*   **The `IsDying` hook's observer:** 318,689 calls in the 30 s (about 10,600 a second), mean
+    33 ns, worst 97.7 us, 3 calls over 10 us (why those few took longer, preemption or a page
+    fault, wasn't looked at): about 0.35 ms a second of the game thread. The two clock reads that
+    measure it are not included.
+*   **Walks of the object array:** 42 after a start (the tick-hook waiter's searches, the first
+    tick's), none since; the `player` command and the `performance` suite's `cv::Player::Find`
+    and `cv::ProgressFlags::Find` make none. Before #65, `cv::GameInstance` found the engine with
+    `ue::FindEngineObject`, which walks the array twice (`FindClass`, then the instances): 4 walks
+    for the two `Find`s, which the `performance` suite showed by failing when that was put back.
+
+**Status:** verified (live, as above; the in-game `performance` suite passed after each of three
+hot reloads, and failed once with each of its checks broken).
+
 ## The player character across a death
 
 Dying replaces the player character: the game destroys the `BP_Player_C` object and spawns

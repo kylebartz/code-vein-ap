@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <functional>
+#include <optional>
 #include <thread>
 
 #include "gml/mod.h"
@@ -60,6 +61,11 @@ void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_
 // threads), and fails the work still queued. Call from OnShutdown, before stopping what the
 // first-tick function started; the host removes the hook afterwards.
 void StopGameThread();
+
+// How long this load's first tick took (resolving the declarations, installing the hooks), for its
+// budget (docs/standards/performance.md); nothing before it has run. The frame and the mod's tick
+// work are registered with base/timing.h for the `perf` command.
+[[nodiscard]] std::optional<std::chrono::nanoseconds> FirstTickDuration();
 
 // True once the hooked tick has run (lookups before the engine's first tick are not safe).
 [[nodiscard]] bool Ticked();

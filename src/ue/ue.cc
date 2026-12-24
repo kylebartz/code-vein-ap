@@ -3,6 +3,7 @@
 
 #include "ue/ue.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -163,6 +164,13 @@ std::string Path(Object object) {
       ClassName(parent) != "Package" && grandparent && ClassName(grandparent) == "Package";
   return Path(parent) + (subobject ? ":" : ".") + ObjectName(object);
 }
+
+namespace {
+std::atomic<uint64_t> object_walks{0};
+}  // namespace
+
+void detail::CountWalk() { object_walks.fetch_add(1, std::memory_order_relaxed); }
+uint64_t ObjectWalks() { return object_walks.load(std::memory_order_relaxed); }
 
 int detail::ObjectCount() {
   return g.guobjectarray != 0 ? Read<int>(g.guobjectarray + kObjNum) : 0;

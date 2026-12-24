@@ -161,11 +161,12 @@
   pages: [testing, threads]
 
 - name: The in-game suites
-  rule: Engine layouts, signatures, the tick hook, the game layer's declarations and hot reload are
-    checked in the live game, per build and after a reload, not against stock UE 4.18 source
+  rule: Engine layouts, signatures, the tick hook, the game layer's declarations, its performance
+    budgets and hot reload are checked in the live game, per build and after a reload, not against
+    stock UE 4.18 source
   verify: task game-test
   implementation: [src/dev/game_tests.cc, tests/game/suites.txt, tools/game_test.py]
-  pages: [hot-reload, game-types]
+  pages: [hot-reload, game-types, performance]
   review: docs/standards/comments.md
   read-when: Adding an offset or layout, or changing what runs in the game.
 

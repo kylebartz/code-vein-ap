@@ -28,12 +28,13 @@ struct GameProgressFlagTable : ue::Bind {
 *   **A handle is for the call that found it.** The game destroys and spawns objects while it
     runs: a death replaces the player character with a new object (research/engine.md, "The
     player character across a death"), and in UE a level's actors go with the level (not yet
-    checked in this game). So a module finds
-    its object again on each game-thread call (`cv::Player::Find`) and caches no object. What must
-    be kept across ticks, such as a hook's last target, keeps the object's slot
-    (`ue::ObjectIndex`) and is used only while `ue::StillAt` finds it there (which a new object
-    in the same slot at the same address would pass, #61). Declarations and
-    hooks are on classes and functions, which stay loaded, so they outlive any one object.
+    checked in this game). So a module finds its object again on each game-thread call
+    (`cv::Player::Find`), in O(1) from a root the mod holds (performance.md), and caches no object.
+    `ue::StillAt` is only for an object that can't be found again that way, such as a hook's last
+    target: it keeps the object's slot (`ue::ObjectIndex`) and gives the object while the slot
+    still holds it (a new object in the same slot at the same address would pass, #61).
+    Declarations and hooks are on classes and functions, which stay loaded, so they outlive any one
+    object.
 *   **Bind the studio's native classes** (`App*`, `HumanCommonBase`, `GameProgressFlagTable`),
     not the `_C` Blueprint classes, unless the data exists only in the Blueprint (then a comment
     says so). A native class exists from the first tick, when declarations resolve; a Blueprint

@@ -31,7 +31,7 @@ function(cvap_test layer)
   add_test(NAME ${layer} COMMAND test_${layer})
 endfunction()
 
-cvap_test(base SOURCES base/memory_test.cc base/entry_test.cc)
+cvap_test(base SOURCES base/memory_test.cc base/entry_test.cc base/timing_test.cc)
 cvap_test(build SOURCES build/scan_test.cc)
 cvap_test(ue SOURCES ue/fake_engine.cc ue/ue_test.cc ue/containers_test.cc ue/declare_test.cc ue/hook_test.cc ue/task_queue_test.cc)
 if(TARGET cvap::dev)

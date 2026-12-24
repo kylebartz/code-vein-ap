@@ -73,6 +73,7 @@ later).
 | Object iteration safety (load guard, first tick) | verified | [engine.md](engine.md): the co-op flag set, dumps through a loading screen without an assert | | M0 | #2 |
 | Game-thread hook for a task queue | verified | [engine.md](engine.md): engine object's vtable slot `0x4D` (`AppGameEngine::Tick`), survives hot reload (in-game suites `tick`, `reload`) | the engine doesn't tick at the title screen: a hook for it | M0 | #4 |
 | Containers (`TArray`, `FString`, `TSet`, `TMap`) | verified | [engine.md](engine.md): UE 4.18's layouts, and reflection's map layout, read live on `UGameProgressFlagTable`'s maps (`BoolMap` 1,950 entries) | a removed slot not seen live (unit tests only) | M1 | #60 |
+| The mod's cost in the game | verified | [engine.md](engine.md): frames 16.7 ms at a Mistle with the mod in, its tick work 1.3 us, the first tick 100 to 136 ms, `IsDying`'s observer 33 ns over about 10,600 calls a second, no walk of the object array after the first tick | busier hooks (#6, #7) to be measured as they land | M1 | #65 |
 | Type dump vs the Dumper-7 SDK | verified | [engine.md](engine.md): the mod's `dump` against the public SDK: every member offset, function flag and address the same; sizes differ only by Dumper-7's rounding | | M0 | #5 |
 | D3D11 `Present` (overlay) | none | | | M6 | #22 |
 

@@ -7,5 +7,6 @@ classes
 functions
 call
 declarations
+performance
 tick
 reload

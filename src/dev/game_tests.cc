@@ -11,6 +11,7 @@
 #include <cstring>
 #include <expected>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,6 +20,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "build/build.h"
 #include "cv/cv.h"
 #include "cv/player.h"
@@ -113,7 +115,51 @@ static Outcome Classes(const Call& /*call*/) {
     CVAP_REQUIRE("AppGameEngine's super", std::string("GameEngine"),
                  ue::ObjectName(ue::SuperClass(app_game_engine)));
     CVAP_REQUIRE("Object's size", 0x28, ue::StructSize(object));
-    if (!ue::FindInstance(game_thread, app_game_engine)) return Fail("no AppGameEngine object");
+    const ue::Object engine = ue::FindInstance(game_thread, app_game_engine);
+    if (!engine) return Fail("no AppGameEngine object");
+    CVAP_REQUIRE("the engine object the tick hook kept", engine.Address(),
+                 ue::Engine(game_thread).Address());
+    return Passed();
+  });
+}
+
+// The budgets of docs/standards/performance.md: finding the game layer's objects walks no object
+// array; each hook's observer averages at most kHookBudget once it has run kJudgedCalls times;
+// the first tick took at most kFirstTickBudget.
+static constexpr auto kHookBudget = std::chrono::microseconds(1);
+static constexpr uint64_t kJudgedCalls = 1000;
+static constexpr auto kFirstTickBudget = std::chrono::milliseconds(250);
+
+static Outcome Performance(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const uint64_t walks = ue::ObjectWalks();
+    const Result<cv::Player> player = cv::Player::Find(game_thread);
+    if (!player) return std::unexpected(player.error());
+    const Result<cv::ProgressFlags> flags = cv::ProgressFlags::Find(game_thread);
+    if (!flags) return std::unexpected(flags.error());
+    CVAP_REQUIRE("walks of the object array while finding the player and the flags", walks,
+                 ue::ObjectWalks());
+
+    const std::optional<std::chrono::nanoseconds> first_tick = ue::FirstTickDuration();
+    if (!first_tick) return Fail("no first tick recorded, though the engine has ticked");
+    if (*first_tick > kFirstTickBudget) {
+      return Fail(std::format("the first tick took {}, over its budget of {}",
+                              timing::Describe(*first_tick), timing::Describe(kFirstTickBudget)));
+    }
+
+    int judged = 0;
+    for (const timing::Named& named : timing::Registered()) {
+      if (!named.name.starts_with("hook ")) continue;
+      const timing::Summary s = named.timing->Peek();
+      if (s.count < kJudgedCalls) continue;
+      ++judged;
+      if (s.Mean() > kHookBudget) {
+        return Fail(std::format("{}'s observer: {}, over its mean budget of {}", named.name,
+                                timing::Describe(s, named.timing->Slow()),
+                                timing::Describe(kHookBudget)));
+      }
+    }
+    if (judged == 0) return Skipped(std::format("no hook has run {} times yet", kJudgedCalls));
     return Passed();
   });
 }
@@ -243,6 +289,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "functions", .run = &Functions},
     Suite{.name = "call", .run = &CallFunction},
     Suite{.name = "declarations", .run = &DeclarationsResolved},
+    Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},
 };

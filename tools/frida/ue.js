@@ -35,6 +35,8 @@ const L = {
   boolByteOffset: 0x71,
   boolFieldMask: 0x73,
 };
+// A tick function longer than a frame at 60 fps stalls the game visibly; onTick says so.
+const SLOW_TICK_MS = 16;
 // EInternalObjectFlags: Unreachable, PendingKill.
 const SKIP_ITEM_FLAGS = (1 << 28) | (1 << 29);
 
@@ -135,8 +137,9 @@ const ue = (() => {
     }
     return null;
   }
-  // The live instances of `cls` and its subclasses, leaving out class default objects. Compares
-  // class pointers, so it is fast enough to poll.
+  // The live instances of `cls` and its subclasses, leaving out class default objects. Walks
+  // every object (about 486,000 in a level): don't poll it from onTick, where the game waits for
+  // it; to follow one object, use watch and seen.
   function instances(cls) {
     const c = findClass(cls);
     if (!c) return [];
@@ -152,7 +155,15 @@ const ue = (() => {
     return out;
   }
   // The class default object of `cls` (where static functions are called).
-  const defaultObject = (cls) => findAll(cls, (o) => objName(o) === `Default__${cls}`)[0] || null;
+  // A class's default object, cached: like findAll and instances, the first lookup walks every
+  // object, which stalls the game if it runs on the game thread (inside onTick).
+  const defaultCache = new Map();
+  function defaultObject(cls) {
+    if (!defaultCache.has(cls)) {
+      defaultCache.set(cls, findAll(cls, (o) => objName(o) === `Default__${cls}`)[0] || null);
+    }
+    return defaultCache.get(cls);
+  }
 
   const funcCache = new Map();
   // A UFunction by "Class:Function", searching the class and its parents.
@@ -302,6 +313,9 @@ const ue = (() => {
           } catch (e) {
             console.log(`tick: ${e.message}`);
           }
+          // The game waits for this: longer than a frame is a hitch the player sees.
+          const took = Date.now() - now;
+          if (took > SLOW_TICK_MS) console.log(`tick: a tick function took ${took} ms (a hitch)`);
         }
       },
     });

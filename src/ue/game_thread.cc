@@ -14,6 +14,7 @@
 #include <format>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 #include <thread>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "ue/game_thread_access.h"
 #include "ue/task_queue.h"
 #include "ue/ue.h"
@@ -55,9 +57,26 @@ std::atomic<FirstTick> first_tick_function{nullptr};
 std::atomic<int> first_ticks_running{0};
 std::atomic<DWORD> thread_id{0};
 std::atomic<uint64_t> ticks{0};
+// The object whose Tick is hooked, and its slot: ue::Engine gives it while the slot still holds it.
+std::atomic<Address> engine_object{0};
+std::atomic<int> engine_index{-1};
+
+// The time between two ticks (a frame; over 50 ms, a hitch the player sees) and the mod's work in
+// each tick, for `perf`; and how long this load's first tick took (resolving the declarations,
+// installing the hooks), kept apart so that `perf` doesn't reset it. -1 before it has run.
+timing::Timing frame_time{std::chrono::milliseconds(50)};
+timing::Timing tick_work_time{std::chrono::milliseconds(2)};
+std::atomic<int64_t> first_tick_nanoseconds{-1};
+std::atomic<int64_t> last_tick{0};  // timing::Clock's count at the last tick, 0 before the first
 
 // The engine's tick, before the engine's own: the game thread's work.
 void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
+  const timing::Clock::time_point now = timing::Clock::now();
+  if (const int64_t last = last_tick.exchange(now.time_since_epoch().count()); last != 0) {
+    frame_time.Add(now - timing::Clock::time_point(timing::Clock::duration(last)));
+  }
+  const timing::Scope work(tick_work_time);
+
   thread_id = GetCurrentThreadId();
   ++ticks;
   if (!has_ticked.exchange(true)) {
@@ -69,6 +88,7 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
     }
     --first_ticks_running;
     first_ticks_running.notify_all();
+    first_tick_nanoseconds = (timing::Clock::now() - now).count();
   }
   Objects().queue.RunQueued();
 }
@@ -87,7 +107,12 @@ Result<void> WaitAndHook(const std::stop_token& stop, int tick_slot) {
       const auto slot = memory::Read<Address>(vtable + (8 * static_cast<std::size_t>(tick_slot)));
       const Address target = FollowJmps(slot);
 
+      // Kept before the hook goes in: the first tick may come before Install returns.
+      engine_object = engine.Address();
+      engine_index = ObjectIndex(engine);
       if (const Result<void> hooked = TickHook::Install(host, target); !hooked) {
+        engine_object = 0;
+        engine_index = -1;
         return Fail(std::format("hooking the engine's Tick: {}", hooked.error().message));
       }
 
@@ -110,6 +135,8 @@ Error NotTicked() {
 }  // namespace
 
 void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot, FirstTick first_tick) {
+  timing::Register("frame", &frame_time);
+  timing::Register("tick work", &tick_work_time);
   has_ticked = false;
   first_tick_function = first_tick;
   Objects().queue.Open();
@@ -129,6 +156,17 @@ void StopGameThread() {
   // The hook stays until the host removes it after OnShutdown (TickHook::Forget). Until then
   // the detour runs a closed queue.
   TickHook::Forget();
+}
+
+Object Engine(GameThread game_thread) {
+  game_thread.Check();
+  return StillAt(game_thread, engine_index, Object(engine_object));
+}
+
+std::optional<std::chrono::nanoseconds> FirstTickDuration() {
+  const int64_t nanoseconds = first_tick_nanoseconds;
+  if (nanoseconds < 0) return std::nullopt;
+  return std::chrono::nanoseconds(nanoseconds);
 }
 
 bool Ticked() { return has_ticked; }
