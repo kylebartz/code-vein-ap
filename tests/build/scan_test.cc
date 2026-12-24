@@ -6,11 +6,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <vector>
 
 #include "doctest/doctest.h"
 
+#include "base/error.h"
 #include "base/memory.h"
 #include "support/fake_memory.h"
 
@@ -93,6 +95,80 @@ TEST_CASE("a jmp stub is followed once; anything else is the function itself") {
   CHECK_EQ(build::FollowJmp(at), at + 5 + 0x100);
   CHECK_EQ(build::FollowJmp(at + 5), at);
   CHECK_EQ(build::FollowJmp(at + 10), at + 10);
+}
+
+namespace {
+
+// A thunk as research/engine.md's IsDying one is laid out, in fake memory: filler, then at
+// `call_at` a `call rel32` (E8) to a jmp stub 0x200 bytes on, which jumps to the implementation
+// 0x100 bytes after it; the same call again at `again_at`, if not 0, to another place.
+struct Thunk {
+  test::FakeMemory fake;
+  memory::Address thunk = fake.Allocate(0x400);
+  memory::Address stub = thunk + 0x200;
+  memory::Address implementation = stub + 5 + 0x100;
+
+  explicit Thunk(std::size_t call_at, std::size_t again_at = 0) {
+    for (std::size_t i = 0; i < 0x200; ++i) fake.Write<uint8_t>(thunk + i, 0x90);
+    Call(call_at, stub);
+    if (again_at != 0) Call(again_at, thunk + 0x380);
+    fake.Write<uint8_t>(stub, 0xE9);
+    fake.Write<int32_t>(stub + 1, 0x100);
+    fake.Write<uint8_t>(implementation, 0xC3);
+  }
+
+  // `48 89 7B 20 E8 <rel32>` at thunk + at: mov [rbx+0x20], rdi, then the call.
+  void Call(std::size_t at, memory::Address to) {
+    const memory::Address insn = thunk + at;
+    constexpr std::array<uint8_t, 4> kMov = {0x48, 0x89, 0x7B, 0x20};
+    fake.WriteBytes(insn, std::as_bytes(std::span(kMov)));
+    fake.Write<uint8_t>(insn + 4, 0xE8);
+    fake.Write<int32_t>(insn + 5, static_cast<int32_t>(to - (insn + 9)));
+  }
+};
+
+build::Pattern CallPattern() {
+  build::Pattern pattern;
+  REQUIRE(pattern.Parse("48 89 7B 20 E8 ?? ?? ?? ??"));
+  return pattern;
+}
+
+}  // namespace
+
+TEST_CASE("an implementation is the call in its thunk, past the jmp stub it leads to") {
+  const Thunk t(0x55);
+  const Result<memory::Address> found =
+      build::FindInThunk(t.thunk, 0x100, CallPattern(), 5, build::Resolve::kRip32);
+  CHECK_EQ(found, Result<memory::Address>(t.implementation));
+  CHECK_EQ(build::Resolved(t.thunk + 0x55, 5, build::Resolve::kNone), t.thunk + 0x5A);
+}
+
+TEST_CASE("only the thunk's first bytes are searched, and they must match once") {
+  // The next thunk's call, past `within`, is not this one's.
+  const Thunk next(0x55, 0x155);
+  CHECK_EQ(build::FindInThunk(next.thunk, 0x100, CallPattern(), 5, build::Resolve::kRip32),
+           Result<memory::Address>(next.implementation));
+
+  const Thunk twice(0x20, 0x60);
+  const Result<memory::Address> ambiguous =
+      build::FindInThunk(twice.thunk, 0x100, CallPattern(), 5, build::Resolve::kRip32);
+  REQUIRE_FALSE(ambiguous);
+  CHECK_EQ(ambiguous.error().message,
+           std::format("the thunk at {:016X} has more than one match in its first 0x100 bytes",
+                       twice.thunk));
+
+  const Thunk late(0x120);
+  const Result<memory::Address> none =
+      build::FindInThunk(late.thunk, 0x100, CallPattern(), 5, build::Resolve::kRip32);
+  REQUIRE_FALSE(none);
+  CHECK_EQ(none.error().message,
+           std::format("the thunk at {:016X} has no match in its first 0x100 bytes", late.thunk));
+
+  const Result<memory::Address> unreadable =
+      build::FindInThunk(late.thunk + 0x300, 0x200, CallPattern(), 5, build::Resolve::kRip32);
+  REQUIRE_FALSE(unreadable);
+  CHECK_EQ(unreadable.error().message,
+           std::format("the thunk at {:016X} can't be read", late.thunk + 0x300));
 }
 
 }  // namespace cvap

@@ -24,8 +24,10 @@ sources, and the unit tests against them (`tests/`, below).
 | `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
 `ue/` gets the engine's addresses from `code_vein_ap.cc` (`ue::SetGlobals`), not from `build/`
-itself, so it doesn't depend on the build layer. The layers planned next (`cv/`, `ap/`, `ui/`,
-`data/`) are added here, with their edges, in the change that creates them.
+itself, so it doesn't depend on the build layer; the same way, it finds a native function's
+implementation through the finder it is given there (`build::FindImplementation`). The layers
+planned next (`cv/`, `ap/`, `ui/`, `data/`) are added here, with their edges, in the change that
+creates them.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
@@ -42,12 +44,13 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs an observer and then the original) |
 | `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
 | `base/win32.h` | an owned `HANDLE` and a scope exit |
-| `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots) and `CheckEngine` against the live engine |
-| `build/internal/build/signatures.inc` | the signatures, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper |
-| `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs |
+| `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots), `CheckEngine` against the live engine, and `FindImplementation` (a native function's C++ implementation, by its pattern inside the thunk) |
+| `build/internal/build/signatures.inc` | the signatures and the implementations' thunk patterns, one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper (signatures only) |
+| `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs, and `FindInThunk` (one match in a thunk's first bytes) |
 | `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, classes, paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent`, and `FindImplementation`, which asks the finder given in `Globals` for the C++ function a native thunk calls |
 | `ue/containers.h`, `containers.cc` (portable) | the engine's values and containers read in place: `FName`, `FString`, `TArray`, `TSet`, `TMap` (slots in order, removed ones left out) |
 | `ue/declare.h`, `declare.cc` (portable) | declarations of the game's types: a module's `Declarations` group of `Bind`s (a class or struct by name) with their `Field<T>`s, `StaticFunction`s and `MemberFunction`s; `Resolve` finds them all by reflection and checks each type, size and signature, and refuses a group with any failure (`Ready`); typed calls through `ProcessEvent`, and a native function's implementation found from its thunk |
+| `ue/hook.h` (portable) | `NativeHook<>`: an `entry::Hook` on a static native function's implementation, found through its declaration, whose observer gets the arguments typed as the declaration has them |
 | `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, and `RunOnGameThread`, which queues work for the tick (refused before the first tick) |
 | `ue/task_queue.h`, `task_queue.cc` (portable) | the queue under it: `Run` waits for the work with a timeout, `RunQueued` runs it on the thread that pumps it, `Close` refuses new work and fails what is waiting |
 | `ue/dump.h`, `dump.cc` | the type dump for `tools/sdk_diff.py` |

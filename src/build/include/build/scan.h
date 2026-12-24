@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "base/error.h"
 #include "base/memory.h"
 
 namespace cvap::build {
@@ -42,6 +43,19 @@ struct Pattern {
 
 // Follows a 5-byte `jmp rel32` (the stubs Denuvo leaves at original function addresses) once.
 [[nodiscard]] memory::Address FollowJmp(memory::Address address);
+
+// How a signature's match leads to the address it is for (signatures.inc): match + offset, or the
+// target of the rel32 there, read as the last field of its instruction.
+enum class Resolve : uint8_t { kNone, kRip32 };
+[[nodiscard]] memory::Address Resolved(memory::Address match, int offset, Resolve resolve);
+
+// A native function's implementation, from its exec thunk (research/engine.md, "Hooking a native
+// function"): the one place in the `within` bytes from `thunk` where `pattern` matches, resolved,
+// then the jmp stubs it leads to followed (at most three). Fails if the bytes can't be read or the
+// pattern matches none or more than once there.
+[[nodiscard]] Result<memory::Address> FindInThunk(memory::Address thunk, std::size_t within,
+                                                  const Pattern& pattern, int offset,
+                                                  Resolve resolve);
 
 }  // namespace cvap::build
 

@@ -18,9 +18,22 @@ void Log(void* /*ctx*/, gml_mod_log_level level, const char* message) {
   Logged().push_back(std::string(level == GML_MOD_LOG_ERROR ? "error: " : "info: ") + message);
 }
 
-// The host's other functions: the tests install no hooks and keep no reload state.
-int Hook(void* /*ctx*/, void* /*target*/, void* /*detour*/, void** /*original*/) { return 1; }
+bool accept_hooks = false;
+std::vector<FakeHook>& AcceptedHooks() {
+  static std::vector<FakeHook> hooks;
+  return hooks;
+}
+
+// gml_mod_host's hook: 0 for success.
+int Hook(void* /*ctx*/, void* target, void* detour, void** original) {
+  if (!accept_hooks) return 1;
+  AcceptedHooks().push_back({.target = target, .detour = detour});
+  *original = target;
+  return 0;
+}
 int Unhook(void* /*ctx*/, void* /*target*/) { return 1; }
+
+// The host's other functions: the tests keep no reload state.
 void* State(void* /*ctx*/, const char* /*name*/, std::size_t /*size*/) { return nullptr; }
 
 // Installed before main runs, so every test starts with it.
@@ -46,6 +59,11 @@ void UseFakeHost() {
 
   gml::mod::CurrentHost() = gml::mod::Host(raw);
   Logged().clear();
+  accept_hooks = false;
+  AcceptedHooks().clear();
 }
+
+void AcceptHooks() { accept_hooks = true; }
+const std::vector<FakeHook>& Hooks() { return AcceptedHooks(); }
 
 }  // namespace cvap::test

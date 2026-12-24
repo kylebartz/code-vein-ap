@@ -7,6 +7,7 @@
 #define SRC_BUILD_INCLUDE_BUILD_BUILD_H_
 
 #include <cstdint>
+#include <string_view>
 
 #include "gml/mod.h"
 
@@ -44,6 +45,12 @@ struct Engine {
 // Finds every entry point, logging what it finds; fails unless each was found exactly once. With
 // an unknown build, tries the signatures of the known ones.
 [[nodiscard]] Result<Engine> FindEngine(const gml::mod::Host& host);
+
+// The C++ function the native exec thunk of `function` ("Class:Function") calls, by the pattern
+// signatures.inc gives for it, searched only inside the thunk (research/engine.md, "Hooking a
+// native function"). Fails if no pattern is listed for it or it doesn't match once there.
+[[nodiscard]] Result<memory::Address> FindImplementation(std::string_view function,
+                                                         memory::Address thunk);
 
 // Checks the found addresses against the live engine (the first name is "None", object 0 is
 // /Script/CoreUObject, vtable slot 0x3F leads to ProcessEvent) and logs what it sees. False,

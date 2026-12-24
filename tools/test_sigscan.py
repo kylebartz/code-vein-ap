@@ -35,8 +35,29 @@ def sig(pattern: str, offset: int = 0, resolve: str = "kNone", **expect: int) ->
     return "\n".join(lines)
 
 
-def run(img: bytes, text: str) -> sigscan.Result:
-    results = sigscan.scan(img, sigscan.parse(text))
+def implementation(within: int = 0x20, **thunks: int) -> str:
+    lines = [f'CVAP_IMPLEMENTATION(i, "C:F", "48 89 7B 20 E8 ?? ?? ?? ??", 5, kRip32, {within:#x})']
+    lines += [f'CVAP_THUNK(i, "{build}", {rva:#x})' for build, rva in thunks.items()]
+    return "\n".join(lines)
+
+
+def thunk_code() -> bytes:
+    """Two thunks at .text+0x10 and +0x30, each `mov [rbx+0x20], rdi; call rel32` at +8.
+
+    The first calls a jmp stub at .text+0x80 that jumps to 0x1100; the second calls 0x1180.
+    """
+    code = bytearray(0x100)
+    for thunk, target in ((0x10, 0x1080), (0x30, 0x1180)):
+        call = TEXT_RVA + thunk + 8 + 4  # the call's own RVA
+        code[thunk + 8 : thunk + 17] = bytes.fromhex("48 89 7B 20 E8") + struct.pack(
+            "<i", target - (call + 5)
+        )
+    code[0x80:0x85] = b"\xe9" + struct.pack("<i", 0x1100 - 0x1085)
+    return bytes(code)
+
+
+def run(img: bytes, text: str, build: str = "") -> sigscan.Result:
+    results = sigscan.scan(img, sigscan.parse(text), build)
     if len(results) != 1:
         raise AssertionError(f"expected one signature, got {len(results)}")
     return results[0]
@@ -84,10 +105,45 @@ class SigscanTest(unittest.TestCase):
             with self.assertRaises(ValueError, msg=text):
                 sigscan.parse(text)
 
+    def test_implementation_is_searched_in_its_thunk_and_its_stubs_followed(self) -> None:
+        img = image(thunk_code())
+        r = run(img, implementation(**{"Build 1": 0x1010}), "Build 1")
+        self.assertEqual([rva for _, rva in r.matches], [0x1018])
+        self.assertEqual(r.resolved, 0x1100)  # past the stub at 0x1080
+        r = run(img, implementation(**{"Build 1": 0x1030}), "Build 1")
+        self.assertEqual(r.resolved, 0x1180)
+
+    def test_implementation_window_and_build(self) -> None:
+        img = image(thunk_code())
+        # Long enough to reach the second thunk's call: two matches, which fails.
+        r = run(img, implementation(0x40, **{"Build 1": 0x1010}), "Build 1")
+        self.assertEqual(len(r.matches), 2)
+        self.assertIsNone(r.resolved)
+        # No thunk for this build: skipped, which doesn't fail.
+        r = run(img, implementation(**{"Build 1": 0x1010}), "another build")
+        self.assertEqual(r.matches, [])
+        self.assertTrue(r.skipped)
+        with unittest.mock.patch("builtins.print"):
+            self.assertTrue(sigscan.report([r], "another build"))
+
+    def test_rejects_bad_implementations(self) -> None:
+        for text in [
+            implementation(0),
+            'CVAP_THUNK(i, "Build 1", 0x10)',
+            sig("AA") + '\nCVAP_THUNK(s, "Build 1", 0x10)',  # a signature has no thunk
+        ]:
+            with self.assertRaises(ValueError, msg=text):
+                sigscan.parse(text)
+
     def test_mod_signatures_parse(self) -> None:
         sigs = sigscan.parse(sigscan.SIGNATURES.read_text(encoding="utf-8"))
-        self.assertEqual([s.name for s in sigs], ["gnames", "guobjectarray", "process_event"])
+        self.assertEqual(
+            [s.name for s in sigs], ["gnames", "guobjectarray", "process_event", "is_dying"]
+        )
         self.assertTrue(all(s.expect for s in sigs))
+        self.assertTrue(
+            all(s.thunks.keys() == s.expect.keys() for s in sigs if s.is_implementation)
+        )
 
 
 if __name__ == "__main__":

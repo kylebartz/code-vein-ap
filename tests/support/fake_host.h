@@ -14,8 +14,19 @@ namespace cvap::test {
 // The lines logged since the last clear, as "info: …" or "error: …".
 std::vector<std::string>& Logged();
 
-// Puts the fake host in place (main does, before any test) and forgets the log.
+// Puts the fake host in place (main does, before any test) and forgets the log and the hooks. It
+// refuses hooks until AcceptHooks.
 void UseFakeHost();
+
+// A hook the fake host accepted: nothing is patched; the original it hands back is the target
+// itself, so a test calls the detour and the detour calls the target.
+struct FakeHook {
+  void* target;
+  void* detour;
+};
+// From now until UseFakeHost, hooks are accepted and listed here.
+void AcceptHooks();
+[[nodiscard]] const std::vector<FakeHook>& Hooks();
 
 }  // namespace cvap::test
 

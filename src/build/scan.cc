@@ -8,12 +8,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <system_error>
 #include <vector>
 
+#include "base/error.h"
 #include "base/memory.h"
 
 namespace cvap::build {
@@ -84,6 +86,30 @@ Address RipTarget(Address insn, int disp_at, int length) {
 
 Address FollowJmp(Address address) {
   return memory::Read<uint8_t>(address) == 0xE9 ? RipTarget(address, 1, 5) : address;
+}
+
+Address Resolved(Address match, int offset, Resolve resolve) {
+  const Address at = match + static_cast<Address>(offset);
+  return resolve == Resolve::kRip32 ? RipTarget(at, 0, 4) : at;
+}
+
+Result<Address> FindInThunk(Address thunk, std::size_t within, const Pattern& pattern, int offset,
+                            Resolve resolve) {
+  if (memory::CheckedView(thunk, within).empty()) {
+    return Fail(std::format("the thunk at {:016X} can't be read", thunk));
+  }
+  const Image window{.base = thunk, .size = 0, .code = {{.start = thunk, .size = within}}};
+  const std::vector<Address> hits = Scan(window, pattern, 2);
+  if (hits.size() != 1) {
+    return Fail(std::format("the thunk at {:016X} has {} in its first {:#x} bytes", thunk,
+                            hits.empty() ? "no match" : "more than one match", within));
+  }
+
+  Address address = Resolved(hits[0], offset, resolve);
+  for (int i = 0; i < 3 && memory::TryRead<uint8_t>(address) == 0xE9; ++i) {
+    address = FollowJmp(address);
+  }
+  return address;
 }
 
 }  // namespace cvap::build

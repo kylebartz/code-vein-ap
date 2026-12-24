@@ -37,7 +37,8 @@ static Result<void> Start(const gml::mod::Host& host) {
 
   ue::SetGlobals({.gnames = engine->gnames,
                   .guobjectarray = engine->guobjectarray,
-                  .process_event_slot = engine->process_event_slot});
+                  .process_event_slot = engine->process_event_slot,
+                  .find_implementation = &build::FindImplementation});
   ue::StartGameThread(host, engine->engine_tick_slot);
 
 #ifdef CVAP_DEV

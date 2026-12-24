@@ -45,6 +45,7 @@ def bundle(script: Path, signatures: Path = sigscan.SIGNATURES) -> str:
     table = [
         {"name": s.name, "pattern": s.pattern, "offset": s.offset, "resolve": s.resolve}
         for s in sigs
+        if not s.is_implementation  # found from a thunk, which only reflection gives
     ]
     return "\n".join(
         [

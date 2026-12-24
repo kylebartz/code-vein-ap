@@ -251,8 +251,9 @@ parameter block is `ParmsSize` bytes, each parameter at its property's offset, t
 `ReturnValueOffset`.
 
 **Native functions:** `Func` (+0xB0) of a `FUNC_Native` (`0x400`) function is its exec thunk,
-`void(UObject* Context, FFrame& Stack, void* Result)`, reached through a Denuvo jmp stub: hook
-the body the stub jumps to. A call through `ProcessEvent` runs the thunk once.
+`void(UObject* Context, FFrame& Stack, void* Result)`, reached through a Denuvo jmp stub. A call
+through `ProcessEvent` runs the thunk once, but the game's own calls mostly don't go through it:
+hook the C++ implementation the thunk calls instead ("Hooking a native function", below).
 
 On Steam 1.53.93354: `CharacterHelper:IsDying(target: Object) -> bool` has 2 parameters, 9
 bytes, the return at 8; its `Func` is the stub `0x140A6C800` to `0x147D7C160`. The player pawn
@@ -263,6 +264,60 @@ in the prologue is `/Game/Maps/MainGame.MainGame:PersistentLevel.BP_Player_Tutor
 hooks its thunk through the host, calls it on the player pawn through `ProcessEvent` and reads
 `false`; the hook saw exactly the one call per command, so the game doesn't call `IsDying` while
 nobody is dying; the host removed both hooks on hot reload and the mod hooked them again).
+
+## Hooking a native function
+
+A native function's exec thunk sees only some of its calls, and those in two shapes; its C++
+implementation sees all of them with plain arguments. So the mod hooks the implementation
+(`ue::NativeHook`), found from the thunk by a pattern searched only inside the thunk
+(`CVAP_IMPLEMENTATION` in `src/build/internal/build/signatures.inc`).
+
+Measured with Frida on Steam 1.53.93354 (2026-12-23), resting at a Mistle in a test save:
+
+*   `AppSaveManager:SetGameProgress(Symbol: FString, WorldContextObject, Flag: bool)`: 60 calls to
+    the implementation (`0x6D4FF40`, `void(const FString* Symbol, UObject* WorldContextObject,
+    bool Flag)`, for example `"Boss_PDFixed09_Main"` through `"Boss_Tower3_St23_Sub"`, `false`,
+    `MainGame_C`), none to the thunk (`0x76C5390`): the game's C++ calls the function directly.
+*   `AppSaveManager:CheckGameProgress`: 49 calls to the implementation (`0x6CE4480`), none to the
+    thunk.
+*   A thunk called from Blueprint gets an `FFrame` (Object `+0x18`, Code `+0x20`, Locals `+0x28`,
+    PropertyChainForCompiledIn `+0x80`) whose Code is not null and whose Node is the calling
+    Blueprint function: the arguments are still bytecode (`00` a local, `01` an instance
+    variable, `1E` a float constant, `16` the end of the parameters), which the thunk evaluates
+    with `FFrame::Step` (`0xEA1500`) and `StepExplicitProperty` (`0xEA1530`). Only a call through
+    `ProcessEvent` has Code null and Locals the parameter block. Reading arguments in a thunk hook
+    would mean evaluating bytecode.
+
+**Finding the implementation:** no rule without a pattern works for every thunk. A static
+function's thunk calls the implementation directly, but after helpers that vary with the
+parameters (an `FString` copy `0x5B71E60`, the `memcpy` import `0x2ABC6D0`, `FMemory::Free`
+`0xBDF9B0`), so "the first call" or "the last call" each pick the wrong one somewhere; the member
+functions #7 needs (`ProcessInputButtonEvent`, `RPCServer_GainItem`, `ReloadProgress`) call it
+through the vtable, and `MulticastGainRewards`'s thunk makes no call at all. A disassembler
+(Zydis, 543 KB) would still need a rule per thunk. So each implementation has a pattern, searched
+in the first `within` bytes of its thunk, where it must match once: thunks lie back to back, and
+IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
+
+| Function | Thunk | Pattern's match | Implementation |
+|---|---|---|---|
+| `CharacterHelper:IsDying` | `0x7D7C160` | `+0x55`, the call after `48 89 7B 20` | `0x6130A10` (`bool(AActor*)`) |
+| `AppSaveManager:SetGameProgress` | `0x76C5390` | `+0x11B`, `48 8B 55 38 48 8D 4D E8 44 0F B6 C7 E8` | stub `0x7C88B0` to `0x6D4FF40` |
+| `AppSaveManager:CheckGameProgress` | | `48 8B 54 24 68 48 8D 4C 24 38 E8` | `0x6CE4480` |
+| `AppSaveManager:SetGameProgressInt` | `0x76C5640` | | `0x6D50700` |
+| `AppSaveManager:SetGameTempProgress` | `0x76C5810` | | `0x6D50AB0` |
+| `ScenarioManager:SetProgressFlag` | `0x8DDFDF0` | | `0x7086090` |
+| `ScenarioActor:SetProgressFlag` | `0x8D71060` | | `0x6FE5D90` |
+| `AppSaveManager:IsLockProgress` | | | `0x6D1E390` |
+| `KismetSystemLibrary:GetGameTimeInSeconds` | `0x10ABB570` | the call at `+0x68`, after `FFrame::Step` and `StepExplicitProperty` | `0xEC36190` |
+| `CharacterHelper:RequestPlayerTeleport` | | | `0x617C500` |
+
+Only IsDying's pattern is in `signatures.inc`; the others are for the issues that hook them
+(#6, #7), which add their own lines and `task sigscan` checks.
+
+**Status:** verified for the measurement (live, Frida) and IsDying's pattern (`task sigscan`
+finds `0x6130A10` from the thunk). Not seen yet: calls made through `ProcessEvent` reaching the
+implementation through the thunk (Frida doesn't intercept the calls its own callbacks make, so it
+was not measurable there).
 
 ## Boot path
 

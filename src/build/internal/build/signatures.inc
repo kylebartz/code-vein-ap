@@ -10,8 +10,15 @@
 //   pattern: hex bytes, ?? for any byte. It must match exactly once in the exe's executable
 //   sections. The address is match + offset (resolve kNone), or the target of the rel32 at
 //   match + offset, read as the last field of its instruction (resolve kRip32).
+// CVAP_IMPLEMENTATION(name, "Class:Function", "pattern", offset, resolve, within)
+//   The C++ function a native UFunction's exec thunk calls, which is what the mod hooks
+//   (research/engine.md, "Hooking a native function"). The thunk is found by reflection at run time
+//   (UFunction::Func); the pattern is searched only in its first `within` bytes, where it must
+//   match exactly once, and is resolved as above; the jmp stubs it leads to are followed.
 // CVAP_EXPECT(name, "build", rva): where the address was on a build it was checked on, relative
 //   to the image base. Only sigscan reads it; the mod finds everything by signature.
+// CVAP_THUNK(name, "build", rva): for an implementation, where its thunk was on that build (after
+//   Func's jmp stub), for sigscan to search as the mod does.
 //
 // One macro call per line: sigscan reads them with a regex.
 
@@ -26,3 +33,11 @@ CVAP_EXPECT(guobjectarray, "Steam 1.53.93354", 0x429EC40)
 // The body in .code; vtable slot 0x3F holds a jmp stub to it.
 CVAP_SIGNATURE(process_event, "UObject::ProcessEvent", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C", 0, kNone)
 CVAP_EXPECT(process_event, "Steam 1.53.93354", 0x9F35790)
+
+// Implementations. Thunks lie back to back, so `within` stops short of the next one's call.
+
+// CharacterHelper:IsDying(target): the thunk's call to the C++ function, after it reads the
+// argument (match at +0x55; the thunks after it have the same bytes at +0x255 and +0x375).
+CVAP_IMPLEMENTATION(is_dying, "CharacterHelper:IsDying", "48 8B 4C 24 38 48 85 C0 40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ?? 48 8B 5C 24 30 88 06", 20, kRip32, 0x100)
+CVAP_THUNK(is_dying, "Steam 1.53.93354", 0x7D7C160)
+CVAP_EXPECT(is_dying, "Steam 1.53.93354", 0x6130A10)

@@ -5,16 +5,21 @@
 Reads the signatures from src/build/internal/build/signatures.inc (the file the mod's scanner
 includes) and looks for each one in the exe's executable sections. A signature passes when it
 matches exactly once and, if the file records where it resolved on this exe's build (CVAP_EXPECT),
-it resolves there. The game folder defaults to local/game/ (`task game-copy`). Exits 1 if any fails.
+it resolves there. An implementation's pattern is searched as the mod searches it, in the first
+`within` bytes of its thunk, at the thunk's RVA recorded for this build (CVAP_THUNK); without one
+it is skipped. The game folder defaults to local/game/ (`task game-copy`). Exits 1 if any fails.
 
 The file's format (one macro call per line; the file's own comment has the details):
 
     CVAP_SIGNATURE(name, "description", "48 8B 05 ?? ?? ?? ??", offset, resolve)
+    CVAP_IMPLEMENTATION(name, "Class:Function", "E8 ?? ?? ?? ??", offset, resolve, within)
     CVAP_EXPECT(name, "Steam 1.53.93354", 0x1234567)
+    CVAP_THUNK(name, "Steam 1.53.93354", 0x1234567)
 
 The result is match + offset (resolve `kNone`), or the target of the rel32 at match + offset,
-taken as the last field of its instruction (resolve `kRip32`). RVAs are relative to the image
-base, as in the research notes.
+taken as the last field of its instruction (resolve `kRip32`); an implementation's then has the jmp
+stubs it leads to followed, at most three. RVAs are relative to the image base, as in the research
+notes.
 """
 
 import argparse
@@ -38,7 +43,14 @@ SIGNATURE_RE = re.compile(
     r'^\s*CVAP_SIGNATURE\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*,\s*(\w+)\s*\)',
     re.M,
 )
+IMPLEMENTATION_RE = re.compile(
+    r'^\s*CVAP_IMPLEMENTATION\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*,\s*(\w+)\s*,'
+    r"\s*(\w+)\s*\)",
+    re.M,
+)
 EXPECT_RE = re.compile(r'^\s*CVAP_EXPECT\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
+THUNK_RE = re.compile(r'^\s*CVAP_THUNK\(\s*(\w+)\s*,\s*"([^"]*)"\s*,\s*(\w+)\s*\)', re.M)
+MAX_JMPS = 3  # the stubs an implementation's call leads through (build/scan.cc's FindInThunk)
 RESOLVES = ("kNone", "kRip32")
 
 IMAGE_SCN_CNT_CODE = 0x20
@@ -47,7 +59,10 @@ IMAGE_SCN_MEM_EXECUTE = 0x20000000
 
 @dataclass
 class Signature:
-    """A CVAP_SIGNATURE line of signatures.inc, with the RVAs its CVAP_EXPECT lines give."""
+    """A CVAP_SIGNATURE or CVAP_IMPLEMENTATION line, with the RVAs its other lines give.
+
+    An implementation has `within` (the thunk bytes searched) and, by build, its thunks.
+    """
 
     name: str
     description: str
@@ -56,6 +71,12 @@ class Signature:
     resolve: str
     line: int
     expect: dict[str, int] = field(default_factory=dict)
+    within: int = 0
+    thunks: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def is_implementation(self) -> bool:
+        return self.within > 0
 
     def regex(self) -> re.Pattern[bytes]:
         parts = []
@@ -77,20 +98,29 @@ def parse(text: str) -> list[Signature]:
         return text.count("\n", 0, m.start()) + 1
 
     sigs: dict[str, Signature] = {}
-    for m in SIGNATURE_RE.finditer(text):
-        name, description, pattern, offset, resolve = m.groups()
+    found = [(m, m.groups() + ("0",)) for m in SIGNATURE_RE.finditer(text)]
+    found += [(m, m.groups()) for m in IMPLEMENTATION_RE.finditer(text)]
+    for m, (name, description, pattern, offset, resolve, within) in sorted(
+        found, key=lambda f: f[0].start()
+    ):
         if name in sigs:
             raise ValueError(f"line {line(m)}: {name} is defined twice")
         if resolve not in RESOLVES:
             known = ", ".join(RESOLVES)
             raise ValueError(f"line {line(m)}: {name}: resolve is one of {known}")
-        sigs[name] = Signature(name, description, pattern, int(offset, 0), resolve, line(m))
-        sigs[name].regex()  # reject a bad pattern now
-    for m in EXPECT_RE.finditer(text):
-        name, build, rva = m.groups()
-        if name not in sigs:
-            raise ValueError(f"line {line(m)}: CVAP_EXPECT for unknown signature {name}")
-        sigs[name].expect[build] = int(rva, 0)
+        sig = Signature(name, description, pattern, int(offset, 0), resolve, line(m))
+        sig.within = int(within, 0)
+        if m.re is IMPLEMENTATION_RE and sig.within <= 0:
+            raise ValueError(f"line {line(m)}: {name}: within must be positive")
+        sig.regex()  # reject a bad pattern now
+        sigs[name] = sig
+    for regex, what in ((EXPECT_RE, "CVAP_EXPECT"), (THUNK_RE, "CVAP_THUNK")):
+        for m in regex.finditer(text):
+            name, build, rva = m.groups()
+            if name not in sigs or (what == "CVAP_THUNK" and not sigs[name].is_implementation):
+                raise ValueError(f"line {line(m)}: {what} for unknown {name}")
+            table = sigs[name].expect if what == "CVAP_EXPECT" else sigs[name].thunks
+            table[build] = int(rva, 0)
     return list(sigs.values())
 
 
@@ -123,11 +153,16 @@ def sections(image: bytes | mmap.mmap) -> list[Section]:
     return result
 
 
-def rva_to_file(secs: list[Section], rva: int) -> int:
+def section_of(secs: list[Section], rva: int) -> Section:
     for s in secs:
         if s.rva <= rva < s.rva + min(s.size or s.raw_size, s.raw_size):
-            return s.raw + rva - s.rva
+            return s
     raise ValueError(f"RVA {rva:#x} is not in the file")
+
+
+def rva_to_file(secs: list[Section], rva: int) -> int:
+    s = section_of(secs, rva)
+    return s.raw + rva - s.rva
 
 
 @dataclass
@@ -136,30 +171,57 @@ class Result:
     matches: list[tuple[Section, int]]  # section, RVA of the match
     resolved: int | None = None
     error: str = ""
+    skipped: str = ""
 
 
-def scan(image: bytes | mmap.mmap, sigs: list[Signature]) -> list[Result]:
-    secs = sections(image)
-    results = []
-    for sig in sigs:
-        rx = sig.regex()
-        matches = []
+def matches_in(
+    image: bytes | mmap.mmap, secs: list[Section], sig: Signature, build: str
+) -> list[tuple[Section, int]]:
+    """Every match where the mod looks: the executable sections, or the thunk's first bytes."""
+    rx = sig.regex()
+    if not sig.is_implementation:
+        found = []
         for s in secs:
             if not s.executable:
                 continue
             end = s.raw + min(s.size or s.raw_size, s.raw_size)
-            for m in rx.finditer(image, s.raw, end):
-                matches.append((s, s.rva + m.start() - s.raw))
-        result = Result(sig, matches)
-        if len(matches) == 1:
-            at = matches[0][1] + sig.offset
-            try:
-                if sig.resolve == "kRip32":
-                    (rel,) = struct.unpack_from("<i", image, rva_to_file(secs, at))
-                    at += 4 + rel
-                result.resolved = at
-            except (ValueError, struct.error) as e:
-                result.error = str(e)
+            found += [(s, s.rva + m.start() - s.raw) for m in rx.finditer(image, s.raw, end)]
+        return found
+    thunk = sig.thunks[build]
+    s = section_of(secs, thunk)
+    start = rva_to_file(secs, thunk)
+    end = min(start + sig.within, s.raw + min(s.size or s.raw_size, s.raw_size))
+    return [(s, thunk + m.start() - start) for m in rx.finditer(image, start, end)]
+
+
+def target_of(image: bytes | mmap.mmap, secs: list[Section], sig: Signature, match: int) -> int:
+    at = match + sig.offset
+    if sig.resolve == "kRip32":
+        (rel,) = struct.unpack_from("<i", image, rva_to_file(secs, at))
+        at += 4 + rel
+    for _ in range(MAX_JMPS if sig.is_implementation else 0):
+        file_at = rva_to_file(secs, at)
+        if image[file_at] != 0xE9:
+            break
+        (rel,) = struct.unpack_from("<i", image, file_at + 1)
+        at += 5 + rel
+    return at
+
+
+def scan(image: bytes | mmap.mmap, sigs: list[Signature], build: str = "") -> list[Result]:
+    secs = sections(image)
+    results = []
+    for sig in sigs:
+        if sig.is_implementation and build not in sig.thunks:
+            where = build or "this build"
+            results.append(Result(sig, [], skipped=f"no thunk recorded for {where}"))
+            continue
+        try:
+            result = Result(sig, matches_in(image, secs, sig, build))
+            if len(result.matches) == 1:
+                result.resolved = target_of(image, secs, sig, result.matches[0][1])
+        except (ValueError, struct.error, IndexError) as e:
+            result.error = str(e)
         results.append(result)
     return results
 
@@ -167,6 +229,9 @@ def scan(image: bytes | mmap.mmap, sigs: list[Signature]) -> list[Result]:
 def report(results: list[Result], build: str) -> bool:
     ok = True
     for r in results:
+        if r.skipped:
+            print(f"{r.sig.name}: skipped ({r.skipped})")
+            continue
         problems = []
         if len(r.matches) != 1:
             problems.append(f"{len(r.matches)} matches")
@@ -184,6 +249,8 @@ def report(results: list[Result], build: str) -> bool:
         check = "" if expected is None else (" (as expected)" if not problems else "")
         status = "FAIL " + "; ".join(problems) if problems else "ok"
         noun = "match" if len(r.matches) == 1 else "matches"
+        if r.sig.is_implementation:
+            noun += f" in the thunk's first {r.sig.within:#x} bytes"
         listed = where or "-"
         print(f"{r.sig.name}: {len(r.matches)} {noun} [{listed}] -> {resolved}{check}: {status}")
     return ok
@@ -216,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     with exe.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as image:
         try:
-            results = scan(image, sigs)
+            results = scan(image, sigs, build)
         except ValueError as e:
             sys.exit(f"{exe}: {e}")
         return 0 if report(results, build) else 1

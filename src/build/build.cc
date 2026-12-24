@@ -34,7 +34,6 @@ constexpr std::array kBuilds = {
 };
 
 // A signature and how to get from its match to the address it is for (signatures.inc).
-enum class Resolve : uint8_t { kNone, kRip32 };
 struct Signature {
   const char* name;
   const char* pattern;
@@ -42,19 +41,46 @@ struct Signature {
   Resolve resolve;
 };
 
-// Every signature in signatures.inc, as a field named after what it finds. The list is shared with
-// tools/sigscan.py and the Frida scripts, so it is an X-macro: one macro call per signature.
+// A native function's implementation: the pattern in its thunk that leads to it.
+struct Implementation {
+  const char* function;  // "Class:Function"
+  const char* pattern;
+  int offset;
+  Resolve resolve;
+  std::size_t within;
+};
+
+// Every signature in signatures.inc, as a field named after what it finds, and every
+// implementation, in a table by function. The lists are shared with tools/sigscan.py and the Frida
+// scripts, so they are X-macros: one macro call per entry.
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_EXPECT(name, build, rva)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_THUNK(name, build, rva)
 struct Signatures {
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
 #define CVAP_SIGNATURE(name, description, pattern, offset, resolve) \
   Signature name{description, pattern, offset, Resolve::resolve};
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
-#define CVAP_EXPECT(name, build, rva)
+#define CVAP_IMPLEMENTATION(name, function, pattern, offset, resolve, within)
 #include "build/signatures.inc"
 #undef CVAP_SIGNATURE
-#undef CVAP_EXPECT
+#undef CVAP_IMPLEMENTATION
 };
 constexpr Signatures kSignatures;
+
+constexpr std::array kImplementations = {
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_SIGNATURE(name, description, pattern, offset, resolve)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_IMPLEMENTATION(name, function, pattern, offset, resolve, within) \
+  Implementation{function, pattern, offset, Resolve::resolve, within},
+#include "build/signatures.inc"  // NOLINT(build/include) -- the second X-macro over it
+#undef CVAP_SIGNATURE
+#undef CVAP_IMPLEMENTATION
+};
+#undef CVAP_EXPECT
+#undef CVAP_THUNK
 
 Result<Address> Find(const gml::mod::Host& host, const Image& image, const Signature& sig) {
   Pattern pattern;
@@ -68,8 +94,7 @@ Result<Address> Find(const gml::mod::Host& host, const Image& image, const Signa
                             hits.empty() ? "not found" : "more than one match"));
   }
 
-  const Address at = hits[0] + static_cast<Address>(sig.offset);
-  const Address address = sig.resolve == Resolve::kRip32 ? RipTarget(at, 0, 4) : at;
+  const Address address = Resolved(hits[0], sig.offset, sig.resolve);
   host.Info("signature {}: match at {:016X}, address {:016X}", sig.name, hits[0], address);
   return address;
 }
@@ -229,6 +254,24 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
                 .process_event = *process_event,
                 .process_event_slot = static_cast<int>(kProcessEventSlot),
                 .engine_tick_slot = kEngineTickSlot};
+}
+
+Result<Address> FindImplementation(std::string_view function, Address thunk) {
+  for (const Implementation& implementation : kImplementations) {
+    if (function != implementation.function) continue;
+    Pattern pattern;
+    if (!pattern.Parse(implementation.pattern)) {
+      return Fail(std::format("{}: malformed pattern", function));
+    }
+    const Result<Address> found = FindInThunk(thunk, implementation.within, pattern,
+                                              implementation.offset, implementation.resolve);
+    if (!found) {
+      return Fail(std::format("{}'s implementation: {}", function, found.error().message));
+    }
+    return found;
+  }
+  return Fail(
+      std::format("{}: no pattern in signatures.inc leads to its implementation", function));
 }
 
 Result<bool> CheckEngine(const gml::mod::Host& host, const Engine& engine) {
