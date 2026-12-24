@@ -125,8 +125,14 @@ checks and after `hang`. `hang` logged its stack and wrote a minidump, `crash` l
 and UE wrote its dump, and the log had no other error. One case c965cbe leaves, a thread in a
 callee reached by a call in a hooked function's first bytes returning into the middle of the jump,
 was fixed after this pin (game-mod-libs#27, 2063d55): the host refuses such a hook and logs why.
-Moving the pin there needs no change to the mod; a hook on such a target would then fail with that
-error.
+
+**Call guard** (#56, 2026-12-23): the mod is pinned to game-mod-libs 375a7a3, which has that
+refusal; no interface changed. In the game (Steam 1.53.93354) both of the mod's hooks were
+accepted: Tick at load and after every reload, and the `player` command's `IsDying` hook before
+and after six reloads. 15 hot reloads went through without a fault, five of them back to back.
+The suites passed 8 of 8 after the 1st, 8th and 14th reloads, and after `hang`.
+`hang` logged its stack and wrote a minidump, `crash` logged its stack and UE wrote its dump, the
+log had no refusal and no error beyond theirs, and the saves were unchanged.
 
 **Recommendation** (as made, and taken): move game-mod-libs' host to safetyhook, and have the host
 refuse a hook whose patch would run past the function's end into other code: it asks
