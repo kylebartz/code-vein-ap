@@ -365,8 +365,14 @@ std::optional<PropertyInfo> FindProperty(Struct structure, std::string_view name
 }
 
 int PropertyOffset(Struct structure, std::string_view name) {
-  const std::optional<PropertyInfo> property = FindProperty(structure, name);
-  return property ? property->offset : -1;
+  // Not through FindProperty: MSVC (/O2, ASan) read an empty optional's offset before choosing
+  // -1, which its library's poisoning of the empty storage reported as use-after-poison.
+  for (Struct s = structure; s; s = SuperClass(s)) {
+    for (const PropertyInfo& p : Properties(s)) {
+      if (p.name == name) return p.offset;
+    }
+  }
+  return -1;
 }
 
 Function FindFunction(GameThread game_thread, std::string_view name) {

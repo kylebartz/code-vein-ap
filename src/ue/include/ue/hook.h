@@ -21,6 +21,7 @@
 
 #include <expected>
 #include <format>
+#include <type_traits>
 
 #include "gml/mod.h"
 
@@ -61,7 +62,9 @@ class NativeHook<StaticFunction<R(A...)>, Observe> {
   [[nodiscard]] static memory::Address Target() { return Hook::Target(); }
 
  private:
-  static auto Typed(typename Reflected<A>::Raw... raw) {
+  // The return type is spelled out: MSVC refuses a deduced one in the Hook alias below, which
+  // names &Typed before the class is complete.
+  static std::invoke_result_t<decltype(Observe), A...> Typed(typename Reflected<A>::Raw... raw) {
     return Observe(Reflected<A>::FromRaw(raw)...);
   }
   using Hook = entry::Hook<Fn, &Typed>;
