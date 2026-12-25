@@ -322,7 +322,7 @@ class MainTest(unittest.TestCase):
                 (Path(folder) / name).unlink()
                 message = census.main(["--census", folder])
                 self.assertIsInstance(message, str)
-                self.assertIn(name, message)
+                self.assertIn(str(Path(name)), message)
         for name in ("actors.jsonl", "community/locations.json", "community/fextralife.tsv"):
             with self.subTest(name), tempfile.TemporaryDirectory() as folder:
                 write_census(Path(folder))
