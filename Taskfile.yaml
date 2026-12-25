@@ -248,6 +248,11 @@ tasks:
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/host.py" {{if .HOST_PORT}}--host {{shellQuote .HOST_PORT}} {{end}}{{.CLI_ARGS}}'
 
+  ap-test-rig:
+    desc: Run the local Archipelago delivery rig (serve, check, or smoke)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{shellQuote (.AP_PYTHON | default (eq OS "windows" | ternary "python" "python3"))}} -E -s "{{.ROOT_DIR}}/tools/ap_test_rig.py" {{.CLI_ARGS}}'
+
   game-test:
     desc: Reload the mod in the running game and run its in-game test suites (a save loaded; HOST_PORT=host:port, -- --allow-skip)
     dir: '{{.USER_WORKING_DIR}}'

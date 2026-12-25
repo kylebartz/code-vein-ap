@@ -7,6 +7,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 | Tool | Task | Does |
 |---|---|---|
+| `ap_test_rig.py` | `task ap-test-rig AP_PYTHON=<venv Python> -- smoke\|serve\|check` | runs a local Archipelago MultiServer and scripts the second slot for M3 delivery ([below](#archipelago-delivery-rig)) |
 | `census/` (C#) | `task census-extract [GAME_DIR=<install or copy>]` (`task census-build` builds it) | reads the paks with CUE4Parse and writes `local/census/`: every placed actor that holds or gives something (ground items, chests, boss areas, Mistles: map, actor, class chain, position, properties), every article (asset, class, English name, properties) and every data table that names an article, as JSON lines, plus `manifest.json` (counts, failures). Decides nothing; below, "The census" |
 | `census.py` | `task census [-- --manual <file> --guide <tsv>]` | from the extract and the community's lists: placements per area and kind, each candidate key's collisions game-wide, and the community's locations matched to the placements per area by vanilla item; writes `local/census/report.md` and TSVs (placements, articles, collisions, mismatches) (`research/locations.md`) |
 | `frida_bundle.py` | `task frida-bundle SCRIPT=<name>`, `task frida SCRIPT=<name> [PARAMS=<json>]` | bundles a script from `frida/` with the engine helper and the signatures into `local/frida/<name>.js`; `task frida` also attaches it to the running game (below, "Frida scripts") |
@@ -22,6 +23,69 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 Run a tool through its task, or directly with `python -E -s tools/<tool>.py --help` (`python3` on
 Linux and macOS).
+
+## Archipelago delivery rig
+
+The rig uses the real Archipelago 0.6.8 MultiServer and a fixed two-slot fixture for #18.
+The fixture's embedded data package represents stand-in Code Vein items and locations.
+Use Python 3.13 and install the pinned headless dependencies in a virtual environment.
+From the worktree root on Linux or macOS:
+
+```sh
+git clone --branch 0.6.8 --single-branch https://github.com/ArchipelagoMW/Archipelago.git local/ap-test-rig/upstream
+git -C local/ap-test-rig/upstream checkout --detach 54803be064fc7e80c4628777ed0b46a9390f255f
+python3.13 -E -s -m venv local/ap-test-rig/venv
+local/ap-test-rig/venv/bin/python -I -m pip install -r tools/ap_test_rig_requirements.txt
+task ap-test-rig AP_PYTHON=local/ap-test-rig/venv/bin/python -- smoke
+```
+
+On NixOS, `nix shell nixpkgs#python313 -c python3.13 -E -s -m venv local/ap-test-rig/venv`
+can supply the rig interpreter, and `nix develop -c task …` can supply Task. On Windows,
+use `py -3.13 -E -s -m venv local/ap-test-rig/venv` and
+`local/ap-test-rig/venv/Scripts/python.exe` in the remaining commands. The tool can also run
+directly with the venv's `python -E -s tools/ap_test_rig.py --help`.
+
+Use a dedicated Archipelago checkout at the path above. MultiServer writes its own
+logs and may report unavailable optional worlds or the missing native speedups. The test
+room uses the embedded data package and the pure Python fallback. The harness writes a
+fresh fixture and a network transcript into `local/ap-test-rig/run-*/` on each launch.
+It binds only IPv4 loopback, asks the OS for a free port by default, and disables server
+saves. The smoke test prints the effective port and receipt tuples, checks the own-world
+scout and acknowledgement, reconnects `Vein`, compares its received list, and shuts down
+the server. It needs no Code Vein install.
+
+### Drive delivery for #18
+
+Use `serve` instead of `smoke` with the same task and interpreter. Keep it running in one
+terminal and pass the printed port to the other commands. To request a predictable
+port, use `serve --port 38281`.
+
+| Setting | Value |
+|---|---|
+| Endpoint | `ws://127.0.0.1:<printed port>` |
+| Seed and game | `CodeVeinDelivery`, `Code Vein` |
+| Client under test | team 0, slot 1, name `Vein`, blank password |
+| Scripted sender | team 0, slot 2, name `Script` |
+
+1.  Connect the client under test to `Vein`. For #18, map item `590001` to a stackable
+    consumable, and make own-world location `591001` available with reward `590002`.
+2.  Send the first check with
+    `task ap-test-rig AP_PYTHON=local/ap-test-rig/venv/bin/python -- check 591002 --port <port>`.
+    Wait for the first delivery, then repeat with `591003`. Each invocation waits for its
+    check acknowledgement. The first two wire indices should be 0 and 1 for the same item ID.
+3.  Pick up `591001` on `Vein`. Its own-world confirmation should appear at wire index 2.
+    Exercise the library's Found path or report `OwnItem::kAlreadyGiven` if the game gave the
+    mapped reward. Compare game grant counts separately from wire receipt indices.
+4.  Disconnect and reconnect `Vein` to the same running room. In `server.log`, compare each
+    live `ReceivedItems.index` plus its item offset with the same positions in the reconnect
+    packet (start index 0). The entries should match exactly. For the game-side checks, spend
+    one stackable item before reconnecting, then compare the inventory and binding. Reload a
+    save made after the first delivery to check that only effects missing in that save return.
+5.  Stop `serve` with Ctrl-C. Start a fresh `serve` for replay and use a fresh disposable game
+    save and isolated check-log/cache directories. The seed name is fixed, so reusing the prior
+    run's check log would submit its old checks to the fresh room.
+
+See [the wire evidence and limits](../research/ap-test-rig.md).
 
 ## Frida scripts
 
@@ -96,9 +160,10 @@ evidence. See [the static findings](../research/story-order.md).
 
 ## Requirements
 
-Python 3.11 or newer, nothing else (the census extractor alone needs .NET, above). The Nix dev
-shell has it; on Windows, the [python.org](https://www.python.org/downloads/windows/) installer or
-`winget install Python.Python.3.13`.
+The Python tools need Python 3.11 or newer. The Nix dev shell has it. On Windows, use the
+[python.org](https://www.python.org/downloads/windows/) installer or
+`winget install Python.Python.3.13`. The Archipelago rig has its own dependencies and Python
+setup (above). The census extractor needs .NET.
 
 ## Rules for a tool
 

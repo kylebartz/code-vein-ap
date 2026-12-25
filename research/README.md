@@ -128,5 +128,6 @@ later).
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
 | Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
+| Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed remote and own-world receipts, reconnect | game delivery and rollback (#18) | M3 | #19 |
 | Dark Souls III world (reference) | verified | options, names, missables, shop prices (scope) | | M5 | |
 | Archipelago logo and image terms | verified | `data/icon.png` MIT; website branding all rights reserved (scope) | | M6 | |
