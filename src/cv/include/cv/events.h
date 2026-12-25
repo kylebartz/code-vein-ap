@@ -56,11 +56,29 @@ struct LocationTaken {
   std::vector<FlagSet> flags;  // changes observed on the gain tick
 };
 
+// The configured contents of an item chest (research/chests.md).
+struct ChestContent {
+  std::string article;
+  int32_t count = 0;
+  int32_t grind = 0;
+};
+
+// One completed player opening. The tick is the transition from Opening to Opened.
+struct ChestOpened {
+  std::string actor;
+  std::string level;
+  std::string package;
+  std::string hold_name;
+  std::optional<bool> hold_value;
+  std::vector<ChestContent> contents;
+  std::vector<FlagSet> flags;
+};
+
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, FlagSet, FlagWritesUnchanged,
-                               SaveLoaded, SaveUnloaded, NewGame>;
+using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, ChestOpened, FlagSet,
+                               FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

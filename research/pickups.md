@@ -167,6 +167,13 @@ location event, with the persistent hold write 34 ticks after its gain. The seco
 gave no flag change. Input, gain and hold observer means were 633 ns, 466 ns and 628 ns
 respectively, over six, three and seven calls. The queue's longest step was 114.9 µs.
 
+## Chest contents
+
+[Chests](chests.md) are a separate location kind. A chest can run the field-item interaction
+itself on a spawned `BP_FieldTriggerItemWithin_C` in the opening tick. The pickup observer
+excludes that class from both the gain and hold-only paths so it cannot count the contents
+as another location.
+
 ## Open
 
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item

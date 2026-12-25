@@ -430,7 +430,7 @@ dump's `FunctionsInfo`) and live with Frida in the test save at the Underground 
 | `BossAreaBase:MulticastGainRewards` (#70) | multicast RPC | `0x23A7C90` (no stub) | `jmp [rax+0x5F0]` at `+0x18`, a tail jump | `0x2D06FD0` | stub `0x6B1CB0` → `0x6A0B170` |
 | `ScenarioProgressLoader:ReloadProgress` (#8) | BlueprintNativeEvent | `0xB53920` | `jmp [rax+0x5E0]` | `0x2D8FE38` | `0x1C2DBB0`: a bare `ret` |
 | `ChestBase:SpawnContents` (#69) | BlueprintNativeEvent | stub `0xA8E0F0` → `0x7E7CA40` | `call [rax+0x730]` | `ChestBase` `0x2D0A1F0`, `ItemChestBase` `0x2D1E6C0` | `ChestBase`: `0x48F360` (`xor al, al; ret`); `ItemChestBase`: stub `0x6FEF40` → `0x6B0D960` |
-| `ChestBase:Server_SetChestState` (#69) | server RPC | stub `0xA8CB00` → `0x7E77F10` | `call [rax+0x6F8]` (`_Validate`: `0x1406670` in both classes); the implementation's call not looked at | | |
+| `ChestBase:Server_SetChestState` (#69) | server RPC | stub `0xA8CB00` → `0x7E77F10` | `call [rax+0x700]`, after validation at `0x6F8` | `ChestBase` `0x2D0A1F0`, `ItemChestBase` `0x2D1E6C0` | stub `0x6C01A0` → `0x6A243E0`; [live trace](chests.md) |
 | `FieldTriggerBase:HoldStateEvent_OnNotifySave_Implementation` (#7) | interface implementation | `0xAD3DF0` | `add rcx, 0x380`, then `jmp [rax+8]` | the interface's sub-object, at `+0x380` | `0x1C2DBB0`: a bare `ret` |
 
 *   **The bound class's implementation.** All five `ItemComponent`s seen (the player's, Oliver's,

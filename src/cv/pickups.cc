@@ -95,6 +95,7 @@ struct PickupTypes {
     explicit HoldStateComponent(ue::Declarations& g) : Bind(g, "HoldStateComponent") {}
     ue::MemberFunction<void(ue::FString name, bool flag, bool persistent)> set_bool_data{
         *this, "SetBooldata", {"Name", "bFlag", "bIsPersistent"}};
+    ue::MemberFunction<bool(ue::FString name)> get_bool_data{*this, "GetBooldata", {"Name"}};
     ue::MemberFunction<ue::Object()> get_owner{*this, "GetOwner", {}};
   } hold{group};
 
@@ -292,6 +293,13 @@ Pending* AddPickup(memory::Address address, Pending pickup) {
   return &entry->second;
 }
 
+// The census and the live spawn use this class for chest contents (research/chests.md).
+// Read its name on the live instance, since the Blueprint is absent at the first tick.
+bool IsChestContents(ue::Object actor) {
+  // std-exception: game-types -- the late-loaded Blueprint is identified by name, never bound.
+  return ue::ClassName(actor) == "BP_FieldTriggerItemWithin_C";
+}
+
 Pending* Collect(ue::GameThread game_thread, uint64_t tick, PickupTarget target) {
   Pickups& observations = Observations();
   if (!observations.in_save || tick < observations.load_tick) return nullptr;
@@ -307,7 +315,7 @@ Pending* Collect(ue::GameThread game_thread, uint64_t tick, PickupTarget target)
   }
 
   const ue::Object actor = ue::StillAt(game_thread, slot, ue::Object(address));
-  if (!actor || !Types().item.get_item.Read(actor)) return nullptr;
+  if (!actor || !Types().item.get_item.Read(actor) || IsChestContents(actor)) return nullptr;
   return AddPickup(address, Snapshot(actor, tick, target));
 }
 
@@ -506,6 +514,15 @@ void CollectPickupGain(ue::GameThread game_thread, uint64_t tick, PickupTarget t
   pending->location.gained = true;
 }
 
+std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,
+                                    std::u16string_view name) {
+  const auto& types = Types();
+  if (!types.group.Ready()) return std::nullopt;
+  const ue::Object component = types.trigger.hold_state.Read(actor);
+  if (!component) return std::nullopt;
+  return types.hold.get_bool_data.Call(game_thread, component, name);
+}
+
 PickupHooks SeenPickupHooks() { return {.input = InputHook::Target(), .hold = HoldHook::Target()}; }
 
 Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls) {
@@ -554,7 +571,7 @@ static void RememberUnmatchedInput(ue::GameThread game_thread, const Input& rece
   // it is still live so a later persistent hold write can identify it after Finish destroys it.
   const auto actor =
       ue::StillAt(game_thread, recent.target.slot, ue::Object(recent.target.address));
-  if (actor) {
+  if (actor && !IsChestContents(actor)) {
     observations.candidate = Candidate{.address = recent.target.address,
                                        .pickup = Snapshot(actor, recent.tick, recent.target)};
   }

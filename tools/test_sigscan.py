@@ -218,6 +218,8 @@ class SigscanTest(unittest.TestCase):
                 "rpc_server_gain_item",
                 "pickup_input",
                 "set_hold_bool",
+                "set_chest_state",
+                "spawn_chest_contents",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ue/game_thread.h"
+#include "ue/ue.h"
 
 namespace cvap::test {
 
@@ -25,6 +26,8 @@ struct QueuedJob {
 std::vector<QueuedJob>& Jobs();
 // What ue::TickCount() gives from now on.
 void SetTick(uint64_t now);
+// What ue::Engine() returns while the fixture is active.
+void SetEngine(ue::Object object);
 
 // Runs fn with a GameThread token: on this thread, as the queue's own.
 void OnGameThread(const std::function<void(ue::GameThread)>& fn);

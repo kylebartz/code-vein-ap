@@ -28,6 +28,7 @@
 #include "base/memory.h"
 #include "base/timing.h"
 #include "build/build.h"
+#include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/death.h"
 #include "cv/events.h"
@@ -257,7 +258,9 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   CVAP_REQUIRE("items counted from the idle calls", gains, cv::SeenGains().gains);
   const auto input = cv::CallPickupInputIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!input) return input;
-  return cv::CallPickupHoldIdle(game_thread, static_cast<int>(kJudgedCalls));
+  const auto hold = cv::CallPickupHoldIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!hold) return hold;
+  return cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 
 static Outcome Performance(const Call& /*call*/) {
@@ -416,6 +419,26 @@ static Outcome Pickups(const Call& /*call*/) {
                    hooks.hold - image);
     }
     const auto called = cv::CallPickupInputIdle(game_thread, 1);
+    if (!called) return std::unexpected(called.error());
+    return Passed();
+  });
+}
+
+// The state RPC and the item chest override, checked against the live build (research/chests.md).
+static Outcome Chests(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const auto functions = cv::ResolvedChestFunctions(game_thread);
+    if (!functions) return std::unexpected(functions.error());
+    if (functions->set_state == 0) return Fail("the chest state hook is missing");
+    const build::Build* build = build::Detect();
+    if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+      const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+      CVAP_REQUIRE("chest state implementation RVA", memory::Address{0x6A243E0},
+                   functions->set_state - image);
+      CVAP_REQUIRE("item chest spawn override RVA", memory::Address{0x6B0D960},
+                   functions->spawn_contents - image);
+    }
+    const auto called = cv::CallChestStateIdle(game_thread, 1);
     if (!called) return std::unexpected(called.error());
     return Passed();
   });
@@ -624,6 +647,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "declarations", .run = &DeclarationsResolved},
     Suite{.name = "progress", .run = &FlagJournal},
     Suite{.name = "pickups", .run = &Pickups},
+    Suite{.name = "chests", .run = &Chests},
     Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},

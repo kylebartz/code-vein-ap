@@ -9,6 +9,7 @@ call
 declarations
 progress
 pickups
+chests
 performance
 tick
 reload

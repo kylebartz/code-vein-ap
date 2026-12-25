@@ -22,6 +22,7 @@ namespace cvap {
 
 namespace {
 uint64_t tick = 0;
+ue::Object engine;
 }  // namespace
 
 namespace ue {
@@ -32,7 +33,7 @@ Result<void> QueueOnGameThread(std::string_view name, Job job) {
 }
 uint64_t TickCount() { return tick; }
 bool IsGameThread() { return true; }
-Object Engine(GameThread /*game_thread*/) { return {}; }
+Object Engine(GameThread /*game_thread*/) { return engine; }
 
 }  // namespace ue
 
@@ -44,6 +45,7 @@ std::vector<QueuedJob>& Jobs() {
 }
 
 void SetTick(uint64_t now) { tick = now; }
+void SetEngine(ue::Object object) { engine = object; }
 
 void OnGameThread(const std::function<void(ue::GameThread)>& fn) {
   ue::TaskQueue queue;

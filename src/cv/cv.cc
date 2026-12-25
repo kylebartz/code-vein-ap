@@ -22,14 +22,12 @@ namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
   static const std::array kGroups = {
-      &DeathDeclarations(),           &FlowDeclarations(),
-      &InstanceDeclarations(),        &ItemDeclarations(),
-      &PickupDeclarations(),          &PlayerDeclarations(),
-      &ProgressDeclarations(),
+      &ChestDeclarations(),           &DeathDeclarations(),    &FlowDeclarations(),
+      &InstanceDeclarations(),        &ItemDeclarations(),     &PickupDeclarations(),
+      &PlayerDeclarations(),          &ProgressDeclarations(),
 #ifdef CVAP_DEV
-      &ProgressCommandDeclarations(), &GrantDeclarations(),
-      &CheckPointDeclarations(),      &OnlineDeclarations(),
-      &WorldDeclarations(),
+      &ProgressCommandDeclarations(), &GrantDeclarations(),    &CheckPointDeclarations(),
+      &OnlineDeclarations(),          &WorldDeclarations(),
 #endif
   };
   return kGroups;
@@ -60,6 +58,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
       installed = InstallPickupHooks(host);
     }
   }
+  if (installed && ChestDeclarations().Ready()) installed = InstallChestHooks(host);
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -81,9 +80,11 @@ void OnEveryTick(ue::GameThread game_thread) {
   OnItemTick(game_thread);
   WatchProgress(game_thread);
   OnPickupTick(game_thread);
+  OnChestTick(game_thread);
 }
 
 void Stop() {
+  ForgetChestHooks();
   ForgetDeathHooks();
   ForgetItemHooks();
   ForgetPickupHooks();

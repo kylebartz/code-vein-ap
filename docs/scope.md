@@ -116,7 +116,7 @@ files. The census of the game's files and the community's guides (#72,
 | Kind | Game object | Detect | Count | Default |
 |---|---|---|---|---|
 | Ground item | `AFieldTriggerItemBase` (`ItemArticle`, `HoldState`) | hold state; `ItemComponent::RPCServer_GainItem` | 552 | on |
-| Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` / `SpawnContents` | 57 | on |
+| Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` (Opening → Opened) | 57 | on |
 | Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | 78: 34 bosses, 44 minibosses | on |
 | Vestige pickup | ground item, an article under `Items/Category/BloodCrystal/` | as ground items | 77 | on |
 | Vestige restoration | Io's restoration (`RestoreItem`: consume parts, give, set memory symbols) | its flags / `RestoreItem` | 53 (`DT_VestigeToMemoryResidue`) | on |
@@ -467,7 +467,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Game state | the player pawn and its components, the game instance, whether a save is loaded, title vs field, loading, cutscene, menus open | `BP_Player_C` components (notes-2025), `CharacterHelper` |
 | Save | which slot is loaded, new game vs continue, the save write, where saves live | `UAppSaveManager` (`SaveASync`, `SetGameProgress`); `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\<account>\` |
 | Progress flags | read and set story/`IAF_`/`WAF_` flags; watch them change; reapply to the world | `UGameProgressFlagTable` (`BoolMap`, `ValMap`); `ScenarioProgressLoader:ReloadProgress` |
-| Checks | detect every location kind | flag setter; hold-state write (`HoldStateComponent:SetBooldata` for field items); `ItemComponent::RPCServer_GainItem`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
+| Checks | detect every location kind | flag setter; hold-state write (`HoldStateComponent:SetBooldata` for field items); `ItemComponent::RPCServer_GainItem`, `ChestBase::Server_SetChestState`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
 | Vanilla suppression | stop the vanilla item at a randomized location, keep the pickup's animation and flag | `ItemComponent::RPCServer_GainItem` path; chest `SpawnItemInfos`; boss reward lists; scripted Blood Code grants |
 | Granting | give any article, count and upgrade level; Blood Codes; vestiges; gifts; haze | `CharacterHelper::GetItemOrWeaponOrJinkaku`, `UpdateWeaponInventoryInfo`, `UpdateJinkakuInventoryInfo`, `AcquireBloodCode`, `UpdateAllBloodCodeStatus`, `HumanContextComponent::Client_AddExp` |
 | Equipment | equip a weapon (main/sub slot), veil or Blood Code (auto-equip) | `WeaponComponent`, `JinkakuComponent`, `BloodCodeComponent` on the player (notes-2025); the functions to find |
@@ -528,6 +528,8 @@ The contracts between them:
     setter}`, and a load or a new game replaces the table without a `FlagSet`),
     `ItemGained{article, count, owner}` (from `ItemComponent:RPCServer_GainItem`),
     `LocationTaken{actor, level, vanilla article, hold, flags}`,
+    `ChestOpened{actor, level, package, contents, hold, flags}` (one completed opening,
+    including its spawned contents),
     `ShopOpened{vendor, slots}`, `EnteringArea`, `PlayerDied{character, level}`,
     `SafePoint{kind}`. Each carries the tick it was observed in (the hook's call, the flow read, or
     the pass that found it; `cv/events.h`), and dev's journal logs each as one line.

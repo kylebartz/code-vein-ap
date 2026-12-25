@@ -80,3 +80,15 @@ CVAP_EXPECT(pickup_input, "Steam 1.53.93354", 0x6AF3270)
 CVAP_IMPLEMENTATION(set_hold_bool, "HoldStateComponent:SetBooldata", "48 89 7B 20 41 0F 95 D1 E8 ?? ?? ?? ??", 9, kRip32, 0x110)
 CVAP_THUNK(set_hold_bool, "Steam 1.53.93354", 0x84E9CF0)
 CVAP_EXPECT(set_hold_bool, "Steam 1.53.93354", 0x6886D40)
+
+// The chest state RPC's second virtual call, after _Validate (research/chests.md).
+CVAP_IMPLEMENTATION(set_chest_state, "ChestBase:Server_SetChestState", "48 8B 07 48 89 F9 0F B6 54 24 30 FF 90 ?? ?? ?? ??", 11, kVtable, 0xA6)
+CVAP_THUNK(set_chest_state, "Steam 1.53.93354", 0x7E77F10)
+CVAP_VTABLE(set_chest_state, "Steam 1.53.93354", 0x2D0A1F0)
+CVAP_EXPECT(set_chest_state, "Steam 1.53.93354", 0x6A243E0)
+
+// Resolve the native item chest override, which supplies the spawned item (research/chests.md).
+CVAP_IMPLEMENTATION(spawn_chest_contents, "ItemChestBase:SpawnContents", "4C 89 4A 20 48 8B 01 FF 90 ?? ?? ?? ??", 7, kVtable, 0x27)
+CVAP_THUNK(spawn_chest_contents, "Steam 1.53.93354", 0x7E7CA40)
+CVAP_VTABLE(spawn_chest_contents, "Steam 1.53.93354", 0x2D1E6C0)
+CVAP_EXPECT(spawn_chest_contents, "Steam 1.53.93354", 0x6B0D960)

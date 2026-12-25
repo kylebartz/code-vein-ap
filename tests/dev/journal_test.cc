@@ -45,6 +45,24 @@ TEST_CASE("an ItemGained line: the article, the count and the owner") {
            "owner=BP_Player_C_0");
 }
 
+TEST_CASE("a chest line keeps the opening tick and all configured contents") {
+  const cv::Event opened{
+      .tick = 169,
+      .data = cv::ChestOpened{
+          .actor = "BP_ItemBox4_2171",
+          .level = "St02_Underpass_GameBP",
+          .package = "/Game/Environment/St02_Underpass/Maps/St02_Underpass_GameBP",
+          .hold_name = "State",
+          .hold_value = true,
+          .contents = {{.article = "DA_JinkakuArticle_Drape2", .count = 1, .grind = 0}},
+          .flags = {}}};
+  CHECK_EQ(
+      dev::JournalLine(opened),
+      "journal ChestOpened tick=169 actor=BP_ItemBox4_2171 level=St02_Underpass_GameBP "
+      "package=/Game/Environment/St02_Underpass/Maps/St02_Underpass_GameBP hold_name=State "
+      "hold_value=1 contents=1 article_0=DA_JinkakuArticle_Drape2 count_0=1 grind_0=0 flags=\"\"");
+}
+
 TEST_CASE("a value that is empty or holds a separator or a control character is quoted") {
   CHECK_EQ(dev::JournalLine(Death("", "a b")),
            R"(journal PlayerDied tick=48211 character="" level="a b")");

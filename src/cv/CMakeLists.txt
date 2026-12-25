@@ -2,6 +2,7 @@
 cvap_layer(
   cv
   SOURCES
+    chests.cc
     cv.cc
     death.cc
     events.cc

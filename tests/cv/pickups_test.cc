@@ -25,6 +25,7 @@
 #include "ue/ue.h"
 
 namespace cvap::cv {
+enum class ChestState : uint8_t;
 enum class FieldTriggerInputType : uint8_t;
 enum class FieldTriggerBindingState : uint8_t;
 }  // namespace cvap::cv
@@ -49,11 +50,13 @@ FieldTriggerBindingState Input(void* /*actor*/, FieldTriggerInputType /*input*/,
 }
 void Hold(void* /*component*/, const void* /*name*/, bool /*value*/, bool /*persistent*/) {}
 void Gain(void* /*component*/, void* /*article*/, int32_t /*count*/) {}
+void ChestRpc(void* /*actor*/, cv::ChestState /*state*/) {}
 
 Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address /*vtable*/) {
   if (name == "FieldTriggerItemBase:ProcessInputButtonEvent") return std::bit_cast<Address>(&Input);
   if (name == "HoldStateComponent:SetBooldata") return std::bit_cast<Address>(&Hold);
   if (name == "ItemComponent:RPCServer_GainItem") return std::bit_cast<Address>(&Gain);
+  if (name == "ChestBase:Server_SetChestState") return std::bit_cast<Address>(&ChestRpc);
   return Fail("no pattern");
 }
 
@@ -73,7 +76,7 @@ struct PickupEngine {
   FakeEngine fake{memory};
   Address thunk = memory.Allocate(16);
   Address article_class = fake.MakeClass("ArticleBase", fake.ObjectClass(), 0x60);
-  Address trigger_class = fake.MakeClass("FieldTriggerBase", fake.ObjectClass(), 0x400);
+  Address trigger_class = fake.MakeClass("FieldTriggerBase", fake.ObjectClass(), 0x30);
   Address item_class = fake.MakeClass("FieldTriggerItemBase", trigger_class, 0x6A8);
   Address hold_class = fake.MakeClass("HoldStateComponent", fake.ObjectClass());
   Address component_class = fake.MakeClass("ItemComponent", fake.ObjectClass());
@@ -83,6 +86,7 @@ struct PickupEngine {
   Address level = fake.AddObject("PersistentLevel", fake.ObjectClass(), world);
   Address trigger = fake.AddObject("FieldTrigger_Item_C11_12", item_class, level);
   Address other_trigger = fake.AddObject("FieldTrigger_Item_C12", item_class, level);
+  Address chest_contents_class = fake.MakeClass("BP_FieldTriggerItemWithin_C", item_class, 0x6A8);
   Address hold = fake.AddObject("HoldState", hold_class, trigger);
   Address other_hold = fake.AddObject("HoldState", hold_class, other_trigger);
   Address article = fake.AddObject("DA_Item_Expendables_NonEssential_9", article_class);
@@ -92,6 +96,11 @@ struct PickupEngine {
   Address object_type = fake.PropertyClass("ObjectProperty");
   Address string_type = fake.PropertyClass("StrProperty");
   Address int_type = fake.PropertyClass("IntProperty");
+  Address engine_object = 0;
+  Address flow_object = 0;
+  Address chest = 0;
+  int field_name = 0;
+  int title_name = 0;
 
   PickupEngine() {
     memory.Write<uint8_t>(thunk, 0xC3);
@@ -101,6 +110,7 @@ struct PickupEngine {
     AddTriggerProperties();
     AddFunctions();
     AddFlow();
+    AddChest();
     SetString(article + 0x50, u"IAF_Expendables_NonEssential_9");
     for (const auto actor : {trigger, other_trigger}) {
       SetString(actor + 0x30, u"State");
@@ -128,9 +138,23 @@ struct PickupEngine {
   PickupEngine(PickupEngine&&) = delete;
   PickupEngine& operator=(PickupEngine&&) = delete;
 
-  ~PickupEngine() { cv::Stop(); }
+  ~PickupEngine() {
+    SetFlow(title_name);
+    test::OnGameThread(cv::OnEveryTick);
+    test::RunJobs();
+    test::SetEngine({});
+    cv::Stop();
+  }
+
+  void SetFlow(int state) {
+    memory.Write(flow_object + 0x28, state);
+    test::SetEngine(ue::Object(engine_object));
+  }
 
   void AddFlow() {
+    // The flow observer caches FNames. Preserve their identities across fixture instances.
+    field_name = fake.Name("FieldAsHost");
+    title_name = fake.Name("Title");
     const Address engine = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
     const Address instance = fake.MakeClass("AppGameInstance", fake.ObjectClass(), 0x38);
     const Address flow = fake.MakeClass("AppFlowManager", fake.ObjectClass(), 0x38);
@@ -138,6 +162,53 @@ struct PickupEngine {
     fake.AddProperty(instance, "FlowManager", object_type, 0x28, 8);
     fake.AddProperty(flow, "CurrentFlowState", fake.PropertyClass("NameProperty"), 0x28, 8);
     fake.AddProperty(flow, "ActiveTransition", object_type, 0x30, 8);
+    engine_object = fake.AddObject("Engine", engine);
+    flow_object = fake.AddObject("Flow", flow);
+    const Address game = fake.AddObject("Game", instance);
+    memory.Write(engine_object + 0x28, game);
+    memory.Write(game + 0x28, flow_object);
+  }
+
+  void AddChest() {
+    constexpr std::array<std::pair<std::string_view, int64_t>, 3> kStates = {{
+        {"Wait", 0},
+        {"Opening", 1},
+        {"Opened", 2},
+    }};
+    const Address base = fake.MakeClass("ChestBase", trigger_class, 0x48);
+    const Address item = fake.MakeClass("ItemChestBase", base, 0x58);
+    fake.AddObject("Default__ChestBase", base, 0, FakeEngine::kRfClassDefaultObject);
+    const Address states = fake.MakeEnum("EFieldTriggerChestState", kStates);
+    EnumProperty(base, "ChestState", 0x30, states, 0);
+    fake.AddProperty(base, "HoldStateFlagName", string_type, 0x38, 16);
+    const Address set = fake.AddFunction(base, "Server_SetChestState", kNative, 1, 0xFFFF, thunk);
+    EnumProperty(set, "InState", 0, states, kParm);
+    const Address spawn = fake.AddFunction(base, "SpawnContents", kNative, 1, 0, thunk);
+    BoolProperty(spawn, "ReturnValue", 0, kReturnParm);
+
+    const Address drop = fake.MakeStruct("STR_DropItemInfo", 16);
+    fake.AddProperty(drop, "ItemArticle", object_type, 0, 8);
+    fake.AddProperty(drop, "ItemCount", int_type, 8, 4);
+    fake.AddProperty(drop, "Grind", int_type, 12, 4);
+    const Address contents =
+        fake.AddProperty(item, "SpawnItemInfos", fake.PropertyClass("ArrayProperty"), 0x48, 16);
+    const Address row = fake.AddInnerProperty(contents, "SpawnItemInfos",
+                                              fake.PropertyClass("StructProperty"), 0, 16);
+    memory.Write(contents + FakeEngine::kPropertyInner, row);
+    memory.Write(row + FakeEngine::kPropertyInner, drop);
+    chest = fake.AddObject("BP_ItemBox_638", item, level);
+    SetString(chest + 0x38, u"State");
+    const Address data = memory.Allocate(16);
+    memory.Write(data, fake.AddObject("DA_WeaponArticle_LargeSword_A", article_class));
+    memory.Write(data + 8, int32_t{1});
+    memory.Write(chest + 0x48, data);
+    memory.Write(chest + 0x50, int32_t{1});
+  }
+
+  void SetChestState(uint8_t state) {
+    const auto detour = Detour(&ChestRpc);
+    detour(memory::Pointer(chest), cv::ChestState{state});
+    memory.Write(chest + 0x30, state);
   }
 
   void AddTriggerProperties() {
@@ -187,6 +258,9 @@ struct PickupEngine {
     fake.AddProperty(set, "Name", string_type, 0, 16, kParm);
     BoolProperty(set, "bFlag", 16, kParm);
     BoolProperty(set, "bIsPersistent", 17, kParm);
+    const Address get_bool = fake.AddFunction(hold_class, "GetBooldata", kNative, 17, 16, thunk);
+    fake.AddProperty(get_bool, "Name", string_type, 0, 16, kParm);
+    BoolProperty(get_bool, "ReturnValue", 16, kReturnParm);
     const Address owner = fake.AddFunction(hold_class, "GetOwner", kNative, 8, 0, thunk);
     fake.AddProperty(owner, "ReturnValue", object_type, 0, 8, kReturnParm);
     const Address gain =
@@ -242,7 +316,10 @@ std::vector<cv::Event>& Received() {
 }
 
 void Receive(ue::GameThread /*game_thread*/, const cv::Event& event) {
-  if (std::holds_alternative<cv::LocationTaken>(event.data)) Received().push_back(event);
+  if (std::holds_alternative<cv::LocationTaken>(event.data) ||
+      std::holds_alternative<cv::ChestOpened>(event.data)) {
+    Received().push_back(event);
+  }
 }
 
 struct Journal {
@@ -406,6 +483,22 @@ TEST_CASE("a save unload prevents an outstanding pickup from being published in 
   CHECK(Received().empty());
 }
 
+TEST_CASE("a spawned chest item with gain and hold evidence makes no pickup location") {
+  PickupEngine e;
+  const Journal journal;
+  e.memory.Write(e.trigger + FakeEngine::kObjectClass, e.chest_contents_class);
+
+  test::SetTick(200);
+  e.Release(e.trigger);
+  e.Give(e.trigger);
+  Tick(201);
+  test::SetTick(234);
+  e.Save(e.hold, u"State");
+  Tick(235);
+  Tick(501);
+  CHECK(Received().empty());
+}
+
 TEST_CASE("pickup identity survives trigger destruction before queued gain work") {
   PickupEngine e;
   const Journal journal;
@@ -445,6 +538,60 @@ TEST_CASE("the elected trigger identifies a hold-only pickup after it is removed
   CHECK_EQ(result.actor, "FieldTrigger_Item_C11_12");
   CHECK_FALSE(result.gained);
   CHECK_EQ(result.hold_tick, 134);
+}
+
+TEST_CASE(
+    "a restored open chest emits nothing and a completed opening carries its tick and contents") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+
+  // Restored chests go straight from Wait to Opened (research/chests.md).
+  e.SetChestState(2);
+  Tick(102);
+  CHECK(Received().empty());
+
+  e.SetChestState(0);
+  e.SetChestState(1);
+  Tick(103);
+  CHECK(Received().empty());
+  e.SetChestState(2);
+
+  test::SetTick(104);
+  test::OnGameThread(cv::OnEveryTick);
+  Flag(102, "OtherTick");
+  Flag(103, "WAF_LargeSword_A");
+  test::RunJobs();
+  REQUIRE_EQ(Received().size(), 1);
+  CHECK_EQ(Received().front().tick, 103);
+  const auto& opened = std::get<cv::ChestOpened>(Received().front().data);
+  CHECK_EQ(opened.actor, "BP_ItemBox_638");
+  CHECK_EQ(opened.level, "St02_Underpass_GameBP");
+  CHECK_EQ(opened.hold_name, "State");
+  REQUIRE_EQ(opened.contents.size(), 1);
+  CHECK_EQ(opened.contents.front().article, "DA_WeaponArticle_LargeSword_A");
+  CHECK_EQ(opened.contents.front().count, 1);
+  REQUIRE_EQ(opened.flags.size(), 1);
+  CHECK_EQ(opened.flags.front().name, "WAF_LargeSword_A");
+}
+
+TEST_CASE("a save unload drops an opening whose job carried over to the next save") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  e.SetChestState(1);
+  e.SetChestState(2);
+  test::SetTick(102);
+  test::OnGameThread(cv::OnEveryTick);
+
+  e.SetFlow(e.title_name);
+  test::SetTick(103);
+  test::OnGameThread(cv::OnEveryTick);
+  e.SetFlow(e.field_name);
+  Tick(104);
+  CHECK(Received().empty());
 }
 
 }  // namespace

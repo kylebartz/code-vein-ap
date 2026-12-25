@@ -4,6 +4,7 @@
 #include "dev/journal.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -11,6 +12,7 @@
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "gml/mod.h"
 
@@ -121,6 +123,34 @@ std::string Describe(uint64_t tick, const cv::FlagSet& set) {
   return std::move(line).Text();
 }
 
+std::string FlagNames(const std::vector<cv::FlagSet>& changes) {
+  std::string names;
+  for (const cv::FlagSet& flag : changes) {
+    if (!names.empty()) names += ' ';
+    names += flag.name;
+  }
+  return names;
+}
+
+std::string Describe(uint64_t tick, const cv::ChestOpened& opened) {
+  Line line("ChestOpened", tick);
+  line.Add("actor", opened.actor);
+  line.Add("level", opened.level);
+  line.Add("package", opened.package);
+  line.Add("hold_name", opened.hold_name);
+  line.Add("hold_value",
+           opened.hold_value ? std::to_string(static_cast<int>(*opened.hold_value)) : "none");
+  line.Add("contents", std::to_string(opened.contents.size()));
+  for (std::size_t i = 0; i < opened.contents.size(); ++i) {
+    const cv::ChestContent& content = opened.contents.at(i);
+    line.Add(std::format("article_{}", i), content.article);
+    line.Add(std::format("count_{}", i), std::to_string(content.count));
+    line.Add(std::format("grind_{}", i), std::to_string(content.grind));
+  }
+  line.Add("flags", FlagNames(opened.flags));
+  return std::move(line).Text();
+}
+
 std::string Describe(uint64_t tick, const cv::LocationTaken& taken) {
   Line line("LocationTaken", tick);
   line.Add("actor", taken.actor);
@@ -136,12 +166,7 @@ std::string Describe(uint64_t tick, const cv::LocationTaken& taken) {
            taken.hold_value ? std::to_string(static_cast<int>(*taken.hold_value)) : "none");
   line.Add("hold_persistent",
            taken.hold_tick ? std::to_string(static_cast<int>(taken.hold_persistent)) : "none");
-  std::string flags;
-  for (const cv::FlagSet& flag : taken.flags) {
-    if (!flags.empty()) flags += ' ';
-    flags += flag.name;
-  }
-  line.Add("flags", flags);
+  line.Add("flags", FlagNames(taken.flags));
   return std::move(line).Text();
 }
 

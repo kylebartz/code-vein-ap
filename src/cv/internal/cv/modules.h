@@ -7,6 +7,7 @@
 #define SRC_CV_INTERNAL_CV_MODULES_H_
 
 #include <optional>
+#include <string_view>
 
 #include "gml/mod.h"
 
@@ -18,6 +19,7 @@ namespace cvap::cv {
 
 // death.cc, flow.cc, instance.cc, items.cc, pickups.cc, player.cc, progress.cc: each module's
 // declarations.
+[[nodiscard]] ue::Declarations& ChestDeclarations();
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
@@ -47,6 +49,11 @@ void ForgetDeathHooks();
 [[nodiscard]] Result<void> InstallItemHooks(const gml::mod::Host& host);
 void ForgetItemHooks();
 
+// chests.cc: records a chest's completed opening and joins same-tick progress evidence.
+[[nodiscard]] Result<void> InstallChestHooks(const gml::mod::Host& host);
+void OnChestTick(ue::GameThread game_thread);
+void ForgetChestHooks();
+
 // pickups.cc: input supplies an actor candidate. The item hook supplies evidence of a gain.
 [[nodiscard]] Result<void> InstallPickupHooks(const gml::mod::Host& host);
 void ForgetPickupHooks();
@@ -62,6 +69,9 @@ void CollectPickupGain(ue::GameThread game_thread, uint64_t tick, PickupTarget t
 void OnItemTick(ue::GameThread game_thread);
 [[nodiscard]] bool ItemGainsPending(ue::GameThread game_thread);
 void OnPickupTick(ue::GameThread game_thread);
+// Read a trigger's hold state through its component, absent when the component isn't available.
+[[nodiscard]] std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,
+                                                  std::u16string_view name);
 
 // A queued batch owns one count until its last step, including when a step throws.
 class EvidenceStep {

@@ -16,7 +16,7 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |
 |---|---|---|---|---|---|
 | Ground item | wip | — | — | n/a | Correlated gain, hold state and flag evidence on four placements (#7) |
-| Chest | — | — | — | n/a | |
+| Chest | wip | — | — | n/a | Completed openings with contents and hold evidence (#69) |
 | Boss reward | — | — | — | n/a | four reward lists per area (prior-art) |
 | Boss kill | — | n/a | — | n/a | also feeds Seals and `all_bosses` |
 | Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live vestige sample pending (#9) |
