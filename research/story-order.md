@@ -55,10 +55,250 @@ The [progress flag experiments](progress-flags.md) independently show how the wo
 from its story symbols after a write. For example, reaching the City can imply earlier milestones,
 while an Underground reload can still spawn Oliver as an ally.
 
+## Static area graph
+
+Steam 1.53.93354. The graph has three kinds of nodes: placed level objects, scenario
+functions and progress symbols. A **read** is an operand of a check, expression or authored
+condition. A **write** is a setter site. A **scene edge** follows a branch, callback or
+placed scene reference. The table lists the story-bearing edges. See the extraction
+procedure below for the full call inventory, including unrelated acquisition and shop flags.
+
+The area is the package's owning folder or the placed actor's map. An area-local read
+can belong to an NPC interaction, boss intro or outro. Only the loader and placed
+startup conditions are evidence about entry. A row in `DT_ProgressSymbol` gives the
+ordered milestones for its lane. St05, St04 and St06 all have `ProgressLevel = 30`.
+The row order alone supplies neither cross-lane prerequisites nor a route. A
+`BossDefeatSymbol` in the census is the authored arena identifier. For the actual
+relationship between that symbol and rewards, see [the live boss traces](bosses.md).
+
+| Area and package family | Reads and conditions | Writes and transition evidence |
+|---|---|---|
+| Tutorial / Opening / Provisional Gaol (`St18`, `Opening`, `Base03`) | `Reached_Base03` belongs to the Opening lane. The audited Opening writers give no entry predicate for the initial spawn. | `BP_ScenarioFlowDiagram_e01203` and `e01206` write their scene symbols. Opening's `e01300` waits for deferred travel and scene completion, then writes `e01300` in the Underground lane. |
+| Ruined City Underground (`St02_Underpass`) | `e01500`, `e01600` are scenario reads. No active loader override at the Entrance in the prior live test. | `e01500`, `e01600`, `e01700`, `e01803`, `e01806`, `e01900`, `e02000`, `GetBC_Kyosenshi`, `e02100` have setter sites. Arena `Boss_St02`. The post-boss memory and transfer to Home Base are separate edges below. |
+| Home Base / Hot Spring (`Base01_Hideout`, `Base02_Spa`) | Home Base `SelectMap` reads `Last_Hideout`, `e02300`, `e09200` for layout selection. Its shared NPC exclusion path also reads `e04900`, `e03500`, `e04300`, `e06900`, `e08700` and `Boss_St12_Suc` for NPC exclusions. Spa reads `e06900`, `Last_Hideout`. | Home Base loader sets `CushionOff` for layout A02 and clears it for the other layouts. `e04500` has a three-scene prerequisite, below. `BP_ScenarioFlowDiagram_e07200` writes `e07200` in the St10 lane. Spa menu writes and clears `InSpa`. |
+| Ruined City Center (`St05_City`) | `Boss_St05` in area scripts. `e07100` and `e10700a` also have local consumers. | `AssetLayout_St05` writes `Reached_St05` from the level script. `Vol_St05_A`, `e02450`, `e02500`, arena `Boss_St05`, `e02600`, `e02700`, `e02800`, `e05100`. The last two appear on different sides of the Home Base story interlude. |
+| Dried-Up Trenches (`St04_Sandsea`) | No literal main-story check from the area-local audited calls. Home Base consumes `e03500`. | `e02900` / `e03000`, `e03100`, `e03200`, arena `Boss_St04`, then the `e03400sp_e03400_e03500` flow with deferred travel waits and writes of `e03400` and `e03500`. |
+| Howling Pit (`St06_Geofront`) | Area scripts read `Vol_St06_A`, `Boss_St06`, `e04300`. Home Base consumes `e04300`. | `Vol_St06_A`, `e03700`, `e03800`, `e04000_before`, `e04000`, arena `Boss_St06`, `e04100` / `e04200`, `e04300`. The latter two flows have deferred scene continuations. |
+| Cathedral of Sacred Blood (`St07_Duomo`) | Area scenes read `Reached_St07`, `Boss_St07`, `Boss_St07_Ret`, `Boss_St07_Ret_after`, `Boss_St07_Suc`, `e05900`, `e06100`. | Arena pair `SubBoss_St07`, `Boss_St07`. `Reached_St07_Boss`, `e05200`, `e05300`, `e05400`, `e05500`, `e05600`, `e05700`, `e05800`, `e05900`, `e06000`, `e06100` have setter sites. `e05500_e05600` links the successor outro to a memory callback. `e06000` is a later scene milestone, also read by the global goal cue. |
+| Memories of the Player (`St17_Base_Out`) | No area-local literal main-story read identified in the audited calls. Its `Boss_St17` arena is separate from `Boss_St01`. | The `BP_ScenarioFlowDiagram_e00100_e00200` flow sets `e00100`, `e00200` and the language/platform variants `e00200_en`, `e00100_xbox`, `e00200_xbox`, `e00200_en_xbox`. Other scene setters include `e00300`, `e00500`–`e00800`, `e01000`. The Cathedral owns the `e00450` memory and `e00305` migration flows described below. The actual return spawn remains open. |
+| Ridge of Frozen Souls (`St09_Mt_Snow`) | `Boss_St07_Ret`, `Boss_St07_Suc`, `Boss_St09`, `Boss_St09_Ret`, `e07200` are local reads. | `e06300`–`e07100` have writers, alongside arena `Boss_St09`, its restoration symbols and `Boss_St07_Ret_after`. `e06700_e06800` links to memory `e06800`. |
+| Ashen Cavern (`St10_Cave`) | `Boss_St10`, `st10_DoorOpen` in area scripts. `e07200` and `e06125_Force` are St10 milestones with Home Base writers. | `Vol_St10_A`, `e07300`, arena `Boss_St10`, `e07500`, `e07600`, `e07750`. `BP_ScenarioFlowDiagram_st10_DoorOpen` plays and waits for the door scene only if its expression is false, then writes `st10_DoorOpen` after the scene. The ordered table spells it `St10_DoorOpen`. |
+| City of Falling Flame (`St11_Firetown`) | `Boss_St11_Ret` and `Boss_St11_Suc` in local scenes. | `Vol_St11_A`, `e07800`, `e07900`, `e08000`, `e08100`–`e08700` and `e08000_GetKetsuei`. Arena `Boss_St11`. `e08200_e08300` links to memory `e08300`. `e08500_e08700` has multiple deferred scene continuations. |
+| Crown of Sand (`St12_Sandcity`) | `e08800`, `Boss_St12`, `Boss_St12_Ret`, `Boss_St12_Suc`. | `Vol_St12_A`, `e08800`–`e09400` scene writers, arena `Boss_St12`. `e09000_e09100` links to memory `e09100`. `e09200` feeds Home Base's layout selection. |
+| Crypt Spire (`St13_Fort`) | `e09500` sequence actor reads `Boss_St12_Suc`. `e10000` flow branches on `Boss_St12_Ret`. Preserve the trailing-space expression `"Boss_St12_Ret "` from the audit separately. | `e09500`, `e09600`, `e10000a`, `e10000b` have local scene setters. Arenas `Boss_St13_GK` and `Boss_St13_Mido`. `e10000` is the ordered table symbol. Equivalence to the suffixed scene symbols is unproven. |
+| Provisional Government Outskirts (`St01_Base_Out`) | `BP_Scenario_e10055_0470` reads `Boss_St01` and all four successor `_Ret` symbols. | Arena `Boss_St01`, `e10040_io` and `e10055` scene writers. `e10055_0470` writes `Get_CruzBC` and waits for deferred travel. Its completion calls `TakeArticle` for one `DA_Item_BloodCrystal_CrystalCore` and requests `DA_BloodCode_Ishtar`. Actual receipt and the travel destination require separate evidence. |
+| Provisional Government Center (`St14_Base`) | No area-local literal main-story read in the audited calls. The global goal cue reads `Reached_St14`. | `Reached_St14` in the ordered table, arena `Boss_St14` in the census. The audit supplies no local literal main-story setter. The cue reading `Reached_St15` is evidence of the next story state. |
+| Gaol of the Stagnant Blood (`St15_Labo`) | `BP_BossAreaSelector_St15:SelectBossArea` branches on successor `_Suc` and `_Ret` symbols. Ending scenes also use Hades acquisition and `e10060_io`. | No authored `BossDefeatSymbol` on the three variants. `e10200` starts the fight. Ending flows write `ED01`–`ED04` and scene milestones. The final Home Base restore and the `e10800` / `e10800true` flows use distinct position tags. |
+| Depths, DLC, Towers of Trials (`ProcDng`, `Cinematics/DLC`, `St21`–`St23`) | Treat Depths map and DLC unlock conditions separately from the main-story lanes. `BP_DLCKeyNotificationTrigger` reads through row member `NotifiedFlagSymbol`. | Native arenas have their own defeat symbols. DLC `e20100`, `e20200`, `e20300` have scene setters and deferred waits. Tower arenas use `Boss_Tower1_St21_*`, `Boss_Tower2_St22_*`, `Boss_Tower3_St23_*`. The sampled Depths reset does not prove Tower or DLC reset behavior. |
+
+### Load evidence
+
+The focused census found the following placed `ScenarioProgressLoader` subclasses
+in main story stage maps. The cooked `SelectMap` overrides in the stage packages
+listed here return immediately, with no direct progress read. The placed Ridge
+instance `BP_ScenarioProgressLoader_St09_Mt_Snow2_2` uses the class
+`BP_ScenarioProgressLoader_St09_Mt_Snow`, whose override also returns immediately.
+The arrays below are authored choices. Their presence does not establish selection.
+
+| Stage | Placed loader or authored choice |
+|---|---|
+| St02, St12, St17, Opening | No loader in the focused actor selection. The earlier RCU test also found zero active overrides at the St02 Entrance. Scene triggers and other native entry reads remain possible. |
+| St04 | `St04_SubQuestLayout_01` |
+| St05 | `St05_ScenarioLayout_010` |
+| St06, St10 | Placed loader, no authored `layoutChoices_*` in the merged record |
+| St07, St13, St01 | `St07_ScenarioLayout_Leda` in each stage's placed loader |
+| St09 | `St09_ScenarioLayout_010` on `BP_ScenarioProgressLoader_St09_Mt_Snow2_2` |
+| St11 | `St11_ScenarioLayout_010` |
+| St14, St15 | `St05_ScenarioLayout_010` in each stage's placed loader |
+
+### Branches and travel
+
+These placed links come from the maps and merged Blueprint defaults. `ExclusiveSymbols`
+and `InclusiveSymbols` are serialized trigger arrays. `KeyFlag`,
+`DisappearCondition` and `ChangeVisualCondition` are authored reads. Their exact
+application at native startup needs a live check.
+
+| Placed actor (map) | Authored edge |
+|---|---|
+| `BP_ScenarioPlayTriggerBox_e01300` (`Base03_Slave_GameBP`) | Points to `e01300`, with `e01300` in `ExclusiveSymbols`. The flow package lives under Opening. |
+| `BP_ScenarioPlayTrigger_e01600_Starter_25`, `BP_ScenarioPlayTrigger_e01806_Starter_100` (`St02_Underpass_GameBP`) | Point to `e01600` and `e01806`, respectively. Compare Bloodspring hold state and the post-boss memory in the RCU replay. |
+| `BP_ScenarioPlayTriggerBox_e04500` (`Base01_Hideout_GameBP`) | Points to the Home Base interlude flow. `InclusiveSymbols` is `e03500`, `e04300`, `e02800`. `ExclusiveSymbols` is `e04500`, `e04600`, `e04700`, `e04900`, `e04950`. |
+| `BP_ScenarioPlayTriggerBox_e05100` (`St05_City_GameBP`) | Points to its City flow with `e05100` in `ExclusiveSymbols`. |
+| `BP_ScenarioPlayTriggerBox_e06000` (`St07_Duomo_GameBP`) | Points to the Cathedral flow with `InclusiveSymbols = [e05900]` and `ExclusiveSymbols = [e06000]`. |
+| `BP_WarpPortal_114` (`St07_Duomo_GameBP`) and `BP_WarpPortal_68` (`St09_Mt_Snow_GameBP`) | Their `Destination` tags target the other map's `BP_WarpPortal`. This is a pair of authored travel edges. Neither tag specifies when the warp opens. |
+| `BP_ScenarioPlayTriggerBox_Reached_St09` (`St09_Mt_Snow_GameBP`) | Points to `BP_ScenarioFlowDiagram_Reached_St09` with `Boss_St07_Ret_after` in `ExclusiveSymbols`. The flow writes that symbol. |
+| `BP_WarpPortal_Event_St12_92` (`St12_Sandcity_GameBP`) and `BP_WarpPortal_53` (`St13_Fort_GameBP`) | The first targets `St13_Fort_GameBP.BP_WarpPortal`; the second targets `St12_Sandcity_GameBP.BP_WarpPortal_Event_St12`. The Crown portal declares check flags `e09300`, `e09400` and lock-progress symbol `Boss_St12`. The behavior of these three checks remains open. |
+| `BP_ScenarioPlayTriggerBox_07200` (`Base01_Hideout_GameBP`) | Points to the Home Base scene with `InclusiveSymbols = [e07000]` and `ExclusiveSymbols = [e07200]`. The scene milestone is in the Ashen Cavern lane. |
+| `BP_SuccessorsGate_St07_0`, `_2`, and `_1` (`St07_Duomo_GameBP`) | `KeyFlag` is `e06000` on the first two and `e05700` on the third. `BP_GateToMemory_634` uses `ChangeVisualCondition = Boss_St17`. This visual condition alone gives no memory entry rule. |
+| `BP_SpDoor_st10a2_1589` (`St10_Cave_GameBP`) and `BP_Door_St09_St12_308` (`St12_St09_GameBP`) | `KeyFlag` is `e07200` on the Ashen Cavern door and `e08700` on the link door. The separate Ashen Cavern `st10_DoorOpen` transition has its own scene flow. |
+| `BP_SuccessorsGate_St13_3` (`St13_Fort_GameBP`) | `KeyFlag = e05300`, a Cathedral milestone. Test the gate itself when arriving at Crypt Spire before that milestone. |
+| Placed scenario NPCs (`St05`, `St07`, `St09`, `St11`, `St12`, `St14`) | `DisappearCondition` reads `!e02800\|\|Reached_St04` on City EscapedHumanFemale2; `!e05200\|\|e05700` on Leda; `e06900` on Cyllene; `e08400` on Thebe; `e09200` on Themisto2; and `Relics01_Hidden` / `Relics02_Hidden` on the Center relics. These are NPC layout inputs. |
+| `BP_WarpPortalPoint_ReturnToBase_138` (`St13_St01_GameBP`) | Return portal has `VisibleFormula = !Boss_St13_Mido`. The Home Base outbound portal `BP_WarpPortalPoint_GoToSt13_74` checks clear count, the same absent defeat and DLC pack / acquisition predicates. These properties describe the DLC route. Ordinary passage gates remain open for investigation. |
+
+*   **Opening → Underground → Home Base.** `BP_ScenarioFlowDiagram_e01300` resets the
+    buddy at Start. On scene completion it writes `e01300`. Both the playback failure
+    and success paths save the restore and respawn tag
+    `St02_Underpass_GameBP.BP_ScenarioPositionTag_e01300.Scenario.PlayerStart` and call
+    `SetBuddy(..., 6)`. The failure path bypasses the write.
+    `BP_ScenarioFlowDiagram_e01806` enters with
+    `CharacterHelper:SetBuddy(..., 0)`. A finished large-poly scene writes `e01806`.
+    `PlayMemoryResidue("e01900")` can fail and skip the setter. Its successful completion
+    callback writes `e01900`. The flow references `BP_ScenarioFlowDiagram_e02000_e02100`,
+    which checks actual Berserker ownership, has its own grant sequence and calls
+    `SaveRespawnPositionByTag` with the Home Base `BP_ScenarioPositionTag_e02100` player-start
+    tag (and a trial variant). This is a respawn target. Actual player relocation needs the
+    scene or a live trace. The [RCU run](checks-rcu.md) observed the memory, boss Mistle
+    arrival, Core grant and Blood Code ownership separately.
+*   **City, Trenches and Pit → Home Base → Cathedral route.**
+    `BP_ScenarioFlowDiagram_e04500:ExecuteUbergraph_BP_ScenarioFlowDiagram_e04500`
+    branches past `PlayLargePoly("e04500")` if any of `e03500`, `e04300`, `e02800`
+    reads false. The successful chain writes `e04500`, `e04600`, `e04700`, `e04900`
+    and `e04950` in that order. Each write has a separate scene completion callback.
+    Failure exits can leave the earlier writes set. This proves a three-way convergence
+    for the scene. The separate `e05100` City flow, the census map
+    `Link_St05_St07/Maps/St07_St05_GameBP`, and the `Reached_St07` milestone locate
+    the Cathedral path. The specific passage activation and physical access prerequisites
+    are still open. The shared level 30 makes testing both branch orders important.
+*   **Home Base layout.** `BP_ScenarioProgressLoader:LoadProgress` uses a forced map if
+    supplied, otherwise calls `SelectMap`. A non-`None` selected map streams in before
+    `DoUniqueCharacters`, `ExcludeCharacters` and `DoOverrideProgressFlags`.
+    `BP_ScenarioProgressLoader_Base01_Hideout:SelectMap` chooses
+    `layoutChoices_End` if `Last_Hideout`, otherwise B1 if `e09200`, A1 if
+    `e02300`, or Start. The placed loader's arrays point to the ending map, five B
+    variants, five A variants and the start map. All layout paths use the same exclusion
+    tree, and the selected A02 layout sets `CushionOff`. In Spa, `SelectMap` reads
+    `e06900` and `Last_Hideout` when choosing characters. The placed Spa loader has
+    three candidate layouts: `None`, `Base02_ScenarioLayout_011_Test` and
+    `Base02_ScenarioLayout_012_Test`. The [flag experiments](progress-flags.md#underground-entrance-and-home-base)
+    saw rearranged Home Base NPCs and a City loader after advancing to `Reached_St05`, but
+    Oliver and his arena diverged from the flags on an Underground reload.
+*   **Cathedral → Memories of the Player.** `BP_ScenarioFlowDiagram_e00450` binds
+    `BP_ScenarioFlowDiagram_e00305` via `SetRelatedFlowDiagram`, requests memory
+    `e00450`, then waits for memory completion before writing `e00450`.
+    `e00305` binds `OnLargePolyPlayed`. A callback with that scene's symbol calls
+    `ScenarioFunctionLibrary:MigrateToPast` with the indirect `MigrateRule`.
+    Completion writes `e00305`. Both completion and playback failure save the
+    restore and respawn tag
+    `St17_Base_Out_GameBP.BP_ScenarioPositionTag_e00305_end.Scenario.PlayerStart`.
+    The saved target and the actual travel and return are separate observations.
+*   **Successor scenes → memories → ending selector.** The four paired flow diagrams
+    `e05500_e05600`, `e06700_e06800`, `e08200_e08300`, `e09000_e09100` request
+    their memories after the first scene. A returned success reaches a memory-finished
+    callback that writes the memory milestone. Separately, `Memory_e05600` checks
+    `Boss_St07_Suc`, and has setter sites for `Boss_St07_Suc` and `Boss_St07_Ret`.
+    Its other check uses `ReturnFlags[index]`; the array and current index decide the
+    operand. In the Gaol selector, St07 `_Suc` true leads to tests for St09, St11 and St12
+    `_Suc`: all true selects index 0 and a failed later test selects index 1. With St07
+    `_Suc` false, all four `_Ret` tests must pass to select index 2; otherwise index 1.
+    Preserve this branch priority when both families can read true. See
+    [the three authored arena configurations](locations.md#the-final-boss). The placed
+    `St15_Labo_Enemy.BP_BossAreaSelector_St15_84` has `BossAreaList` ordered
+    `BP_BossArea_St15a_5`, `BP_BossArea_St15b_5`, `BP_BossArea_St15c_2`, so the
+    three index results name concrete arenas.
+*   **Endings → final Home Base → epilogue.** The Gaol arenas reference distinct ending
+    flows after the shared `e10200` and first phase. `BP_ScenarioFlowDiagram_EndingAfter_2`
+    sets `Last_Hideout = true` and saves the restore tag
+    `Base01_Hideout_GameBP.BP_ScenarioPositionTag_end.Scenario.PlayerStart`.
+    `BP_ScenarioFlowDiagram_e10800a` checks `IsAcquiredBloodCode(DA_BloodCode_Hades)`.
+    The `e10800a` and `e10800b` flows write `e10800` and `e10800true` respectively.
+    Each has a `Last_Hideout = false` setter and saves
+    `Ex3_St05_City_SM_Area1.BP_ScenarioPositionTag_e10800.Scenario.PlayerStart`
+    as a restore target. `BP_ExitFromBaseItem` has a separate path testing `Io_M1`
+    through `Io_M8`. Live tests still need to establish when the engine uses each
+    saved tag and which outcome persists.
+
+### Reproduce the graph
+
+1.  Set `GAME_DIR` to the install or game copy. Run `task story-audit GAME_DIR="$GAME_DIR"`
+    and `task census-extract GAME_DIR="$GAME_DIR"` against that same input.
+    The #12 rerun of the audit was byte-identical to #11. Read
+    `DT_ProgressSymbol` from `local/census/tables.jsonl`. Keep each MainProgress row
+    and its `LocalFlags` array in order. Use `placements.tsv` from `task census` for
+    display names and `actors.jsonl` for map, actor class and properties.
+2.  Expand each report asset's `calls` into one row per site. Preserve package path,
+    function, logical package byte, callee and every named argument. Group by
+    `Environment/<stage>`, `Cinematics/Scenario/<stage>` or the map owner. Keep
+    common Blueprints, scene archives, memories and links in their own groups until a
+    caller or placement resolves them. This query produces a flat source index.
+
+    ```sh
+    mkdir -p local/story-graph
+    jq -r '
+      .assets | to_entries[] | .key as $package | .value.calls[] |
+      [$package, .function, .package_byte, .callee,
+       (.arguments[] | select(.parameter == "Symbol") | .resolution),
+       (.arguments | tojson)] | @tsv
+    ' local/story-audit/report.json > local/story-graph/call-sites.tsv
+    ```
+
+3.  Join `BossDefeatSymbol`, Mistle `ARRIVED_FLAG` and scene references to their map
+    and actor. For the loader and scripted trigger data, make an ignored copy of
+    `tools/census`. In `ActorsOf`, use the class chain filter for names containing
+    `Scenario`, `Door`, `Warp`, `Teleport`, `AssetLayout` or
+    `BossAreaSelector`. Include `PropertiesOf` for owned `ConditionComponent` and
+    `ScenarioStaterComponent` exports as well. Keep instance overrides over defaults
+    using the census's existing merge. Write the alternate extractor's output under
+    `local/story-graph` using the same Paks input and locked NuGet restore. The focused
+    pass omitted `/ProcDng/` maps, which the standard census already covers for
+    arena and Mistle evidence. It read 662 maps and emitted 1,255 records with zero
+    load failures. The filter covers these classes only.
+4.  Inspect the archived #11 text, or use `kismetdump.py` and `pakv4.py` from
+    [codevein-coop at 9375e9d](https://github.com/eight8pac/codevein-coop/tree/9375e9d/tools).
+    Point `STORY_TOOLS` to that pinned tools directory. The final arguments are
+    package basenames without extensions. Choose them from the functions and loader
+    classes above. Use a path fragment containing a slash if a basename is ambiguous.
+
+    ```sh
+    python3 -I "$STORY_TOOLS/kismetdump.py" "$STORY_TOOLS" "$GAME_DIR/CodeVein/Content/Paks" \
+      BP_ScenarioFlowDiagram_e01300 BP_ScenarioFlowDiagram_e04500 \
+      BP_ScenarioFlowDiagram_e00450 BP_ScenarioFlowDiagram_e00305 \
+      BP_BossAreaSelector_St15 BP_ScenarioProgressLoader_Base01_Hideout \
+      > local/story-graph/branches.txt
+    ```
+
+    Match functions and operands to the report. Follow branches, latent return
+    offsets and named scene continuations before drawing a conditional edge. The
+    textual decompilation's offsets use a different coordinate space from
+    `package_byte`. A deferred teleport wait identifies a continuation. A field
+    destination needs a tag, an explicit travel call or live evidence.
+
+The census also identifies the physical link maps `St02_St05_GameBP`,
+`St13_St01_GameBP` and `St14_St01_GameBP`. Their asset names and placement
+owners establish where to look for passage gates. They provide no direction or
+unlock rule on their own.
+
+A literal `EvaluateExpression` operand is the exact expression text, possibly a
+compound predicate. Native reads, authored condition components and per-placement
+hold records can all be outside the bytecode target set. A `ScenarioActor:SetProgressFlag`
+third operand is `Guest`; `ScenarioManager:SetProgressFlag` takes `Flag`.
+Keep the 277 computed symbol operands as expression edges until their assignments
+or data sources resolve them. Integer setter values remain expressions in the audit.
+No classification of safe reordering follows from a static-only edge.
+
 ## Open
 
-*   #12 builds the area graph from the calls, authored data and cutscene transitions. The audit
-    lists serialized sites, including those on alternate branches. Native code and data-only
-    condition fields have no audited bytecode call site. Indirect operands may also need their
-    caller, Blueprint defaults or data tables to identify concrete symbols.
-*   #13 tests area entry and the behavior of complete story sequences in the game.
+*   **#13, prologue and Home Base.** Compare a normal pre-Oliver clear with an
+    identical Entrance slot that advances only `Boss_St02` or `Reached_St05`. Record
+    Oliver's buddy/arena state, `e01806` / `e01900` playback, the boss Mistle hold
+    record, actual Berserker and Core grants, and the Home Base respawn before and after
+    a cold Continue. The prior experiments predict a flag-only jump will diverge.
+*   **#13, level 30.** From the same pre-branch save, finish the City, Trenches and Pit
+    sequences, swapping Trenches and Pit order on the second copy. Inspect Home Base
+    before and after the last of `e02800`, `e03500`, `e04300`. Test whether actual
+    `e04500` playback and `e05100` change the Cathedral approach and first Mistle
+    separately from teleport access.
+*   **#13, Cathedral and Ashen Cavern.** Compare entering the Cathedral with the
+    usual sequence, skipping Memories of the Player, and checkpoint travel on an
+    earlier save. Record the two arenas, `e05600` return, forced partner state, and
+    whether Ridge entry and its successor still work. In Ashen Cavern, compare writing
+    `St10_DoorOpen` to running the special-poly flow and reloading the level. Record
+    the actual door collision and the next field's entry. Compare the separate
+    `e07200` door and the Ridge–Crown door keyed by `e08700`.
+*   **#13, endings and side areas.** Compare three disposable Gaol baselines with
+    all `_Suc`, mixed outcomes and all `_Ret`. Observe the chosen arena, phase
+    changes, reward timing, ending write, Home Base return and `e10800true` with or
+    without Io restoration. Separately test a Depths map at early and late story stages,
+    a DLC unlock and a Tower clear across Mistle rest and cold Continue. Treat a loaded
+    checkpoint, a completed sequence and a persisted result as distinct observations.
+*   Resolve the remaining native or indirect operands as each experiment needs them.
+    The live area and Mistle classifications belong to #13.

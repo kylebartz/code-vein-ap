@@ -55,7 +55,7 @@ Archipelago receipt integration is M3.
 | Gate | Block | Notice | Unblocks live | Can't trap | Notes |
 |---|---|---|---|---|---|
 | Boss Seal | — | — | — | — | |
-| Area access | — | — | — | — | if R1 allows |
+| Area access | — | — | — | — | [Static area graph](../research/story-order.md#static-area-graph) (#12); live classification #13 |
 | Mistle item | — | — | — | — | if R1 allows |
 | Shop tier | — | — | — | — | option |
 | Gift unlock | — | — | — | — | option |
