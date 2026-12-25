@@ -146,6 +146,12 @@
   review: docs/tracking.md#research-notes
   read-when: Finding code or data in the exe.
 
+- name: Shared data validation
+  rule: the versioned catalog agrees with its ID ledger and all references resolve before
+    generation of the three consumer tables
+  verify: task shared-data
+  implementation: [tools/shared_data.py, data/catalog.json, data/ids.json]
+
 - name: The tests
   rule: the unit tests of every layer against fake game memory and a fake engine, and the tools'
     tests

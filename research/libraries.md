@@ -245,10 +245,10 @@ All three pass the same tests on Windows.
 
 ## Data tables: generated C++ at build time
 
-**Decision:** as the scope says (Shared data), the tables live in `data/*.tsv` and the mod's are
-generated at build time: a CMake script (`cmake -P`, so plain CMake on Windows still builds) writes
-`constexpr` arrays sorted by Archipelago ID, with `static_assert`s that the IDs are sorted and
-unique, looked up by binary search. Not JSON parsed at run time.
+**Decision:** the mod's lookups use generated `constexpr` arrays sorted by Archipelago ID,
+with `static_assert` checks for order and uniqueness. The prototype used plain CMake generation.
+The [shared generator](../data/README.md) now validates and projects the catalog with Python
+for all three consumers. Building the runtime with the generated header is a consumer task.
 
 **Evidence:** an 800-row location table (ID, name, kind, flag name), as a generated `constexpr`
 array and as JSON embedded in the DLL and parsed at load with nlohmann/json 3.12:

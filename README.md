@@ -35,8 +35,10 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
     `WINSDK_DIR` at its output.
 *   **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
     [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
-    Visual Studio developer prompt. The tools in `tools/` also need Python 3.11 or newer
-    (`winget install Python.Python.3.13`).
+    Visual Studio developer prompt. The default development build (`task build` and
+    `task deploy`), test builds and tools need Python 3.11 or newer
+    (`winget install Python.Python.3.13`). CMake runs the shared-data generator for
+    the header test only, so `BUILD_TESTING=OFF` builds can configure without Python.
 *   **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
 
 ### Commands

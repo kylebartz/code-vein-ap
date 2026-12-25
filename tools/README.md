@@ -16,6 +16,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 | `host.py` | `task host -- [-o <file>] <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`; anything else goes to the mod, e.g. `engine`) and prints the reply, or writes it to a file with `-o`; exits 1 on an error reply or no connection |
 | `saves.py` | `task saves`, `task save-backup SAVE_SET=<name> [NOTE=…]`, `task save-restore SAVE_SET=<name>` (`SAVE_DIR=` off Windows) | lists, makes and restores named copies of the `SaveGames` folder in `local/saves/`; a restore keeps what it replaced as `_previous` (README, "Test saves") |
 | `sdk_diff.py` | `task sdk-diff [DUMP=<file>] [SDK=<Dumpspace folder>]` | compares the mod's type dump (`task host -- -o local/dump/types.txt dump`) with a Dumper-7 SDK's `Dumpspace` JSON (default: the first under `local/sdk/`): types, supers, sizes, member offsets, functions' flags, addresses and parameters, enum values, through Dumper-7's renames. Prints a summary and writes the differences to `local/dump/sdk-diff.txt` |
+| `shared_data.py` | `task shared-data` (in `task verify`) | validates the reviewed catalog and ID ledger, writes three consumer tables to `build/shared-data/` ([contract](../data/README.md)) |
 | `shared_check.py` | `task source-checks` (in `task verify`) | checks that each file listed in `shared.txt` is byte for byte game-mod-libs' at the pinned commit (the copy CMake fetched); exits 1 on a difference or a missing file |
 | `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for the types clang-tidy can't ban: no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem. The markers (`NOLINT`, `std-exception`) are game-mod-libs' shared check, configured by `markers.toml` |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/internal/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build; an implementation's pattern is searched in its thunk at the RVA recorded for the build, as the mod does, and a member function's (`kVtable`) entry read from the vtable recorded for it (`CVAP_VTABLE`). Exits 1 if any fails |
@@ -172,8 +173,9 @@ setup (above). The census extractor needs .NET.
     script's own location.
 *   **Game files are only read.** Open them read-only, never write next to them. Output goes under
     `local/` (gitignored), or to stdout; never commit what a tool extracts from the game
-    (README, "Repository rules"). The one tool that writes outside `local/` is `saves.py`'s
-    restore, into the save folder it is given, after keeping a copy of what it replaces.
+    (README, "Repository rules"). Save restoration writes into the given save folder after
+    keeping a copy of what it replaces. The shared-data generator works from the reviewed
+    catalog and writes build or packaging artifacts to its output directory.
 *   **Plain Python on every platform.** The standard library only, unless a dependency is truly
     needed (then say so here and in the tool's help). Use `pathlib`, open text with an explicit
     `encoding`, and don't shell out to Unix tools: it must run on Windows without Nix.

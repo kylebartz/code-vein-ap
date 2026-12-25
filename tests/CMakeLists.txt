@@ -41,3 +41,25 @@ cvap_test(
 if(TARGET cvap::dev)
   cvap_test(dev SOURCES dev/journal_test.cc dev/registry_test.cc)
 endif()
+
+# Compile a consumer of the generated header, including in clang-tidy's configure-only build.
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+set(shared_data_dir "${CMAKE_CURRENT_BINARY_DIR}/shared-data")
+set_property(
+  DIRECTORY
+  APPEND
+  PROPERTY
+    CMAKE_CONFIGURE_DEPENDS
+      "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
+      "${PROJECT_SOURCE_DIR}/data/catalog.json"
+      "${PROJECT_SOURCE_DIR}/data/ids.json"
+)
+execute_process(
+  COMMAND
+    "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/shared_data.py" --output
+    "${shared_data_dir}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
+add_library(cvap_shared_data_test OBJECT shared_data_test.cc)
+target_include_directories(cvap_shared_data_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(cvap_shared_data_test PRIVATE cvap_options)

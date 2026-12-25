@@ -69,6 +69,7 @@ tasks:
       - task: source-checks
       - task: structure
       - task: sigscan-if-present
+      - task: shared-data
       # Built, so it can't rot: it needs the .NET SDK, which the Nix dev shell has.
       - task: census-build
         platforms: [linux, darwin]
@@ -168,6 +169,11 @@ tasks:
           test -f "{{.GAME_DIR}}/CodeVein/Binaries/Win64/winmm.dll"
           || echo "No loader yet: install Ultimate ASI Loader (x64) as CodeVein/Binaries/Win64/winmm.dll (README)"
         silent: true
+
+  shared-data:
+    desc: Validate the shared catalog and generate the mod, apworld and tracker tables
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/shared_data.py" {{.CLI_ARGS}}'
 
   test:
     desc: "Run the tests: tools/, and the mod's unit tests (native with ASan and UBSan, native-tsan; msvc-test with ASan on Windows)"

@@ -121,6 +121,7 @@ later).
 | Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types; [locations.md](locations.md): 1,394 articles with their English names (`Game.locres` under each string table's namespace); the article ID is the asset path (`ArticleID` collides on 56 articles) | the item table's rows (#21) | M1 (census), M3, M5 | #72, #73, #21 |
 | `DT_ProgressSymbol` (story line) | third-party | co-op: `main_progress.txt`, 195 symbols | | R1 | #11 |
 | Location list and names | partial | Manual: 771 locations, regions; [locations.md](locations.md): 634 of the Manual's 644 item and drop locations matched to a placement, the 64 placements it lacks (DLC Depths, Tower of Trials, …) listed | the locations no level places (quests, gifts, shops, restorations); our IDs, DS3-style names | M1 (census), M3, M5 | #72, #9, #73, #21 |
+| Versioned Underground preview catalog | verified | [shared-data.md](shared-data.md): reviewed IDs, separate Awake MJ018 placement keys and deterministic outputs for three consumers | packaged consumers and seed parity | M3 | #73, #77, #78, #79 |
 | Building paks from sources | none | | writer choice (UAssetAPI, CUE4Parse, own) | if needed | #21 |
 
 ### Archipelago

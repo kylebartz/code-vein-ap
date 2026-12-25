@@ -697,18 +697,14 @@ M4 finds out how far run time goes; this section then records what, if anything,
 
 ## Shared data: one source of truth
 
-Location and item tables live in the repository as text (`data/locations.tsv`,
-`data/items.tsv` or similar), with explicit, **append-only** Archipelago IDs:
+The reviewed [catalog and ID ledger](../data/README.md) hold explicit, append-only
+Archipelago IDs, location game keys, vanilla rewards, article paths, regions, item groups and
+access rules. Generate the mod's tables, the apworld's packaged catalog and the tracker mappings
+from the same data version. Check IDs and references before generation and keep #19 fixture IDs
+separate. Keep asset dumps and extracted art out of the repository.
 
-*   location: ID, name, region, kind, game key (such as an actor path or defeat symbol),
-    vanilla item, flags (missable, Depths, DLC, shop);
-*   item: ID, name, class, game article path (or mod item), count, unique or not;
-*   areas and Mistles: FieldID, PointIndex, the story symbols an area needs (from R1).
-
-Keep reviewed names, identifiers, groups and rules in shared data (#73). Retire IDs permanently.
-Validate uniqueness and references, keeping #19 fixture IDs separate. Package the required
-tables inside the apworld and generate the mod's lookups and tracker mappings from the same
-revision. Keep asset dumps and extracted art out of the repository.
+The Underground preview defines a single starting region and an optional extra pickup. Areas,
+Mistles, FieldID/PointIndex and full story prerequisites follow the R1 findings and later scope.
 
 Express counts, prerequisites, options and routes once. The apworld decides reachability for
 generation. Compare tracker predictions with world results for identical inventories and

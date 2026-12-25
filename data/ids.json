@@ -1,0 +1,51 @@
+{
+  "items": [
+    {
+      "id": 610000,
+      "key": "awake_mj018",
+      "retired": false
+    },
+    {
+      "id": 610001,
+      "key": "heavy_axe",
+      "retired": false
+    },
+    {
+      "id": 610002,
+      "key": "juggernaut_sledgehammer",
+      "retired": false
+    },
+    {
+      "id": 610003,
+      "key": "antique_coin",
+      "retired": false
+    }
+  ],
+  "locations": [
+    {
+      "id": 611000,
+      "key": "awake_add4",
+      "retired": false
+    },
+    {
+      "id": 611001,
+      "key": "awake_uc4",
+      "retired": false
+    },
+    {
+      "id": 611002,
+      "key": "first_chest",
+      "retired": false
+    },
+    {
+      "id": 611003,
+      "key": "oliver",
+      "retired": false
+    },
+    {
+      "id": 611004,
+      "key": "locker_coin",
+      "retired": false
+    }
+  ]
+}

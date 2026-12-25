@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "data_version": 1,
+  "goal_location": 611003,
+  "features": {
+    "extra_pickups": false
+  },
+  "regions": [
+    {
+      "key": "underground",
+      "name": "Ruined City Underground"
+    }
+  ],
+  "groups": {
+    "upgrade_materials": "Upgrade Materials",
+    "weapons": "Weapons",
+    "valuables": "Valuables"
+  },
+  "items": [
+    {
+      "id": 610000,
+      "key": "awake_mj018",
+      "name": "Awake MJ018",
+      "kind": "material",
+      "group": "upgrade_materials",
+      "article": "CodeVein/Content/Items/Category/BuildUpBc/DA_Item_BuildUp_EnhanceBc_1",
+      "count": 1,
+      "unique": false
+    },
+    {
+      "id": 610001,
+      "key": "heavy_axe",
+      "name": "Heavy Axe",
+      "kind": "weapon",
+      "group": "weapons",
+      "article": "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_B",
+      "count": 1,
+      "unique": false
+    },
+    {
+      "id": 610002,
+      "key": "juggernaut_sledgehammer",
+      "name": "Juggernaut Sledgehammer",
+      "kind": "weapon",
+      "group": "weapons",
+      "article": "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_A_Col2",
+      "count": 1,
+      "unique": false
+    },
+    {
+      "id": 610003,
+      "key": "antique_coin",
+      "name": "Antique Coin",
+      "kind": "valuable",
+      "group": "valuables",
+      "article": "CodeVein/Content/Items/Category/NonEssential/DA_Item_Expendables_NonEssential_9",
+      "count": 1,
+      "unique": false
+    }
+  ],
+  "locations": [
+    {
+      "id": 611000,
+      "key": "awake_add4",
+      "name": "RCU: Awake MJ018 - Add4 pickup",
+      "kind": "ground",
+      "game_key": "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4",
+      "vanilla_item": 610000,
+      "region": "underground",
+      "vanilla_count": 1,
+      "flags": [],
+      "feature": null,
+      "requires": {}
+    },
+    {
+      "id": 611001,
+      "key": "awake_uc4",
+      "name": "RCU: Awake MJ018 - UC4 pickup",
+      "kind": "ground",
+      "game_key": "St02_Underpass_GameBP.FieldTrigger_Item_UC4",
+      "vanilla_item": 610000,
+      "region": "underground",
+      "vanilla_count": 1,
+      "flags": [],
+      "feature": null,
+      "requires": {}
+    },
+    {
+      "id": 611002,
+      "key": "first_chest",
+      "name": "RCU: Heavy Axe - first chest",
+      "kind": "chest",
+      "game_key": "St02_Underpass_GameBP.BP_ItemBox2_1139",
+      "vanilla_item": 610001,
+      "region": "underground",
+      "vanilla_count": 1,
+      "flags": [],
+      "feature": null,
+      "requires": {}
+    },
+    {
+      "id": 611003,
+      "key": "oliver",
+      "name": "RCU: Juggernaut Sledgehammer - Oliver Collins",
+      "kind": "boss",
+      "game_key": "Boss_St02",
+      "vanilla_item": 610002,
+      "region": "underground",
+      "vanilla_count": 1,
+      "flags": [],
+      "feature": null,
+      "requires": {}
+    },
+    {
+      "id": 611004,
+      "key": "locker_coin",
+      "name": "RCU: Antique Coin - between lockers",
+      "kind": "ground",
+      "game_key": "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
+      "vanilla_item": 610003,
+      "region": "underground",
+      "vanilla_count": 1,
+      "flags": [],
+      "feature": "extra_pickups",
+      "requires": {}
+    }
+  ]
+}
