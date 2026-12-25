@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,6 +34,7 @@ Result<void> QueueOnGameThread(std::string_view name, Job job) {
 }
 uint64_t TickCount() { return tick; }
 bool IsGameThread() { return true; }
+std::optional<GameThread> GameThread::Current() { return GameThread(); }
 Object Engine(GameThread /*game_thread*/) { return engine; }
 
 }  // namespace ue

@@ -224,6 +224,9 @@ class SigscanTest(unittest.TestCase):
                 "spawn_chest_contents",
                 "trade_item_row",
                 "buy_item",
+                "save_character",
+                "save_character_async",
+                "character_slot",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))

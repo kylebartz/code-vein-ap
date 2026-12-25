@@ -21,6 +21,7 @@ sources, and the unit tests against them (`tests/`, below).
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, the engine's containers, declarations of a game's types, calling a `UFunction` and hooking a native one, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
 | `cv/` | the game layer: Code Vein's systems, one module each, which owns its declarations of the game's types and its hooks and exposes typed handles ([standards/game-types.md](standards/game-types.md)) | `ue/`, `base/`, `gml::mod` | every build |
+| `ap/` | library client ownership and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | DLL builds |
 | `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `cv/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
 | `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
@@ -30,7 +31,7 @@ implementation through the finder it is given there (`build::FindImplementation`
 the engine's first tick, which `code_vein_ap.cc` hands it (`cv::OnFirstTick`, given to
 `ue::StartGameThread` with `cv::OnEveryTick`, which runs every tick, the first included, after
 the first-tick function). The layers planned
-next (`ap/`, `ui/`, `data/`) are added here, with their edges, in the change that creates them.
+next (`ui/`, `data/`) are added here, with their edges, in the change that creates them.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
@@ -42,9 +43,11 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
+| `ap/save_binding.h`, `save_binding.cc` | owns the library client and its character session, backs up Steam saves before binding writes, and encodes the binding before the character snapshot. A native save requested inside a binding operation is deferred until the operation succeeds |
+| `cv/save.h`, `cv/save_record.h` | the typed character slot, native save guards, and versioned progress table carrier. The game declarations remain in `cv/progress.cc` |
 | `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick and every-tick functions, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which closes the queue and waits for running tick functions and queue steps), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, a prefetch hint for walks, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
-| `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook whose detour runs the original once and observes its inputs or result) |
+| `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook that observes inputs or results; a guard can defer or reject the original call) |
 | `base/timing.h`, `timing.cc` (portable) | `Timing` (durations of one kind of work: count, mean, worst, slow ones; cheap enough for a hot hook), `Scope`, and the registry of named timings the `perf` command lists |
 | `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
 | `base/win32.h` | an owned `HANDLE` and a scope exit |
@@ -54,7 +57,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `ue/ue.h`, `ue.cc` (portable) | the handles (`Object`, `Struct`, `Class`, `Function`, `Property`, `Enum`), names (`FName` pool), the object array with the load guard, a count of its walks (`ObjectWalks`) and a prefetch ahead of each walk, classes and their default objects (read from the class), paths, reflection (properties, functions, enums), `Params` and `call` through `ProcessEvent`, and `FindImplementation`, which asks the finder given in `Globals` for the C++ function a native thunk calls (given the vtable of the object it is called on, for a member function) |
 | `ue/containers.h`, `containers.cc` (portable) | the engine's values and containers read in place: `FName`, `FString`, `TArray`, `TSet`, `TMap` (slots in order, removed ones left out) |
 | `ue/declare.h`, `declare.cc` (portable) | declarations of the game's types: a module's `Declarations` group of `Bind`s (a class or struct by name) with their `Field<T>`s, `StaticFunction`s and `MemberFunction`s, and the game's enums as C++ enums (`GameEnum`), listed once per group that uses them; `Resolve` finds them all by reflection (one walk of the object array for the types and the enums, a class's default object read from the class) and checks each type, size and signature, and each enum's values, refuses a group with any failure (`Ready`), and times its parts for the first tick's log line; typed calls through `ProcessEvent`, and a native function's implementation found from its thunk (a member function's through its class's default object's vtable) |
-| `ue/hook.h` (portable) | `NativeHook<>`: an `entry::Hook` on a static or member native function's implementation, found through its declaration, whose observer gets the arguments (after the object, for a member function) typed as the declaration has them, plus the result for a member returning `FName`, and is timed (listed as `hook <Class>:<Function>`) |
+| `ue/hook.h` (portable) | `NativeHook<>`: an `entry::Hook` on a static or member native function's implementation, found through its declaration, whose observer gets the arguments (after the object, for a member function) typed as the declaration has them, plus the result for a member returning `FName`, and is timed (listed as `hook <Class>:<Function>`, or `guard` for snapshot guards) |
 | `ue/game_thread.h`, `game_thread.cc` | the `GameThread` token, the hook on the engine object's `Tick`, the engine object it keeps with its slot (`ue::Engine`, O(1), through `StillAt`), the first-tick function it calls once per load and the every-tick function it calls on every tick, the first included, after the first-tick function (before the queue), the frame and tick-work timings, the first tick's duration (`FirstTickDuration`), `RunOnGameThread`, which queues work for the tick and waits for it, and `QueueOnGameThread`, which queues a job of steps and doesn't (both refused before the first tick), with the queue's summary for `perf` |
 | `ue/task_queue.h`, `task_queue.cc` (portable) | the queue under it: `Run` waits for the work with a timeout, `Queue` queues a named job of steps and returns, `RunQueued` runs work in order on the thread that pumps it until the tick's budget (`kTickBudget`, measured on a clock a test can replace) is used and carries the rest, putting a job with more steps behind the rest; `Peek` and `Take` give what it ran (`QueueSummary`); `Close` refuses new work, fails what is waited for and drops queued jobs |
 | `ue/dump.h`, `dump.cc` | the type dump for `tools/sdk_diff.py`, and the inventory of declarations in its format (`DumpDeclarations`) |
@@ -96,12 +99,12 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | Any thread (dev) | the vectored exception handler | added and removed by the diagnostics, which wait for calls in progress |
 
 Game objects are only read or called on the game thread, after the first tick. The functions that
-walk the object array or call into the game take a `GameThread` token, which only the queue makes
-(`GameThreadAccess` in `game_thread.cc`), and the tick hook for the first-tick and every-tick
-functions; dev builds also check the thread a token is used on. The one exception is the waiter's
-read-only pass over the object array before the engine has ticked, to find the engine object (no
-object is called): `game_thread.cc` makes it a token too. Commands that need game objects queue the
-work and wait.
+walk the object array or call into the game take a `GameThread` token. The tick hook and queue
+provide their callbacks with tokens. The native character save guards obtain one after checking
+the current thread, so a save can finish while the queue closes for reload. Dev builds also check
+the thread a token is used on. The waiter's read-only pass over the object array before the engine
+has ticked gets a token to find the engine object. Commands that need game objects queue the work
+and wait.
 
 ## Boundaries
 
@@ -120,7 +123,9 @@ Three places where the mod meets something it doesn't control, each one place in
     `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `OnPlayerDeath`'s,
     `RPCServer_GainItem`'s, `SetGameProgress`'s, `SetGameProgressInt`'s, `GetMemoryResidueName`'s
     and `BuyItem`'s implementations (`ue::NativeHook` over `entry::Hook`). Observers can read
-    return values and out parameters after the original runs.
+    return values and out parameters after the original runs. The `AppSaveManager:Save` and
+    `SaveASync` guards can defer the native writer until the game thread has prepared the binding.
+    The guards use a checked game-thread token independent of the queue during shutdown.
     The first-tick and every-tick functions, the waiter's and watchdog's thread functions and the
     exception handler use `entry::Run`. An error or exception stops there, logged once.
 
@@ -145,7 +150,7 @@ archive's hash (AGENTS.md, "Decisions"):
 *   [game-mod-libs](https://github.com/kylebartz/game-mod-libs): `gml::mod` (the hot-reload
     contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
     development installs. The mod logs `std::format`-style through `gml::mod` (its only style since
-    0.3.0), checked at compile time. Its Archipelago client (`gml::archipelago`) is built but not
-    linked yet.
+    0.3.0), checked at compile time. The `ap/` layer links its Archipelago client
+    (`gml::archipelago`) for the character binding.
 *   doctest (tests only).
 *   safetyhook, through game-mod-libs' host (the mod hooks only through `host.Hook`).

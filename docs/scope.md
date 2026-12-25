@@ -579,10 +579,13 @@ The contracts between them:
     "Hooking a native function"). It's a candidate to move into game-mod-libs once it works.
 *   **`cv`** modules expose typed handles (`cv::Player`, `cv::ProgressFlags`), events and commands
     only; their declarations and hooks stay inside them ([game-types](standards/game-types.md)).
+*   **`cv` → `ap`: character save guard**, game thread only: the native `Save` and
+    `SaveASync` entries ask the binding layer to prepare the character record. The guard can
+    defer a save requested during an effect and receipt operation or reject an unsafe snapshot.
 *   **`cv` → `ap`: events**, game thread only: `SaveLoaded{via}` (the flow's transition; the slot
     and the binding text come with the save binding), `SaveUnloaded{via}`, `NewGame`,
-    `SaveWriting` (the moment to store the binding), `FlagSet{name, map, old, new, setter}` (a
-    change only: a write of the value a flag holds is counted in `FlagWritesUnchanged{count,
+    `FlagSet{name, map, old, new, setter}` (a change only: a write of the value a flag holds is
+    counted in `FlagWritesUnchanged{count,
     setter}`, and a load or a new game replaces the table without a `FlagSet`),
     `ItemGained{article, count, owner}` (from `ItemComponent:RPCServer_GainItem`),
     `LocationTaken{actor, level, vanilla article, hold, flags}`,
@@ -607,21 +610,22 @@ The contracts between them:
     the vanilla loss. Never retry a partially delivered stack. Hold an unsafe or unsuccessful
     grant with a reason. A zero increase alone does not prove the game accepted a grant.
 *   **Hot reload** (AGENTS.md): the Archipelago client's socket is reopened in `OnInit`; state that
-    must survive a reload (the binding of the loaded save, the overlay's settings) lives in
-    `host.State<T>()` as plain data.
+    must survive a reload lives in `host.State<T>()` as plain data. The character's live
+    progress table supplies its binding after a reload.
 
 ### Save binding
 
-Store the library's complete encoded binding in namespaced integer chunks in the character's
-progress table. A [disposable Offline test](../research/save.md) saved a binding-shaped payload
-with the item effects and read it back in a fresh process. #74 must locate the snapshot boundary
-and verify it captures the binding with the effects already reported to the library. Validate the
-carrier at production sizes. A sidecar can lose or duplicate deliveries if the files diverge,
-including when only the game file is restored. Treat any mismatched saved pair as a stop condition.
+The character progress table stores the library's complete encoded binding, together with the
+character's effects. The native character save entry points prepare the record on the game
+thread before the game snapshots either one. An older character file restores the older binding
+with its effects. A character with no binding gets an unbound ID. A damaged record disables
+Archipelago for that character until a valid character file is restored.
+[Save binding research](../research/save.md) records the carrier, native boundary and measurements.
 
-The check log and caches go in an `archipelago` folder beside the save folder, as the spec
-recommends (`%LOCALAPPDATA%\CodeVein\Saved\SaveGames\archipelago\`). Before the mod first writes
-to a save, it copies the save folder to a backup (the co-op mod's rule, and a cheap safety net).
+The check log and caches live in the `archipelago` folder alongside the Steam account
+directories in `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\`. Before the mod first writes to
+an existing save folder, it copies that folder to the sibling `SaveGames.cvap-backup`.
+Subsequent starts keep the initial backup.
 
 ### UI
 

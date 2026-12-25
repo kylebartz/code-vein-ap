@@ -115,3 +115,15 @@ CVAP_EXPECT(trade_item_row, "Steam 1.53.93354", 0x786280)
 CVAP_IMPLEMENTATION(buy_item, "ArticleAccessUIComponentBase:BuyItem", "88 44 24 30 48 89 74 24 28 4C 89 74 24 20 E8 ?? ?? ?? ??", 15, kRip32, 0x1D8)
 CVAP_THUNK(buy_item, "Steam 1.53.93354", 0x771E330)
 CVAP_EXPECT(buy_item, "Steam 1.53.93354", 0x71B7310)
+
+// The last call in the two-argument save-manager thunks (research/save.md).
+CVAP_IMPLEMENTATION(save_character, "AppSaveManager:Save", "40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ?? 48 8B 5C 24 30", 12, kRip32, 0xAD)
+CVAP_THUNK(save_character, "Steam 1.53.93354", 0x76C3E90)
+CVAP_EXPECT(save_character, "Steam 1.53.93354", 0x6D46ED0)
+CVAP_IMPLEMENTATION(save_character_async, "AppSaveManager:SaveASync", "40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ?? 48 8B 5C 24 30", 12, kRip32, 0xAD)
+CVAP_THUNK(save_character_async, "Steam 1.53.93354", 0x76C3FB0)
+CVAP_EXPECT(save_character_async, "Steam 1.53.93354", 0x6D48210)
+
+// Load resolves SlotId into the active save-manager field before opening GameData (save.md).
+CVAP_SIGNATURE(character_slot, "active character slot displacement", "85 FF 78 08 89 BE ?? ?? ?? ?? EB 10 8B 86 ?? ?? ?? ?? 85 C0 78 06 89 86 ?? ?? ?? ?? 44 8B 8E", 6, kNone)
+CVAP_EXPECT(character_slot, "Steam 1.53.93354", 0x6D280F9)

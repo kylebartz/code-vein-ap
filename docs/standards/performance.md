@@ -65,6 +65,17 @@ thousand.
     a 55.5 ms frame). The flag journal's pass over the whole table (1,950 flags) takes 512 slots
     a step, measured at 108 us at most, every 5 s. A new budget is written here with its
     measurement.
+*   **Character save guards.** An unchanged, valid binding of up to 4,096 bytes has a
+    **2 ms** preparation budget at the native snapshot boundary. On Steam the sync and async
+    guards took 73 and 80 us for 119 bytes, and 887 and 941 us at capacity
+    ([save binding measurements](../../research/save.md#character-snapshot-integration)).
+    Both writers need the current library state and an authoritative read of the live carrier.
+    The library can advance independently of a game-thread effect, and a game's load replaces
+    its progress table. This read and comparison must finish before the native capture starts.
+    The `perf` command reports these calls under `guard` with the save-specific threshold.
+    The load job and game-thread binding operations use the normal queue budget. Delivery
+    operations must choose a batch size that leaves room to commit the carrier within that budget.
+
 *   **Measured in the game.** `base/timing.h` keeps the frame time (over 50 ms is a hitch), the
     mod's tick work and each `NativeHook`'s observer; the queue keeps what it ran
     (`ue::QueueSummary`: steps per tick, ticks that carried work over, the worst tick, the

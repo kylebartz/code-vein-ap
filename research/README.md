@@ -104,7 +104,7 @@ later).
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
-| Save format and binding storage | partial | [save.md](save.md): a binding-shaped payload in namespaced `ValMap` chunks survived cold Continue with item effects | production snapshot boundary and payload sizes | M3 | #17, #74, #18 |
+| Save format and binding storage | verified | [save.md](save.md): character save guards write the library binding in `ValMap`; 4,096 bytes survived cold Continue, and a GameData-only restore rolled back both effects and receipts | network receipt replay and interrupted filesystem writes | M3 | #17, #74, #18 |
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | showing our own text | M6 | #22 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |

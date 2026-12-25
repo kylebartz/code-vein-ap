@@ -15,6 +15,7 @@
 #include "cv/events.h"
 #include "cv/flow.h"
 #include "cv/modules.h"
+#include "cv/save.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 
@@ -63,6 +64,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   if (installed && ProgressDeclarations().Ready() && FlowDeclarations().Ready()) {
     installed = InstallProgressHooks(host);
   }
+  if (installed && ProgressDeclarations().Ready()) installed = ScheduleSaveHooks();
   if (installed && ItemDeclarations().Ready()) installed = InstallItemHooks(host);
   if (installed && PickupDeclarations().Ready()) {
     if (!InstanceDeclarations().Ready() || !FlowDeclarations().Ready() ||
@@ -106,6 +108,7 @@ void OnEveryTick(ue::GameThread game_thread) {
 }
 
 void Stop() {
+  ForgetSaveHooks();
   ForgetBossHooks();
   ForgetChestHooks();
   ForgetDeathHooks();

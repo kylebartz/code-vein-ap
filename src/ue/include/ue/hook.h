@@ -45,7 +45,7 @@ namespace cvap::ue {
 
 namespace detail {
 
-template <typename Declaration, typename Call>
+template <typename Declaration, typename Call, bool Guarded = false>
 class NativeHookOn {
  public:
   using Fn = typename Call::Fn;
@@ -60,21 +60,22 @@ class NativeHookOn {
       return Fail(std::format("hooking {}'s implementation at {:016X}: {}", declaration.FullName(),
                               *target, hooked.error().message));
     }
-    timing::Register(std::format("hook {}", declaration.FullName()), &Call::observer_time_);
+    timing::Register(std::format("{} {}", Guarded ? "guard" : "hook", declaration.FullName()),
+                     &Call::observer_time_);
     return *target;
   }
 
   // In OnShutdown, as entry::Hook::Forget.
   static void Forget() { Hook::Forget(); }
   [[nodiscard]] static memory::Address Target() { return Hook::Target(); }
-  // How long the observer took on each call, under "hook <Class>:<Function>" (base/timing.h).
+  // The observer's time under "hook <Class>:<Function>", or "guard" for guarded calls.
   [[nodiscard]] static const timing::Timing& ObserverTime() { return Call::observer_time_; }
 
  private:
   using Hook = typename Call::Hook;
 };
 
-template <typename Declaration, auto Observe, typename R, bool After, typename... P>
+template <typename Declaration, auto Observe, typename R, bool After, bool Guarded, typename... P>
 struct DirectNativeCall {
   static_assert(!After || std::is_void_v<R>);
   using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
@@ -85,10 +86,11 @@ struct DirectNativeCall {
     const timing::Scope scope(observer_time_);
     return Observe(Reflected<P>::FromRaw(raw)...);
   }
-  // A call over 10 us counts as slow: a hot function's observer has a budget of 1 us on average
+  // Native snapshot guards have a separate budget from hot observers
   // (docs/standards/performance.md).
-  static inline timing::Timing observer_time_{std::chrono::microseconds(10)};
-  using Hook = entry::Hook<Fn, &Typed, After>;
+  static inline timing::Timing observer_time_{Guarded ? std::chrono::milliseconds(2)
+                                                      : std::chrono::microseconds(10)};
+  using Hook = entry::Hook<Fn, &Typed, After, Guarded>;
 };
 
 template <typename Declaration, auto Observe, typename... P>
@@ -112,24 +114,26 @@ struct NativeMemberNameCall {
 
 // One type per hook, as entry::Hook: Observe runs on the calling thread and returns nothing or a
 // Result. After observes a void implementation on return, with its out arguments still
-// available. The implementation runs once and the boundary logs any observer failure.
-template <typename Declaration, auto Observe, bool After = false>
+// available. The implementation runs once unless a guarded void call is deferred or rejected.
+// The boundary logs observer errors.
+template <typename Declaration, auto Observe, bool After = false, bool Guarded = false>
 class NativeHook;
 
 // A static function's: Observe(A...).
-template <typename R, typename... A, auto Observe, bool After>
-class NativeHook<StaticFunction<R(A...)>, Observe, After>
+template <typename R, typename... A, auto Observe, bool After, bool Guarded>
+class NativeHook<StaticFunction<R(A...)>, Observe, After, Guarded>
     : public detail::NativeHookOn<
           StaticFunction<R(A...)>,
-          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, After, A...>> {};
+          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, After, Guarded, A...>,
+          Guarded> {};
 
 // A member function's: Observe(Object self, A...), `self` the object it was called on (`this`,
 // which the x64 convention passes first).
 template <typename R, typename... A, auto Observe, bool After>
 class NativeHook<MemberFunction<R(A...)>, Observe, After>
-    : public detail::NativeHookOn<
-          MemberFunction<R(A...)>,
-          detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R, After, Object, A...>> {};
+    : public detail::NativeHookOn<MemberFunction<R(A...)>,
+                                  detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R,
+                                                           After, false, Object, A...>> {};
 
 template <typename... A, auto Observe>
 class NativeHook<MemberFunction<FName(A...)>, Observe, false>

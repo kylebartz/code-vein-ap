@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <exception>
+#include <expected>
 #include <format>
 #include <string>
 #include <string_view>
@@ -80,12 +81,13 @@ bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
 // Observe(args...) before the original, or after it with After. An after observer gets
 // the original's result before the arguments when the function returns a value.
 // The observer returns nothing or a Result. The original runs once and the detour returns its
-// result, regardless of the observer's outcome. One type per hook owns its state.
-template <typename Fn, auto Observe, bool After = false>
+// result, regardless of the observer's outcome. A guarded void call runs only when its guard
+// returns a successful true. One type per hook owns its state.
+template <typename Fn, auto Observe, bool After = false, bool Guarded = false>
 class Hook;
 
-template <typename Ret, typename... Args, auto Observe, bool After>
-class Hook<Ret (*)(Args...), Observe, After> {
+template <typename Ret, typename... Args, auto Observe, bool After, bool Guarded>
+class Hook<Ret (*)(Args...), Observe, After, Guarded> {
  public:
   using Fn = Ret (*)(Args...);
 
@@ -107,7 +109,7 @@ class Hook<Ret (*)(Args...), Observe, After> {
   [[nodiscard]] static memory::Address Target() { return target_; }
 
  private:
-  // The original is always called. Run logs an observer failure at this boundary.
+  // Guarded void calls skip the original if preparation fails.
   static Ret Detour(Args... args) noexcept {
     if constexpr (After && std::is_void_v<Ret>) {
       // std-exception: entry-points -- BuyItem sets its success outputs when the original returns.
@@ -118,6 +120,18 @@ class Hook<Ret (*)(Args...), Observe, After> {
       const Ret result = original_(args...);
       Run("hook", [&] { return Observe(result, args...); });
       return result;
+    } else if constexpr (Guarded) {
+      static_assert(std::is_void_v<Ret>);
+      bool enter = false;
+      const bool prepared = Run("hook", [&]() -> Result<void> {
+        const Result<bool> decision = Observe(args...);
+        if (!decision) return std::unexpected(decision.error());
+        enter = *decision;
+        return {};
+      });
+      // std-exception: entry-points -- a character snapshot must wait for the binding to
+      // be prepared, or the game's effects could be saved with stale receipt state.
+      if (prepared && enter) original_(args...);
     } else {
       Run("hook", [&] { return Observe(args...); });
       return original_(args...);

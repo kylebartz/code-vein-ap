@@ -56,6 +56,7 @@ class FlowWatch {
 
   // Settled in a save's world (FieldAsHost), where the progress flags are compared.
   [[nodiscard]] bool InField() const { return in_field_; }
+  [[nodiscard]] bool AtTitle() const;
 
  private:
   std::string settled_;  // empty before the first settled state of this load of the DLL
@@ -72,8 +73,14 @@ class FlowWatch {
 // Whether the last WatchFlow saw the game settled in a save's world.
 [[nodiscard]] bool InField(ue::GameThread game_thread);
 
+// Whether the last WatchFlow saw a settled title screen.
+[[nodiscard]] bool AtTitle(ue::GameThread game_thread);
+
 // Reads the live flow without advancing the journal, including within a single queued operation.
 [[nodiscard]] Result<bool> InFieldNow(ue::GameThread game_thread);
+
+// Queries the current network mode, including during character creation.
+[[nodiscard]] Result<bool> IsOffline(ue::GameThread game_thread);
 
 // Requires a settled host field and the game's Offline mode.
 [[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);

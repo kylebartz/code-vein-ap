@@ -4,12 +4,15 @@
 #include "build/build.h"
 
 #include <windows.h>
+#include <shlobj.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -296,6 +299,36 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
                 .process_event = *process_event,
                 .process_event_slot = static_cast<int>(kProcessEventSlot),
                 .engine_tick_slot = kEngineTickSlot};
+}
+
+// Set at init before the save hooks can run.
+static Address character_slot_offset = 0;
+
+Result<std::filesystem::path> FindSaveDirectory() {
+  // Only Steam's path is established (research/save.md).
+  if (Detect() != &kBuilds.front()) return Fail("the save directory is unknown on this build");
+
+  PWSTR raw = nullptr;
+  const HRESULT found = SHGetKnownFolderPath(FOLDERID_LocalAppData, KF_FLAG_DEFAULT, nullptr, &raw);
+  const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, &CoTaskMemFree);
+  if (FAILED(found) || !path) return Fail("cannot find the Code Vein save directory");
+  return std::filesystem::path(path.get()) / "CodeVein" / "Saved" / "SaveGames";
+}
+
+Result<void> FindCharacterSlot(const gml::mod::Host& host) {
+  const auto displacement = Find(host, MainModule(), kSignatures.character_slot);
+  if (!displacement) return std::unexpected(displacement.error());
+  const auto offset = memory::TryRead<int32_t>(*displacement);
+  if (!offset || *offset <= 0) return Fail("the active character slot displacement is invalid");
+  character_slot_offset = static_cast<Address>(*offset);
+  return {};
+}
+
+Result<int32_t> ReadCharacterSlot(Address manager) {
+  if (character_slot_offset == 0) return Fail("the active character slot was not resolved");
+  const auto slot = memory::TryRead<int32_t>(manager + character_slot_offset);
+  if (!slot || *slot < 0) return Fail("there is no active character save slot");
+  return *slot;
 }
 
 Result<Address> FindTradeItemRow(const gml::mod::Host& host) {

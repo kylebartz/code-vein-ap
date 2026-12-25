@@ -4,6 +4,8 @@
 #include "cv/progress.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -15,6 +17,7 @@
 
 #include "gml/mod.h"
 
+#include "base/entry.h"
 #include "base/error.h"
 #include "base/memory.h"
 #include "cv/events.h"
@@ -23,6 +26,8 @@
 #include "cv/flow.h"
 #include "cv/instance.h"
 #include "cv/modules.h"
+#include "cv/save.h"
+#include "cv/save_record.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -40,6 +45,7 @@ struct ProgressTypes {
   struct AppGameInstance : ue::Bind {
     explicit AppGameInstance(ue::Declarations& g) : Bind(g, "AppGameInstance") {}
     ue::Field<ue::Object> table{*this, "GameProgressFlagTable"};
+    ue::Field<ue::Object> save_manager{*this, "SaveManager"};
   } instance{group};
 
   struct GameProgressFlagTable : ue::Bind {
@@ -57,6 +63,11 @@ struct ProgressTypes {
     ue::StaticFunction<void(ue::FString symbol, ue::Object world_context, int32_t value)>
         set_game_progress_int{
             *this, "SetGameProgressInt", {"Symbol", "WorldContextObject", "Value"}};
+    // Both character writers acquire gameplay state before running the file writer (save.md).
+    ue::StaticFunction<void(ue::Object, int32_t)> save{
+        *this, "Save", {"WorldContextObject", "SlotId"}};
+    ue::StaticFunction<void(ue::Object, int32_t)> save_async{
+        *this, "SaveASync", {"WorldContextObject", "SlotId"}};
   } save_manager{group};
 };
 
@@ -112,6 +123,75 @@ using SetGameProgressHook =
 using SetGameProgressIntHook =
     ue::NativeHook<decltype(ProgressTypes::AppSaveManager::set_game_progress_int), &RecordValue>;
 
+// Configured before the game thread starts. Shutdown clears it after stopping the queue.
+std::atomic<BeforeSave> before_save = nullptr;
+std::atomic<bool> save_hooks_installed = false;
+SaveSlotReader read_slot = nullptr;
+
+// std-exception: performance -- both writers capture state during the native call. Preparing
+// the binding on a later tick would miss that capture, including the async writer's. The guard
+// compares the latest client binding with the current table under the save-specific budget.
+Result<bool> PrepareSave(SaveRequest request) {
+  const auto prepare = before_save.load();
+  if (prepare == nullptr) return true;
+  const auto game_thread = ue::GameThread::Current();
+  if (!game_thread) return Fail("character save requested off the game thread");
+  return prepare(*game_thread, request);
+}
+
+// A reflected replay can tell whether its native guard entered, deferred or rejected it.
+thread_local std::optional<Result<bool>>* save_outcome = nullptr;
+
+class CaptureSave {
+ public:
+  explicit CaptureSave(std::optional<Result<bool>>& outcome)
+      : previous_(std::exchange(save_outcome, &outcome)) {}
+  CaptureSave(const CaptureSave&) = delete;
+  CaptureSave& operator=(const CaptureSave&) = delete;
+  CaptureSave(CaptureSave&&) = delete;
+  CaptureSave& operator=(CaptureSave&&) = delete;
+  ~CaptureSave() { save_outcome = previous_; }
+
+ private:
+  std::optional<Result<bool>>* previous_;
+};
+
+Result<bool> GuardSave(SaveRequest request) {
+  auto* outcome = save_outcome;
+  Result<bool> decision = PrepareSave(request);
+  if (outcome == nullptr) return decision;
+  const bool allowed = decision.value_or(false);
+  outcome->emplace(std::move(decision));
+  return allowed;
+}
+
+Result<bool> BeforeSyncSave(ue::Object /*context*/, int32_t slot) {
+  return GuardSave({.slot = slot, .async = false});
+}
+Result<bool> BeforeAsyncSave(ue::Object /*context*/, int32_t slot) {
+  return GuardSave({.slot = slot, .async = true});
+}
+
+using SaveHook =
+    ue::NativeHook<decltype(ProgressTypes::AppSaveManager::save), &BeforeSyncSave, false, true>;
+using AsyncSaveHook = ue::NativeHook<decltype(ProgressTypes::AppSaveManager::save_async),
+                                     &BeforeAsyncSave, false, true>;
+
+Result<void> InstallSaveGuards(const gml::mod::Host& host) {
+  const auto sync = SaveHook::Install(host, Types().save_manager.save);
+  if (!sync) return std::unexpected(sync.error());
+  const auto async = AsyncSaveHook::Install(host, Types().save_manager.save_async);
+  if (!async) return std::unexpected(async.error());
+  host.Info("character saves: hooked Save at {:016X} and SaveASync at {:016X}", *sync, *async);
+  save_hooks_installed = true;
+  return {};
+}
+
+ue::Step InstallSaveHooks(ue::GameThread /*game_thread*/) {
+  entry::Run("character save hooks", [] { return InstallSaveGuards(gml::mod::CurrentHost()); });
+  return ue::Step::kDone;
+}
+
 std::optional<ProgressMaps> FindMaps(ue::GameThread game_thread) {
   const Result<ProgressFlags> flags = ProgressFlags::Find(game_thread);
   if (!flags || !*flags) return std::nullopt;
@@ -162,6 +242,125 @@ Result<void> InstallProgressHooks(const gml::mod::Host& host) {
 void ForgetProgressHooks() {
   SetGameProgressHook::Forget();
   SetGameProgressIntHook::Forget();
+}
+
+void ConfigureSave(SaveSlotReader slot_reader, BeforeSave prepare) {
+  read_slot = slot_reader;
+  before_save = prepare;
+}
+
+Result<void> ScheduleSaveHooks() {
+  if (before_save.load() == nullptr) return {};
+  return ue::QueueOnGameThread("character save hooks", &InstallSaveHooks);
+}
+
+bool SaveHooksInstalled(ue::GameThread game_thread) {
+  game_thread.Check();
+  return save_hooks_installed;
+}
+
+void ForgetSaveHooks() {
+  before_save = nullptr;
+  save_hooks_installed = false;
+  SaveHook::Forget();
+  AsyncSaveHook::Forget();
+}
+
+Result<bool> RequestCharacterSave(ue::GameThread game_thread, SaveRequest request) {
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Fail("there is no game instance for the save");
+  std::optional<Result<bool>> outcome;
+  const CaptureSave capture(outcome);
+  const auto& saves = Types().save_manager;
+  (request.async ? saves.save_async : saves.save).Call(game_thread, *instance, request.slot);
+  if (!outcome) return Fail("character save did not enter the native guard");
+  return std::move(*outcome);
+}
+
+Result<int32_t> CharacterSlot(ue::GameThread game_thread) {
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  const auto ready = ProgressDeclarations().Ready();
+  if (!ready) return std::unexpected(ready.error());
+  if (!*instance || read_slot == nullptr) return Fail("character save manager is unavailable");
+
+  const auto manager = Types().instance.save_manager.Read(*instance);
+  if (!Types().save_manager.Is(manager)) return Fail("character save manager is unavailable");
+  return read_slot(manager.Address());
+}
+
+Result<SaveRecord> ReadSaveRecord(ue::GameThread game_thread) {
+  const auto flags = ProgressFlags::Find(game_thread);
+  if (!flags) return std::unexpected(flags.error());
+  if (!*flags) return Fail("there is no progress flag table");
+
+  SaveRecord record;
+  std::array<char16_t, kSaveRecordPrefix.size()> prefix{};
+  for (const auto& [key, value] : flags->Values()) {
+    if (key.Copy(prefix) < static_cast<int>(prefix.size()) ||
+        std::u16string_view(prefix.data(), prefix.size()) != kSaveRecordPrefix) {
+      continue;
+    }
+    if (!record.emplace(key.Wide(), value).second) return Fail("duplicate character binding key");
+    if (record.size() > (kSaveRecordLimit / 4) + 3) return Fail("too many character binding keys");
+  }
+  return record;
+}
+
+Result<void> InvalidateSaveRecord(ue::GameThread game_thread) {
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Fail("there is no game instance for the binding");
+  Types().save_manager.set_game_progress_int.Call(game_thread, kSaveRecordLength, *instance, -1);
+
+  const auto record = ReadSaveRecord(game_thread);
+  if (!record) return std::unexpected(record.error());
+  const auto length = record->find(kSaveRecordLength);
+  if (length == record->end() || length->second != -1) {
+    return Fail("the progress table did not invalidate the character binding");
+  }
+  return {};
+}
+
+Result<void> WriteSaveRecord(ue::GameThread game_thread, const SaveRecord& record) {
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Fail("there is no game instance for the binding");
+
+  const auto before = ReadSaveRecord(game_thread);
+  if (!before) return std::unexpected(before.error());
+  const auto matches = [](const auto& table, const auto& entry) {
+    const auto actual = table.find(entry.first);
+    return actual != table.end() && *actual == entry;
+  };
+  const bool unchanged =
+      std::ranges::all_of(record, [&](const auto& entry) { return matches(*before, entry); });
+  if (unchanged) {
+    return {};
+  }
+
+  const auto length = record.find(kSaveRecordLength);
+  if (length == record.end()) return Fail("the character binding write has no length");
+  const Result<void> invalidated = InvalidateSaveRecord(game_thread);
+  if (!invalidated) return invalidated;
+  const auto& set = Types().save_manager.set_game_progress_int;
+  for (const auto& entry : record) {
+    if (entry.first == kSaveRecordLength || matches(*before, entry)) continue;
+    set.Call(game_thread, entry.first, *instance, entry.second);
+  }
+
+  const auto after = ReadSaveRecord(game_thread);
+  if (!after) return std::unexpected(after.error());
+  for (const auto& entry : record) {
+    if (entry.first == kSaveRecordLength || matches(*after, entry)) continue;
+    return Fail("the progress table did not store the character binding");
+  }
+  set.Call(game_thread, kSaveRecordLength, *instance, length->second);
+  const auto written = ReadSaveRecord(game_thread);
+  if (!written) return std::unexpected(written.error());
+  if (!matches(*written, *length)) return Fail("the progress table did not commit the binding");
+  return {};
 }
 
 bool ProgressWritesPending(ue::GameThread game_thread) {

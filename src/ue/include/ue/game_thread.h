@@ -29,12 +29,15 @@
 namespace cvap::ue {
 
 // Proof that the code holding it runs on the game thread, where reading and calling game objects
-// is safe (docs/standards/threads.md). Only the task queue makes one; the functions that walk the
-// object array or call into the game take it. Dev builds also check the thread it is used on.
+// is safe (docs/standards/threads.md). The tick and its queue supply tokens to their jobs.
+// Native calls can obtain one after checking the calling thread.
 class GameThread {
  public:
-  // Dev builds: a token used on another thread than the one it was made on stops the game, with
-  // a log line.
+  // std-exception: threads -- native save guards need a checked token even after hot reload
+  // closes the queue while a snapshot is being prepared.
+  [[nodiscard]] static std::optional<GameThread> Current();
+
+  // Dev builds stop the game if a token is used on another thread.
   void Check() const {
 #ifdef CVAP_DEV
     if (std::this_thread::get_id() != made_on_) {

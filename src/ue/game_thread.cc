@@ -194,6 +194,11 @@ uint64_t TickCount() { return ticks; }
 uint32_t GameThreadId() { return thread_id; }
 bool IsGameThread() { return GetCurrentThreadId() == GameThreadId(); }
 
+std::optional<GameThread> GameThread::Current() {
+  if (!IsGameThread()) return std::nullopt;
+  return GameThreadAccess::Token();
+}
+
 Result<void> GameThreadReady() {
   if (TickHook::Target() == 0 || !has_ticked) return std::unexpected(NotTicked());
   return {};

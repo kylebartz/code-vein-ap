@@ -10,10 +10,12 @@
 
 #include "gml/mod.h"
 
+#include "ap/save_binding.h"
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
 #include "cv/cv.h"
+#include "cv/save.h"
 #include "cv/shops.h"
 #ifdef CVAP_DEV
 #include "dev/commands.h"
@@ -28,6 +30,11 @@ namespace cvap {
 // The engine's entry points, then the game thread on them, then (dev) the diagnostics, the
 // commands and the journal of the game layer's events. On the first load the engine may not have
 // started yet; a reload later checks the entry points against the live engine.
+static void OnTick(ue::GameThread game_thread) {
+  cv::OnEveryTick(game_thread);
+  ap::OnTick(game_thread);
+}
+
 static Result<void> Start(const gml::mod::Host& host) {
   host.Info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.Generation(),
             GetCurrentProcessId());
@@ -48,7 +55,17 @@ static Result<void> Start(const gml::mod::Host& host) {
   } else {
     host.Error("{}", trade_item_row.error().message);
   }
-  ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &cv::OnEveryTick);
+  entry::Run("starting character binding", [&]() -> Result<void> {
+    const auto saves = build::FindSaveDirectory();
+    if (!saves) return std::unexpected(saves.error());
+    const auto slot = build::FindCharacterSlot(host);
+    if (!slot) return slot;
+    const auto started = ap::Start(*saves);
+    if (!started) return started;
+    cv::ConfigureSave(&build::ReadCharacterSlot, &ap::BeforeSave);
+    return {};
+  });
+  ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);
 
 #ifdef CVAP_DEV
   dev::StartDiagnostics(host);
@@ -66,6 +83,7 @@ static void Stop() {
 #endif
   ue::StopGameThread();  // first: it waits for cv/'s tick functions, which may be installing hooks
   cv::Stop();
+  ap::Stop();
 }
 
 // The mod stays loaded when starting fails, so that a reload can try again.

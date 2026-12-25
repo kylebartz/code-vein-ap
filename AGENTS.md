@@ -51,8 +51,8 @@ development build").
 
 ## Archipelago
 
-*   The mod's Archipelago client is game-mod-libs' `gml::archipelago` (fetched by CMake; turned
-    on, not yet linked or used). Read its `archipelago/SPEC.md` before writing client code:
+*   The mod's Archipelago client is game-mod-libs' `gml::archipelago` (fetched by CMake and linked
+    through `ap/`). Read its `archipelago/SPEC.md` before writing client code:
     Part 1 is what the library enforces (save binding, which items a save has received, checks,
     rollback), Part 2 is what the mod must do. The library decides correctness; the mod decides
     everything the player sees. Don't re-implement or work around its rules here: if one doesn't

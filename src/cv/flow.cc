@@ -138,6 +138,8 @@ std::optional<FlowChange> FlowWatch::See(std::string_view state, std::string_vie
   return change;
 }
 
+bool FlowWatch::AtTitle() const { return !moved_ && settled_ == kTitle; }
+
 std::optional<FlowChange> WatchFlow(ue::GameThread game_thread) {
   const FlowTypes& types = Types();
   if (!types.group.Ready()) return std::nullopt;  // the first tick logged why
@@ -162,6 +164,11 @@ bool InField(ue::GameThread game_thread) {
   return Last().watch.InField();
 }
 
+bool AtTitle(ue::GameThread game_thread) {
+  game_thread.Check();
+  return Last().watch.AtTitle();
+}
+
 Result<bool> InFieldNow(ue::GameThread game_thread) {
   const auto instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
@@ -169,6 +176,15 @@ Result<bool> InFieldNow(ue::GameThread game_thread) {
 }
 
 ue::Declarations& OnlineDeclarations() { return Online().group; }
+
+Result<bool> IsOffline(ue::GameThread game_thread) {
+  const OnlineTypes& types = Online();
+  const auto ready = types.group.Ready();
+  if (!ready) return std::unexpected(ready.error());
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  return *instance && !types.online.is_online.Call(game_thread, *instance);
+}
 
 Result<void> RequireOfflineField(ue::GameThread game_thread) {
   const OnlineTypes& types = Online();

@@ -70,7 +70,9 @@ std::string Loaded() {
 TEST_CASE("a load: Title, None through the transition, then FieldAsHost") {
   FlowWatch watch;
   CHECK_EQ(See(watch, "Title"), "Title drop via=");
+  CHECK(watch.AtTitle());
   CHECK_EQ(See(watch, "Title", kLoad), "nothing");
+  CHECK_FALSE(watch.AtTitle());
   CHECK_EQ(See(watch, "None", kLoad), "nothing");
   CHECK_FALSE(watch.InField());
 

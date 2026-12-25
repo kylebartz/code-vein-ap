@@ -11,10 +11,12 @@ if(NOT CODE_VEIN_AP_DLL)
   return() # the layers alone, for the tests
 endif()
 
+add_subdirectory(ap)
+
 add_library(code-vein-ap SHARED code_vein_ap.cc)
 target_link_libraries(
   code-vein-ap
-  PRIVATE cvap_options cvap::base cvap::build cvap::ue cvap::cv gml::mod
+  PRIVATE cvap_options cvap::base cvap::build cvap::ue cvap::cv cvap::ap gml::mod
 )
 target_compile_definitions(code-vein-ap PRIVATE CVAP_VERSION="${cvap_version}")
 target_compile_options(code-vein-ap PRIVATE ${cvap_mod_warnings})

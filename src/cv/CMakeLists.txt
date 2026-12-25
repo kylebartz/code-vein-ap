@@ -19,6 +19,7 @@ cvap_layer(
     player.cc
     progress.cc
     restorations.cc
+    save_record.cc
     shops.cc
   USES cvap::ue cvap::base gml::mod
 )

@@ -7,6 +7,7 @@
 #define SRC_BUILD_INCLUDE_BUILD_BUILD_H_
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string_view>
 
@@ -26,6 +27,12 @@ struct Build {
 
 // The build of the running game, or nullptr if it is not one we know.
 [[nodiscard]] const Build* Detect();
+// The save directory for the detected game build (research/save.md).
+[[nodiscard]] Result<std::filesystem::path> FindSaveDirectory();
+
+// Resolves the active character slot in AppSaveManager (research/save.md).
+[[nodiscard]] Result<void> FindCharacterSlot(const gml::mod::Host& host);
+[[nodiscard]] Result<int32_t> ReadCharacterSlot(memory::Address manager);
 
 #ifdef CVAP_DEV
 // The address independently recorded by CVAP_EXPECT in signatures.inc for this build and

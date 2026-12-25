@@ -46,7 +46,7 @@
 
 - name: cpplint
   rule: Google's linter for its C++ guide (license lines, include guards and order, banned
-    headers and constructs), with the categories it misreads filtered and why
+    headers and constructs), with its obsolete C++17 header rule and misread patterns filtered
   verify: task lint-cpp
   implementation: [CPPLINT.cfg]
   pages: [style, comments]
