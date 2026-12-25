@@ -4,7 +4,7 @@
 // What the game layer saw the game do, as events (docs/scope.md, "The client mod": cv -> ap).
 // cv/'s modules emit them on the game thread, from a queued job or from cv's every-tick function
 // (the flow's events), never from a hook's observer (docs/standards/performance.md); the
-// subscribers are dev/'s journal and, later, ap/.
+// subscribers are the Archipelago client and dev/'s journal.
 //
 // An event is plain data copied out of the game, with no handles, so a subscriber may keep it.
 #ifndef SRC_CV_INCLUDE_CV_EVENTS_H_
@@ -67,6 +67,14 @@ struct LocationTaken {
   std::optional<bool> hold_value;
   bool gained = false;
   std::vector<FlagSet> flags;  // changes observed on the gain tick
+};
+
+// A gain or a true hold write establishes the placement before its journal entry is complete.
+struct PickupEvidence {
+  std::string actor;
+  std::string level;
+  bool gained = false;
+  bool held = false;
 };
 
 // The configured contents of an item chest (research/chests.md).
@@ -138,9 +146,9 @@ struct ShopPurchase {
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData =
-    std::variant<PlayerDied, ItemGained, VestigeRestored, LocationTaken, ChestOpened, BossRewards,
-                 ShopPurchase, FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
+using EventData = std::variant<PlayerDied, ItemGained, VestigeRestored, LocationTaken,
+                               PickupEvidence, ChestOpened, BossRewards, ShopPurchase, FlagSet,
+                               FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

@@ -618,7 +618,8 @@ The contracts between them:
     quantity, log the requested and actual amounts, report the delivery as applied and accept
     the vanilla loss. Never retry a partially delivered stack. Hold an unsafe or unsuccessful
     grant with a reason. A zero increase alone does not prove the game accepted a grant.
-*   **Hot reload** (AGENTS.md): the Archipelago client's socket is reopened in `OnInit`; state that
+*   **Hot reload** (AGENTS.md): the Archipelago client is created in `OnInit` and connects after an
+    Offline character attaches; state that
     must survive a reload lives in `host.State<T>()` as plain data. The character's live
     progress table supplies its binding after a reload.
 
@@ -627,8 +628,11 @@ The contracts between them:
 The character progress table stores the library's complete encoded binding, together with the
 character's effects. The native character save entry points prepare the record on the game
 thread before the game snapshots either one. An older character file restores the older binding
-with its effects. A character with no binding gets an unbound ID. A damaged record disables
-Archipelago for that character until a valid character file is restored.
+with its effects. An Offline character created with the mod gets an unbound ID in its first
+native save. Archipelago activates after that character is loaded from disk. A character
+without a binding is ineligible for Archipelago. Save compatibility
+depends on the mod's carrier format and the library's binding format. An unsupported version
+or a damaged record disables Archipelago until a compatible, valid character file is loaded.
 [Save binding research](../research/save.md) records the carrier, native boundary and measurements.
 
 The check log and caches live in the `archipelago` folder alongside the Steam account

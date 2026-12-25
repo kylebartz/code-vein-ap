@@ -21,7 +21,7 @@ sources, and the unit tests against them (`tests/`, below).
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, the engine's containers, declarations of a game's types, calling a `UFunction` and hooking a native one, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
 | `cv/` | the game layer: Code Vein's systems, one module each, which owns its declarations of the game's types and its hooks and exposes typed handles ([standards/game-types.md](standards/game-types.md)) | `ue/`, `base/`, `gml::mod` | every build |
-| `ap/` | library client ownership and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | DLL builds |
+| `ap/` | Archipelago config, connection, check reporting and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | Portable config and rig mapping. Connection and save binding in DLL builds |
 | `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `cv/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
 | `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
@@ -33,6 +33,21 @@ the engine's first tick, which `code_vein_ap.cc` hands it (`cv::OnFirstTick`, gi
 the first-tick function). The layers planned
 next (`ui/`, `data/`) are added here, with their edges, in the change that creates them.
 
+Pickup collection publishes sufficient gain or hold evidence on the game thread. AP uses the
+character binding's save ID to associate validated evidence with plain host state. Evidence
+collected before validation stays with the current field session until the mod reads the carrier.
+A budgeted game-thread job appends the check to the library log, using the previous attachment
+if the character is leaving.
+Host state retains the evidence until a fresh client reads it from the bound slot's log,
+so a temporarily unwritable log can recover after hot reload. A late confirmation from a
+previous attachment cannot clear that evidence.
+Before connecting an unbound character, the queue processes check-log diagnostics in bounded
+steps and leaves the socket closed if the log cannot be read.
+The first native save of a new Offline character writes its ID. The native saved-data load
+from the title verifies that ID before attachment. Host state keeps this proof across hot
+reloads for that saved character.
+The journal's completed pickup event can arrive later with final flag and animation observations.
+
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
 (`cmake/options.cmake`), for the development-only parts outside `dev/` (the game-thread check).
@@ -43,7 +58,8 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 
 | File | Does |
 |---|---|
-| `ap/save_binding.h`, `save_binding.cc` | owns the library client and its character session, backs up Steam saves before binding writes, and encodes the binding before the character snapshot. A native save requested inside a binding operation is deferred until the operation succeeds |
+| `ap/config.cc` | parses the local connection settings without including setting text in errors |
+| `ap/save_binding.h`, `save_binding.cc` | owns the library client, backs up Steam saves before binding writes, attaches the character before connecting, consumes library events through the game-thread queue and reports the rig pickup. A native save requested inside a binding operation is deferred until the operation succeeds |
 | `cv/save.h`, `cv/save_record.h` | the typed character slot, native save guards, and versioned progress table carrier. The game declarations remain in `cv/progress.cc` |
 | `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick and every-tick functions, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which closes the queue and waits for running tick functions and queue steps), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, a prefetch hint for walks, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
@@ -93,7 +109,8 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 |---|---|---|
 | The host's start thread | `OnInit`, `OnShutdown`; in `OnShutdown`, `StopGameThread` closes the game-thread queue and waits for any running tick callbacks and queue steps. Tick-installed hooks take the host's hook-set lock. Queue jobs must never wait on a thread that can be waiting for the game thread. | the hot-reload host (a release loader the same way) |
 | The host's command thread | the command handler (dev builds: the registry's `Dispatch`), one command at a time | the host; the handler is forgotten on unload |
-| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), `cv::OnEveryTick` on every tick, the first included, after the first-tick function (the flow read and its events emitted, the flag journal's tick), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`OnPlayerDeath`'s, `RPCServer_GainItem`'s, `SetGameProgress`'s, `SetGameProgressInt`'s and `GetMemoryResidueName`'s implementations), and the events their jobs emit, delivered to the subscribers (dev's journal) | the game |
+| The game thread | the engine's tick; through the tick hook, `cv::OnFirstTick` once per load (declarations resolved, hooks installed), `cv::OnEveryTick` on every tick, the first included, after the first-tick function (the flow read and its events emitted, the flag journal's tick), then the work queued by `RunOnGameThread` and `QueueOnGameThread` within the queue's budget per tick, which gets the `GameThread` token; detours of game functions (`OnPlayerDeath`'s, `RPCServer_GainItem`'s, `SetGameProgress`'s, `SetGameProgressInt`'s and `GetMemoryResidueName`'s implementations), and the events their jobs emit, delivered to the subscribers (the Archipelago client and dev's journal) | the game |
+| The Archipelago library I/O thread | connects and reconnects the socket, consumes server packets and flushes library caches | the client in `ap::Start` and `ap::Stop` (joined). If a disconnect cannot queue, the mod destroys the client. During a refused binding it reattaches the same character offline. Otherwise it recreates the client at the next character load |
 | The tick-hook waiter | polls the object array (read only) until the engine object exists, then hooks its `Tick` | `ue::StartGameThread` / `StopGameThread` (joined) |
 | The watchdog (dev) | checks the tick count every 500 ms; on a stall, suspends the game thread to read its stack | `dev::StartDiagnostics` / `StopDiagnostics` (joined) |
 | Any thread (dev) | the vectored exception handler | added and removed by the diagnostics, which wait for calls in progress |
@@ -151,6 +168,6 @@ archive's hash (AGENTS.md, "Decisions"):
     contract, the host's logging, hooks, reload state and command port) and the hot-reload host for
     development installs. The mod logs `std::format`-style through `gml::mod` (its only style since
     0.3.0), checked at compile time. The `ap/` layer links its Archipelago client
-    (`gml::archipelago`) for the character binding.
+    (`gml::archipelago`) for the connection, check log and character binding.
 *   doctest (tests only).
 *   safetyhook, through game-mod-libs' host (the mod hooks only through `host.Hook`).

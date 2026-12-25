@@ -9,7 +9,7 @@ locations in the same two slots on every run.
 
 The [client design input](archipelago-client.md#5-testing-strategy) calls for a real local server
 and a scripted slot. The pinned
-[game-mod-libs specification](https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md)
+[game-mod-libs specification](https://github.com/kylebartz/game-mod-libs/blob/83c54b8099c37cb559f0d1267f45861aefd60d0e/archipelago/SPEC.md)
 governs how the client handles the resulting stream. The rig's probe requests the same handling
 mask (7) as the library client, including own-world items.
 
@@ -46,3 +46,70 @@ mod with the library. Found offers use index −1 before their server receipt. C
 the server's receipt sequence with the library's binding and the game's inventory
 effects. Save persistence, consumption, held items and rollback need their own
 game-side evidence. This run used the Python probe and exercised the server on Linux.
+
+## Client check sync
+
+On Steam 1.53.93354, #75 used the same MultiServer on loopback through `bt forward`.
+The client watches the verified Add4 placement in
+[Ruined City Underground](checks-rcu.md), identified by level `St02_Underpass_GameBP` and
+actor `BP_FieldTriggerItem_Add4`. This is the rig's `591001`. Its vanilla Awake MJ018 and
+the rig's Test Own Reward are different items.
+
+With no listener, the Offline character picked up Add4. The library's unbound log contained
+`check 591001` before there was a server. The mod was hot-reloaded while still offline.
+After the listener came up, Vein bound and merged one check. The MultiServer transcript showed
+`LocationChecks [591001]`, an index 0 receipt for stand-in item `590002`, and a
+`RoomUpdate` with `checked_locations [591001]`. The slot log contained one check and one
+confirmation. Interrupting the forward disconnected the client. Restoring the forward
+let the library reconnect and resend the check, and the server reported it as already checked.
+The game's Quit Game transition detached the character and closed its connection.
+
+With `Script` configured, the cold-loaded bound character still connected as Vein.
+An unbound character with `Script` configured instead declined the binding and disconnected.
+The server saw no check from Script. A second run bound Vein first, lost its forward, and
+recorded Add4 in the bound slot's log. It then hot-reloaded before bringing the forward back
+and received confirmation for 591001. An explicit unload left the host with zero hooks and
+the server saw Vein disconnect. Loading the client again reconnected to Vein.
+
+A separate run pre-checked Add4 on Vein using the rig probe before the game connected.
+With the earlier `Collected()` shortcut, taking the native pickup produced a location
+event but no local check entry. With the shortcut removed, taking it wrote one
+`check 591001` line even though the server already knew it. Restarting MultiServer
+without a saved room showed the client resend that check from its local log.
+
+In the same process, returning to the title from game slot 3 disconnected Vein. The development
+build at the time recognized legacy slot 2's
+[zeroed carrier](save.md#character-snapshot-integration) and the live suites passed 16 of 16.
+The shipping policy requires a character created with the mod active. A native probe showed that
+assigning an ID to an existing character in memory could orphan its log on a crash before the first
+snapshot. The final client refuses that character.
+
+The library's fake-server regression used an unreadable slot log during first binding. The
+failed merge kept the original unbound log and sent no check. After repair, a fresh client
+opened the same unbound save and replayed its check exactly once to a fresh server.
+A native short-write probe also verified that a failed atomic replacement left the slot log
+free of checks from the failed binding.
+
+At the same Underground starting Mistle, 10 seconds of idle tick work averaged 9.8 µs on
+the pre-connection build and 14.4 µs while connected. The longest queued job step in those
+samples was 96.1 µs and 99.1 µs respectively, both from the progress-table pass. The first
+check-sync run's longest Archipelago queue step was 6.1 ms, within the 10 ms budget.
+
+The check test leaves queued items in the library. Native reward suppression, restoring
+collected actors from room state, and generated-room checks are later work.
+
+The mod remembers rig evidence when a gain or hold establishes the pickup. A budgeted
+game-thread job appends the check to the library log. The later `LocationTaken` journal event
+waits for final observations. Native probes cover reload after the evidence and before that
+event, flushing a pending check on character departure, refusal of the wrong slot with only
+pending evidence, and a transient slot-read failure. Evidence with a validated save ID survives
+reload and remains with the original character when another save uses that native slot. The
+mod keeps unverified evidence only while observing the same field session, pending a valid
+carrier read.
+
+On Steam, Add4's gain published evidence 34 ticks before the hold. The pickup job appended
+`591001` with the forward down in 3.3 ms at startup and 2.9 ms after hot reload, under the
+10 ms job-step budget. Mean tick work during the pickup was 20.3 µs on the previous
+journal-triggered build, then 19.8 µs at startup and 20.4 µs after reload. The live suites
+passed 15 of 16. The first-tick budget failure also occurred on the baseline build and is
+tracked in [#89](https://github.com/kylebartz/code-vein-ap/issues/89).

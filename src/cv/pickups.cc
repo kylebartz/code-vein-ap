@@ -143,6 +143,7 @@ struct Pending {
   int component_slot = 0;
   memory::Address key = 0;
   LocationTaken location;
+  bool evidence_emitted = false;
 };
 
 // At 60 Hz the measured hold write followed the gain by 34 ticks (research/pickups.md).
@@ -313,6 +314,16 @@ Pending* Collect(ue::GameThread game_thread, uint64_t tick, PickupTarget target)
   return AddPickup(address, Snapshot(game_thread, actor, tick, target));
 }
 
+void EmitPickupEvidence(ue::GameThread game_thread, Pending& pending) {
+  if (std::exchange(pending.evidence_emitted, true)) return;
+  const auto& location = pending.location;
+  Emit(game_thread, {.tick = pending.tick,
+                     .data = PickupEvidence{.actor = location.actor,
+                                            .level = location.level,
+                                            .gained = location.gained,
+                                            .held = location.hold_value.value_or(false)}});
+}
+
 ue::Step Finish(ue::GameThread game_thread) {
   Pickups& observations = Observations();
   observations.finishing = false;
@@ -428,6 +439,7 @@ static void CollectHold(ue::GameThread game_thread, const HoldWrite& write) {
   pending->location.hold_tick = write.tick;
   pending->location.hold_value = true;
   pending->location.hold_persistent = write.persistent;
+  EmitPickupEvidence(game_thread, *pending);
 }
 
 static void QueueHolds() {
@@ -506,6 +518,7 @@ void CollectPickupGain(ue::GameThread game_thread, uint64_t tick, PickupTarget t
   if (pending->location.hold_tick) ReleaseFlags(pending->tick);
   pending->tick = tick;
   pending->location.gained = true;
+  EmitPickupEvidence(game_thread, *pending);
 }
 
 std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,

@@ -37,6 +37,13 @@ Oliver's completion event is separate from his reward check. This covers offline
 | Mistle / Bloodspring | — | n/a | — | n/a | Option off. Independent [RCU checks](../research/checks-rcu.md) observed Mistle arrival flags and the separate Bloodspring's hold state |
 | Depths (all of the above) | — | — | — | n/a | |
 
+## Archipelago runtime
+
+| Capability | Status | Evidence |
+|---|---|---|
+| Connection from config and character binding | wip | [Development rig lifecycle](../research/ap-test-rig.md#client-check-sync) (#75) |
+| Report ground pickup offline and synchronize | wip | Add4 maps to #19 location 591001. Its unbound and bound offline logs both synchronized on reconnect (#75) |
+
 ## Item kinds
 
 | Kind | Grant | Idempotent | Auto-equip | Notes |

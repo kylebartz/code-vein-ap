@@ -111,9 +111,28 @@ Version 1 stores the character slot, positive byte length, and successive four-b
 chunks under `CodeVeinAP_Binding_` in ValMap. The cap is 4,096 encoded bytes.
 A missing chunk, wrong character slot, unsupported version, invalid size or failed
 library decode rejects the record. Chunks beyond the length are ignored. A character
-with an absent namespace can start with a library-created unbound binding. A damaged
-namespace stays as-is and the library remains unloaded for that character. Restore a
-known good GameData file to recover its binding and corresponding effects.
+with an absent namespace is eligible for its first unbound binding during native character
+creation with the mod active. Existing characters with an absent namespace are refused. A
+damaged namespace stays as-is and the library remains unloaded for that character. Restore
+a known good GameData file to recover its binding and corresponding effects.
+
+On Steam 1.53.93354, selecting a legacy character after leaving a bound character at the
+title kept the previous character's `ValMap` carrier keys and set every value to zero. A
+read-only capture of `/Script/Extensions.GameProgressFlagTable.ValMap` after switching from
+slot 1 to slot 3 found the three header keys and chunks 0 through 30, all zero. Slot 3's
+GameData matched the historical fixture's SHA-256, and an early build created an unbound binding
+on a cold load of that file. The current policy refuses that existing save. The shortest
+encoded binding written by the mod was 106 bytes, or
+27 chunks. The decoder accepts the zeroed shape as empty only if all header keys and at
+least 27 contiguous chunks are present and zero. It rejects a gap, a record shorter than
+that minimum, and a failed-write marker. Once the native game has cleared the length,
+the decoder cannot tell whether trailing chunks beyond the minimum were lost.
+In a separate same-process test, game slot 1 was bound before returning to the title.
+Character creation then took its first native snapshot in the free slot 0. The game
+created the slot 0 file, and entering the new world restored its own 106-byte binding.
+In a native fault-injection probe, the first write to slot 0 failed while the game still
+reported the previous slot 1. An explicit retry to slot 0 reused the same ID, and a retry
+to slot 2 was refused.
 
 A disposable live client wrote a 119-byte binding with one unbound pickup receipt.
 The same client subsequently serialized 4,086 bytes with its accumulated pickups.
@@ -125,9 +144,10 @@ Restoring only the earlier GameData file restored the 119-byte binding and its
 original save ID. CommonData and the library check log kept their newer contents.
 New character creation took a 106-byte unbound snapshot on the first native save
 to slot 0, creating its own GameData. The guard writes the first unbound record
-before the native capture. The field's queued load attaches that record to the
-library and opens the unbound check log. Returning to the title and selecting the
-existing slot 1 restored its 119-byte binding. A native request to save to slot 0
+before the native capture. After returning to the title and loading the new character,
+the field's queued load attaches the saved record to the library and opens its unbound
+check log. Returning to the title and selecting the existing slot 1 restored its 119-byte
+binding. A native request to save to slot 0
 while slot 1 was active was rejected, both before and after the client attached.
 The before-attachment probe left the existing GameData hash unchanged and did
 not create a slot-0 file.
@@ -173,5 +193,7 @@ The post-reload suites passed 16 of 16 with slot 1 loaded. The first tick took
 *   #18, using #19, should exercise two distinct saves and an older-save restore on the same
     slot. Test crash or interrupted-write boundaries, a non-idempotent item, held receipts and pickups.
     Compare both the binding and observable game effects on each load.
+*   [#93](https://github.com/kylebartz/code-vein-ap/issues/93) tracks whether the native Load
+    Game and Continue menus can show only characters eligible for Archipelago.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md

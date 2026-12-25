@@ -20,6 +20,12 @@ TEST_CASE("character binding reads only the occupied chunks in its slot") {
   CHECK_EQ(**decoded, "ABCDE");
   CHECK_FALSE(DecodeSaveRecord(1, flags));
 
+  auto unsupported = flags;
+  unsupported[u"CodeVeinAP_Binding_Version"] = 2;
+  const auto future_format = DecodeSaveRecord(2, unsupported);
+  REQUIRE_FALSE(future_format);
+  CHECK_EQ(future_format.error().message, "unsupported character binding format version");
+
   auto missing = flags;
   missing.erase(u"CodeVeinAP_Binding_1");
   CHECK_FALSE(DecodeSaveRecord(2, missing));
@@ -27,6 +33,40 @@ TEST_CASE("character binding reads only the occupied chunks in its slot") {
   CHECK_FALSE(DecodeSaveRecord(2, missing));
   REQUIRE(DecodeSaveRecord(2, {}));
   CHECK_FALSE(DecodeSaveRecord(2, {})->has_value());
+}
+
+TEST_CASE("character binding recognizes the cleared table from a legacy character switch") {
+  // On Steam, switching from a bound character to an older save retained the
+  // previous ValMap keys with zero values (research/save.md).
+  SaveRecord record{{u"CodeVeinAP_Binding_Version", 0},
+                    {u"CodeVeinAP_Binding_Slot", 0},
+                    {u"CodeVeinAP_Binding_Length", 0}};
+  // An encoded empty binding has 106 bytes, requiring 27 four-byte chunks.
+  for (int index = 0; index < 27; ++index) {
+    const auto digits = std::to_string(index);
+    record.emplace(std::u16string(u"CodeVeinAP_Binding_").append(digits.begin(), digits.end()), 0);
+  }
+  CHECK(IsEmptySaveRecord(record));
+  CHECK_FALSE(IsInvalidatedSaveRecord(record));
+  const auto cleared = DecodeSaveRecord(3, record);
+  REQUIRE(cleared);
+  CHECK_FALSE(cleared->has_value());
+
+  record[u"CodeVeinAP_Binding_Length"] = -1;
+  CHECK_FALSE(IsEmptySaveRecord(record));
+  CHECK(IsInvalidatedSaveRecord(record));
+  CHECK_FALSE(DecodeSaveRecord(3, record));
+  record[u"CodeVeinAP_Binding_Length"] = 0;
+  record[u"CodeVeinAP_Binding_1"] = 65;
+  CHECK_FALSE(DecodeSaveRecord(3, record));
+  record[u"CodeVeinAP_Binding_1"] = 0;
+  record.erase(u"CodeVeinAP_Binding_26");
+  CHECK_FALSE(DecodeSaveRecord(3, record));
+
+  record[u"CodeVeinAP_Binding_26"] = 0;
+  record[u"CodeVeinAP_Binding_27"] = 0;
+  record.erase(u"CodeVeinAP_Binding_0");
+  CHECK_FALSE(DecodeSaveRecord(3, record));
 }
 
 TEST_CASE("character binding rejects invalid lengths and multiline payloads") {

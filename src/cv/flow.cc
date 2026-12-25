@@ -27,6 +27,8 @@ constexpr std::string_view kField = "FieldAsHost";
 constexpr std::string_view kTitle = "Title";
 constexpr std::string_view kAvatarCreation = "AvatarCreation";
 constexpr std::string_view kBetween = "None";
+// Continue and Load use this transition after the title screen (research/engine.md).
+constexpr std::string_view kLoadFromTitle = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad";
 
 // Made on first use and never destroyed (ue/declare.h).
 struct FlowTypes {
@@ -121,7 +123,7 @@ std::optional<FlowChange> FlowWatch::See(std::string_view state, std::string_vie
   const std::string before = std::exchange(settled_, std::string(state));
   if (state == kField) {
     if (before == kTitle || (before.empty() && moved)) {  // a load (the first tick comes in one)
-      change.event = SaveLoaded{.via = change.via};
+      change.event = SaveLoaded{.via = change.via, .from_title = change.via == kLoadFromTitle};
       change.copy = CopyAction::kRetake;
     } else if (before.empty() || before == kAvatarCreation) {  // a hot reload; a new game's world
       change.copy = CopyAction::kRetake;

@@ -184,6 +184,17 @@ TEST_CASE("the flag journal's lines: a change, a key added or removed, unchanged
   CHECK_EQ(dev::JournalLine({.tick = 13, .data = cv::NewGame{}}), "journal NewGame tick=13");
 }
 
+TEST_CASE("the flag journal omits the binding carrier's integer values") {
+  CHECK_EQ(dev::JournalLine({.tick = 14,
+                             .data = cv::FlagSet{.name = "CodeVeinAP_Binding_3",
+                                                 .map = cv::FlagMap::kValue,
+                                                 .old = 111213,
+                                                 .now = 141516,
+                                                 .setter = cv::Setter::kSetGameProgressInt}}),
+           "journal FlagSet tick=14 name=CodeVeinAP_Binding_3 map=ValMap "
+           "setter=SetGameProgressInt");
+}
+
 TEST_CASE("the journal logs each event the game layer emits, until it stops") {
   test::UseFakeHost();
   dev::StartJournal();

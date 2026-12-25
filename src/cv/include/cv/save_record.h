@@ -21,10 +21,15 @@ namespace cvap::cv {
 inline constexpr std::u16string_view kSaveRecordPrefix = u"CodeVeinAP_Binding_";
 inline constexpr std::u16string_view kSaveRecordLength = u"CodeVeinAP_Binding_Length";
 inline constexpr std::size_t kSaveRecordLimit = 4096;
+inline constexpr int32_t kInvalidatedSaveRecordLength = -1;
 
 using SaveRecord = std::map<std::u16string, int32_t, std::less<>>;
 
 [[nodiscard]] Result<SaveRecord> EncodeSaveRecord(int32_t slot, std::string_view payload);
+// A legacy load or character creation can zero the previous carrier's entire namespace.
+[[nodiscard]] bool IsEmptySaveRecord(const SaveRecord& record);
+[[nodiscard]] bool IsInvalidatedSaveRecord(const SaveRecord& record);
+
 [[nodiscard]] Result<std::optional<std::string>> DecodeSaveRecord(int32_t slot,
                                                                   const SaveRecord& record);
 

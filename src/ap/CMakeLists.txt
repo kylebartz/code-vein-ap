@@ -1,6 +1,6 @@
-cvap_layer(
-  ap
-  SOURCES save_binding.cc
-  USES cvap::base cvap::cv cvap::ue gml::mod gml::archipelago
-)
-target_compile_definitions(cvap_ap PRIVATE CVAP_VERSION="${cvap_version}")
+cvap_layer(ap SOURCES config.cc USES cvap::base cvap::cv)
+if(CODE_VEIN_AP_DLL)
+  target_sources(cvap_ap PRIVATE save_binding.cc)
+  target_link_libraries(cvap_ap PUBLIC cvap::ue gml::mod gml::archipelago)
+  target_compile_definitions(cvap_ap PRIVATE CVAP_VERSION="${cvap_version}")
+endif()

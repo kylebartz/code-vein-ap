@@ -32,6 +32,26 @@ bool IsLine(std::string_view payload) {
       payload, [](char byte) { return byte == '\0' || byte == '\r' || byte == '\n'; });
 }
 
+// Switching to a legacy character can keep the previous carrier's keys with every value
+// cleared to zero (research/save.md). A partially present or nonzero record is still damage.
+bool IsCleared(const SaveRecord& record) {
+  constexpr std::size_t kHeaderKeys = 3;
+  // The shortest binding written by the mod used 106 bytes (research/save.md).
+  constexpr std::size_t kMinClearedChunks = 27;
+  if (record.size() < kHeaderKeys + kMinClearedChunks ||
+      record.size() > kHeaderKeys + (kSaveRecordLimit / kBytesPerChunk) ||
+      !record.contains(kVersion) || !record.contains(kSlot) ||
+      !record.contains(kSaveRecordLength)) {
+    return false;
+  }
+  const auto is_zero = [](const auto& entry) { return entry.second == 0; };
+  if (!std::ranges::all_of(record, is_zero)) return false;
+  for (std::size_t index = 0; index < record.size() - kHeaderKeys; ++index) {
+    if (!record.contains(ChunkKey(index))) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 Result<SaveRecord> EncodeSaveRecord(int32_t slot, std::string_view payload) {
@@ -52,15 +72,22 @@ Result<SaveRecord> EncodeSaveRecord(int32_t slot, std::string_view payload) {
   return record;
 }
 
+bool IsEmptySaveRecord(const SaveRecord& record) { return record.empty() || IsCleared(record); }
+
+bool IsInvalidatedSaveRecord(const SaveRecord& record) {
+  const auto length = record.find(kSaveRecordLength);
+  return length != record.end() && length->second == kInvalidatedSaveRecordLength;
+}
+
 Result<std::optional<std::string>> DecodeSaveRecord(int32_t slot, const SaveRecord& record) {
-  if (record.empty()) return std::nullopt;
+  if (IsEmptySaveRecord(record)) return std::nullopt;
   const auto version = record.find(kVersion);
   const auto owner = record.find(kSlot);
   const auto length = record.find(kSaveRecordLength);
-  if (version == record.end() || version->second != 1 || owner == record.end() ||
-      length == record.end()) {
-    return Fail("missing or unsupported character binding header");
+  if (version == record.end() || owner == record.end() || length == record.end()) {
+    return Fail("missing character binding header");
   }
+  if (version->second != 1) return Fail("unsupported character binding format version");
   if (slot < 0 || owner->second != slot) return Fail("character binding has the wrong save slot");
   if (length->second <= 0 || std::cmp_greater(length->second, kSaveRecordLimit)) {
     return Fail("invalid character binding length");

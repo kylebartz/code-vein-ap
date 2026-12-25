@@ -24,6 +24,7 @@ namespace cvap::cv {
 // Events (cv/events.h). `via` is the transition's name.
 struct SaveLoaded {  // a save was loaded and its world entered (Continue, Load)
   std::string via;
+  bool from_title = false;
 };
 struct SaveUnloaded {  // the game left a save's world for the title screen
   std::string via;

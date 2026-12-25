@@ -7,11 +7,10 @@ add_subdirectory(cv)
 if(CODE_VEIN_AP_DEV)
   add_subdirectory(dev)
 endif()
+add_subdirectory(ap)
 if(NOT CODE_VEIN_AP_DLL)
   return() # the layers alone, for the tests
 endif()
-
-add_subdirectory(ap)
 
 add_library(code-vein-ap SHARED code_vein_ap.cc)
 target_link_libraries(

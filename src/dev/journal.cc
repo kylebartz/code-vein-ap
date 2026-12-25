@@ -20,6 +20,7 @@
 #include "cv/events.h"
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
+#include "cv/save_record.h"
 #include "ue/game_thread.h"
 
 namespace cvap::dev {
@@ -170,8 +171,11 @@ std::string Describe(uint64_t tick, const cv::FlagSet& set) {
   Line line("FlagSet", tick);
   line.Add("name", set.name);
   line.Add("map", MapName(set.map));
-  line.Add("old", Value(set.old));
-  line.Add("new", Value(set.now));
+  const auto prefix = std::string_view(set.name).substr(0, cv::kSaveRecordPrefix.size());
+  if (!std::ranges::equal(prefix, cv::kSaveRecordPrefix)) {
+    line.Add("old", Value(set.old));
+    line.Add("new", Value(set.now));
+  }
   line.Add("setter", SetterName(set.setter));
   return std::move(line).Text();
 }
@@ -214,6 +218,13 @@ std::string Describe(uint64_t tick, const cv::ChestOpened& opened) {
     line.Add(std::format("grind_{}", i), std::to_string(content.grind));
   }
   line.Add("flags", FlagNames(opened.flags));
+  return std::move(line).Text();
+}
+
+std::string Describe(uint64_t tick, const cv::PickupEvidence& pickup) {
+  Line line("PickupEvidence", tick);
+  line.Add("actor", pickup.actor);
+  line.Add("level", pickup.level);
   return std::move(line).Text();
 }
 

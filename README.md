@@ -151,6 +151,48 @@ for what changes when a flag is written.
 Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. The
 choice of loader for players is still open.
 
+### Archipelago connection
+
+Create `archipelago.cfg` in `%LOCALAPPDATA%\CodeVein\Saved\`, beside `SaveGames`. For the
+[local delivery rig](tools/README.md#archipelago-delivery-rig), use a disposable character
+and set the port to the rig's listening port. The example uses port 38281.
+
+```ini
+server=ws://127.0.0.1:38281
+slot=Vein
+checks=delivery-rig
+```
+
+Use UTF-8 without a BOM. Each setting takes one line, with optional spaces around `=`.
+Blank lines and lines beginning with `#` are ignored. `password` is optional and defaults
+to empty. Internal spaces, `#` and additional `=` characters in a value are literal.
+Keep this local file private. The host log gives connection results without printing settings.
+
+Choose Offline in Code Vein and create a character with the mod active. The first native save
+stores its unbound Archipelago ID. Before collecting checks, return to the title and load the
+new character so the mod can read its saved ID. Pending pickup evidence from before that load
+stays in memory for the same game session. Characters created without a binding cannot connect.
+A save from an older mod version can connect if its carrier and library binding formats are
+supported. After upgrading the mod during play, load the character from the title to verify its
+saved ID. The host log reports an unsupported format so the player can choose a compatible
+build or save.
+
+The mod reads the config file at startup and on reload. It attaches and stores eligible character
+bindings even without a config file. The first successful connection binds an unbound character
+to the room's seed and slot. The next native character save commits that binding. A bound
+character uses its saved slot name and requires the same seed.
+Returning to the title disconnects the client. The library retries a dropped connection while
+the character is loaded. If the host log reports a failed binding, reload the character to retry
+the queued offline checks. If the unbound check log cannot be read, restore access to it and
+hot-reload the mod before exiting. Check that the pickup appears in the log. Exiting the game
+discards pickup evidence that is still held only in memory.
+
+The optional `checks=delivery-rig` setting enables one stand-in check for the Add4 Awake
+MJ018 pickup in Ruined City Underground. An unbound character with this check must bind to
+Vein in the #19 fixture, even if the setting is later removed. Its library check log is in
+`SaveGames\archipelago`, and sends the check once the character connects to its slot.
+The preview seed's check mapping and item delivery are later milestones.
+
 ### Hangs and crashes
 
 Development builds watch for both and say so in the host's log:

@@ -127,4 +127,26 @@ TEST_CASE("the first tick at Continue comes during the load: the world entered i
   CHECK_EQ(See(watch, "FieldAsHost"), Loaded());
 }
 
+TEST_CASE("only the native saved-data transition verifies a load from the title") {
+  const auto from_title = [](const std::optional<FlowChange>& change) -> std::optional<bool> {
+    if (!change || !change->event) return std::nullopt;
+    const auto* loaded = std::get_if<cv::SaveLoaded>(&*change->event);
+    return loaded != nullptr ? std::optional(loaded->from_title) : std::nullopt;
+  };
+
+  FlowWatch observed;
+  CHECK(observed.See("Title", ""));
+  CHECK_FALSE(observed.See("None", kLoad));
+  CHECK_EQ(from_title(observed.See("FieldAsHost", "")), true);
+
+  FlowWatch reloaded;
+  CHECK_FALSE(reloaded.See("None", kLoad));
+  CHECK_EQ(from_title(reloaded.See("FieldAsHost", "")), true);
+
+  FlowWatch other_transition;
+  CHECK(other_transition.See("Title", ""));
+  CHECK_FALSE(other_transition.See("None", "ToFieldAsHost"));
+  CHECK_EQ(from_title(other_transition.See("FieldAsHost", "")), false);
+}
+
 }  // namespace cvap

@@ -312,12 +312,12 @@ Result<void> InvalidateSaveRecord(ue::GameThread game_thread) {
   const auto instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   if (!*instance) return Fail("there is no game instance for the binding");
-  Types().save_manager.set_game_progress_int.Call(game_thread, kSaveRecordLength, *instance, -1);
+  Types().save_manager.set_game_progress_int.Call(game_thread, kSaveRecordLength, *instance,
+                                                  kInvalidatedSaveRecordLength);
 
   const auto record = ReadSaveRecord(game_thread);
   if (!record) return std::unexpected(record.error());
-  const auto length = record->find(kSaveRecordLength);
-  if (length == record->end() || length->second != -1) {
+  if (!IsInvalidatedSaveRecord(*record)) {
     return Fail("the progress table did not invalidate the character binding");
   }
   return {};
