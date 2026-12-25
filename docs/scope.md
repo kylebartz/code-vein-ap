@@ -311,10 +311,9 @@ The counts come from the placement table. Each factor's vanilla location gives i
 Regions here are areas. With `open_mistles` they are the sub-regions between Mistles.
 Logic counts factors received whether or not the player has used them.
 
-By default the player decides when to consume each factor. Both articles have
-`bIgnoreSaving` set, so #17 must verify that unused factors survive a save and cold Continue
-before #18 relies on inventory delivery. If they disappear, resolve persistence before
-shipping this mode.
+By default the player decides when to consume each factor. Both unused articles
+[survived a Mistle save and cold Offline Continue](../research/regen.md#unused-factors-after-cold-continue)
+in carried inventory on Steam 1.53.93354, despite the article census's `bIgnoreSaving` value.
 
 With `auto_use_regen_factors` enabled (off by default), apply the upgrade directly instead
 of granting the consumable. Raise each level to at least the number of factors of its kind
@@ -571,20 +570,14 @@ The contracts between them:
     must survive a reload (the binding of the loaded save, the overlay's settings) lives in
     `host.State<T>()` as plain data.
 
-### Save binding (to research first)
+### Save binding
 
-The spec wants the binding stored **inside the game's save**, written in the same save write as
-the items' effects. Options, in order of preference:
-
-1.  A field in the save the game already serializes and doesn't interpret, if one exists (an
-    unused `FString`, a custom name).
-2.  Our own data added to the save object at serialization time (hook the save write).
-3.  A sidecar file beside the save, written in the same save hook. Allowed, but the spec requires
-    documenting that a crash can put the two out of step.
-
-The progress-flag table (`ValMap` holds numbers) could carry N, but not the whole binding (seed,
-slot name, held list, pickups). #17 investigates where to store the binding before #18
-integrates it in M3.
+Store the library's complete encoded binding in namespaced integer chunks in the character's
+progress table. A [disposable Offline test](../research/save.md) saved a binding-shaped payload
+with the item effects and read it back in a fresh process. #18 must locate the snapshot boundary
+and verify it captures the binding with the effects already reported to the library. Validate the
+carrier at production sizes. A sidecar can lose or duplicate deliveries if the files diverge,
+including when only the game file is restored. Treat any mismatched saved pair as a stop condition.
 
 The check log and caches go in an `archipelago` folder beside the save folder, as the spec
 recommends (`%LOCALAPPDATA%\CodeVein\Saved\SaveGames\archipelago\`). Before the mod first writes

@@ -98,13 +98,13 @@ later).
 | Vestige restoration | partial | [restorations.md](restorations.md): joined the restoration UI lookup with its same-tick reward, once per repair; 53 distinct census articles and memory symbols | #9 location key and broader playthrough | M1 | #71, #9 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
-| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants | unused factor persistence and effective values with regeneration passives | M1/M2/M3 | #10, #14, #17 |
+| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants. Both unused articles survived cold Continue | stored factor persistence and effective values with regeneration passives | M1/M2/M3 | #10, #14, #17 |
 | Shops (stock data, purchase, UI; Murasame found-stock) | partial | [shops.md](shops.md): native purchase and stable trader/product key, sampled Murasame WAF rule and Coco story gate | native UI and Coco trading thresholds | M1/M7 | #59, #23 |
 | Mistles and teleport | partial | [progress-flags.md](progress-flags.md): `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` verified between Home Base, Ruined City Underground and Ruined City Center; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
-| Save format and binding storage | none | co-op: save path (Steam), `SaveASync` | format, a place for the binding | M3 | #17 |
+| Save format and binding storage | partial | [save.md](save.md): a binding-shaped payload in namespaced `ValMap` chunks survived cold Continue with item effects | production snapshot boundary and payload sizes | M3 | #17, #18 |
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | showing our own text | M6 | #22 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |

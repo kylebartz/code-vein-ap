@@ -41,7 +41,7 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Vestige part / core | dev | dev | n/a | |
 | Gift unlock | dev | dev | n/a | option |
 | Key item, Depths map / key | dev | dev | n/a | |
-| Regen factor | dev | dev (direct upgrade only) | n/a | Vanilla consumable by default. Unused factor persistence awaits #17. The optional [direct upgrade](../research/regen.md) is replay-safe. |
+| Regen factor | dev | dev (direct upgrade only) | n/a | Vanilla consumable by default. Both unused factors persisted in carried inventory after cold Continue. The optional [direct upgrade](../research/regen.md) is replay-safe. |
 | Haze (Loss Shards) | dev | n/a | n/a | |
 | Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
 | Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |

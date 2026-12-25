@@ -60,11 +60,30 @@ for level 1 after the level 2 grant produced no setter call and no notice. Resti
 Mistle saved both levels. After quitting and continuing Offline, both level 2 ensures
 reported the level already present.
 
+## Unused factors after cold Continue
+
+In #17 we granted both articles on a disposable Offline save at Underground Entrance and rested at
+the Mistle. The character file changed on disk. After ending the process, a new process loaded
+the save through Offline Continue. The development inventory command and the native
+`CharacterHelper` level getters returned the following.
+
+| Sample | Activation carried / stored | Extension carried / stored | Heal level | Usage level |
+|---|---:|---:|---:|---:|
+| Before grants | 0 / 0 | 0 / 0 | 0 | 0 |
+| After grants, before rest | 1 / 0 | 1 / 0 | 0 | 0 |
+| After cold Continue | 1 / 0 | 1 / 0 | 0 | 0 |
+
+After the cold load, `/Script/Extensions.CharacterHelper:UseItem` accepted and consumed each
+article. The next sample after Activation use read heal level 1. The Extension request
+returned success with usage level 0 in the same call, and the item was gone in the subsequent
+inventory read. A separate Extension-only cold Continue repeated the use and sampled subsequent
+ticks. Usage level rose from 0 to 1.
+
+Each unused article survived in carried inventory despite the census value of
+`ArticleContext.bIgnoreSaving`. The experiment does not explain how the game saves or recreates
+the articles. Storage persistence for factors already in storage was outside this test.
+
 ## Open
 
-*   #17 should save with one unused factor of each type, quit and Continue in a fresh process.
-    Compare both inventory counts and levels before and after. The persistence checks above
-    cover upgrades already applied. The [default delivery mode](../docs/scope.md#regen-logic)
-    needs the unused articles to survive too.
-*   Identify the on-disk fields if save parsing needs them (#17).
+*   Identify the fields that preserve unused articles if #18 needs them.
 *   Measure the effects of Regeneration passives on the effective values.
