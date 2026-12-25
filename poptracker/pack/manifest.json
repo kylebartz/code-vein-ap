@@ -1,0 +1,13 @@
+{
+  "name": "Code Vein - Underground",
+  "game_name": "Code Vein",
+  "package_uid": "code-vein-underground",
+  "package_version": "0.1.0",
+  "platform": "pc",
+  "min_poptracker_version": "0.36.0",
+  "target_poptracker_version": "0.36.0",
+  "variants": {
+    "map": {"display_name": "Underground Map", "flags": ["ap"]},
+    "items": {"display_name": "Items Only", "flags": ["ap"]}
+  }
+}

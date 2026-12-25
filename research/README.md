@@ -130,6 +130,6 @@ later).
 |---|---|---|---|---|---|
 | Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
 | Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed remote and own-world receipts, reconnect | game delivery and rollback (#18) | M3 | #19, #18 |
-| PopTracker pack | third-party | [scope and references](../docs/scope.md#poptracker-pack-poptracker): map variants and Archipelago callbacks | pack loading, replay and rule parity | M3 | #78, #79 |
+| PopTracker pack | verified | [poptracker.md](poptracker.md): installed ZIP, original schematic and both variants, room snapshots and replay in PopTracker 0.36.0 | live generated-seed parity | M3 | #78, #79 |
 | Dark Souls III world (reference) | verified | options, names, missables, shop prices (scope) | | M5 | |
 | Archipelago logo and image terms | verified | `data/icon.png` MIT; website branding all rights reserved (scope) | | M6 | |

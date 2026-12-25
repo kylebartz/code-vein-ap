@@ -7,15 +7,14 @@ An [Archipelago](https://archipelago.gg) multiworld randomizer for
 
 **Status:** research. Nothing playable yet.
 
-Three components will share one release. The client mod and an Underground generation preview
-are available to build from source.
+Three components are available to build from source and will share one release.
 
 *   The **client mod** (`src/`) observes checks and can grant items in development builds.
     It will connect to Archipelago and deliver items in game.
 *   The [**apworld**](apworld/README.md) generates Underground preview multiworlds with
     Code Vein locations, items and an Oliver Collins test goal.
-*   The optional **PopTracker pack** (planned in `poptracker/`) will show area maps and
-    progression. Players can track manually or connect PopTracker directly to the room.
+*   The optional [**PopTracker pack**](poptracker/README.md) shows the Underground checks
+    and item receipts. It supports manual tracking and direct Archipelago tracking.
 
 Code Vein runs on a modified Unreal Engine 4.18, so engine internals (GObjects, FName,
 ProcessEvent) are located with our own signatures rather than off-the-shelf UE tooling.

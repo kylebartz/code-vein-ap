@@ -84,3 +84,11 @@ record; the location table's `missable` column is generated from it or checked a
 
 | Location | Why it can be missed | Since |
 |---|---|---|
+
+## PopTracker
+
+The [Underground preview pack](../poptracker/README.md) tracks the four receipt types and
+four default checks, plus the optional locker check. Both variants support manual item tallies
+and direct Archipelago tracking. The map adds check markers and landmarks. The optional
+check follows the world setting, and mismatched slot data shows unknown availability.
+[Pack verification](../research/poptracker.md) used the packaged ZIP and a loopback room.

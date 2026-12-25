@@ -1,0 +1,9 @@
+[
+  {
+    "name": "underground",
+    "img": "images/underground.png",
+    "location_size": 26,
+    "location_border_thickness": 2,
+    "location_shape": "rect"
+  }
+]

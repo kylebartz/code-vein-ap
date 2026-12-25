@@ -17,10 +17,12 @@ or overrides the guide.
 | Shell | [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html) | shellcheck |
 | Markdown | [Google Markdown style guide](https://google.github.io/styleguide/docguide/style.html) | markdownlint |
 | JavaScript (`tools/frida/`) | [Prettier](https://prettier.io/docs/rationale) and [ESLint's recommended rules](https://eslint.org/docs/latest/rules/) (Google's JavaScript guide is no longer maintained) | prettier, eslint |
+| Lua (`poptracker/`) | [Roblox Lua Style Guide](https://roblox.github.io/lua-style-guide/) for portable Lua | review |
 | Nix | alejandra's style | alejandra |
 | CMake | gersemi's style (CMake has no published guide), 2-space indents | gersemi |
 
-`task fmt` formats every language; `task fmt-check` and `task lint` check them, in `task verify`.
+`task fmt` formats the languages with formatter checks. `task fmt-check` and `task lint`
+run those checks and the linters in `task verify`.
 
 ## Departures
 
@@ -40,6 +42,9 @@ What the platform forces, so not a choice:
 
 *   **`<windows.h>` first among the system headers**, not in alphabetical order: the other Windows
     headers (`<dbghelp.h>`, `<psapi.h>`) use its types without including it (`.clang-format`).
+
+*   **PopTracker rule functions are globals.** The tracker resolves callbacks referenced by
+    name in location JSON through Lua's global environment. Keep other tracker functions local.
 
 What Google's guide allows and the code uses, so not a departure:
 
