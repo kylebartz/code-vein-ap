@@ -1,4 +1,4 @@
-bsdiff4==1.2.6
+bsdiff4==1.4.4
 colorama==0.4.6
 jellyfish==1.2.1
 orjson==3.11.7
