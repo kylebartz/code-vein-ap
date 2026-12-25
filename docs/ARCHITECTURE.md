@@ -61,11 +61,13 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `cv/cv.h`, `cv.cc` (portable) | the layer's start: `OnFirstTick` resolves every module's declarations (one log line per failure), installs the hooks of the modules that resolved, and logs what each part took; `OnEveryTick` reads the flow, emits its events and runs the flag journal's tick; `Stop`; `Declarations()` for the inventory |
 | `cv/modules.h` (internal) | what each module gives `cv.cc`: its declarations group, its hooks to install and forget, and the flag journal's part of each tick |
 | `cv/instance.h`, `instance.cc` (portable) | the game instance (`AppGameInstance`, from the kept engine object's `GameEngine.GameInstance`); dev reload also finds the active world through the game viewport |
-| `cv/events.h`, `events.cc` (portable) | the events the layer emits (`PlayerDied`, `ItemGained`, `LocationTaken`, `ChestOpened`, `BossRewards`, `VestigeRestored`; `FlagSet`, `FlagWritesUnchanged`, `SaveLoaded`, `SaveUnloaded`, `NewGame`; each with the tick it was observed in: the hook's call, the flow read or the pass that found it), the subscribers (`Subscribe`, `Unsubscribe`, from `OnInit` and `OnShutdown`), and `Emit`, which modules call on the game thread, from a queued job or from `cv::OnEveryTick` (the flow's events) |
+| `cv/events.h`, `events.cc` (portable) | the events the layer emits (`PlayerDied`, `ItemGained`, `LocationTaken`, `ChestOpened`, `BossRewards`, `VestigeRestored`, `ShopPurchase`; `FlagSet`, `FlagWritesUnchanged`, `SaveLoaded`, `SaveUnloaded`, `NewGame`; each with the tick it was observed in: the hook's call, the flow read or the pass that found it), the subscribers (`Subscribe`, `Unsubscribe`, from `OnInit` and `OnShutdown`), and `Emit`, which modules call on the game thread, from a queued job or from `cv::OnEveryTick` (the flow's events) |
 | `cv/death.h`, `death.cc` (portable) | the hook on `AIDataManager:OnPlayerDeath`'s implementation, whose observer queues a job that emits `PlayerDied`; `CharacterHelper:TryExecuteDeath` with `CharacterDownType` (the game's `ECharacterDownType`), used by the dev-only `KillPlayer` to start the player's death sequence; the deaths seen (`SeenDeaths`), and the idle calls the `performance` suite times it with |
 | `cv/items.h`, `items.cc` (portable) | the hook on `ItemComponent:RPCServer_GainItem`'s implementation (a member function, through `ItemComponent`'s vtable), whose observer records the gain for a job that emits `ItemGained`; the items seen (`SeenGains`), and the idle calls the `performance` suite times it with (on the player's `ItemComponent`, found with `Actor:GetComponentByClass`) |
 | `cv/bosses.h`, `bosses.cc` (portable) | The member hook on the boss-area reward implementation, a queued check of its last phase, and a `BossRewards` event with the arena identity and its four configured reward lists ([research/bosses.md](../research/bosses.md)) |
 | `cv/restorations.h`, `restorations.cc` (portable) | joins the restoration UI memory lookup, item grant and same-tick progress changes to emit one `VestigeRestored` per repair ([research/restorations.md](../research/restorations.md)) |
+| `cv/shops.h`, `shops.cc` (portable) | Observes successful native shop purchases and reads their authored row, price and stock in a queued job ([research/shops.md](../research/shops.md)) |
+| `cv/names.cc` (development only) | Converts strings to game names for article grants and shop tests through the shared declaration |
 | `cv/grants.h`, `grants.cc` (development only) | `Give` converts the census package path to Unreal's object path, loads the article through the asset registry helpers, and invokes the game's item grant, Blood Code acquisition or Gift acquisition call |
 | `cv/checkpoints.h`, `checkpoints.cc` (development only) | `Teleport` checks the requested checkpoint against the game singleton's definitions and sends the spawn request through the player's HUD component |
 | `cv/flag_copy.h`, `flag_copy.cc` (portable) | the flag journal's copy of the progress flag table, plain data: compares a hook's write in O(1) through its index, and the whole table in a pass of steps, a fixed number of slots each; the `FlagSet` and `FlagWritesUnchanged` events |
@@ -79,7 +81,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `dev/registry.h`, `registry.cc` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `Dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
 | `dev/journal.h`, `journal.cc` (portable) | the journal: subscribes to the game layer's events and logs one parseable line per event (`journal <Event> tick=… key=value …`) |
 | `dev/commands.h`, `commands.cc` | the command table: `engine`, `classes`, `dump`, `types` (the inventory), `player` (through `cv::Player`, with the deaths the death hook saw and the items the item hook saw), `flags` (what the flag journal saw), `perf` (the timings, the queue's summary and object-array walks), `give`, `set-flag`, `reload-progress`, `teleport`, `kill`, `test`, `hang <seconds>` and `crash`; registers the handler (`entry::Command`) |
-| `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, declarations, progress, bosses, pickups, chests, restorations, performance, tick, reload), each replying pass, fail or skip |
+| `dev/game_tests.h`, `game_tests.cc` | the in-game suites the `test` command runs (build, engine, names, classes, functions, call, declarations, progress, bosses, pickups, chests, restorations, shops, performance, tick, reload), each replying pass, fail or skip |
 
 ## Threads
 
@@ -115,9 +117,9 @@ Three places where the mod meets something it doesn't control, each one place in
     place the game or the host calls the mod is a thin `noexcept` function made with it: `OnInit`
     and `OnShutdown` in `code_vein_ap.cc` (`entry::Run`); the command handler (`entry::Command`, in
     `dev/commands.cc`); the detours of the engine tick (`entry::Hook`) and of `OnPlayerDeath`'s,
-    `RPCServer_GainItem`'s, `SetGameProgress`'s, `SetGameProgressInt`'s and `GetMemoryResidueName`'s
-    implementations (`ue::NativeHook` over `entry::Hook`). An observer runs after the original if
-    it needs its result.
+    `RPCServer_GainItem`'s, `SetGameProgress`'s, `SetGameProgressInt`'s, `GetMemoryResidueName`'s
+    and `BuyItem`'s implementations (`ue::NativeHook` over `entry::Hook`). Observers can read
+    return values and out parameters after the original runs.
     The first-tick and every-tick functions, the waiter's and watchdog's thread functions and the
     exception handler use `entry::Run`. An error or exception stops there, logged once.
 

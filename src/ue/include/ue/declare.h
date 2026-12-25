@@ -210,6 +210,8 @@ struct Reflected<FName> {
   }
   static FName Read(memory::Address at, const Shape& /*shape*/) { return Element<FName>::Read(at); }
   using Argument = FName;
+  using Raw = FName;
+  static FName FromRaw(Raw raw) { return raw; }
   static void Encode(std::span<std::byte> to, FName value, const Shape& /*shape*/) {
     std::memcpy(to.data(), &value, sizeof(value));
   }
@@ -324,6 +326,30 @@ struct Element<E> {
   static E Read(memory::Address address) {
     return static_cast<E>(memory::Read<std::underlying_type_t<E>>(address));
   }
+};
+
+// A native out parameter, passed by reference to the implementation. Read during the call.
+template <typename T>
+class Out {
+ public:
+  explicit Out(memory::Address address) : address_(address) {}
+  [[nodiscard]] T Read() const { return Element<T>::Read(address_); }
+
+ private:
+  memory::Address address_;
+};
+
+template <typename T>
+struct Reflected<Out<T>> {
+  static std::string Name() { return "out " + Reflected<T>::Name(); }
+  static Result<Shape> Check(Property property) {
+    constexpr uint64_t kOutParm = 0x100;  // CPF_OutParm (research/engine.md, "Reflection").
+    if ((Describe(property).flags & kOutParm) == 0) return Fail("is not an out parameter");
+    return Reflected<T>::Check(property);
+  }
+  using Argument = Out<T>;
+  using Raw = void*;
+  static Out<T> FromRaw(Raw raw) { return Out<T>(memory::AddressOf(raw)); }
 };
 
 // A struct property whose struct is the one D binds (D has `static constexpr std::string_view
@@ -585,6 +611,8 @@ template <GameEnumType E>
 struct EnumsOf<E> {
   static void Add(Member& member) { member.UsesEnum(DeclaredEnum<E>::kDeclaration); }
 };
+template <typename T>
+struct EnumsOf<Out<T>> : EnumsOf<T> {};
 template <typename E>
 struct EnumsOf<TArray<E>> : EnumsOf<E> {};
 template <typename E>

@@ -77,14 +77,15 @@ bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
 }
 
 // A hook on the game function at a target address, of type Fn. Its detour runs
-// Observe(args...) before the original, or Observe(result, args...) after it with ObserveReturn.
+// Observe(args...) before the original, or after it with After. An after observer gets
+// the original's result before the arguments when the function returns a value.
 // The observer returns nothing or a Result. The original runs once and the detour returns its
 // result, regardless of the observer's outcome. One type per hook owns its state.
-template <typename Fn, auto Observe, bool ObserveReturn = false>
+template <typename Fn, auto Observe, bool After = false>
 class Hook;
 
-template <typename Ret, typename... Args, auto Observe, bool ObserveReturn>
-class Hook<Ret (*)(Args...), Observe, ObserveReturn> {
+template <typename Ret, typename... Args, auto Observe, bool After>
+class Hook<Ret (*)(Args...), Observe, After> {
  public:
   using Fn = Ret (*)(Args...);
 
@@ -108,7 +109,11 @@ class Hook<Ret (*)(Args...), Observe, ObserveReturn> {
  private:
   // The original is always called. Run logs an observer failure at this boundary.
   static Ret Detour(Args... args) noexcept {
-    if constexpr (ObserveReturn) {
+    if constexpr (After && std::is_void_v<Ret>) {
+      // std-exception: entry-points -- BuyItem sets its success outputs when the original returns.
+      original_(args...);
+      Run("hook", [&] { return Observe(args...); });
+    } else if constexpr (After) {
       // std-exception: entry-points -- observing a return value requires the original to run first.
       const Ret result = original_(args...);
       Run("hook", [&] { return Observe(result, args...); });

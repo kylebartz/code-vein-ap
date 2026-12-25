@@ -53,6 +53,9 @@ struct Engine {
 // an unknown build, tries the signatures of the known ones.
 [[nodiscard]] Result<Engine> FindEngine(const gml::mod::Host& host);
 
+// Finds the native typed trade data table lookup (research/shops.md).
+[[nodiscard]] Result<memory::Address> FindTradeItemRow(const gml::mod::Host& host);
+
 // The C++ function the native exec thunk of `function` ("Class:Function") calls, by the pattern
 // signatures.inc gives for it, searched only inside the thunk (research/engine.md, "Hooking a
 // native function"). A member function's thunk calls it through the vtable: `vtable` is its

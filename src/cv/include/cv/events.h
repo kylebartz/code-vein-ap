@@ -118,12 +118,29 @@ struct BossRewards {
   std::vector<BossCooperativeReward> co_op_guest;
 };
 
+struct ShopMaterial {
+  std::string article;
+  int64_t count = 0;
+};
+
+// A completed purchase and its authored shop key (research/shops.md).
+struct ShopPurchase {
+  std::string vendor;
+  std::string slot;
+  std::string article;
+  int32_t count = 0;
+  bool limited = false;
+  int64_t haze = 0;
+  int64_t trade_points = 0;
+  std::vector<ShopMaterial> materials;
+};
+
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
 using EventData =
     std::variant<PlayerDied, ItemGained, VestigeRestored, LocationTaken, ChestOpened, BossRewards,
-                 FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
+                 ShopPurchase, FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

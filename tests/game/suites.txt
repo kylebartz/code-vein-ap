@@ -12,6 +12,7 @@ bosses
 pickups
 chests
 restorations
+shops
 performance
 tick
 reload

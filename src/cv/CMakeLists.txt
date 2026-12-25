@@ -16,9 +16,10 @@ cvap_layer(
     player.cc
     progress.cc
     restorations.cc
+    shops.cc
   USES cvap::ue cvap::base gml::mod
 )
 
 if(CODE_VEIN_AP_DEV)
-  target_sources(cvap_cv PRIVATE grants.cc checkpoints.cc)
+  target_sources(cvap_cv PRIVATE grants.cc checkpoints.cc names.cc)
 endif()

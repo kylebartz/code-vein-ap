@@ -298,6 +298,10 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
                 .engine_tick_slot = kEngineTickSlot};
 }
 
+Result<Address> FindTradeItemRow(const gml::mod::Host& host) {
+  return Find(host, MainModule(), kSignatures.trade_item_row);
+}
+
 Result<Address> FindImplementation(std::string_view function, Address thunk, Address vtable) {
   for (const Implementation& implementation : kImplementations) {
     if (function != implementation.function) continue;

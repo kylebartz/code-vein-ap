@@ -74,8 +74,9 @@ class NativeHookOn {
   using Hook = typename Call::Hook;
 };
 
-template <typename Declaration, auto Observe, typename R, typename... P>
+template <typename Declaration, auto Observe, typename R, bool After, typename... P>
 struct DirectNativeCall {
+  static_assert(!After || std::is_void_v<R>);
   using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
 
   // The return type is spelled out: MSVC refuses a deduced one in the Hook alias below, which
@@ -87,7 +88,7 @@ struct DirectNativeCall {
   // A call over 10 us counts as slow: a hot function's observer has a budget of 1 us on average
   // (docs/standards/performance.md).
   static inline timing::Timing observer_time_{std::chrono::microseconds(10)};
-  using Hook = entry::Hook<Fn, &Typed>;
+  using Hook = entry::Hook<Fn, &Typed, After>;
 };
 
 template <typename Declaration, auto Observe, typename... P>
@@ -110,27 +111,28 @@ struct NativeMemberNameCall {
 }  // namespace detail
 
 // One type per hook, as entry::Hook: Observe runs on the calling thread and returns nothing or a
-// Result. The implementation runs once and the boundary logs any failure in Observe.
-template <typename Declaration, auto Observe>
+// Result. After observes a void implementation on return, with its out arguments still
+// available. The implementation runs once and the boundary logs any observer failure.
+template <typename Declaration, auto Observe, bool After = false>
 class NativeHook;
 
 // A static function's: Observe(A...).
-template <typename R, typename... A, auto Observe>
-class NativeHook<StaticFunction<R(A...)>, Observe>
+template <typename R, typename... A, auto Observe, bool After>
+class NativeHook<StaticFunction<R(A...)>, Observe, After>
     : public detail::NativeHookOn<
           StaticFunction<R(A...)>,
-          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, A...>> {};
+          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, After, A...>> {};
 
 // A member function's: Observe(Object self, A...), `self` the object it was called on (`this`,
 // which the x64 convention passes first).
-template <typename R, typename... A, auto Observe>
-class NativeHook<MemberFunction<R(A...)>, Observe>
+template <typename R, typename... A, auto Observe, bool After>
+class NativeHook<MemberFunction<R(A...)>, Observe, After>
     : public detail::NativeHookOn<
           MemberFunction<R(A...)>,
-          detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R, Object, A...>> {};
+          detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R, After, Object, A...>> {};
 
 template <typename... A, auto Observe>
-class NativeHook<MemberFunction<FName(A...)>, Observe>
+class NativeHook<MemberFunction<FName(A...)>, Observe, false>
     : public detail::NativeHookOn<
           MemberFunction<FName(A...)>,
           detail::NativeMemberNameCall<MemberFunction<FName(A...)>, Observe, A...>> {};

@@ -159,7 +159,8 @@ except `UFunction`:
 *   `UField::Next` +0x28; `UStruct`: `SuperStruct` +0x30, `Children` +0x38, `PropertiesSize`
     +0x40, `MinAlignment` +0x44.
 *   `UProperty`: `ArrayDim` +0x30, `ElementSize` +0x34, `PropertyFlags` +0x38 (u64; `CPF_Parm`
-    0x80, `CPF_ReturnParm` 0x400), `Offset_Internal` +0x44. `UBoolProperty`: `FieldSize` +0x70,
+    0x80, `CPF_OutParm` 0x100, `CPF_ReturnParm` 0x400 in UE 4.18's
+    `UObject/ObjectMacros.h`), `Offset_Internal` +0x44. `UBoolProperty`: `FieldSize` +0x70,
     `ByteOffset` +0x71, `ByteMask` +0x72, `FieldMask` +0x73; a bitfield bool's byte is
     `Offset_Internal + ByteOffset` (e.g. `Actor.bNetLoadOnClient` at `0x8C + 1`, bit `0x02`).
 *   `UFunction` (**not stock**): `FunctionFlags` +0x88, `NumParms` +0x8C (u8), `ParmsSize` +0x8E

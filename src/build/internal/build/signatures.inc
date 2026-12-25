@@ -106,3 +106,12 @@ CVAP_IMPLEMENTATION(spawn_chest_contents, "ItemChestBase:SpawnContents", "4C 89 
 CVAP_THUNK(spawn_chest_contents, "Steam 1.53.93354", 0x7E7CA40)
 CVAP_VTABLE(spawn_chest_contents, "Steam 1.53.93354", 0x2D1E6C0)
 CVAP_EXPECT(spawn_chest_contents, "Steam 1.53.93354", 0x6B0D960)
+
+// The typed UDataTable row lookup for STR_TradeItemInfo (research/shops.md).
+CVAP_SIGNATURE(trade_item_row, "trade item row lookup", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 B1 01 4C 8D 44 24 20 48 89 DA 4C 89 E9 E8 ?? ?? ?? ?? 48 89 C6 48 85 FF 74 ?? 48 89 F9 E8 ?? ?? ?? ?? 48 85 F6", 27, kRip32)
+CVAP_EXPECT(trade_item_row, "Steam 1.53.93354", 0x786280)
+
+// ArticleAccessUIComponentBase:BuyItem, after marshaling the two out references and bGift.
+CVAP_IMPLEMENTATION(buy_item, "ArticleAccessUIComponentBase:BuyItem", "88 44 24 30 48 89 74 24 28 4C 89 74 24 20 E8 ?? ?? ?? ??", 15, kRip32, 0x1D8)
+CVAP_THUNK(buy_item, "Steam 1.53.93354", 0x771E330)
+CVAP_EXPECT(buy_item, "Steam 1.53.93354", 0x71B7310)

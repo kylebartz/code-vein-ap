@@ -99,7 +99,7 @@ later).
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
 | Regen factors | verified | [regen.md](regen.md): consumable articles raise separate levels when used. Activation increases healing per charge and Extension increases charges | idempotent level setters and refresh | M1 | #10, #14 |
-| Shops (stock data, purchase, UI; Murasame found-stock) | partial | guides (prior-art); [locations.md](locations.md): 14 `STR_TradeItemInfo` tables, 527 rows, and their trade sets | purchase, UI, the found-stock rule | M1/M7 | #59, #23 |
+| Shops (stock data, purchase, UI; Murasame found-stock) | partial | [shops.md](shops.md): native purchase and stable trader/product key, sampled Murasame WAF rule and Coco story gate | native UI and Coco trading thresholds | M1/M7 | #59, #23 |
 | Mistles and teleport | partial | [progress-flags.md](progress-flags.md): `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` verified between Home Base, Ruined City Underground and Ruined City Center; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |

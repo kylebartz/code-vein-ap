@@ -9,6 +9,7 @@
 #ifndef SRC_UE_INCLUDE_UE_CONTAINERS_H_
 #define SRC_UE_INCLUDE_UE_CONTAINERS_H_
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -89,6 +90,10 @@ namespace layout {
 inline constexpr std::size_t kArrayData = 0;
 inline constexpr std::size_t kArrayNum = 8;
 inline constexpr std::size_t kArrayMax = 12;
+
+// An empty FString for calls that borrow its native header by reference.
+alignas(memory::Address) inline constexpr std::array<std::byte,
+                                                     kArrayMax + sizeof(int32_t)> kEmptyFString{};
 }  // namespace layout
 
 // A TArray<E>: `stride` bytes per element (the inner property's ElementSize).

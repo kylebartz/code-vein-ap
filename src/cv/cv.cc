@@ -32,9 +32,11 @@ std::span<ue::Declarations* const> Declarations() {
       &PlayerDeclarations(),
       &ProgressDeclarations(),
       &RestorationDeclarations(),
+      &ShopDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),
       &GrantDeclarations(),
+      &NameDeclarations(),
       &CheckPointDeclarations(),
       &OnlineDeclarations(),
       &WorldDeclarations(),
@@ -73,6 +75,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   if (installed && RestorationDeclarations().Ready() && ItemDeclarations().Ready()) {
     installed = InstallRestorationHooks(host);
   }
+  if (installed && ShopDeclarations().Ready()) installed = InstallShopHooks(host);
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -97,6 +100,7 @@ void OnEveryTick(ue::GameThread game_thread) {
   WatchProgress(game_thread);
   OnPickupTick(game_thread);
   OnChestTick(game_thread);
+  OnShopTick(game_thread);
 }
 
 void Stop() {
@@ -107,6 +111,7 @@ void Stop() {
   ForgetPickupHooks();
   ForgetProgressHooks();
   ForgetRestorationHooks();
+  ForgetShopHooks();
 }
 
 }  // namespace cvap::cv

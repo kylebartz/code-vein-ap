@@ -33,6 +33,22 @@ TEST_CASE("a PlayerDied line: the prefix, the name, the tick, then its fields") 
            "journal PlayerDied tick=48211 character=BP_Player_C_0 level=MainGame");
 }
 
+TEST_CASE("a ShopPurchase line keeps the trader and product keys and whole price") {
+  // Shang's first exchange row in DT_TradeItem_FieldTrader1 (research/shops.md).
+  const cv::Event event{.tick = 7234,
+                        .data = cv::ShopPurchase{.vendor = "FieldTrader1",
+                                                 .slot = "FieldTrader1-1-1",
+                                                 .article = "DA_Item_Expendables_Support_1",
+                                                 .count = 2,
+                                                 .limited = true,
+                                                 .trade_points = 6,
+                                                 .materials = {}}};
+  CHECK_EQ(dev::JournalLine(event),
+           "journal ShopPurchase tick=7234 vendor=FieldTrader1 slot=FieldTrader1-1-1 "
+           "article=DA_Item_Expendables_Support_1 count=2 limited=1 haze=0 trade_points=6 "
+           "materials_count=0");
+}
+
 TEST_CASE("a BossRewards line keeps the arena keys and all four reward lists") {
   // The Underground arena's authored lists (research/bosses.md).
   const cv::Event rewards{

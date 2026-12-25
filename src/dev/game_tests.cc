@@ -41,6 +41,7 @@
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "cv/restorations.h"
+#include "cv/shops.h"
 #include "dev/registry.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
@@ -267,7 +268,9 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   const auto restoration =
       cv::CallRestorationLookupIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!restoration) return restoration;
-  return cv::CallBossRewardIdle(game_thread, static_cast<int>(kJudgedCalls));
+  const auto boss = cv::CallBossRewardIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!boss) return boss;
+  return cv::CallShopPurchaseIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 
 static Outcome Performance(const Call& /*call*/) {
@@ -670,6 +673,19 @@ static Outcome Reload(const Call& call) {
   });
 }
 
+static Outcome Shops(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const memory::Address implementation = cv::ShopPurchaseImplementation();
+    if (implementation == 0) return Fail("the purchase implementation isn't hooked");
+    if (const auto expected = build::ExpectedAddress("buy_item")) {
+      CVAP_REQUIRE("BuyItem implementation address", *expected, implementation);
+    }
+    const auto checked = cv::CheckShopData(game_thread);
+    if (!checked) return std::unexpected(checked.error());
+    return Passed();
+  });
+}
+
 #undef CVAP_REQUIRE
 
 struct Suite {
@@ -690,6 +706,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "pickups", .run = &Pickups},
     Suite{.name = "chests", .run = &Chests},
     Suite{.name = "restorations", .run = &Restorations},
+    Suite{.name = "shops", .run = &Shops},
     Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},

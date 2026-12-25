@@ -14,6 +14,7 @@
 #include "base/error.h"
 #include "build/build.h"
 #include "cv/cv.h"
+#include "cv/shops.h"
 #ifdef CVAP_DEV
 #include "dev/commands.h"
 #include "dev/diagnostics.h"
@@ -41,6 +42,12 @@ static Result<void> Start(const gml::mod::Host& host) {
                   .guobjectarray = engine->guobjectarray,
                   .process_event_slot = engine->process_event_slot,
                   .find_implementation = &build::FindImplementation});
+  const auto trade_item_row = build::FindTradeItemRow(host);
+  if (trade_item_row) {
+    cv::SetTradeItemRowFinder(*trade_item_row);
+  } else {
+    host.Error("{}", trade_item_row.error().message);
+  }
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &cv::OnEveryTick);
 
 #ifdef CVAP_DEV

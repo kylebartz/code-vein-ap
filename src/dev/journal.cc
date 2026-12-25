@@ -95,6 +95,25 @@ std::string Describe(uint64_t tick, const cv::ItemGained& gained) {
   return std::move(line).Text();
 }
 
+std::string Describe(uint64_t tick, const cv::ShopPurchase& purchase) {
+  Line line("ShopPurchase", tick);
+  line.Add("vendor", purchase.vendor);
+  line.Add("slot", purchase.slot);
+  line.Add("article", purchase.article);
+  line.Add("count", std::to_string(purchase.count));
+  line.Add("limited", purchase.limited ? "1" : "0");
+  line.Add("haze", std::to_string(purchase.haze));
+  line.Add("trade_points", std::to_string(purchase.trade_points));
+  line.Add("materials_count", std::to_string(purchase.materials.size()));
+  for (std::size_t index = 0; index < purchase.materials.size(); ++index) {
+    const auto& material = purchase.materials.at(index);
+    const std::string key = std::format("materials_{}", index);
+    line.Add(key + "_article", material.article);
+    line.Add(key + "_count", std::to_string(material.count));
+  }
+  return std::move(line).Text();
+}
+
 template <typename Reward>
 void AddRewards(Line& line, std::string_view key, const std::vector<Reward>& rewards) {
   line.Add(std::format("{}_count", key), std::to_string(rewards.size()));

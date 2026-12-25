@@ -23,7 +23,7 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Vestige restoration | wip | — | — | n/a | Io repair reward and memory lookup joined against the census (#71) |
 | Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |
 | NPC gift / quest | — | — | — | n/a | |
-| Shop slot | — | — | — | — | slot returns to vanilla stock after purchase |
+| Shop slot | wip | — | — | — | native purchase with trader and product row, quantity, price and stock type (#59) |
 | Murasame "found joins stock" | — | — | n/a | n/a | must follow received items, not taken locations |
 | Gift purchase | — | — | — | n/a | option, off |
 | Area reached | — | n/a | — | n/a | option, off |

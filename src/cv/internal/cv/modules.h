@@ -33,10 +33,18 @@ namespace cvap::cv {
 #ifdef CVAP_DEV
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& GrantDeclarations();
+[[nodiscard]] ue::Declarations& NameDeclarations();
+// Interns text as a name through the game's development-only callers.
+[[nodiscard]] Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view text);
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& OnlineDeclarations();
 [[nodiscard]] ue::Declarations& WorldDeclarations();
 #endif
+
+[[nodiscard]] ue::Declarations& ShopDeclarations();
+[[nodiscard]] Result<void> InstallShopHooks(const gml::mod::Host& host);
+void ForgetShopHooks();
+void OnShopTick(ue::GameThread game_thread);
 
 // Finds the actor's component by its native class. An empty result value means there is none.
 [[nodiscard]] Result<ue::Object> FindComponent(ue::GameThread game_thread, ue::Object actor,

@@ -38,6 +38,7 @@ using test::FakeEngine;
 // EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_ReturnParm; FUNC_Native,
 // FUNC_Native|FUNC_Static.
 constexpr uint64_t kParm = 0x80;
+constexpr uint64_t kOutParm = 0x180;
 constexpr uint64_t kReturnParm = 0x480;
 constexpr uint32_t kNative = 0x400;
 constexpr uint32_t kNativeStatic = 0x400 | 0x2000;
@@ -68,6 +69,10 @@ void RpcServerGainItemImplementation(void* component, void* article, int32_t cou
             .count = count};
 }
 
+void BuyItemImplementation(void* /*component*/, ue::FName product, void* succeeded) {
+  *static_cast<bool*>(succeeded) = product.index != 0;
+}
+
 // ItemComponent's vtable, which its default object starts with.
 Address item_vtable = 0;
 
@@ -78,6 +83,10 @@ Result<Address> FindImplementations(std::string_view function, Address /*thunk*/
     if (vtable != item_vtable) return Fail("not ItemComponent's vtable");
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
     return reinterpret_cast<Address>(&RpcServerGainItemImplementation);
+  }
+  if (function == "ArticleAccessUIComponentBase:BuyItem") {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
+    return reinterpret_cast<Address>(&BuyItemImplementation);
   }
   if (function == "CharacterHelper:IsDying") {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
@@ -108,10 +117,16 @@ struct NativeEngine {
   Address rpc_server_gain_item =
       fake.AddFunction(component, "RPCServer_GainItem", kNative, 12, 0xFFFF, code);
 
+  Address access = fake.MakeClass("ArticleAccessUIComponentBase", fake.ObjectClass());
+  Address access_default = fake.AddObject("Default__ArticleAccessUIComponentBase", access, 0,
+                                          FakeEngine::kRfClassDefaultObject);
+  Address buy_item = fake.AddFunction(access, "BuyItem", kNative, 9, 0xFFFF, code);
+
   NativeEngine() {
     memory.Write<uint8_t>(code, 0xC3);
     item_vtable = memory.Allocate(16);
     memory.Write(component_default, item_vtable);
+    memory.Write(access_default, item_vtable);
     ue::Globals globals = fake.Globals();
     globals.find_implementation = &FindImplementations;
     ue::SetGlobals(globals);
@@ -129,6 +144,9 @@ struct NativeEngine {
     fake.AddProperty(rpc_server_gain_item, "ItemArticle", object, 0, 8, kParm);
     fake.AddProperty(rpc_server_gain_item, "ItemCount", fake.PropertyClass("IntProperty"), 8, 4,
                      kParm);
+    fake.AddProperty(buy_item, "ProductId", fake.PropertyClass("NameProperty"), 0, 8, kParm);
+    const Address succeeded = fake.AddProperty(buy_item, "ReturnValue", boolean, 8, 1, kOutParm);
+    memory.Write<uint8_t>(succeeded + FakeEngine::kBoolFieldMask, 0xFF);
   }
 };
 
@@ -149,6 +167,12 @@ struct Natives {
     ue::MemberFunction<void(ue::Object article, int32_t count)> rpc_server_gain_item{
         *this, "RPCServer_GainItem", {"ItemArticle", "ItemCount"}};
   } component{group};
+
+  struct ArticleAccess : ue::Bind {
+    explicit ArticleAccess(ue::Declarations& g) : Bind(g, "ArticleAccessUIComponentBase") {}
+    ue::MemberFunction<void(ue::FName, ue::Out<bool>)> buy_item{
+        *this, "BuyItem", {"ProductId", "ReturnValue"}};
+  } access{group};
 
   void Resolve() {
     ue::TaskQueue queue;
@@ -187,6 +211,15 @@ using SetProgressHook =
 using UnboundHook = ue::NativeHook<decltype(Natives::Save::unbound), &ObserveNothing>;
 using ItemHook = ue::NativeHook<decltype(Natives::ItemComponent::rpc_server_gain_item),
                                 &ObserveRpcServerGainItem>;
+
+ue::FName observed_product;
+bool observed_success = false;
+void ObservePurchase(ue::Object /*component*/, ue::FName product, ue::Out<bool> succeeded) {
+  observed_product = product;
+  observed_success = succeeded.Read();
+}
+using PurchaseHook =
+    ue::NativeHook<decltype(Natives::ArticleAccess::buy_item), &ObservePurchase, true>;
 
 // The detour the fake host was given for `target`.
 template <typename Fn>
@@ -267,6 +300,29 @@ TEST_CASE("a member function's hook is on its class's implementation and gets th
   CHECK_EQ(gained.component, 0x2000);
   CHECK_EQ(gained.article, 0x3000);
   CHECK_EQ(gained.count, 3);
+}
+
+TEST_CASE("a native completion observer reads the updated out value and the product name") {
+  const NativeEngine engine;
+  Natives natives;
+  natives.Resolve();
+  test::AcceptHooks();
+  const auto target = PurchaseHook::Install(gml::mod::CurrentHost(), natives.access.buy_item);
+  REQUIRE(target);
+  const auto buy = DetourOf<PurchaseHook::Fn>(*target);
+
+  memory::SetSource(nullptr);  // The native function's out reference points to this stack.
+  const ue::FName product{.index = 37, .number = 2};
+  bool succeeded = false;
+  buy(nullptr, product, &succeeded);
+  CHECK(succeeded);
+  CHECK(observed_success);
+  CHECK_EQ(observed_product, product);
+
+  buy(nullptr, {}, &succeeded);
+  CHECK_FALSE(succeeded);
+  CHECK_FALSE(observed_success);
+  PurchaseHook::Forget();
 }
 
 TEST_CASE("a native hook fails when there is no implementation to hook, or the host refuses") {

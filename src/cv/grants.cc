@@ -65,12 +65,6 @@ namespace {
 struct GrantTypes {
   ue::Declarations group{"grants"};
 
-  struct KismetStringLibrary : ue::Bind {
-    explicit KismetStringLibrary(ue::Declarations& g) : Bind(g, "KismetStringLibrary") {}
-    ue::StaticFunction<ue::FName(ue::FString)> string_to_name{
-        *this, "Conv_StringToName", {"inString"}};
-  } strings{group};
-
   struct AssetRegistryHelpers : ue::Bind {
     explicit AssetRegistryHelpers(ue::Declarations& g) : Bind(g, "AssetRegistryHelpers") {}
     ue::StaticFunction<ue::Object(AssetData)> get_asset{*this, "GetAsset", {"InAssetData"}};
@@ -133,7 +127,9 @@ Result<void> Give(ue::GameThread game_thread, std::string_view asset, int32_t co
 
   const Result<std::u16string> path = ArticleObjectPath(asset);
   if (!path) return std::unexpected(path.error());
-  const AssetData data{.object_path = types.strings.string_to_name.Call(game_thread, *path)};
+  const auto name = StringToName(game_thread, *path);
+  if (!name) return std::unexpected(name.error());
+  const AssetData data{.object_path = *name};
   const ue::Object article = types.assets.get_asset.Call(game_thread, data);
   if (!types.article.Is(article)) return Fail(std::format("no article at {}", asset));
 

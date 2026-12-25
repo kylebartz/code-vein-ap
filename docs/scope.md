@@ -257,8 +257,9 @@ Shops in v1, behind `shop_checks` (on):
     "Progressive Murasame Stock" replace the story steps that grow the stock; slots of a tier stay
     hidden until it is received.
 *   Murasame's "found items join the stock" must follow what the save *received*, not the vanilla
-    item of a location taken (which suppression must not unlock). M1 finds what drives it
-    (probably the `WAF_` flag, or the article's acquired state).
+    item of a location taken (which suppression must not unlock). The sampled weapon rows follow
+    their `WAF_` acquisition flags. A direct grant can write the same flag. See
+    [shop research](../research/shops.md#murasames-stock).
 
 Coco's trading points, Shang's trades and Murasame's upgrades are later candidates (trading
 milestones as checks).
@@ -470,7 +471,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Game state | the player pawn and its components, the game instance, whether a save is loaded, title vs field, loading, cutscene, menus open | `BP_Player_C` components (notes-2025), `CharacterHelper` |
 | Save | which slot is loaded, new game vs continue, the save write, where saves live | `UAppSaveManager` (`SaveASync`, `SetGameProgress`); `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\<account>\` |
 | Progress flags | read and set story/`IAF_`/`WAF_` flags; watch them change; reapply to the world | `UGameProgressFlagTable` (`BoolMap`, `ValMap`); `ScenarioProgressLoader:ReloadProgress` |
-| Checks | detect every location kind | flag setter; hold-state write (`HoldStateComponent:SetBooldata` for field items); `ItemComponent::RPCServer_GainItem`, `ChestBase::Server_SetChestState`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
+| Checks | detect every location kind | flag setter; hold-state write (`HoldStateComponent:SetBooldata` for field items); `ItemComponent::RPCServer_GainItem`, `ChestBase::Server_SetChestState`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, [`ArticleAccessUIComponentBase:BuyItem`](../research/shops.md#native-purchase) |
 | Vanilla suppression | stop the vanilla item at a randomized location, keep the pickup's animation and flag | `ItemComponent::RPCServer_GainItem` path; chest `SpawnItemInfos`; boss reward lists; scripted Blood Code grants |
 | Granting | give any article, count and upgrade level; Blood Codes; vestiges; gifts; haze | `CharacterHelper::GetItemOrWeaponOrJinkaku`, `UpdateWeaponInventoryInfo`, `UpdateJinkakuInventoryInfo`, `AcquireBloodCode`, `UpdateAllBloodCodeStatus`, `HumanContextComponent::Client_AddExp` |
 | Equipment | equip a weapon (main/sub slot), veil or Blood Code (auto-equip) | `WeaponComponent`, `JinkakuComponent`, `BloodCodeComponent` on the player (notes-2025); the functions to find |
