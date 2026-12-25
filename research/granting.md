@@ -92,8 +92,9 @@ and 883.3 µs with the new checks. Neither replay added object-array walks.
 
 ## Open
 
-*   M3 will integrate these operations with the library's per-save receipt tracking and batch
-    policy. It needs separate handling for retries after storage fills.
+*   #18 will use the library's per-save receipt tracking and the
+    [native stack policy](../docs/scope.md#internal-structure-interfaces-to-build). The 200
+    stored copies were a full grant. We have no observed partial grant or measured storage cap.
 *   The acquisition effects of DLC entitlements and special non-pool articles were outside
     the sample. Remnants consumed by a vanilla door or restoration may need the corresponding
     durable world state when replaying unique receipts.

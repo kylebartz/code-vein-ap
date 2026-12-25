@@ -62,5 +62,9 @@ reported the level already present.
 
 ## Open
 
+*   #17 should save with one unused factor of each type, quit and Continue in a fresh process.
+    Compare both inventory counts and levels before and after. The persistence checks above
+    cover upgrades already applied. The [default delivery mode](../docs/scope.md#regen-logic)
+    needs the unused articles to survive too.
 *   Identify the on-disk fields if save parsing needs them (#17).
 *   Measure the effects of Regeneration passives on the effective values.

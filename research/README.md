@@ -98,7 +98,7 @@ later).
 | Vestige restoration | partial | [restorations.md](restorations.md): joined the restoration UI lookup with its same-tick reward, once per repair; 53 distinct census articles and memory symbols | #9 location key and broader playthrough | M1 | #71, #9 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
-| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants | later effective values with regeneration passives | M1/M2 | #10, #14 |
+| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants | unused factor persistence and effective values with regeneration passives | M1/M2/M3 | #10, #14, #17 |
 | Shops (stock data, purchase, UI; Murasame found-stock) | partial | [shops.md](shops.md): native purchase and stable trader/product key, sampled Murasame WAF rule and Coco story gate | native UI and Coco trading thresholds | M1/M7 | #59, #23 |
 | Mistles and teleport | partial | [progress-flags.md](progress-flags.md): `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` verified between Home Base, Ruined City Underground and Ruined City Center; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |

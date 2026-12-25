@@ -182,8 +182,9 @@ Restorations, Shops, NPC Gifts, Missable, Depths, and one per area.
     derives them from the items the save has received (`received_items()`), so they roll back with
     the save and need no inventory slot.
 *   **Unique items are granted idempotently** ("make sure the player has X"), as the spec asks: key
-    items, maps, Blood Codes, vestiges and gift unlocks. The two Regeneration upgrade levels
-    are raised to at least the received counts from the v1 Activation and Extension pools.
+    items, maps, Blood Codes, vestiges and gift unlocks.
+*   **Consumables** go into inventory for the player to use. This includes both kinds of
+    [Regen Factor](#regen-logic) by default.
 *   Starting gear: vanilla by default; `randomize_starting_gear` (option) randomizes the starting
     Blood Code, weapon and veil.
 
@@ -307,9 +308,18 @@ tells the generator how many a region may expect:
 *   `off`: factors are ordinary useful items; any region may come first.
 
 The counts come from the placement table. Each factor's vanilla location gives its region.
-Regions here are areas. With `open_mistles` they are the sub-regions between Mistles. If
-an external grant exceeds either supported count, the client integration (#18) holds the
-surplus receipt as unsupported with the level-cap reason.
+Regions here are areas. With `open_mistles` they are the sub-regions between Mistles.
+Logic counts factors received whether or not the player has used them.
+
+By default the player decides when to consume each factor. Both articles have
+`bIgnoreSaving` set, so #17 must verify that unused factors survive a save and cold Continue
+before #18 relies on inventory delivery. If they disappear, resolve persistence before
+shipping this mode.
+
+With `auto_use_regen_factors` enabled (off by default), apply the upgrade directly instead
+of granting the consumable. Raise each level to at least the number of factors of its kind
+received by this save. Repeating the same target leaves the level unchanged. In this mode
+the client holds receipts beyond the supported levels as unsupported with the cap reason (#18).
 
 ### How open can the world be
 
@@ -453,9 +463,10 @@ Plain Archipelago world in Python, built to the "adding games" guide.
     a setup guide.
 *   It **reads the shared data tables** (below); it does not hand-copy IDs.
 *   Options (v1): `goal` (`final_boss`, `all_bosses`), `world_order`, `boss_seals`, `regen_logic`,
-    `include_depths`, `shop_checks`, `shop_prices`, `shop_unlocks`, `randomize_gifts`,
-    `gift_unlock`, `gift_checks`, `mistle_checks`, `area_checks`, `randomize_starting_gear`,
-    `level_cap`, `partner`, `auto_equip`, `auto_equip_weapon_slot`, `missable_location_behavior`,
+    `auto_use_regen_factors`, `include_depths`, `shop_checks`, `shop_prices`, `shop_unlocks`,
+    `randomize_gifts`, `gift_unlock`, `gift_checks`, `mistle_checks`, `area_checks`,
+    `randomize_starting_gear`, `level_cap`, `partner`, `auto_equip`, `auto_equip_weapon_slot`,
+    `missable_location_behavior`,
     `excluded_location_behavior` (as DS3), `death_link`, plus Archipelago's standard ones (local and
     non-local items, start inventory, exclusions, priority). Post-v1: `weapon_upgrade_scaling`,
     traps, lock equipment (DS3 pairs it with auto-equip), selling nothing after a shop purchase.
@@ -547,9 +558,15 @@ The contracts between them:
     `mark_taken(location)` (collected locations), `suppress(location)`,
     `gate(kind, target, missing item)`, `teleport(field, point)`, `set_story(symbols)`,
     `kill_player()`, `notify(text, style)`.
-*   **Item application** follows the spec: pull `pending_items()` at safe points only (not loading,
-    not in a cutscene or menu, player alive), within a budget per tick; held with a reason when it
-    can't apply; catch-up batches summarized once.
+*   **Item application** uses the library's `PendingItems()` within a per-tick budget. Wait for
+    a live player in a settled field, outside loading screens, cutscenes, menus and dialogs.
+    Summarize catch-up batches once. Only the library tracks which deliveries this save has
+    received. Spending an item does not make its receipt pending again.
+*   **Stackable consumables** go through the native grant once per delivery, without a capacity
+    check or a separate record of quantities owed. If the game accepts the grant but limits the
+    quantity, log the requested and actual amounts, report the delivery as applied and accept
+    the vanilla loss. Never retry a partially delivered stack. Hold an unsafe or unsuccessful
+    grant with a reason. A zero increase alone does not prove the game accepted a grant.
 *   **Hot reload** (AGENTS.md): the Archipelago client's socket is reopened in `OnInit`; state that
     must survive a reload (the binding of the loaded save, the overlay's settings) lives in
     `host.State<T>()` as plain data.
@@ -566,8 +583,8 @@ the items' effects. Options, in order of preference:
     documenting that a crash can put the two out of step.
 
 The progress-flag table (`ValMap` holds numbers) could carry N, but not the whole binding (seed,
-slot name, held list, pickups). Which option is decided after researching the save format
-(decided: research first, in M4).
+slot name, held list, pickups). #17 investigates where to store the binding before #18
+integrates it in M3.
 
 The check log and caches go in an `archipelago` folder beside the save folder, as the spec
 recommends (`%LOCALAPPDATA%\CodeVein\Saved\SaveGames\archipelago\`). Before the mod first writes
