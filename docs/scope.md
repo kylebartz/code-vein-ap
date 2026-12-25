@@ -64,28 +64,22 @@ section here before work starts.
 ## What is a check (locations)
 
 A **location** is a place in the game that holds one thing once. Each has a stable Archipelago
-ID, a name, a region and an access rule, and the mod recognizes it by a **game key**: something
-the game itself records when the location is taken, so detection survives game updates and
-doesn't depend on coordinates.
+ID, a name, a region and an access rule. The mod uses a **game key** to match an event in play
+to a location in the table. For example, the actor path identifies a ground item even when
+another pickup gives the same article.
 
-The game gives us most keys for free (co-op mod findings, prior-art):
+The observer looks for evidence that the player took the location.
 
-*   **Progress flags** in `UGameProgressFlagTable` (`BoolMap`, `ValMap`, ~2,000 entries), written
-    through `UAppSaveManager::SetGameProgress`: story symbols (`Boss_St02`, `Reached_St05`, …),
-    item and weapon pickups (`IAF_…`, `WAF_…`), vestiges (`IAF_BloodCrystal_…`). The flag
-    journal (#6) hooks `SetGameProgress` and `SetGameProgressInt` and reports a flag that changed,
-    not each write (resting at a Mistle rewrites 60); a pass over the table every 5 s catches a
-    change no hook saw (research/engine.md, "The progress flags: setters and loads").
-*   **Per-object hold state**: each placed `AFieldTriggerItemBase` saves whether it was taken in its
-    own `HoldState`, under its `HoldStateFlagName` (bool or int), with `bGetItem` at run time.
+*   The flag journal (#6) reports changes to `UGameProgressFlagTable` through `SetGameProgress`
+    and `SetGameProgressInt`. A pass every 5 s catches changes the hooks missed
+    ([engine.md](../research/engine.md)). A boss defeat flag can identify a location. A pickup
+    flag can tell us the player acquired an article, but several placements can share that flag.
+*   Each placed `AFieldTriggerItemBase` has its own `HoldState`. For pickups, #7 correlates the
+    hold-state save, the flag change and the item grant, and records when the actor path becomes
+    available. #9 checks the run-time key against the census.
 
-So a location's key is a flag name or a placed object's hold-state identity, whichever the game
-uses for it; the census settled which, per kind (below). One hook on the flag setter plus a hook
-on the hold-state write detect almost every check; the type-specific hooks below give context
-(which actor, which vanilla item) and are needed for suppression, not for detection. Each hook is on
-the result (the flag set, the hold state saved, the item given), not on the interaction: a
-trigger's `ProcessInputButtonEvent` only says a button was pressed on it, and every
-interactable shares it.
+A trigger's `ProcessInputButtonEvent` only reports a button press. Every interactable shares it,
+so it cannot confirm a pickup.
 
 A location's key must be:
 
@@ -645,8 +639,8 @@ M4 finds out how far run time goes; this section then records what, if anything,
 Location and item tables live in the repository as text (`data/locations.tsv`,
 `data/items.tsv` or similar), with explicit, **append-only** Archipelago IDs:
 
-*   location: ID, name, region, kind, game key (flag name or hold-state identity), vanilla item,
-    flags (missable, Depths, DLC, shop);
+*   location: ID, name, region, kind, game key (such as an actor path or defeat symbol),
+    vanilla item, flags (missable, Depths, DLC, shop);
 *   item: ID, name, class, game article path (or mod item), count, unique or not;
 *   areas and Mistles: FieldID, PointIndex, the story symbols an area needs (from R1).
 
