@@ -18,6 +18,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 | `shared_check.py` | `task source-checks` (in `task verify`) | checks that each file listed in `shared.txt` is byte for byte game-mod-libs' at the pinned commit (the copy CMake fetched); exits 1 on a difference or a missing file |
 | `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for the types clang-tidy can't ban: no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem. The markers (`NOLINT`, `std-exception`) are game-mod-libs' shared check, configured by `markers.toml` |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/internal/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build; an implementation's pattern is searched in its thunk at the RVA recorded for the build, as the mod does, and a member function's (`kVtable`) entry read from the vtable recorded for it (`CVAP_VTABLE`). Exits 1 if any fails |
+| `story_audit.py` | `task story-audit [GAME_DIR=<install or copy>]` | inventories progress calls and their argument expressions in cooked packages. Writes `local/story-audit/report.json` (below, "The story audit") |
 
 Run a tool through its task, or directly with `python -E -s tools/<tool>.py --help` (`python3` on
 Linux and macOS).
@@ -64,6 +65,34 @@ everything made from the game: the Archipelago Manual's `locations.json` (from i
 `data/`) and a guide's TSV, `fextralife.tsv`, one line per area and item: area, item, separate
 pickups, `ground` or `chest` (`#` starts a comment). Where they come from:
 `research/prior-art.md`.
+
+## The story audit
+
+Run `task story-audit GAME_DIR="<install or copy>"` (defaults to `local/game/`). The input is
+the folder above `CodeVein/Content/Paks`. The tool reads stock paks in place, with patches taking
+precedence. It scans every effective `.uasset` and `.umap` header and walks the Kismet UFunctions
+in packages whose name table mentions an audited callee. Checked on Steam 1.53.93354. The pak and
+Kismet readers are adapted from [codevein-coop at 9375e9d][story-upstream] under its
+[MIT license](story-audit/LICENSE).
+
+The command prints coverage totals and replaces `local/story-audit/report.json` with a JSON
+report. It contains the pak order, coverage counts, counts by callee and an `assets` map keyed by
+full cooked package path. This map contains candidates and failed package reads. Each call gives
+its owning function and 1-based export index, callee, zero-based serialized `package_byte`
+(in the logical header-plus-export stream), and arguments in bytecode order. Arguments carry
+the reflected parameter name when the owner and arity match. A literal `Symbol` is a quoted string
+in `expression`. For a variable, property or computed argument, `resolution: "expression"`
+preserves the operand text for follow-up. Resolve those values with their caller or authored
+properties. `EvaluateExpression` strings can themselves be expressions.
+
+`gaps` gives package or function failures, and `unconfirmed` gives raw call-shaped offsets that
+could not be confirmed by the bytecode walk. A raw hit alone can be coincidental. The command
+returns 1 for a fatal input error or if it writes a report with extraction gaps. Calls found
+before a decode error stay in the report. The report covers the listed Blueprint callees.
+Native routines, data-only gates and the runtime effects of branches or wrappers require other
+evidence. See [the static findings](../research/story-order.md).
+
+[story-upstream]: https://github.com/eight8pac/codevein-coop/tree/9375e9d/tools
 
 ## Requirements
 

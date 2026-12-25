@@ -63,7 +63,8 @@ public SDK and no sign UE4SS works: both wrong). Commits are the ones read.
         caused the `BitArrayIndex` assert: skip objects with loading and pending-destroy flags.
     *   **Tooling** in `tools/`: pak v4 reader, Kismet call and argument finders,
         `progresssymbols.py`, exe scanners (callers, writes to a global or member, vtables, exec
-        thunks), headless Ghidra scripts. Read for method; link to it, don't copy it.
+        thunks), headless Ghidra scripts. The [story audit](story-order.md) adapts the read-only
+        pak and Kismet tooling with its MIT notice.
 *   **[mcirish3/CodeVeinFXCore](https://github.com/mcirish3/CodeVeinFXCore)** (2026-11): a thread
     scheduling DLL loaded as an `x3daudio1_7.dll` proxy; picks up UE 4.18's debugger-only thread
     names. Another proxy that works on this game.

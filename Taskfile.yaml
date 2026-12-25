@@ -202,6 +202,11 @@ tasks:
       if [ -f "{{.DIR}}/CodeVein/Binaries/Win64/CodeVein-Win64-Shipping.exe" ]; then {{.PYTHON}} tools/sigscan.py "{{.DIR}}";
       else echo "sigscan: skipped (no game exe in {{.DIR}}: task game-copy, or GAME_DIR=)"; fi
 
+  story-audit:
+    desc: Audit cooked progress calls and operands into local/story-audit/report.json (GAME_DIR=<install or game copy>, default local/game)
+    # Task expands shell syntax in dir; quote the caller's directory in the command instead.
+    cmd: 'cd {{shellQuote .USER_WORKING_DIR}} && {{.PYTHON}} {{shellQuote (print .ROOT_DIR "/tools/story_audit.py")}} {{if .GAME_DIR}}-- {{shellQuote .GAME_DIR}}{{end}}'
+
   census-build:
     env: &dotnet
       # The .NET CLI reports usage to Microsoft unless told not to.
