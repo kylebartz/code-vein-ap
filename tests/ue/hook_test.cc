@@ -35,10 +35,10 @@ namespace {
 using memory::Address;
 using test::FakeEngine;
 
-// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_ReturnParm; FUNC_Native,
+// EPropertyFlags and EFunctionFlags (UE 4.18): CPF_Parm, CPF_OutParm, CPF_ReturnParm; FUNC_Native,
 // FUNC_Native|FUNC_Static.
 constexpr uint64_t kParm = 0x80;
-constexpr uint64_t kOutParm = 0x180;
+constexpr uint64_t kOutParmFlags = 0x180;
 constexpr uint64_t kReturnParm = 0x480;
 constexpr uint32_t kNative = 0x400;
 constexpr uint32_t kNativeStatic = 0x400 | 0x2000;
@@ -145,7 +145,8 @@ struct NativeEngine {
     fake.AddProperty(rpc_server_gain_item, "ItemCount", fake.PropertyClass("IntProperty"), 8, 4,
                      kParm);
     fake.AddProperty(buy_item, "ProductId", fake.PropertyClass("NameProperty"), 0, 8, kParm);
-    const Address succeeded = fake.AddProperty(buy_item, "ReturnValue", boolean, 8, 1, kOutParm);
+    const Address succeeded =
+        fake.AddProperty(buy_item, "ReturnValue", boolean, 8, 1, kOutParmFlags);
     memory.Write<uint8_t>(succeeded + FakeEngine::kBoolFieldMask, 0xFF);
   }
 };
