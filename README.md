@@ -125,12 +125,16 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 
 Load an Offline save before using the commands that change the game. Use a disposable test save
-and back it up as described below. Writes can persist at the next autosave. Dismiss the Blood
-Code acquisition dialog before using another command.
+and back it up as described below. Writes can persist at the next autosave. Grants require a live
+player in a settled field and refuse open menus, dialogs and cutscenes.
 
 | Command (after `task host --`) | Action |
 |---|---|
-| `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Use count 1 for Blood Codes and Gifts. |
+| `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Weapons and veils arrive at +0. Use count 1 for keys, maps, vestiges, Blood Codes and gifts. |
+| `give-level <asset-path> <count> <level>` | Grant a weapon or Blood Veil at an explicit reinforcement level for testing. |
+| `inventory <asset-path>` | Read current carried and stored counts, including equipped copies. An acquired Blood Code or gift counts as one. |
+| `ensure-regen <asset-path> <level>` | Raise the corresponding Regeneration level to at least the requested level. |
+| `give-haze <amount>` | Add Haze to the current balance. |
 | `set-flag <symbol> <0-or-1>` | Write a boolean or story progress symbol through the game's save manager. |
 | `reload-progress` | Ask the loaded scenario progress loaders to reapply the current story state. |
 | `teleport <FieldID> <PointIndex>` | Request a spawn at the given checkpoint. The arguments are the game's zero-based checkpoint indices. |

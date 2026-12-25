@@ -34,21 +34,21 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 
 | Kind | Grant | Idempotent | Auto-equip | Notes |
 |---|---|---|---|---|
-| Consumable, material | — | n/a (counted) | n/a | |
-| Weapon (+0) | — | n/a | — | |
-| Blood Veil | — | n/a | — | |
-| Blood Code | — | — | — | |
-| Vestige part / core | — | — | n/a | |
-| Gift unlock | — | — | n/a | option |
-| Key item, Depths map / key | — | — | n/a | |
-| Regen factor | — | — | n/a | set the heal-value and usage-count levels from the received factor counts ([research](../research/regen.md)) |
-| Haze (Loss Shards) | — | n/a | n/a | |
+| Consumable, material | dev | n/a (counted) | n/a | |
+| Weapon (+0) | dev | n/a | — | |
+| Blood Veil | dev | n/a | — | |
+| Blood Code | dev | dev | — | |
+| Vestige part / core | dev | dev | n/a | |
+| Gift unlock | dev | dev | n/a | option |
+| Key item, Depths map / key | dev | dev | n/a | |
+| Regen factor | dev | dev | n/a | raise the heal-value and usage-count levels to the received factor counts ([research](../research/regen.md)) |
+| Haze (Loss Shards) | dev | n/a | n/a | |
 | Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
 | Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |
 
-The offline development commands exercise article grants, flag writes and checkpoint spawns.
-Their observations are recorded in [progress-flags.md](../research/progress-flags.md). The grant
-column tracks grants in the randomizer.
+`dev` marks the Offline game-side implementation verified through the development commands.
+[Granting research](../research/granting.md) records the inventory checks and native notices.
+Archipelago receipt integration is M3.
 
 ## Gates
 

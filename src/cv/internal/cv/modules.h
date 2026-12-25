@@ -24,20 +24,22 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& ChestDeclarations();
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
+[[nodiscard]] ue::Declarations& OnlineDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
+[[nodiscard]] ue::Declarations& HudDeclarations();
 [[nodiscard]] ue::Declarations& ItemDeclarations();
+[[nodiscard]] ue::Declarations& InventoryDeclarations();
 [[nodiscard]] ue::Declarations& PickupDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
 [[nodiscard]] ue::Declarations& RestorationDeclarations();
-#ifdef CVAP_DEV
-[[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& GrantDeclarations();
 [[nodiscard]] ue::Declarations& NameDeclarations();
-// Interns text as a name through the game's development-only callers.
+// Interns the game object path for article lookup.
 [[nodiscard]] Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view text);
+#ifdef CVAP_DEV
+[[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
-[[nodiscard]] ue::Declarations& OnlineDeclarations();
 [[nodiscard]] ue::Declarations& WorldDeclarations();
 #endif
 

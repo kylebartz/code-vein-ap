@@ -26,6 +26,7 @@
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/inventory.h"
 #include "cv/items.h"
 #include "cv/player.h"
 #include "cv/progress.h"
@@ -190,10 +191,51 @@ template <typename T, typename Work>
 [[nodiscard]] static Result<void> Give(const Call& call) {
   const std::string_view path = call.Arguments().Word(0);
   const int count = call.Arguments().Integer(1);
-  const Result<void> given = RunCommand<void>(
-      [&](ue::GameThread game_thread) { return cv::Give(game_thread, path, count); });
-  if (!given) return given;
-  call.Reply().Print("grant called for {} x{}\n", path, count);
+  const auto level =
+      call.Arguments().Size() == 3 ? std::optional{call.Arguments().Integer(2)} : std::nullopt;
+  const auto given = RunCommand<cv::GrantResult>(
+      [&](ue::GameThread game_thread) { return cv::Give(game_thread, path, count, level); });
+  if (!given) return std::unexpected(given.error());
+  if (given->already_owned) {
+    call.Reply().Print("{} already owned\n", path);
+  } else {
+    call.Reply().Print("{}: added {} of {} ({} sent to storage)\n", path, given->added, count,
+                       given->stored);
+    if (!given->notice) call.Reply().Print("Pickup notice: {}\n", given->notice.error().message);
+  }
+  return {};
+}
+
+[[nodiscard]] static Result<void> Inventory(const Call& call) {
+  const std::string_view path = call.Arguments().Word(0);
+  const auto owned = RunCommand<cv::InventoryCount>(
+      [&](ue::GameThread game_thread) { return cv::ReadInventory(game_thread, path); });
+  if (!owned) return std::unexpected(owned.error());
+  call.Reply().Print("{}: {} carried, {} stored\n", path, owned->carried, owned->stored);
+  return {};
+}
+
+[[nodiscard]] static Result<void> EnsureRegeneration(const Call& call) {
+  const auto path = call.Arguments().Word(0);
+  const int level = call.Arguments().Integer(1);
+  const auto given = RunCommand<cv::GrantResult>(
+      [&](ue::GameThread thread) { return cv::EnsureRegeneration(thread, path, level); });
+  if (!given) return std::unexpected(given.error());
+  if (given->already_owned) {
+    call.Reply().Print("Regeneration already at level {} or higher\n", level);
+  } else {
+    call.Reply().Print("Regeneration: added {} levels toward {}\n", given->added, level);
+    if (!given->notice) call.Reply().Print("Pickup notice: {}\n", given->notice.error().message);
+  }
+  return {};
+}
+
+[[nodiscard]] static Result<void> GiveHaze(const Call& call) {
+  const int amount = call.Arguments().Integer(0);
+  const auto added = RunCommand<int>(
+      [&](ue::GameThread game_thread) { return cv::GiveHaze(game_thread, amount); });
+  if (!added) return std::unexpected(added.error());
+  call.Reply().Print("Haze: added {} of {}\n", *added, amount);
   return {};
 }
 
@@ -282,6 +324,20 @@ static constexpr std::array kGiveArguments = {Argument{.name = "asset-path"},
                                                        .kind = Argument::Kind::kInteger,
                                                        .min = 1,
                                                        .max = std::numeric_limits<int>::max()}};
+static constexpr std::array kGiveLevelArguments = {
+    kGiveArguments[0], kGiveArguments[1],
+    Argument{
+        .name = "level", .kind = Argument::Kind::kInteger, .min = 0, .max = cv::kMaxGrantLevel}};
+static constexpr std::array kInventoryArguments = {kGiveArguments[0]};
+static constexpr std::array kRegenArguments = {kGiveArguments[0],
+                                               Argument{.name = "level",
+                                                        .kind = Argument::Kind::kInteger,
+                                                        .min = 0,
+                                                        .max = cv::kMaxExtensionLevel}};
+static constexpr std::array kHazeArguments = {Argument{.name = "amount",
+                                                       .kind = Argument::Kind::kInteger,
+                                                       .min = 1,
+                                                       .max = std::numeric_limits<int>::max()}};
 static constexpr std::array kSetFlagArguments = {
     Argument{.name = "symbol"},
     Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
@@ -300,6 +356,26 @@ static constexpr std::array kCommands = {
             .help = "grants an article by its census asset path",
             .needs_game_thread = true,
             .run = &Give},
+    Command{.name = "give-level",
+            .arguments = kGiveLevelArguments,
+            .help = "grants a weapon or veil at the specified upgrade level",
+            .needs_game_thread = true,
+            .run = &Give},
+    Command{.name = "inventory",
+            .arguments = kInventoryArguments,
+            .help = "reads current carried and stored copies by census asset path",
+            .needs_game_thread = true,
+            .run = &Inventory},
+    Command{.name = "ensure-regen",
+            .arguments = kRegenArguments,
+            .help = "raises a Regeneration factor level to at least the requested level",
+            .needs_game_thread = true,
+            .run = &EnsureRegeneration},
+    Command{.name = "give-haze",
+            .arguments = kHazeArguments,
+            .help = "adds Haze to the current balance",
+            .needs_game_thread = true,
+            .run = &GiveHaze},
     Command{.name = "set-flag",
             .arguments = kSetFlagArguments,
             .help = "writes a boolean or story progress symbol",

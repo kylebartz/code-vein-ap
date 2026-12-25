@@ -10,8 +10,11 @@ cvap_layer(
     flag_copy.cc
     flag_journal.cc
     flow.cc
+    grants.cc
     instance.cc
+    inventory.cc
     items.cc
+    names.cc
     pickups.cc
     player.cc
     progress.cc
@@ -21,5 +24,5 @@ cvap_layer(
 )
 
 if(CODE_VEIN_AP_DEV)
-  target_sources(cvap_cv PRIVATE grants.cc checkpoints.cc names.cc)
+  target_sources(cvap_cv PRIVATE checkpoints.cc)
 endif()

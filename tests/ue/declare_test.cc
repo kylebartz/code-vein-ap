@@ -371,6 +371,86 @@ TEST_CASE("a parameterless Blueprint event dispatches the receiver's override") 
   });
 }
 
+TEST_CASE("typed interface calls use the current receiver's function") {
+  FunctionEngine e;
+  const Address native = e.fake.AddFunction(e.helper, "Notify", kNative, 5, 4, 0);
+  const Address blueprint = e.fake.MakeClass("BP_Indicator_C", e.fake.ObjectClass());
+  const Address override = e.fake.AddFunction(blueprint, "Notify", 0, 9, 8, 0);
+  const Address receiver = e.fake.AddObject("Indicator", blueprint);
+  // The implementation may have different offsets and locals. Its own signature drives the call.
+  e.fake.AddProperty(native, "Count", e.integer, 0, 4, kParm);
+  e.fake.AddProperty(override, "Count", e.integer, 4, 4, kParm);
+  for (const auto& [function, offset] : {std::pair{native, 4}, std::pair{override, 8}}) {
+    const Address result =
+        e.fake.AddProperty(function, "ReturnValue", e.boolean, offset, 1, kReturnParm);
+    e.memory.Write<uint8_t>(result + FakeEngine::kBoolFieldMask, 0xFF);
+  }
+
+  ue::Declarations group("hud");
+  ue::Bind interface(group, "CharacterHelper");
+  const ue::MemberFunction<bool(int32_t)> notify(interface, "Notify", {"Count"});
+  REQUIRE(Resolve(group).empty());
+
+  e.SetProcessEvent(receiver, [](Address object, Address function, void* params) {
+    seen = {.object = object, .function = function, .params = {}, .text = {}};
+    if (ue::ReadFunctionInfo(ue::Function(function)).parms_size != 9) return;
+    const std::span bytes(static_cast<std::byte*>(params), 9);
+    int32_t count = 0;
+    std::memcpy(&count, bytes.subspan(4).data(), sizeof(count));
+    bytes[8] = count == 3 ? std::byte{1} : std::byte{};
+  });
+  OnGameThread([&](ue::GameThread game_thread) {
+    const auto result = notify.CallOnReceiver(game_thread, ue::Object(receiver), 3);
+    REQUIRE(result);
+    CHECK(*result);
+    CHECK_EQ(seen.object, receiver);
+    CHECK_EQ(seen.function, override);
+    CHECK_EQ(notify.Get().Address(), native);
+  });
+}
+
+TEST_CASE("typed static calls decode separate ProcessEvent outputs") {
+  FunctionEngine e;
+  // UIHelper:GetFadeState uses one input, two output slots and a bool return. A fake bool
+  // output shares a byte with another bit to exercise the reflected mask.
+  constexpr uint64_t kOutParm = kParm | 0x100;
+  const Address get_state = e.fake.AddFunction(e.helper, "GetState", kNativeStatic, 14, 13, 0);
+  e.fake.AddProperty(get_state, "Target", e.object, 0, 8, kParm);
+  e.fake.AddProperty(get_state, "Mode", e.integer, 8, 4, kOutParm);
+  const Address active = e.fake.AddProperty(get_state, "Active", e.boolean, 12, 1, kOutParm);
+  e.memory.Write<uint8_t>(active + FakeEngine::kBoolFieldMask, 0x04);
+  const Address result =
+      e.fake.AddProperty(get_state, "ReturnValue", e.boolean, 13, 1, kReturnParm);
+  e.memory.Write<uint8_t>(result + FakeEngine::kBoolFieldMask, 0xFF);
+
+  ue::Declarations group("helper");
+  ue::Bind helper(group, "CharacterHelper");
+  const ue::StaticFunction<bool(ue::Object, ue::Out<int32_t>, ue::Out<bool>)> get(
+      helper, "GetState", {"Target", "Mode", "Active"});
+  REQUIRE(Resolve(group).empty());
+  e.SetProcessEvent(e.helper_default, [](Address object, Address function, void* params) {
+    const std::span bytes(static_cast<std::byte*>(params), 14);
+    seen = {
+        .object = object, .function = function, .params = {bytes.begin(), bytes.end()}, .text = {}};
+    const int32_t mode = 35;
+    std::memcpy(bytes.subspan(8).data(), &mode, sizeof(mode));
+    bytes[12] = std::byte{0x02};
+    bytes[13] = std::byte{0x01};
+  });
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    const auto [ready, mode, is_active] =
+        get.CallReading<1, 2>(game_thread, ue::Object(0x1000), {}, {});
+    CHECK(ready);
+    CHECK_EQ(mode, 35);
+    CHECK_FALSE(is_active);
+    REQUIRE_EQ(seen.params.size(), 14);
+    CHECK(std::ranges::all_of(std::span(seen.params).subspan(8),
+                              [](std::byte value) { return value == std::byte{}; }));
+    CHECK_EQ(seen.function, get_state);
+  });
+}
+
 TEST_CASE("typed calls go through ProcessEvent, statics on the default object") {
   FunctionEngine e;
   ue::Declarations group("helper");

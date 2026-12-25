@@ -872,7 +872,6 @@ Anything that reads names or objects must wait for the engine (#2, #4).
     the player character on a level change, hasn't been measured. Its Blueprint classes leave
     within a second of the return to the title ("Blueprint classes: when they load"); travel
     between areas wasn't tried.
-*   Whether `CharacterHelper:GainItem`, a candidate for the mod's own grants (#14), reaches
-    `RPCServer_GainItem`'s implementation, so that a grant would also come out as `ItemGained`
-    ("Hooking a member function": Frida's count can't say). Check it with the mod's hook, not
-    Frida.
+*   The [#14 grant path](granting.md) used `CharacterHelper:GetItemOrWeaponOrJinkaku`.
+    Item grants reached `RPCServer_GainItem` and the mod observed `ItemGained`. The
+    equipment branches used separate callbacks.

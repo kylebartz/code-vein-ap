@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -332,11 +333,14 @@ struct Element<E> {
 template <typename T>
 class Out {
  public:
+  using Value = T;
+
+  Out() = default;  // A zeroed slot for a call through ProcessEvent.
   explicit Out(memory::Address address) : address_(address) {}
   [[nodiscard]] T Read() const { return Element<T>::Read(address_); }
 
  private:
-  memory::Address address_;
+  memory::Address address_ = 0;
 };
 
 template <typename T>
@@ -348,6 +352,8 @@ struct Reflected<Out<T>> {
     return Reflected<T>::Check(property);
   }
   using Argument = Out<T>;
+  static void Encode(std::span<std::byte> /*to*/, const Argument& /*argument*/,
+                     const Shape& /*shape*/) {}
   using Raw = void*;
   static Out<T> FromRaw(Raw raw) { return Out<T>(memory::AddressOf(raw)); }
 };
@@ -729,7 +735,52 @@ class FunctionDeclaration<R(A...), Static> : public Member {
   [[nodiscard]] R CallOn(GameThread game_thread, Object object,
                          const typename Reflected<A>::Argument&... arguments) const;
 
+  template <std::size_t... Outputs>
+  [[nodiscard]] auto CallReadingOn(GameThread game_thread, Object object,
+                                   const typename Reflected<A>::Argument&... arguments) const {
+    const auto block = CallBlock(game_thread, object, found_, shapes_, arguments...);
+    return std::tuple{ReadReturn(block), ReadOutput<Outputs>(block)...};
+  }
+
+  [[nodiscard]] Result<R> DispatchOn(GameThread game_thread, Object object,
+                                     const typename Reflected<A>::Argument&... arguments) const
+    requires(!Static && !std::is_void_v<R>)
+  {
+    game_thread.Check();
+    if (!Get() || !object) return Fail("event or receiver is unavailable");
+
+    const auto found = detail::FindFunctionOf(ClassOf(object), Name(), false);
+    if (!found) return std::unexpected(found.error());
+    std::array<Shape, sizeof...(A)> shapes{};
+    Shape result_shape;
+    if (const auto checked = detail::CheckSignature<R, A...>(*found, names_, shapes, result_shape);
+        !checked) {
+      return std::unexpected(checked.error());
+    }
+
+    const auto block = CallBlock(game_thread, object, *found, shapes, arguments...);
+    return Reflected<R>::Decode(std::span(block).subspan(found->return_value.offset), result_shape);
+  }
+
  private:
+  [[nodiscard]] static std::vector<std::byte> CallBlock(
+      GameThread game_thread, Object object, const detail::FoundFunction& found,
+      const std::array<Shape, sizeof...(A)>& shapes,
+      const typename Reflected<A>::Argument&... arguments);
+
+  [[nodiscard]] R ReadReturn(std::span<const std::byte> block) const
+    requires(!std::is_void_v<R>)
+  {
+    return Reflected<R>::Decode(block.subspan(found_.return_value.offset), return_shape_);
+  }
+
+  template <std::size_t Index>
+  [[nodiscard]] auto ReadOutput(std::span<const std::byte> block) const {
+    using Value = typename std::tuple_element_t<Index, std::tuple<A...>>::Value;
+    return Reflected<Value>::Decode(block.subspan(found_.parameters.at(Index).offset),
+                                    shapes_.at(Index));
+  }
+
   std::array<std::string_view, sizeof...(A)> names_;
   detail::FoundFunction found_;
   std::array<Shape, sizeof...(A)> shapes_{};
@@ -747,6 +798,14 @@ class StaticFunction<R(A...)> final : public FunctionDeclaration<R(A...), true> 
                        const typename Reflected<A>::Argument&... arguments) const {
     return this->CallOn(game_thread, this->Owner().DefaultObject(), arguments...);
   }
+
+  // Returns the function result followed by the selected out parameters (zero-based indices).
+  template <std::size_t... Outputs>
+  [[nodiscard]] auto CallReading(GameThread game_thread,
+                                 const typename Reflected<A>::Argument&... arguments) const {
+    return this->template CallReadingOn<Outputs...>(game_thread, this->Owner().DefaultObject(),
+                                                    arguments...);
+  }
 };
 
 template <typename Signature>
@@ -759,6 +818,15 @@ class MemberFunction<R(A...)> final : public FunctionDeclaration<R(A...), false>
   [[nodiscard]] R Call(GameThread game_thread, Object self,
                        const typename Reflected<A>::Argument&... arguments) const {
     return this->CallOn(game_thread, self, arguments...);
+  }
+
+  // Dispatch an interface event through the live receiver's implementation. The declaration
+  // stays bound to the native interface and the caller supplies a receiver of the required class.
+  [[nodiscard]] Result<R> CallOnReceiver(GameThread game_thread, Object self,
+                                         const typename Reflected<A>::Argument&... arguments) const
+    requires(!std::is_void_v<R>)
+  {
+    return this->DispatchOn(game_thread, self, arguments...);
   }
 
   // On demand, dispatches a parameterless event through the instance's class. Reports whether
@@ -872,35 +940,38 @@ template <typename R, typename... A, bool Static>
 R FunctionDeclaration<R(A...), Static>::CallOn(
     GameThread game_thread, Object object,
     const typename Reflected<A>::Argument&... arguments) const {
+  const auto block = CallBlock(game_thread, object, found_, shapes_, arguments...);
+  if constexpr (!std::is_void_v<R>) return ReadReturn(block);
+}
+
+template <typename R, typename... A, bool Static>
+std::vector<std::byte> FunctionDeclaration<R(A...), Static>::CallBlock(
+    GameThread game_thread, Object object, const detail::FoundFunction& found,
+    const std::array<Shape, sizeof...(A)>& shapes,
+    const typename Reflected<A>::Argument&... arguments) {
   // FString arguments' text, alive until the call returns: the game copies it.
   std::vector<std::u16string> texts;
   texts.reserve(sizeof...(A));
 
-  const std::vector<std::byte> block =
-      detail::CallWith(game_thread, object, found_.function, [&](std::span<std::byte> bytes) {
-        std::size_t i = 0;
-        [[maybe_unused]] const auto encode =
-            [&]<typename P>(const typename Reflected<P>::Argument& argument) {
-              const std::span<std::byte> to = bytes.subspan(found_.parameters[i].offset);
-              if constexpr (std::is_same_v<P, FString>) {
-                const std::u16string& text = texts.emplace_back(std::u16string(argument) + u'\0');
-                const memory::Address data = memory::AddressOf(text.data());
-                const auto num = static_cast<int32_t>(text.size());
-                std::memcpy(to.data(), &data, sizeof(data));
-                std::memcpy(to.subspan(layout::kArrayNum).data(), &num, sizeof(num));
-                std::memcpy(to.subspan(layout::kArrayMax).data(), &num, sizeof(num));
-              } else {
-                Reflected<P>::Encode(to, argument, shapes_.at(i));
-              }
-              ++i;
-            };
-        (encode.template operator()<A>(arguments), ...);
-      });
-
-  if constexpr (!std::is_void_v<R>) {
-    return Reflected<R>::Decode(std::span(block).subspan(found_.return_value.offset),
-                                return_shape_);
-  }
+  return detail::CallWith(game_thread, object, found.function, [&](std::span<std::byte> bytes) {
+    std::size_t i = 0;
+    [[maybe_unused]] const auto encode =
+        [&]<typename P>(const typename Reflected<P>::Argument& argument) {
+          const std::span<std::byte> to = bytes.subspan(found.parameters[i].offset);
+          if constexpr (std::is_same_v<P, FString>) {
+            const std::u16string& text = texts.emplace_back(std::u16string(argument) + u'\0');
+            const memory::Address data = memory::AddressOf(text.data());
+            const auto num = static_cast<int32_t>(text.size());
+            std::memcpy(to.data(), &data, sizeof(data));
+            std::memcpy(to.subspan(layout::kArrayNum).data(), &num, sizeof(num));
+            std::memcpy(to.subspan(layout::kArrayMax).data(), &num, sizeof(num));
+          } else {
+            Reflected<P>::Encode(to, argument, shapes.at(i));
+          }
+          ++i;
+        };
+    (encode.template operator()<A>(arguments), ...);
+  });
 }
 
 }  // namespace cvap::ue

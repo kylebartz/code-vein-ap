@@ -16,6 +16,7 @@
 #include <string_view>
 #include <variant>
 
+#include "base/error.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
@@ -71,10 +72,11 @@ class FlowWatch {
 // Whether the last WatchFlow saw the game settled in a save's world.
 [[nodiscard]] bool InField(ue::GameThread game_thread);
 
-#ifdef CVAP_DEV
+// Reads the live flow without advancing the journal, including within a single queued operation.
+[[nodiscard]] Result<bool> InFieldNow(ue::GameThread game_thread);
+
 // Requires a settled host field and the game's Offline mode.
 [[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);
-#endif
 
 }  // namespace cvap::cv
 

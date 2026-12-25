@@ -26,7 +26,12 @@ std::span<ue::Declarations* const> Declarations() {
       &ChestDeclarations(),
       &DeathDeclarations(),
       &FlowDeclarations(),
+      &OnlineDeclarations(),
       &InstanceDeclarations(),
+      &HudDeclarations(),
+      &InventoryDeclarations(),
+      &GrantDeclarations(),
+      &NameDeclarations(),
       &ItemDeclarations(),
       &PickupDeclarations(),
       &PlayerDeclarations(),
@@ -35,10 +40,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ShopDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),
-      &GrantDeclarations(),
-      &NameDeclarations(),
       &CheckPointDeclarations(),
-      &OnlineDeclarations(),
       &WorldDeclarations(),
 #endif
   };

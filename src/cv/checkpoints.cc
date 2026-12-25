@@ -9,6 +9,7 @@
 
 #include "base/error.h"
 #include "cv/flow.h"
+#include "cv/instance.h"
 #include "cv/modules.h"
 #include "cv/player.h"
 #include "ue/declare.h"
@@ -41,11 +42,6 @@ struct CheckPointTypes {
     ue::StaticFunction<int32_t(ue::Object, ue::Object, int32_t)> get_checkpoint_count{
         *this, "GetCheckPointCount", {"WorldContextObject", "Asset", "FieldID"}};
   } definitions{group};
-
-  struct Utility : ue::Bind {
-    explicit Utility(ue::Declarations& g) : Bind(g, "Utility") {}
-    ue::StaticFunction<ue::Object(ue::Object)> get_hud{*this, "GetHUD", {"WorldContextObject"}};
-  } utility{group};
 
   struct CheckPointUIComponent : ue::Bind {
     explicit CheckPointUIComponent(ue::Declarations& g) : Bind(g, "CheckPointUIComponent") {}
@@ -96,10 +92,11 @@ Result<void> Teleport(ue::GameThread game_thread, int32_t field, int32_t point) 
     return valid;
   }
 
-  const ue::Object hud = types.utility.get_hud.Call(game_thread, character);
-  if (!hud) return Fail("the player HUD is unavailable");
+  const auto hud = GameHud(game_thread, character);
+  if (!hud) return std::unexpected(hud.error());
+  if (!*hud) return Fail("the player HUD is unavailable");
   const Result<ue::Object> controller =
-      FindComponent(game_thread, hud, ue::Class(types.ui.Type().Address()));
+      FindComponent(game_thread, *hud, ue::Class(types.ui.Type().Address()));
   if (!controller) return std::unexpected(controller.error());
   if (!types.ui.Is(*controller)) return Fail("the checkpoint UI component is unavailable");
   types.ui.request_spawn.Call(game_thread, *controller, field, point);

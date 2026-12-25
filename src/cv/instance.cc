@@ -28,6 +28,18 @@ struct InstanceTypes {
   ue::Bind app_game_instance{group, "AppGameInstance"};
 };
 
+// The game's world-context HUD lookup, used by checkpoints and pickup notices.
+struct HudTypes {
+  ue::Declarations group{"hud"};
+  ue::Bind utility{group, "Utility"};
+  ue::StaticFunction<ue::Object(ue::Object)> hud{utility, "GetHUD", {"WorldContextObject"}};
+};
+
+HudTypes& Hud() {
+  static auto& types = *new HudTypes;
+  return types;
+}
+
 #ifdef CVAP_DEV
 struct WorldTypes {
   ue::Declarations group{"world"};
@@ -60,6 +72,8 @@ InstanceTypes& Types() {
 
 ue::Declarations& InstanceDeclarations() { return Types().group; }
 
+ue::Declarations& HudDeclarations() { return Hud().group; }
+
 Result<ue::Object> GameInstance(ue::GameThread game_thread) {
   const InstanceTypes& types = Types();
   if (const Result<void> ready = types.group.Ready(); !ready) {
@@ -73,6 +87,12 @@ Result<ue::Object> GameInstance(ue::GameThread game_thread) {
     return Fail(std::format("the game instance {} isn't an AppGameInstance", ue::Path(instance)));
   }
   return instance;
+}
+
+Result<ue::Object> GameHud(ue::GameThread game_thread, ue::Object world_context) {
+  const HudTypes& types = Hud();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  return types.hud.Call(game_thread, world_context);
 }
 
 #ifdef CVAP_DEV

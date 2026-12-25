@@ -93,12 +93,12 @@ later).
 | Chests | verified | [chests.md](chests.md): completed opening and native spawn traced live; 57 placed item chests in the census; spawned contents are part of the chest check | serialized hold identity and suppression | M1/M4 | #69 |
 | Boss areas and rewards | partial | [bosses.md](bosses.md): the reward multicast checks the last phase; Oliver and a Swirling Flood miniboss each logged one reward event; the miniboss's defeat flag followed the award by 46 ticks. [locations.md](locations.md): 78 arenas, 75 unique defeat symbols; Gaol's three ending variants have none | ending signal and co-op grants | M1 | #70, #9 |
 | Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
-| Item granting | partial | co-op: `GetItemOrWeaponOrJinkaku`, `Update…InventoryInfo`, `AcquireBloodCode`, `Client_AddExp`; [progress-flags.md](progress-flags.md): development grant by census asset path checked live | upgrade level, counts, notices; whether `CharacterHelper:GainItem` reaches `RPCServer_GainItem` and so `ItemGained` ([engine.md](engine.md), Open) | M2 | #14 |
+| Item granting and inventory | verified | [granting.md](granting.md): census asset paths, carried and stored counts, ability ownership, upgrade levels, idempotence, native notices and safe timing | receipt integration (M3) | M2 | #14 |
 | Blood Code grants after memories | third-party | co-op: granted after the memory, fails in cutscenes | how to suppress reliably | M4 | #20 |
 | Vestige restoration | partial | [restorations.md](restorations.md): joined the restoration UI lookup with its same-tick reward, once per repair; 53 distinct census articles and memory symbols | #9 location key and broader playthrough | M1 | #71, #9 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
-| Regen factors | verified | [regen.md](regen.md): consumable articles raise separate levels when used. Activation increases healing per charge and Extension increases charges | idempotent level setters and refresh | M1 | #10, #14 |
+| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants | later effective values with regeneration passives | M1/M2 | #10, #14 |
 | Shops (stock data, purchase, UI; Murasame found-stock) | partial | [shops.md](shops.md): native purchase and stable trader/product key, sampled Murasame WAF rule and Coco story gate | native UI and Coco trading thresholds | M1/M7 | #59, #23 |
 | Mistles and teleport | partial | [progress-flags.md](progress-flags.md): `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` verified between Home Base, Ruined City Underground and Ruined City Center; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
@@ -106,7 +106,7 @@ later).
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
 | Save format and binding storage | none | co-op: save path (Steam), `SaveASync` | format, a place for the binding | M3 | #17 |
 | Story order (R1) | partial | [story-order.md](story-order.md): exhaustive cooked package header pass and bytecode inventory of progress calls | computed operands, static graph, dynamic tests | R1 | #11, #12, #13 |
-| Notices and dialogs (pickup message, `DialogBase`) | partial | co-op: pickup message from `Update…InventoryInfo` | showing our own text | M6 | #22 |
+| Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | showing our own text | M6 | #22 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |
 | Microsoft Store build | none | | install, save path, binary | later | |
 

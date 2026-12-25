@@ -183,7 +183,7 @@ Restorations, Shops, NPC Gifts, Missable, Depths, and one per area.
     the save and need no inventory slot.
 *   **Unique items are granted idempotently** ("make sure the player has X"), as the spec asks: key
     items, maps, Blood Codes, vestiges and gift unlocks. The two Regeneration upgrade levels
-    are set from the received counts for Activation and Extension Factors.
+    are raised to at least the received counts from the v1 Activation and Extension pools.
 *   Starting gear: vanilla by default; `randomize_starting_gear` (option) randomizes the starting
     Blood Code, weapon and veil.
 
@@ -293,10 +293,11 @@ no story-flag edits. Seals are for story bosses only; the Depths are gated by th
 The game's heals are **Regeneration** charges. **Regen Activation Factors** increase healing per
 charge, and **Regen Extension Factors** increase the number of charges. Vanilla applies each
 upgrade when the player uses the factor from inventory. See the
-[Regeneration research](../research/regen.md). There are 17 in the base game, spread along the
-story. A vanilla player reaches Crown of Sand with most of them. A randomized player could
-arrive with none, making later areas much harder. `regen_logic` makes the factors
-progression items and tells the generator how many a region may expect:
+[Regeneration research](../research/regen.md). The v1 pool uses the 13 factors in the
+placement census: six Activation and seven Extension. These counts fit the supported
+upgrade levels. A randomized player could reach Crown of Sand without any factors,
+making later areas much harder. `regen_logic` makes the factors progression items and
+tells the generator how many a region may expect:
 
 *   `strict`: a region needs **every** factor a vanilla player would have collected before it.
 *   `normal` (default): a region needs **about two thirds** of them, rounded down (the ratio is
@@ -305,9 +306,10 @@ progression items and tells the generator how many a region may expect:
     `strict`.
 *   `off`: factors are ordinary useful items; any region may come first.
 
-The counts come from the table (each factor's vanilla location gives its region), so they don't
-need hand-tuning per area. Regions here are areas; with `open_mistles` they are the sub-regions
-between Mistles.
+The counts come from the placement table. Each factor's vanilla location gives its region.
+Regions here are areas. With `open_mistles` they are the sub-regions between Mistles. If
+an external grant exceeds either supported count, the client integration (#18) holds the
+surplus receipt as unsupported with the level-cap reason.
 
 ### How open can the world be
 

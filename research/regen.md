@@ -42,9 +42,25 @@ The Steam SDK dump locates the live values at the reflected fields
 `CharacterHelper:SetRegenerationHealValueLevel` and `SetRegenerationUsageCountLevel` as
 candidates for applying the number of received factors directly.
 
+## Direct upgrade
+
+`CharacterHelper:SetRegenerationHealValueLevel(target, InLevel)` and
+`SetRegenerationUsageCountLevel` update both the level and effective value in the setter
+call. At level 2 the native getters returned 530 HP and 5 charges, starting from 350 HP
+and 3 charges. The Activation setter clamped a request for level 10 to level 6 (1,050 HP).
+Extension level 7 gave 10 charges. The command supports up to those levels. Counting the
+quantity in every [placement census](locations.md) row for the two factor articles gave
+six Activation Factors and seven Extension Factors. Both totals fit those levels.
+
+The article census shows `ArticleContext.bIgnoreSaving` enabled for both consumable factors.
+The development `give` command still exercises the vanilla inventory form. `ensure-regen`
+applies the received factor count as a minimum level, keeps any higher current level, and
+uses the game's pickup indicator for the levels actually added. Reapplying level 2 or asking
+for level 1 after the level 2 grant produced no setter call and no notice. Resting at a
+Mistle saved both levels. After quitting and continuing Offline, both level 2 ensures
+reported the level already present.
+
 ## Open
 
-*   Test the level setters for immediate refresh, persistence, and idempotence when granting
-    received items (#14). The trace above used the inventory's normal item-use path.
 *   Identify the on-disk fields if save parsing needs them (#17).
-*   Measure later level values and the effects of Regeneration passives on the effective values.
+*   Measure the effects of Regeneration passives on the effective values.

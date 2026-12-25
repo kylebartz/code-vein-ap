@@ -576,6 +576,37 @@ TEST_CASE(
   CHECK_EQ(opened.flags.front().name, "WAF_LargeSword_A");
 }
 
+TEST_CASE("a live field query sees a transition before the tick observer") {
+  PickupEngine e;
+  e.SetFlow(e.field_name);
+  const Address transition =
+      e.fake.AddObject("ToTitle_FromFieldAsHost_ViaQuitGameNormaly", e.fake.ObjectClass());
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    cv::OnEveryTick(game_thread);
+    CHECK(cv::InField(game_thread));
+    const auto before = cv::InFieldNow(game_thread);
+    REQUIRE(before);
+    CHECK(*before);
+
+    // The engine can set ActiveTransition before it replaces the last settled state.
+    e.memory.Write(e.flow_object + 0x30, transition);
+    const auto during = cv::InFieldNow(game_thread);
+    REQUIRE(during);
+    CHECK_FALSE(*during);
+    CHECK(cv::InField(game_thread));
+
+    cv::OnEveryTick(game_thread);
+    e.SetFlow(e.title_name);
+    e.memory.Write(e.flow_object + 0x30, Address{0});
+    const auto change = cv::WatchFlow(game_thread);
+    REQUIRE(change);
+    REQUIRE(change->event);
+    REQUIRE(std::holds_alternative<cv::SaveUnloaded>(*change->event));
+    CHECK_EQ(std::get<cv::SaveUnloaded>(*change->event).via,
+             "ToTitle_FromFieldAsHost_ViaQuitGameNormaly");
+  });
+}
+
 TEST_CASE("a save unload drops an opening whose job carried over to the next save") {
   PickupEngine e;
   const Journal journal;

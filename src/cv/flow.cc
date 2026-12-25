@@ -3,9 +3,7 @@
 
 #include "cv/flow.h"
 
-#ifdef CVAP_DEV
 #include <expected>
-#endif
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,7 +44,6 @@ struct FlowTypes {
   } manager{group};
 };
 
-#ifdef CVAP_DEV
 struct OnlineTypes {
   ue::Declarations group{"online"};
 
@@ -61,11 +58,30 @@ OnlineTypes& Online() {
   static auto& types = *new OnlineTypes;
   return types;
 }
-#endif
 
 FlowTypes& Types() {
   static auto& types = *new FlowTypes;
   return types;
+}
+
+struct FlowState {
+  ue::FName name;
+  ue::Object transition;
+};
+
+FlowState ReadFlow(ue::Object instance) {
+  const FlowTypes& types = Types();
+  const ue::Object manager = types.instance.flow_manager.Read(instance);
+  if (!manager) return {};
+  return {.name = types.manager.current_flow_state.Read(manager),
+          .transition = types.manager.active_transition.Read(manager)};
+}
+
+[[nodiscard]] Result<bool> IsHostField(ue::Object instance) {
+  if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
+  if (!instance) return false;
+  const auto [name, transition] = ReadFlow(instance);
+  return !transition && name.Text() == kField;
 }
 
 // The game thread's: what the last tick read, and the watch.
@@ -128,10 +144,7 @@ std::optional<FlowChange> WatchFlow(ue::GameThread game_thread) {
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance || !*instance) return std::nullopt;
 
-  const ue::Object manager = types.instance.flow_manager.Read(*instance);
-  const ue::FName state = manager ? types.manager.current_flow_state.Read(manager) : ue::FName{};
-  const ue::Object transition =
-      manager ? types.manager.active_transition.Read(manager) : ue::Object();
+  const auto [state, transition] = ReadFlow(*instance);
 
   Seen& last = Last();
   if (last.read && state == last.state && transition.Address() == last.transition) {
@@ -149,20 +162,25 @@ bool InField(ue::GameThread game_thread) {
   return Last().watch.InField();
 }
 
-#ifdef CVAP_DEV
+Result<bool> InFieldNow(ue::GameThread game_thread) {
+  const auto instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  return IsHostField(*instance);
+}
+
 ue::Declarations& OnlineDeclarations() { return Online().group; }
 
 Result<void> RequireOfflineField(ue::GameThread game_thread) {
   const OnlineTypes& types = Online();
   if (const Result<void> ready = types.group.Ready(); !ready) return ready;
-  if (!InField(game_thread)) return Fail("load an offline save first");
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
-  if (!*instance || types.online.is_online.Call(game_thread, *instance)) {
+  const auto field = IsHostField(*instance);
+  if (!field) return std::unexpected(field.error());
+  if (!*field || types.online.is_online.Call(game_thread, *instance)) {
     return Fail("load an offline save first");
   }
   return {};
 }
-#endif
 
 }  // namespace cvap::cv
