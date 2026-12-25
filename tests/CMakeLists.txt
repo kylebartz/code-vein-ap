@@ -36,7 +36,7 @@ cvap_test(build SOURCES build/scan_test.cc)
 cvap_test(ue SOURCES ue/fake_engine.cc ue/ue_test.cc ue/containers_test.cc ue/declare_test.cc ue/hook_test.cc ue/task_queue_test.cc)
 cvap_test(
   cv
-  SOURCES ue/fake_engine.cc cv/fake_table.cc cv/fake_game_thread.cc cv/death_test.cc cv/items_test.cc cv/events_test.cc cv/flag_copy_test.cc cv/flag_journal_test.cc cv/flow_test.cc
+  SOURCES ue/fake_engine.cc cv/fake_table.cc cv/fake_game_thread.cc cv/death_test.cc cv/items_test.cc cv/pickups_test.cc cv/events_test.cc cv/flag_copy_test.cc cv/flag_journal_test.cc cv/flow_test.cc
 )
 if(TARGET cvap::dev)
   cvap_test(dev SOURCES dev/journal_test.cc dev/registry_test.cc)

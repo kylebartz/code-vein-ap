@@ -54,10 +54,23 @@ GameThreadObjects& Objects() {
 std::atomic<bool> has_ticked{false};
 std::atomic<FirstTick> first_tick_function{nullptr};
 std::atomic<EveryTick> every_tick_function{nullptr};
-// First-tick and every-tick functions running now: StopGameThread waits for them, so that what
-// one installs (a hook) is in place before OnShutdown returns and the host removes the mod's hooks,
-// and none is still running when OnShutdown stops what it uses.
-std::atomic<int> tick_functions_running{0};
+// StopGameThread waits for the tick callbacks and any queue step already running. OnShutdown
+// can then tear down the state they use before the host removes the hooks.
+std::atomic<int> ticks_running{0};
+
+class RunningTick {
+ public:
+  RunningTick() { ++ticks_running; }
+  RunningTick(const RunningTick&) = delete;
+  RunningTick& operator=(const RunningTick&) = delete;
+  RunningTick(RunningTick&&) = delete;
+  RunningTick& operator=(RunningTick&&) = delete;
+  ~RunningTick() {
+    --ticks_running;
+    ticks_running.notify_all();
+  }
+};
+
 std::atomic<DWORD> thread_id{0};
 std::atomic<uint64_t> ticks{0};
 // The object whose Tick is hooked, and its slot: ue::Engine gives it while the slot still holds it.
@@ -82,7 +95,7 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
 
   thread_id = GetCurrentThreadId();
   ++ticks;
-  ++tick_functions_running;  // before reading the functions, which StopGameThread clears first
+  const RunningTick running;  // before reading the functions, which StopGameThread clears first
   if (!has_ticked.exchange(true)) {
     gml::mod::CurrentHost().Info("game thread: first engine tick (thread {})",
                                  GetCurrentThreadId());
@@ -94,8 +107,6 @@ void OnTick(void* /*self*/, float /*delta_seconds*/, bool /*idle_mode*/) {
   if (const EveryTick every_tick = every_tick_function) {
     entry::Run("every tick", [&] { every_tick(GameThreadAccess::Token()); });
   }
-  --tick_functions_running;
-  tick_functions_running.notify_all();
   Objects().queue.RunQueued();
 }
 
@@ -156,10 +167,10 @@ void StartGameThread(const gml::mod::Host& /*host*/, int tick_slot, FirstTick fi
 void StopGameThread() {
   first_tick_function = nullptr;
   every_tick_function = nullptr;
-  for (int running = tick_functions_running; running != 0; running = tick_functions_running) {
-    tick_functions_running.wait(running);
-  }
   Objects().queue.Close();
+  for (int running = ticks_running; running != 0; running = ticks_running) {
+    ticks_running.wait(running);
+  }
   Objects().waiter.request_stop();
   if (Objects().waiter.joinable()) Objects().waiter.join();
   // The hook stays until the host removes it after OnShutdown (TickHook::Forget). Until then
@@ -181,6 +192,7 @@ std::optional<std::chrono::nanoseconds> FirstTickDuration() {
 bool Ticked() { return has_ticked; }
 uint64_t TickCount() { return ticks; }
 uint32_t GameThreadId() { return thread_id; }
+bool IsGameThread() { return GetCurrentThreadId() == GameThreadId(); }
 
 Result<void> GameThreadReady() {
   if (TickHook::Target() == 0 || !has_ticked) return std::unexpected(NotTicked());

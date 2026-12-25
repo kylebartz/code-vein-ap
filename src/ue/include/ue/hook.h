@@ -20,7 +20,7 @@
 //   using ItemHook =
 //       ue::NativeHook<decltype(ItemComponent::rpc_server_gain_item), &RecordGain>;
 //
-// Its thunk calls the implementation through the vtable, so the hook goes on the bound class's
+// When the thunk calls through the vtable, the hook goes on the bound class's
 // (ue/declare.h, FunctionDeclaration::Implementation): a native subclass that overrides it isn't
 // hooked. A function that returns a struct by value isn't supported (a member function takes the
 // return slot in rdx, a static one in rcx; nothing declared returns one).

@@ -47,11 +47,49 @@ void ForgetDeathHooks();
 [[nodiscard]] Result<void> InstallItemHooks(const gml::mod::Host& host);
 void ForgetItemHooks();
 
+// pickups.cc: input supplies an actor candidate. The item hook supplies evidence of a gain.
+[[nodiscard]] Result<void> InstallPickupHooks(const gml::mod::Host& host);
+void ForgetPickupHooks();
+struct PickupTarget {
+  int slot = 0;
+  memory::Address address = 0;
+  bool hold_expected = false;
+};
+[[nodiscard]] PickupTarget MatchPickupGain(ue::Object component, ue::Object article, int32_t count,
+                                           uint64_t tick);
+void KeepPickupFlags(uint64_t tick);
+void CollectPickupGain(ue::GameThread game_thread, uint64_t tick, PickupTarget target);
+void OnItemTick(ue::GameThread game_thread);
+[[nodiscard]] bool ItemGainsPending(ue::GameThread game_thread);
+void OnPickupTick(ue::GameThread game_thread);
+
+// A queued batch owns one count until its last step, including when a step throws.
+class EvidenceStep {
+ public:
+  explicit EvidenceStep(int& queued) : queued_(queued) {}
+  EvidenceStep(const EvidenceStep&) = delete;
+  EvidenceStep& operator=(const EvidenceStep&) = delete;
+  EvidenceStep(EvidenceStep&&) = delete;
+  EvidenceStep& operator=(EvidenceStep&&) = delete;
+  ~EvidenceStep() {
+    if (!more_) --queued_;
+  }
+  [[nodiscard]] ue::Step Continue(bool more) {
+    more_ = more;
+    return more_ ? ue::Step::kMore : ue::Step::kDone;
+  }
+
+ private:
+  int& queued_;
+  bool more_ = false;
+};
+
 // progress.cc: the hooks on AppSaveManager's SetGameProgress and SetGameProgressInt, once its
 // declarations resolved, and forgetting them; and the flag journal's part of each tick, after
 // WatchFlow: acts on the flow's change, if any, and queues the journal's jobs.
 [[nodiscard]] Result<void> InstallProgressHooks(const gml::mod::Host& host);
 void ForgetProgressHooks();
+[[nodiscard]] bool ProgressWritesPending(ue::GameThread game_thread);
 void OnProgressTick(ue::GameThread game_thread, const std::optional<FlowChange>& change);
 
 }  // namespace cvap::cv

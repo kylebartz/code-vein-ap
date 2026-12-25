@@ -68,3 +68,15 @@ CVAP_IMPLEMENTATION(rpc_server_gain_item, "ItemComponent:RPCServer_GainItem", "4
 CVAP_THUNK(rpc_server_gain_item, "Steam 1.53.93354", 0x85B2030)
 CVAP_VTABLE(rpc_server_gain_item, "Steam 1.53.93354", 0x2CCE598)
 CVAP_EXPECT(rpc_server_gain_item, "Steam 1.53.93354", 0x84F6810)
+
+// FieldTriggerItemBase's virtual override of FieldTriggerBase:ProcessInputButtonEvent.
+CVAP_IMPLEMENTATION(pickup_input, "FieldTriggerItemBase:ProcessInputButtonEvent", "48 89 7B 20 48 8B 06 FF 90 ?? ?? ?? ??", 7, kVtable, 0x107)
+CVAP_THUNK(pickup_input, "Steam 1.53.93354", 0x849D900)
+CVAP_VTABLE(pickup_input, "Steam 1.53.93354", 0x2D1D970)
+CVAP_EXPECT(pickup_input, "Steam 1.53.93354", 0x6AF3270)
+
+// HoldStateComponent:SetBooldata: the thunk calls the member directly after marshalling the
+// persistent bool into r9b. Native pickup code calls this implementation directly too.
+CVAP_IMPLEMENTATION(set_hold_bool, "HoldStateComponent:SetBooldata", "48 89 7B 20 41 0F 95 D1 E8 ?? ?? ?? ??", 9, kRip32, 0x110)
+CVAP_THUNK(set_hold_bool, "Steam 1.53.93354", 0x84E9CF0)
+CVAP_EXPECT(set_hold_bool, "Steam 1.53.93354", 0x6886D40)

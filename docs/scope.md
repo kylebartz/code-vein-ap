@@ -467,7 +467,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Game state | the player pawn and its components, the game instance, whether a save is loaded, title vs field, loading, cutscene, menus open | `BP_Player_C` components (notes-2025), `CharacterHelper` |
 | Save | which slot is loaded, new game vs continue, the save write, where saves live | `UAppSaveManager` (`SaveASync`, `SetGameProgress`); `%LOCALAPPDATA%\CodeVein\Saved\SaveGames\<account>\` |
 | Progress flags | read and set story/`IAF_`/`WAF_` flags; watch them change; reapply to the world | `UGameProgressFlagTable` (`BoolMap`, `ValMap`); `ScenarioProgressLoader:ReloadProgress` |
-| Checks | detect every location kind | flag setter; hold-state write (`HoldStateEvent_OnNotifySave`); `ItemComponent::RPCServer_GainItem`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
+| Checks | detect every location kind | flag setter; hold-state write (`HoldStateComponent:SetBooldata` for field items); `ItemComponent::RPCServer_GainItem`, `ChestBase::SpawnContents`, `BossAreaBase::MulticastGainRewards`, `RestoreItem`, shop purchase (to find) |
 | Vanilla suppression | stop the vanilla item at a randomized location, keep the pickup's animation and flag | `ItemComponent::RPCServer_GainItem` path; chest `SpawnItemInfos`; boss reward lists; scripted Blood Code grants |
 | Granting | give any article, count and upgrade level; Blood Codes; vestiges; gifts; haze | `CharacterHelper::GetItemOrWeaponOrJinkaku`, `UpdateWeaponInventoryInfo`, `UpdateJinkakuInventoryInfo`, `AcquireBloodCode`, `UpdateAllBloodCodeStatus`, `HumanContextComponent::Client_AddExp` |
 | Equipment | equip a weapon (main/sub slot), veil or Blood Code (auto-equip) | `WeaponComponent`, `JinkakuComponent`, `BloodCodeComponent` on the player (notes-2025); the functions to find |
@@ -526,8 +526,8 @@ The contracts between them:
     `SaveWriting` (the moment to store the binding), `FlagSet{name, map, old, new, setter}` (a
     change only: a write of the value a flag holds is counted in `FlagWritesUnchanged{count,
     setter}`, and a load or a new game replaces the table without a `FlagSet`),
-    `ItemGained{article, count, owner}` (the item given, from `ItemComponent:RPCServer_GainItem`;
-    what a location is still comes from #7), `LocationTaken{game key, vanilla article}`,
+    `ItemGained{article, count, owner}` (from `ItemComponent:RPCServer_GainItem`),
+    `LocationTaken{actor, level, vanilla article, hold, flags}`,
     `ShopOpened{vendor, slots}`, `EnteringArea`, `PlayerDied{character, level}`,
     `SafePoint{kind}`. Each carries the tick it was observed in (the hook's call, the flow read, or
     the pass that found it; `cv/events.h`), and dev's journal logs each as one line.

@@ -52,26 +52,41 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
     installed = InstallProgressHooks(host);
   }
   if (installed && ItemDeclarations().Ready()) installed = InstallItemHooks(host);
+  if (installed && PickupDeclarations().Ready()) {
+    if (!InstanceDeclarations().Ready() || !FlowDeclarations().Ready() ||
+        !ItemDeclarations().Ready()) {
+      installed = Fail("pickups require the game instance, flow and item declarations");
+    } else {
+      installed = InstallPickupHooks(host);
+    }
+  }
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
   return installed;
 }
 
-void OnEveryTick(ue::GameThread game_thread) {
-  if (!ProgressDeclarations().Ready() || !FlowDeclarations().Ready()) return;  // logged at first
+static void WatchProgress(ue::GameThread game_thread) {
+  if (!FlowDeclarations().Ready()) return;  // logged at first
   const std::optional<FlowChange> change = WatchFlow(game_thread);
   if (change && change->event) {
     std::visit(
         [&](const auto& event) { Emit(game_thread, {.tick = ue::TickCount(), .data = event}); },
         *change->event);
   }
-  OnProgressTick(game_thread, change);
+  if (ProgressDeclarations().Ready()) OnProgressTick(game_thread, change);
+}
+
+void OnEveryTick(ue::GameThread game_thread) {
+  OnItemTick(game_thread);
+  WatchProgress(game_thread);
+  OnPickupTick(game_thread);
 }
 
 void Stop() {
   ForgetDeathHooks();
   ForgetItemHooks();
+  ForgetPickupHooks();
   ForgetProgressHooks();
 }
 

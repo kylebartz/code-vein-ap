@@ -35,6 +35,7 @@
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
 #include "cv/items.h"
+#include "cv/pickups.h"
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "dev/registry.h"
@@ -254,7 +255,9 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
     return called;
   }
   CVAP_REQUIRE("items counted from the idle calls", gains, cv::SeenGains().gains);
-  return {};
+  const auto input = cv::CallPickupInputIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!input) return input;
+  return cv::CallPickupHoldIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 
 static Outcome Performance(const Call& /*call*/) {
@@ -394,6 +397,26 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
     if (!flags) return std::unexpected(flags.error());
     if (!*flags) return Skipped("no progress flag table (load a save)");
     if (flags->Bools().Empty()) return Fail("BoolMap is empty with a save loaded");
+    return Passed();
+  });
+}
+
+// The item class overrides the interaction's reflected vtable slot. The component's bool
+// setter is reached by a direct call from the native pickup path (research/pickups.md).
+static Outcome Pickups(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const cv::PickupHooks hooks = cv::SeenPickupHooks();
+    if (hooks.input == 0 || hooks.hold == 0) return Fail("pickup hooks are missing");
+    const build::Build* build = build::Detect();
+    if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+      const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+      CVAP_REQUIRE("pickup input implementation RVA", memory::Address{0x6AF3270},
+                   hooks.input - image);
+      CVAP_REQUIRE("hold-state bool write implementation RVA", memory::Address{0x6886D40},
+                   hooks.hold - image);
+    }
+    const auto called = cv::CallPickupInputIdle(game_thread, 1);
+    if (!called) return std::unexpected(called.error());
     return Passed();
   });
 }
@@ -600,6 +623,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "call", .run = &CallFunction},
     Suite{.name = "declarations", .run = &DeclarationsResolved},
     Suite{.name = "progress", .run = &FlagJournal},
+    Suite{.name = "pickups", .run = &Pickups},
     Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},

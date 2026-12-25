@@ -439,10 +439,9 @@ dump's `FunctionsInfo`) and live with Frida in the test save at the Underground 
     subclass may override: `ItemChestBase`'s `SpawnContents` is not `ChestBase`'s, so #69 binds
     `ItemChestBase`.
 *   **An empty native implementation.** `ReloadProgress`'s and the hold-state event's are the same
-    bare `ret` (the linker folded them): the Blueprint's override does the work, and a hook on the
-    native implementation would see nothing. #8 calls `ReloadProgress` through `ProcessEvent`,
-    which runs the Blueprint's; #7 needs another way into the hold state's save (the Blueprint's
-    event, #63).
+    bare `ret` (the linker folded them). #8 calls `ReloadProgress` through `ProcessEvent`, which
+    runs the Blueprint override. Ground-item hold state is written through a direct native
+    component setter ([pickups.md](pickups.md#native-entry-points)).
 *   **Interface functions** aren't covered: the thunk adds the interface's offset in the object
     (`+0x380`) before it reads the vtable. The offset is in the class's reflected `Interfaces`
     (`PointerOffset`), not read here.
@@ -484,8 +483,8 @@ the log had no error, and the hook counted no item. The observer averaged 20 ns 
 **Status:** verified (live, Steam 1.53.93354, 2026-12-24: the hook at `0x84F6810` on two loads of
 the DLL, one a hot reload; one real pickup; the suites passed 11 of 11 after a reload, and again
 on the build with #63's changes, the observer then 22 ns). Not
-measured: an item given another way (a chest's contents, a shop, a boss's reward), which #7, #69
-and #70 add.
+measured: an item given another way (a chest's contents, a shop, a boss's reward), which #69
+and #70 study. See [pickups.md](pickups.md) for #7's ground-item results.
 
 ## The mod's cost in the game
 
@@ -756,6 +755,11 @@ the `flags` command):
     (`IAF_BloodCrystal_CrystalNormal_DLC1_Support1`, and its DLC2 and DLC3 twins), `ValMap`'s 24
     (`WeaponShop_CheckProgress`); `TempBoolMap` was empty. The journal keeps 96 characters of a
     symbol (`cv::FlagJournal::kSymbolChars`) and leaves a longer one to a pass.
+
+In the #7 playthrough the coin, dagger and first Awake MJ018 each changed an article flag
+through `SetGameProgress` in the gain tick ([pickups.md](pickups.md#journal-run)). A second
+placement of Awake MJ018 wrote the same flag through the setter and left it unchanged. The
+periodic pass was not the source of the three changes.
 
 ### The flag journal's cost
 

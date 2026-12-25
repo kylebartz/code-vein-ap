@@ -59,6 +59,12 @@ class FlagJournal {
 
   FlagJournal();
 
+  // On the game thread: whether a queued job is still comparing observed writes.
+  [[nodiscard]] bool WritesPending(ue::GameThread game_thread) const {
+    game_thread.Check();
+    return queued_.writes;
+  }
+
   // From a hook's observer, on any thread (the game's setters run on the game thread): copies the
   // symbol without allocating.
   void Record(ue::FString symbol, FlagMap map, Setter setter, uint64_t tick);

@@ -3,9 +3,14 @@
 
 #include "cv/items.h"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "gml/mod.h"
 
@@ -63,6 +68,24 @@ Kept Keep(ue::Object object) {
   return {.index = ue::ObjectIndex(object), .address = object.Address()};
 }
 
+struct Gain {
+  uint64_t tick = 0;
+  Kept component;
+  Kept article;
+  int32_t count = 0;
+  PickupTarget pickup;
+};
+
+// The RPC runs on the game thread. Queue each tick's burst together, without allocating in
+// its observer. There were no gain RPCs on load in the #7 run (research/pickups.md).
+struct RecordedGains {
+  std::array<Gain, 256> entries;
+  std::size_t size = 0;
+  int dropped = 0;
+  int queued = 0;
+};
+RecordedGains recorded;
+
 }  // namespace
 
 // The job the hook queues, a tick or more later: the article and the component are found again,
@@ -87,16 +110,58 @@ static void EmitGain(ue::GameThread game_thread, uint64_t tick, Kept component, 
 
 // The hook's observer, on the game thread: records and queues, nothing more
 // (docs/standards/performance.md). The performance suite's calls have no article.
-static Result<void> RecordGain(ue::Object component, ue::Object article, int32_t count) {
-  if (!article) return {};
+static void RecordGain(ue::Object component, ue::Object article, int32_t count) {
+  if (!article || !ue::IsGameThread()) return;
   ++gains;
+  if (recorded.size == recorded.entries.size()) {
+    ++recorded.dropped;
+    return;
+  }
   const uint64_t tick = ue::TickCount();
-  const Kept kept_component = Keep(component);
-  const Kept kept_article = Keep(article);
-  return ue::QueueOnGameThread("items: ItemGained", [=](ue::GameThread game_thread) {
-    EmitGain(game_thread, tick, kept_component, kept_article, count);
-    return ue::Step::kDone;
-  });
+  recorded.entries.at(recorded.size++) = {
+      .tick = tick,
+      .component = Keep(component),
+      .article = Keep(article),
+      .count = count,
+      .pickup = MatchPickupGain(component, article, count, tick)};
+}
+
+void OnItemTick(ue::GameThread game_thread) {
+  game_thread.Check();
+  if (recorded.dropped != 0) {
+    gml::mod::CurrentHost().Error("items: dropped {} gains from one tick",
+                                  std::exchange(recorded.dropped, 0));
+  }
+  if (recorded.size == 0) return;
+
+  const auto entries = std::span(recorded.entries).first(recorded.size);
+  std::vector<Gain> batch(entries.begin(), entries.end());
+  recorded.size = 0;
+  bool copied_pickup = false;
+  for (Gain& gain : batch) {
+    if (gain.pickup.address == 0) continue;
+    KeepPickupFlags(gain.tick);
+    // Input acts on one elected trigger. Save its identity before Finish can destroy it.
+    // If a tick contains additional matches, their snapshots go through the budgeted queue.
+    if (!copied_pickup) {
+      CollectPickupGain(game_thread, gain.tick, std::exchange(gain.pickup, PickupTarget{}));
+      copied_pickup = true;
+    }
+  }
+  if (ue::QueueOnGameThread("items: ItemGained", [batch = std::move(batch), next = std::size_t{0}](
+                                                     ue::GameThread thread) mutable {
+        EvidenceStep step(recorded.queued);
+        const Gain& gain = batch.at(next++);
+        EmitGain(thread, gain.tick, gain.component, gain.article, gain.count);
+        return step.Continue(next != batch.size());
+      })) {
+    ++recorded.queued;
+  }  // else the queue is closing
+}
+
+bool ItemGainsPending(ue::GameThread game_thread) {
+  game_thread.Check();
+  return recorded.queued != 0;
 }
 
 using ItemHook =

@@ -127,21 +127,22 @@ TEST_CASE("an item the hook sees given is one ItemGained, emitted from a job") {
            reinterpret_cast<Address>(&RpcServerGainItemImplementation));
   cv::Subscribe(&Receive);
 
+  const int before = cv::SeenGains().gains;
+
   // The performance suite's calls: no article, so nothing is counted or queued.
   detour(memory::Pointer(e.component), nullptr, 0);
   CHECK_EQ(implementation_ran, 1);
-  CHECK_EQ(cv::SeenGains().gains, 0);
+  CHECK_EQ(cv::SeenGains().gains, before);
   CHECK(test::Jobs().empty());
 
   // A pickup as the game calls it: the player's component, the article, the count.
   test::SetTick(9120);
   detour(memory::Pointer(e.component), memory::Pointer(e.article), 1);
   CHECK_EQ(implementation_ran, 2);
-  CHECK_EQ(cv::SeenGains().gains, 1);
+  CHECK_EQ(cv::SeenGains().gains, before + 1);
   CHECK(Received().empty());  // only queued
-  REQUIRE_EQ(test::Jobs().size(), 1);
-  CHECK_EQ(test::Jobs()[0].name, "items: ItemGained");
-  test::SetTick(9121);  // the job runs a tick or more later: the event keeps the hook's tick
+  test::SetTick(9121);        // the job runs a tick or more later: the event keeps the hook's tick
+  test::OnGameThread(cv::OnEveryTick);
   test::RunJobs();
   REQUIRE_EQ(Received().size(), 1);
   CHECK_EQ(Received()[0].tick, 9120);
@@ -153,6 +154,7 @@ TEST_CASE("an item the hook sees given is one ItemGained, emitted from a job") {
   // A component the engine destroyed before the job ran: still a gain, without its owner.
   test::Logged().clear();
   detour(memory::Pointer(e.dying_component), memory::Pointer(e.article), 3);
+  test::OnGameThread(cv::OnEveryTick);
   test::RunJobs();
   REQUIRE_EQ(Received().size(), 2);
   const auto& orphan = std::get<cv::ItemGained>(Received()[1].data);

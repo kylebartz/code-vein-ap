@@ -28,8 +28,8 @@ void SetTick(uint64_t now);
 
 // Runs fn with a GameThread token: on this thread, as the queue's own.
 void OnGameThread(const std::function<void(ue::GameThread)>& fn);
-// Runs the jobs queued so far, each to its last step, and forgets them.
-void RunJobs();
+// Runs jobs in production's round-robin order. A negative limit drains the queue.
+void RunJobs(int steps = -1);
 
 }  // namespace cvap::test
 

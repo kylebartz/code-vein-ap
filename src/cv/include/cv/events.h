@@ -11,8 +11,10 @@
 #define SRC_CV_INCLUDE_CV_EVENTS_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
@@ -37,11 +39,28 @@ struct ItemGained {
   std::string owner;  // the character whose item component it went to, e.g. BP_Player_C_0
 };
 
+// The result of a field pickup. The event tick is the gain tick when a gain was matched, or
+// the hold write's tick otherwise. The game's pickup animation can finish several ticks later.
+struct LocationTaken {
+  std::string actor;
+  std::string level;
+  std::string package;
+  std::string article;
+  int32_t count = 0;
+  std::string article_flag;
+  std::string hold_name;
+  std::optional<uint64_t> hold_tick;
+  bool hold_persistent = false;
+  std::optional<bool> hold_value;
+  bool gained = false;
+  std::vector<FlagSet> flags;  // changes observed on the gain tick
+};
+
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData = std::variant<PlayerDied, ItemGained, FlagSet, FlagWritesUnchanged, SaveLoaded,
-                               SaveUnloaded, NewGame>;
+using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, FlagSet, FlagWritesUnchanged,
+                               SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

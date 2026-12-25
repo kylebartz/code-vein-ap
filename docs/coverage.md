@@ -15,11 +15,11 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 
 | Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |
 |---|---|---|---|---|---|
-| Ground item | — | — | — | n/a | |
+| Ground item | wip | — | — | n/a | Correlated gain, hold state and flag evidence on four placements (#7) |
 | Chest | — | — | — | n/a | |
 | Boss reward | — | — | — | n/a | four reward lists per area (prior-art) |
 | Boss kill | — | n/a | — | n/a | also feeds Seals and `all_bosses` |
-| Vestige pickup | — | — | — | n/a | |
+| Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live vestige sample pending (#9) |
 | Vestige restoration | — | — | — | n/a | |
 | Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |
 | NPC gift / quest | — | — | — | n/a | |

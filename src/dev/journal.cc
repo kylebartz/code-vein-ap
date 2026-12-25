@@ -121,6 +121,30 @@ std::string Describe(uint64_t tick, const cv::FlagSet& set) {
   return std::move(line).Text();
 }
 
+std::string Describe(uint64_t tick, const cv::LocationTaken& taken) {
+  Line line("LocationTaken", tick);
+  line.Add("actor", taken.actor);
+  line.Add("level", taken.level);
+  line.Add("package", taken.package);
+  line.Add("article", taken.article);
+  line.Add("count", std::to_string(taken.count));
+  line.Add("article_flag", taken.article_flag);
+  line.Add("gained", taken.gained ? "1" : "0");
+  line.Add("hold_name", taken.hold_name);
+  line.Add("hold_tick", taken.hold_tick ? std::to_string(*taken.hold_tick) : "none");
+  line.Add("hold_value",
+           taken.hold_value ? std::to_string(static_cast<int>(*taken.hold_value)) : "none");
+  line.Add("hold_persistent",
+           taken.hold_tick ? std::to_string(static_cast<int>(taken.hold_persistent)) : "none");
+  std::string flags;
+  for (const cv::FlagSet& flag : taken.flags) {
+    if (!flags.empty()) flags += ' ';
+    flags += flag.name;
+  }
+  line.Add("flags", flags);
+  return std::move(line).Text();
+}
+
 std::string Describe(uint64_t tick, const cv::FlagWritesUnchanged& unchanged) {
   Line line("FlagWritesUnchanged", tick);
   line.Add("count", std::to_string(unchanged.count));

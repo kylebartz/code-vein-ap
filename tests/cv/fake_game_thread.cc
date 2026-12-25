@@ -31,6 +31,7 @@ Result<void> QueueOnGameThread(std::string_view name, Job job) {
   return {};
 }
 uint64_t TickCount() { return tick; }
+bool IsGameThread() { return true; }
 Object Engine(GameThread /*game_thread*/) { return {}; }
 
 }  // namespace ue
@@ -50,14 +51,14 @@ void OnGameThread(const std::function<void(ue::GameThread)>& fn) {
   REQUIRE(queue.Run(fn, std::chrono::seconds(1)));
 }
 
-void RunJobs() {
-  OnGameThread([](ue::GameThread game_thread) {
-    for (const QueuedJob& queued : Jobs()) {
-      while (queued.job(game_thread) == ue::Step::kMore) {
-      }
+void RunJobs(int steps) {
+  OnGameThread([steps](ue::GameThread game_thread) {
+    for (int done = 0; !Jobs().empty() && (steps < 0 || done < steps); ++done) {
+      QueuedJob queued = std::move(Jobs().front());
+      Jobs().erase(Jobs().begin());
+      if (queued.job(game_thread) == ue::Step::kMore) Jobs().push_back(std::move(queued));
     }
   });
-  Jobs().clear();
 }
 
 }  // namespace test

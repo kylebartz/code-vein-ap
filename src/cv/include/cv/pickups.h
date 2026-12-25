@@ -12,7 +12,10 @@
 #include <cstdint>
 #include <string_view>
 
+#include "base/error.h"
+#include "base/memory.h"
 #include "ue/declare.h"
+#include "ue/game_thread.h"
 
 namespace cvap::cv {
 
@@ -34,6 +37,17 @@ enum class ArmamentDegenerationBuildType : uint8_t {
   kVanishStatusAilmentProperty = 11,
   kSlowStatusAilmentProperty = 12,
 };
+
+struct PickupHooks {
+  memory::Address input = 0;
+  memory::Address hold = 0;
+};
+[[nodiscard]] PickupHooks SeenPickupHooks();
+
+// Calls the item class's cancel path on its default object, which returns Update immediately.
+[[nodiscard]] Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls);
+// Calls the setter on its ownerless default object, for which the native guard returns early.
+[[nodiscard]] Result<void> CallPickupHoldIdle(ue::GameThread game_thread, int calls);
 
 }  // namespace cvap::cv
 

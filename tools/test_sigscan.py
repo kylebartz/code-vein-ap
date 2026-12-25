@@ -216,6 +216,8 @@ class SigscanTest(unittest.TestCase):
                 "set_game_progress",
                 "set_game_progress_int",
                 "rpc_server_gain_item",
+                "pickup_input",
+                "set_hold_bool",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))

@@ -164,6 +164,10 @@ void ForgetProgressHooks() {
   SetGameProgressIntHook::Forget();
 }
 
+bool ProgressWritesPending(ue::GameThread game_thread) {
+  return TheJournal().WritesPending(game_thread);
+}
+
 void OnProgressTick(ue::GameThread game_thread, const std::optional<FlowChange>& change) {
   // The queue refuses a job only once it is closed (the mod is stopping), and then every job:
   // nothing is left to run them, and nothing to report.

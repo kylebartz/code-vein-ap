@@ -69,9 +69,9 @@ using EveryTick = void (*)(GameThread game_thread);
 void StartGameThread(const gml::mod::Host& host, int tick_slot, FirstTick first_tick,
                      EveryTick every_tick);
 
-// Stops waiting, waits for a first-tick or every-tick function that is running (it doesn't wait
-// for other threads), and fails the work still queued. Call from OnShutdown, before stopping what
-// those functions started; the host removes the hook afterwards.
+// Closes the queue, discards waiting jobs and waits for running tick callbacks and queue steps.
+// Call from OnShutdown, before stopping what those functions started. The host removes the hook
+// afterwards.
 void StopGameThread();
 
 // How long this load's first tick took (resolving the declarations, installing the hooks), for its
@@ -86,6 +86,7 @@ void StopGameThread();
 // freeze watchdog (dev/diagnostics.h).
 [[nodiscard]] uint64_t TickCount();
 [[nodiscard]] uint32_t GameThreadId();
+[[nodiscard]] bool IsGameThread();
 
 // Succeeds once work can run on the game thread: the engine has ticked and the mod isn't
 // stopping. The error is RunOnGameThread's.
