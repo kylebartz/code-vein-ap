@@ -15,6 +15,7 @@ cvap_layer(
     pickups.cc
     player.cc
     progress.cc
+    restorations.cc
   USES cvap::ue cvap::base gml::mod
 )
 

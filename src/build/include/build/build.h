@@ -7,6 +7,7 @@
 #define SRC_BUILD_INCLUDE_BUILD_BUILD_H_
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include "gml/mod.h"
@@ -25,6 +26,12 @@ struct Build {
 
 // The build of the running game, or nullptr if it is not one we know.
 [[nodiscard]] const Build* Detect();
+
+#ifdef CVAP_DEV
+// The address independently recorded by CVAP_EXPECT in signatures.inc for this build and
+// signature name. The live tests compare it with the address that the runtime found.
+[[nodiscard]] std::optional<memory::Address> ExpectedAddress(std::string_view name);
+#endif
 
 // Addresses of the engine's globals and functions, found by signature.
 struct Engine {

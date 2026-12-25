@@ -22,8 +22,8 @@
 //
 // When the thunk calls through the vtable, the hook goes on the bound class's
 // (ue/declare.h, FunctionDeclaration::Implementation): a native subclass that overrides it isn't
-// hooked. A function that returns a struct by value isn't supported (a member function takes the
-// return slot in rdx, a static one in rcx; nothing declared returns one).
+// hooked. A member function returning FName takes its result slot in rdx. Its observer runs
+// after the call with the copied FName, self, and the declared arguments.
 #ifndef SRC_UE_INCLUDE_UE_HOOK_H_
 #define SRC_UE_INCLUDE_UE_HOOK_H_
 
@@ -38,20 +38,17 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "base/timing.h"
+#include "ue/containers.h"
 #include "ue/declare.h"
 
 namespace cvap::ue {
 
 namespace detail {
 
-// The hook on the implementation of `Declaration`, a StaticFunction<R(...)> or a
-// MemberFunction<R(...)>, whose implementation takes the values P... (a member function's object
-// first) and whose observer is Observe(P...).
-template <typename Declaration, auto Observe, typename R, typename... P>
+template <typename Declaration, typename Call>
 class NativeHookOn {
  public:
-  // The implementation's C++ type: each value as the game's C++ passes it.
-  using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
+  using Fn = typename Call::Fn;
 
   // Hooks the implementation of `declaration`, which must be resolved; returns where it is. Once:
   // a second call is a no-op.
@@ -63,7 +60,7 @@ class NativeHookOn {
       return Fail(std::format("hooking {}'s implementation at {:016X}: {}", declaration.FullName(),
                               *target, hooked.error().message));
     }
-    timing::Register(std::format("hook {}", declaration.FullName()), &observer_time_);
+    timing::Register(std::format("hook {}", declaration.FullName()), &Call::observer_time_);
     return *target;
   }
 
@@ -71,9 +68,16 @@ class NativeHookOn {
   static void Forget() { Hook::Forget(); }
   [[nodiscard]] static memory::Address Target() { return Hook::Target(); }
   // How long the observer took on each call, under "hook <Class>:<Function>" (base/timing.h).
-  [[nodiscard]] static const timing::Timing& ObserverTime() { return observer_time_; }
+  [[nodiscard]] static const timing::Timing& ObserverTime() { return Call::observer_time_; }
 
  private:
+  using Hook = typename Call::Hook;
+};
+
+template <typename Declaration, auto Observe, typename R, typename... P>
+struct DirectNativeCall {
+  using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
+
   // The return type is spelled out: MSVC refuses a deduced one in the Hook alias below, which
   // names &Typed before the class is complete.
   static std::invoke_result_t<decltype(Observe), P...> Typed(typename Reflected<P>::Raw... raw) {
@@ -86,24 +90,50 @@ class NativeHookOn {
   using Hook = entry::Hook<Fn, &Typed>;
 };
 
+template <typename Declaration, auto Observe, typename... P>
+struct NativeMemberNameCall {
+  // MS x64: self in rcx, a pointer to the FName slot in rdx (also returned in rax), then
+  // the declared parameters. Checked on GetMemoryResidueName (research/restorations.md).
+  using Fn = void* (*)(void* self, void* result, typename Reflected<P>::Raw...);
+
+  static std::invoke_result_t<decltype(Observe), FName, Object, P...> Typed(
+      void* result, void* self, void* /*slot*/, typename Reflected<P>::Raw... raw) {
+    const timing::Scope scope(observer_time_);
+    return Observe(Element<FName>::Read(memory::AddressOf(result)),
+                   Reflected<Object>::FromRaw(self), Reflected<P>::FromRaw(raw)...);
+  }
+
+  static inline timing::Timing observer_time_{std::chrono::microseconds(10)};
+  using Hook = entry::Hook<Fn, &Typed, true>;
+};
+
 }  // namespace detail
 
-// One type per hook, as entry::Hook: Observe runs before the implementation, on whatever thread
-// called it (the game thread for game logic), returning nothing or a Result; a failure is logged
-// and the implementation runs whatever happened.
+// One type per hook, as entry::Hook: Observe runs on the calling thread and returns nothing or a
+// Result. The implementation runs once and the boundary logs any failure in Observe.
 template <typename Declaration, auto Observe>
 class NativeHook;
 
 // A static function's: Observe(A...).
 template <typename R, typename... A, auto Observe>
 class NativeHook<StaticFunction<R(A...)>, Observe>
-    : public detail::NativeHookOn<StaticFunction<R(A...)>, Observe, R, A...> {};
+    : public detail::NativeHookOn<
+          StaticFunction<R(A...)>,
+          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, A...>> {};
 
 // A member function's: Observe(Object self, A...), `self` the object it was called on (`this`,
 // which the x64 convention passes first).
 template <typename R, typename... A, auto Observe>
 class NativeHook<MemberFunction<R(A...)>, Observe>
-    : public detail::NativeHookOn<MemberFunction<R(A...)>, Observe, R, Object, A...> {};
+    : public detail::NativeHookOn<
+          MemberFunction<R(A...)>,
+          detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R, Object, A...>> {};
+
+template <typename... A, auto Observe>
+class NativeHook<MemberFunction<FName(A...)>, Observe>
+    : public detail::NativeHookOn<
+          MemberFunction<FName(A...)>,
+          detail::NativeMemberNameCall<MemberFunction<FName(A...)>, Observe, A...>> {};
 
 }  // namespace cvap::ue
 

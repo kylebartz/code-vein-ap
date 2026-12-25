@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -19,6 +20,7 @@
 #include "cv/events.h"
 #include "cv/modules.h"
 #include "cv/player.h"
+#include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/hook.h"
@@ -50,6 +52,11 @@ struct ItemTypes {
     ue::MemberFunction<ue::Object(ue::Class component_class)> get_component_by_class{
         *this, "GetComponentByClass", {"ComponentClass"}};
   } actor{group};
+
+  struct ArticleBase : ue::Bind {
+    explicit ArticleBase(ue::Declarations& g) : Bind(g, "ArticleBase") {}
+    ue::Field<ue::FString> flag{*this, "ArticleFlagSymbol"};
+  } article{group};
 };
 
 ItemTypes& Types() {
@@ -139,6 +146,7 @@ void OnItemTick(ue::GameThread game_thread) {
   recorded.size = 0;
   bool copied_pickup = false;
   for (Gain& gain : batch) {
+    MatchRestorationGain(gain.tick, gain.article.address, gain.count);
     if (gain.pickup.address == 0) continue;
     KeepPickupFlags(gain.tick);
     // Input acts on one elected trigger. Save its identity before Finish can destroy it.
@@ -168,6 +176,13 @@ using ItemHook =
     ue::NativeHook<decltype(ItemTypes::ItemComponent::rpc_server_gain_item), &RecordGain>;
 
 ue::Declarations& ItemDeclarations() { return Types().group; }
+
+std::string ArticleFlag(ue::GameThread game_thread, ue::Object article) {
+  game_thread.Check();
+  const auto& fields = Types().article;
+  return Types().group.Ready() && fields.Is(article) ? fields.flag.Read(article).Text()
+                                                     : std::string{};
+}
 
 Result<void> InstallItemHooks(const gml::mod::Host& host) {
   const Result<memory::Address> hooked =

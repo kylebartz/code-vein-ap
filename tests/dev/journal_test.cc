@@ -72,6 +72,33 @@ TEST_CASE("an ItemGained line: the article, the count and the owner") {
            "owner=BP_Player_C_0");
 }
 
+TEST_CASE("a restoration line keeps the reward path, memory candidates, and same-tick flags") {
+  const cv::Event restored{
+      .tick = 16503,
+      .data = cv::VestigeRestored{
+          .article = "DA_Item_BloodCrystal_CrystalNormal_243",
+          .article_path =
+              "/Game/Items/Category/BloodCrystal/DA_Item_BloodCrystal_CrystalNormal_243."
+              "DA_Item_BloodCrystal_CrystalNormal_243",
+          .count = 1,
+          .article_flag = "IAF_BloodCrystal_CrystalNormal_243",
+          .memory = "Memory_e02430.Museum.PlayerStart",
+          .memory_row = "Memory_e02430",
+          .symbol = "e02430",
+          .flags = {{.name = "IAF_BloodCrystal_CrystalNormal_243",
+                     .map = cv::FlagMap::kBool,
+                     .old = 0,
+                     .now = 1,
+                     .setter = cv::Setter::kSetGameProgress}}}};
+  CHECK_EQ(
+      dev::JournalLine(restored),
+      "journal VestigeRestored tick=16503 article=DA_Item_BloodCrystal_CrystalNormal_243 "
+      "article_path=/Game/Items/Category/BloodCrystal/DA_Item_BloodCrystal_CrystalNormal_243."
+      "DA_Item_BloodCrystal_CrystalNormal_243 count=1 "
+      "article_flag=IAF_BloodCrystal_CrystalNormal_243 memory=Memory_e02430.Museum.PlayerStart "
+      "memory_row=Memory_e02430 symbol=e02430 flags=IAF_BloodCrystal_CrystalNormal_243");
+}
+
 TEST_CASE("a chest line keeps the opening tick and all configured contents") {
   const cv::Event opened{
       .tick = 169,

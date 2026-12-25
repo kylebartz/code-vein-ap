@@ -7,6 +7,7 @@
 #define SRC_CV_INTERNAL_CV_MODULES_H_
 
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "gml/mod.h"
@@ -28,6 +29,7 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& PickupDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
+[[nodiscard]] ue::Declarations& RestorationDeclarations();
 #ifdef CVAP_DEV
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& GrantDeclarations();
@@ -53,6 +55,13 @@ void ForgetDeathHooks();
 // resolved; and forgetting it in OnShutdown.
 [[nodiscard]] Result<void> InstallItemHooks(const gml::mod::Host& host);
 void ForgetItemHooks();
+[[nodiscard]] std::string ArticleFlag(ue::GameThread game_thread, ue::Object article);
+
+// restorations.cc: the UI's memory lookup supplies context for a same-tick reward grant.
+[[nodiscard]] Result<void> InstallRestorationHooks(const gml::mod::Host& host);
+void MatchRestorationGain(uint64_t tick, memory::Address article, int32_t count);
+void OnRestorationTick(ue::GameThread game_thread);
+void ForgetRestorationHooks();
 
 // chests.cc: records a chest's completed opening and joins same-tick progress evidence.
 [[nodiscard]] Result<void> InstallChestHooks(const gml::mod::Host& host);

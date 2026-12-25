@@ -31,6 +31,7 @@ std::span<ue::Declarations* const> Declarations() {
       &PickupDeclarations(),
       &PlayerDeclarations(),
       &ProgressDeclarations(),
+      &RestorationDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),
       &GrantDeclarations(),
@@ -69,6 +70,9 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   }
   if (installed && ChestDeclarations().Ready()) installed = InstallChestHooks(host);
   if (installed && BossDeclarations().Ready()) installed = InstallBossHooks(host);
+  if (installed && RestorationDeclarations().Ready() && ItemDeclarations().Ready()) {
+    installed = InstallRestorationHooks(host);
+  }
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -89,6 +93,7 @@ static void WatchProgress(ue::GameThread game_thread) {
 void OnEveryTick(ue::GameThread game_thread) {
   OnBossTick(game_thread);
   OnItemTick(game_thread);
+  OnRestorationTick(game_thread);
   WatchProgress(game_thread);
   OnPickupTick(game_thread);
   OnChestTick(game_thread);
@@ -101,6 +106,7 @@ void Stop() {
   ForgetItemHooks();
   ForgetPickupHooks();
   ForgetProgressHooks();
+  ForgetRestorationHooks();
 }
 
 }  // namespace cvap::cv

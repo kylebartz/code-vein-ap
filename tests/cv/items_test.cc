@@ -3,6 +3,7 @@
 
 #include "cv/items.h"
 
+#include <bit>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -16,8 +17,10 @@
 #include "cv/cv.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
+#include "cv/flag_copy.h"
 #include "support/fake_host.h"
 #include "support/fake_memory.h"
+#include "ue/containers.h"
 #include "ue/fake_engine.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -91,6 +94,9 @@ struct ItemEngine {
     fake.AddProperty(get_component, "ComponentClass", fake.PropertyClass("ClassProperty"), 0, 8,
                      kParm);
     fake.AddProperty(get_component, "ReturnValue", object, 8, 8, kReturnParm);
+    const Address article_type = fake.MakeClass("ArticleBase", fake.ObjectClass(), 0x60);
+    fake.AddProperty(article_type, "ArticleFlagSymbol", fake.PropertyClass("StrProperty"), 0x50,
+                     16);
   }
 };
 
@@ -115,9 +121,69 @@ GainItemFn Detour() {
   return nullptr;
 }
 
+using LookupFn = void* (*)(void*, void*, void*);
+test::FakeMemory* lookup_memory = nullptr;
+ue::FName memory_name;
+
+void* MemoryLookup(void* /*ui*/, void* out, void* /*article*/) {
+  lookup_memory->Write(memory::AddressOf(out), memory_name);
+  return out;
+}
+
+Result<Address> FindRestorationImplementations(std::string_view function, Address thunk,
+                                               Address vtable) {
+  if (function == "BCRestorationUIComponent:GetMemoryResidueName") {
+    return std::bit_cast<Address>(&MemoryLookup);
+  }
+  return FindImplementations(function, thunk, vtable);
+}
+
+LookupFn LookupDetour() {
+  for (const test::FakeHook& hook : test::Hooks()) {
+    if (memory::AddressOf(hook.target) == std::bit_cast<Address>(&MemoryLookup)) {
+      return memory::Function<LookupFn>(memory::AddressOf(hook.detour));
+    }
+  }
+  FAIL("no hook on GetMemoryResidueName's implementation");
+  return nullptr;
+}
+
+struct RestorationEngine : ItemEngine {
+  Address ui_class = fake.MakeClass("BCRestorationUIComponent", fake.ObjectClass());
+  Address ui = fake.AddObject("BCRestorationUIComponent", ui_class);
+  Address out = memory.Allocate(sizeof(ue::FName));
+  Address reward = fake.AddObject("DA_Item_BloodCrystal_CrystalNormal_243", fake.ObjectClass());
+
+  RestorationEngine() {
+    fake.AddObject("Default__BCRestorationUIComponent", ui_class, 0,
+                   FakeEngine::kRfClassDefaultObject);
+    const Address lookup = fake.AddFunction(ui_class, "GetMemoryResidueName", kNative, 16, 8, code);
+    fake.AddProperty(lookup, "Vestige", fake.PropertyClass("ObjectProperty"), 0, 8, kParm);
+    fake.AddProperty(lookup, "ReturnValue", fake.PropertyClass("NameProperty"), 8, 8, kReturnParm);
+    ue::Globals globals = fake.Globals();
+    globals.find_implementation = &FindRestorationImplementations;
+    ue::SetGlobals(globals);
+    lookup_memory = &memory;
+    memory_name = {.index = fake.Name("Memory_e02430.Museum.PlayerStart")};
+  }
+
+  RestorationEngine(const RestorationEngine&) = delete;
+  RestorationEngine& operator=(const RestorationEngine&) = delete;
+  RestorationEngine(RestorationEngine&&) = delete;
+  RestorationEngine& operator=(RestorationEngine&&) = delete;
+
+  ~RestorationEngine() {
+    cv::Unsubscribe(&Receive);
+    cv::Stop();
+    lookup_memory = nullptr;
+  }
+};
+
 // The hook goes in once per load of the DLL; here once per test case, after cv::Stop.
 TEST_CASE("an item the hook sees given is one ItemGained, emitted from a job") {
   const ItemEngine e;
+  implementation_ran = 0;
+  Received().clear();
   test::AcceptHooks();
   test::OnGameThread([](ue::GameThread game_thread) { CHECK(cv::OnFirstTick(game_thread)); });
   const GainItemFn detour = Detour();
@@ -166,6 +232,73 @@ TEST_CASE("an item the hook sees given is one ItemGained, emitted from a job") {
 
   cv::Unsubscribe(&Receive);
   cv::Stop();
+}
+
+TEST_CASE("one restoration grant and two UI lookups emit one event with the original tick") {
+  RestorationEngine e;
+  Received().clear();
+  test::AcceptHooks();
+  test::OnGameThread([](ue::GameThread game_thread) { REQUIRE(cv::OnFirstTick(game_thread)); });
+  const auto gain = Detour();
+  const auto lookup = LookupDetour();
+  REQUIRE(gain != nullptr);
+  REQUIRE(lookup != nullptr);
+  cv::Subscribe(&Receive);
+
+  // These calls, and the two lookups of the same article on confirm, come from the live
+  // Prometheus II trace (research/restorations.md).
+  const auto observe_lookup = [&] {
+    e.memory.Write(e.out, ue::FName{});
+    CHECK(lookup(memory::Pointer(e.ui), memory::Pointer(e.out), memory::Pointer(e.reward)) ==
+          memory::Pointer(e.out));
+  };
+  const auto report_flag = [](ue::GameThread game_thread, std::string_view name) {
+    // A whole-table pass publishes at the current game tick, before its original engine work.
+    cv::Emit(game_thread, {.tick = ue::TickCount(),
+                           .data = cv::FlagSet{.name = std::string(name),
+                                               .map = cv::FlagMap::kBool,
+                                               .old = 0,
+                                               .now = 1,
+                                               .setter = cv::Setter::kNone}});
+  };
+  test::SetTick(71);
+  observe_lookup();
+  test::SetTick(72);
+  test::OnGameThread(cv::OnEveryTick);
+  test::RunJobs();
+  CHECK(Received().empty());
+
+  gain(memory::Pointer(e.component), memory::Pointer(e.reward), 1);
+  test::OnGameThread([&](ue::GameThread thread) { report_flag(thread, "previous_tick"); });
+  Received().clear();
+  test::SetTick(73);
+  test::OnGameThread(cv::OnEveryTick);
+  test::RunJobs();
+  REQUIRE_EQ(Received().size(), 1);
+  CHECK(std::holds_alternative<cv::ItemGained>(Received().front().data));
+  Received().clear();
+
+  test::OnGameThread([&](ue::GameThread thread) { report_flag(thread, "same_tick"); });
+  Received().clear();
+  gain(memory::Pointer(e.component), memory::Pointer(e.reward), 1);
+  observe_lookup();
+  observe_lookup();
+  CHECK(Received().empty());
+  test::SetTick(74);
+  test::OnGameThread(cv::OnEveryTick);
+  test::RunJobs();
+  REQUIRE_EQ(Received().size(), 2);
+  CHECK(std::holds_alternative<cv::ItemGained>(Received().front().data));
+  const auto* restored = std::get_if<cv::VestigeRestored>(&Received().back().data);
+  REQUIRE(restored != nullptr);
+  CHECK_EQ(Received().back().tick, 73);
+  CHECK_EQ(restored->article, "DA_Item_BloodCrystal_CrystalNormal_243");
+  CHECK_EQ(restored->count, 1);
+  CHECK_EQ(restored->memory, "Memory_e02430.Museum.PlayerStart");
+  CHECK_EQ(restored->memory_row, "Memory_e02430");
+  CHECK_EQ(restored->symbol, "e02430");
+  REQUIRE_EQ(restored->flags.size(), 1);
+  CHECK_EQ(restored->flags.front().name, "same_tick");
 }
 
 }  // namespace

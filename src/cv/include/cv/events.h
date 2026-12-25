@@ -39,6 +39,19 @@ struct ItemGained {
   std::string owner;  // the character whose item component it went to, e.g. BP_Player_C_0
 };
 
+// One repair reward at the restoration UI (research/restorations.md). The tick belongs to
+// both the grant and the UI lookup. The memory fields preserve the lookup's result.
+struct VestigeRestored {
+  std::string article;
+  std::string article_path;
+  int32_t count = 0;
+  std::string article_flag;
+  std::string memory;
+  std::string memory_row;
+  std::string symbol;
+  std::vector<FlagSet> flags;
+};
+
 // The result of a field pickup. The event tick is the gain tick when a gain was matched, or
 // the hold write's tick otherwise. The game's pickup animation can finish several ticks later.
 struct LocationTaken {
@@ -108,8 +121,9 @@ struct BossRewards {
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, ChestOpened, BossRewards,
-                               FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
+using EventData =
+    std::variant<PlayerDied, ItemGained, VestigeRestored, LocationTaken, ChestOpened, BossRewards,
+                 FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

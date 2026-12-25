@@ -166,6 +166,19 @@ std::string FlagNames(const std::vector<cv::FlagSet>& changes) {
   return names;
 }
 
+std::string Describe(uint64_t tick, const cv::VestigeRestored& restored) {
+  Line line("VestigeRestored", tick);
+  line.Add("article", restored.article);
+  line.Add("article_path", restored.article_path);
+  line.Add("count", std::to_string(restored.count));
+  line.Add("article_flag", restored.article_flag);
+  line.Add("memory", restored.memory);
+  line.Add("memory_row", restored.memory_row);
+  line.Add("symbol", restored.symbol);
+  line.Add("flags", FlagNames(restored.flags));
+  return std::move(line).Text();
+}
+
 std::string Describe(uint64_t tick, const cv::ChestOpened& opened) {
   Line line("ChestOpened", tick);
   line.Add("actor", opened.actor);

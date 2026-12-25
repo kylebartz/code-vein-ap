@@ -98,11 +98,6 @@ struct PickupTypes {
     ue::MemberFunction<bool(ue::FString name)> get_bool_data{*this, "GetBooldata", {"Name"}};
     ue::MemberFunction<ue::Object()> get_owner{*this, "GetOwner", {}};
   } hold{group};
-
-  struct ArticleBase : ue::Bind {
-    explicit ArticleBase(ue::Declarations& g) : Bind(g, "ArticleBase") {}
-    ue::Field<ue::FString> article_flag_symbol{*this, "ArticleFlagSymbol"};
-  } article{group};
 };
 
 PickupTypes& Types() {
@@ -256,7 +251,7 @@ void ReleaseFlags(uint64_t tick) {
   }
 }
 
-LocationTaken DescribeActor(ue::Object actor) {
+LocationTaken DescribeActor(ue::GameThread game_thread, ue::Object actor) {
   const auto& types = Types();
   const ue::Object world = ue::Outer(ue::Outer(actor));  // actor -> level -> world -> package
   const ue::Object article = types.item.item_article.Read(actor);
@@ -265,15 +260,14 @@ LocationTaken DescribeActor(ue::Object actor) {
           .package = ue::ObjectName(ue::Outer(world)),
           .article = article ? ue::ObjectName(article) : std::string{},
           .count = types.item.item_count.Read(actor),
-          .article_flag =
-              article ? types.article.article_flag_symbol.Read(article).Text() : std::string{},
+          .article_flag = ArticleFlag(game_thread, article),
           .hold_name = types.item.hold_state_flag_name.Read(actor).Text(),
           .hold_tick = {},
           .hold_value = {},
           .flags = {}};
 }
 
-Pending Snapshot(ue::Object actor, uint64_t tick, PickupTarget target) {
+Pending Snapshot(ue::GameThread game_thread, ue::Object actor, uint64_t tick, PickupTarget target) {
   const ue::Object component = Types().trigger.hold_state.Read(actor);
   return {.slot = target.slot,
           .tick = tick,
@@ -281,7 +275,7 @@ Pending Snapshot(ue::Object actor, uint64_t tick, PickupTarget target) {
           .component = component.Address(),
           .component_slot = component ? ue::ObjectIndex(component) : 0,
           .key = Types().item.hold_state_flag_name.Read(actor).Address(),
-          .location = DescribeActor(actor)};
+          .location = DescribeActor(game_thread, actor)};
 }
 
 Pending* AddPickup(memory::Address address, Pending pickup) {
@@ -316,7 +310,7 @@ Pending* Collect(ue::GameThread game_thread, uint64_t tick, PickupTarget target)
 
   const ue::Object actor = ue::StillAt(game_thread, slot, ue::Object(address));
   if (!actor || !Types().item.get_item.Read(actor) || IsChestContents(actor)) return nullptr;
-  return AddPickup(address, Snapshot(actor, tick, target));
+  return AddPickup(address, Snapshot(game_thread, actor, tick, target));
 }
 
 ue::Step Finish(ue::GameThread game_thread) {
@@ -572,8 +566,9 @@ static void RememberUnmatchedInput(ue::GameThread game_thread, const Input& rece
   const auto actor =
       ue::StillAt(game_thread, recent.target.slot, ue::Object(recent.target.address));
   if (actor && !IsChestContents(actor)) {
-    observations.candidate = Candidate{.address = recent.target.address,
-                                       .pickup = Snapshot(actor, recent.tick, recent.target)};
+    observations.candidate =
+        Candidate{.address = recent.target.address,
+                  .pickup = Snapshot(game_thread, actor, recent.tick, recent.target)};
   }
 }
 

@@ -19,7 +19,7 @@
 //   `call` or `jmp qword ptr [reg+disp]` at match + offset (research/engine.md, "Hooking a member
 //   function"); the jmp stubs it leads to are followed.
 // CVAP_EXPECT(name, "build", rva): where the address was on a build it was checked on, relative
-//   to the image base. Only sigscan reads it; the mod finds everything by signature.
+//   to the image base. Sigscan and the live suites use it to check signature results.
 // CVAP_THUNK(name, "build", rva): for an implementation, where its thunk was on that build (after
 //   Func's jmp stub), for sigscan to search as the mod does.
 // CVAP_VTABLE(name, "build", rva): for a member function's implementation, where its class's vtable
@@ -68,6 +68,13 @@ CVAP_IMPLEMENTATION(rpc_server_gain_item, "ItemComponent:RPCServer_GainItem", "4
 CVAP_THUNK(rpc_server_gain_item, "Steam 1.53.93354", 0x85B2030)
 CVAP_VTABLE(rpc_server_gain_item, "Steam 1.53.93354", 0x2CCE598)
 CVAP_EXPECT(rpc_server_gain_item, "Steam 1.53.93354", 0x84F6810)
+
+// BCRestorationUIComponent:GetMemoryResidueName: self, hidden FName result, Vestige.
+// From research/restorations.md: the thunk body is past a leading jump stub. The call's result
+// is copied to ReturnValue.
+CVAP_IMPLEMENTATION(get_memory_residue_name, "BCRestorationUIComponent:GetMemoryResidueName", "48 89 7B 20 E8 ?? ?? ?? ?? 48 8B 5C 24 40 48 8B 08 48 89 0E", 5, kRip32, 0x88)
+CVAP_THUNK(get_memory_residue_name, "Steam 1.53.93354", 0x7B4ABF0)
+CVAP_EXPECT(get_memory_residue_name, "Steam 1.53.93354", 0x7290010)
 
 // BossAreaBase:MulticastGainRewards, a multicast RPC: a tail jump through [rax+0x5F0]
 // at +0x18 in the thunk (research/engine.md, "Hooking a member function").

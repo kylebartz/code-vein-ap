@@ -119,7 +119,7 @@ files. The census of the game's files and the community's guides (#72,
 | Chest | `AItemChestBase` (`SpawnItemInfos`, `ChestState`) | `Server_SetChestState` (Opening → Opened) | 57 | on |
 | Boss | `ABossAreaBase` (`BossAreaRewards`, defeat symbol) | `MulticastGainRewards` on the last phase; defeat flag | 78: 34 bosses, 44 minibosses | on |
 | Vestige pickup | ground item, an article under `Items/Category/BloodCrystal/` | as ground items | 77 | on |
-| Vestige restoration | Io's restoration (`RestoreItem`: consume parts, give, set memory symbols) | its flags / `RestoreItem` | 53 (`DT_VestigeToMemoryResidue`) | on |
+| Vestige restoration | Io’s `RestoreItem` Blueprint | same-tick reward and memory lookup ([research](../research/restorations.md)) | 53 (`DT_VestigeToMemoryResidue`) | on |
 | NPC gift / quest | scenario scripts (Home Base talks, side quests) | progress flag | ~37 | on, missable ones off |
 | Shop slot | Coco, Murasame, Shang ([Shops](#shops)) | purchase | 527 rows in 14 trade tables, to sort | on |
 | Gift purchase | a gift learned at a Mistle ([Gifts](#blood-codes-and-gifts)) | the code's gift state | hundreds | off |

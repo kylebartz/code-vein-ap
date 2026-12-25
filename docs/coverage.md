@@ -20,7 +20,7 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Boss reward | wip | — | — | n/a | Final-phase observer with four configured lists, checked on Oliver and a Depths miniboss (#70) |
 | Boss kill | wip | n/a | — | n/a | Final-phase reward event includes the defeat symbol; the write can follow the award (#70) |
 | Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live vestige sample pending (#9) |
-| Vestige restoration | — | — | — | n/a | |
+| Vestige restoration | wip | — | — | n/a | Io repair reward and memory lookup joined against the census (#71) |
 | Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |
 | NPC gift / quest | — | — | — | n/a | |
 | Shop slot | — | — | — | — | slot returns to vanilla stock after purchase |

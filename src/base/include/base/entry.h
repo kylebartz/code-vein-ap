@@ -8,8 +8,7 @@
 // - Run(what, logic): the body of an entry function written by hand (OnInit, a thread's
 //   function, the exception handler).
 // - Command<Handle>: a command handler for host.OnCommand.
-// - Hook<Fn, Observe>: a hook on a game function, whose detour runs Observe and then always the
-//   original.
+// - Hook<Fn, Observe>: a hook on a game function, whose detour runs Observe and the original.
 #ifndef SRC_BASE_INCLUDE_BASE_ENTRY_H_
 #define SRC_BASE_INCLUDE_BASE_ENTRY_H_
 
@@ -78,13 +77,14 @@ bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
 }
 
 // A hook on the game function at a target address, of type Fn. Its detour runs
-// Observe(args...), which returns nothing or a Result, logs a failure, and then calls the original
-// whatever happened. One type per hook: the hook's state is the type's.
-template <typename Fn, auto Observe>
+// Observe(args...) before the original, or Observe(result, args...) after it with ObserveReturn.
+// The observer returns nothing or a Result. The original runs once and the detour returns its
+// result, regardless of the observer's outcome. One type per hook owns its state.
+template <typename Fn, auto Observe, bool ObserveReturn = false>
 class Hook;
 
-template <typename Ret, typename... Args, auto Observe>
-class Hook<Ret (*)(Args...), Observe> {
+template <typename Ret, typename... Args, auto Observe, bool ObserveReturn>
+class Hook<Ret (*)(Args...), Observe, ObserveReturn> {
  public:
   using Fn = Ret (*)(Args...);
 
@@ -106,10 +106,17 @@ class Hook<Ret (*)(Args...), Observe> {
   [[nodiscard]] static memory::Address Target() { return target_; }
 
  private:
-  // Runs Observe, logging its failure, then always the original.
+  // The original is always called. Run logs an observer failure at this boundary.
   static Ret Detour(Args... args) noexcept {
-    Run("hook", [&] { return Observe(args...); });
-    return original_(args...);
+    if constexpr (ObserveReturn) {
+      // std-exception: entry-points -- observing a return value requires the original to run first.
+      const Ret result = original_(args...);
+      Run("hook", [&] { return Observe(result, args...); });
+      return result;
+    } else {
+      Run("hook", [&] { return Observe(args...); });
+      return original_(args...);
+    }
   }
 
   static inline Fn original_ = nullptr;

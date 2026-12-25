@@ -95,7 +95,7 @@ later).
 | Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
 | Item granting | partial | co-op: `GetItemOrWeaponOrJinkaku`, `Update…InventoryInfo`, `AcquireBloodCode`, `Client_AddExp`; [progress-flags.md](progress-flags.md): development grant by census asset path checked live | upgrade level, counts, notices; whether `CharacterHelper:GainItem` reaches `RPCServer_GainItem` and so `ItemGained` ([engine.md](engine.md), Open) | M2 | #14 |
 | Blood Code grants after memories | third-party | co-op: granted after the memory, fails in cutscenes | how to suppress reliably | M4 | #20 |
-| Vestige restoration | partial | co-op: `RestoreItem` steps; [locations.md](locations.md): `DT_VestigeToMemoryResidue`, 53 rows | detecting it as a check | M1 | #71 |
+| Vestige restoration | partial | [restorations.md](restorations.md): joined the restoration UI lookup with its same-tick reward, once per repair; 53 distinct census articles and memory symbols | #9 location key and broader playthrough | M1 | #71, #9 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
 | Regen factors | verified | [regen.md](regen.md): consumable articles raise separate levels when used. Activation increases healing per charge and Extension increases charges | idempotent level setters and refresh | M1 | #10, #14 |

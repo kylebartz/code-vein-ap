@@ -216,6 +216,7 @@ class SigscanTest(unittest.TestCase):
                 "set_game_progress",
                 "set_game_progress_int",
                 "rpc_server_gain_item",
+                "get_memory_residue_name",
                 "multicast_gain_rewards",
                 "pickup_input",
                 "set_hold_bool",

@@ -40,6 +40,7 @@
 #include "cv/pickups.h"
 #include "cv/player.h"
 #include "cv/progress.h"
+#include "cv/restorations.h"
 #include "dev/registry.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
@@ -263,6 +264,9 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!hold) return hold;
   const auto chest = cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!chest) return chest;
+  const auto restoration =
+      cv::CallRestorationLookupIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!restoration) return restoration;
   return cv::CallBossRewardIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 
@@ -423,6 +427,19 @@ static Outcome Bosses(const Call& /*call*/) {
     if (!checked) return std::unexpected(checked.error());
     if (*checked == 0) return Skipped("no boss arena loaded (load a save near an arena)");
     gml::mod::CurrentHost().Info("bosses: verified reward dispatch for {} loaded arenas", *checked);
+    return Passed();
+  });
+}
+
+static Outcome Restorations(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const auto implementation = cv::RestorationLookupImplementation();
+    if (implementation == 0) return Fail("the memory lookup implementation isn't hooked");
+    if (const auto expected = build::ExpectedAddress("get_memory_residue_name")) {
+      CVAP_REQUIRE("GetMemoryResidueName's implementation address", *expected, implementation);
+    }
+    const auto called = cv::CallRestorationLookupIdle(game_thread, 1);
+    if (!called) return std::unexpected(called.error());
     return Passed();
   });
 }
@@ -672,6 +689,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "bosses", .run = &Bosses},
     Suite{.name = "pickups", .run = &Pickups},
     Suite{.name = "chests", .run = &Chests},
+    Suite{.name = "restorations", .run = &Restorations},
     Suite{.name = "performance", .run = &Performance},
     Suite{.name = "tick", .run = &Tick},
     Suite{.name = "reload", .run = &Reload},

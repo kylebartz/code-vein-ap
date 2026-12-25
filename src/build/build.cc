@@ -82,6 +82,28 @@ constexpr std::array kImplementations = {
 #undef CVAP_IMPLEMENTATION
 };
 #undef CVAP_EXPECT
+
+#ifdef CVAP_DEV
+struct ExpectedSignature {
+  std::string_view name;
+  std::string_view build;
+  Address rva;
+};
+
+constexpr std::array kExpectedSignatures = {
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_SIGNATURE(name, description, pattern, offset, resolve)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_IMPLEMENTATION(name, function, pattern, offset, resolve, within)
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage) -- the X-macro over signatures.inc
+#define CVAP_EXPECT(name, build, rva) ExpectedSignature{#name, build, rva},
+#include "build/signatures.inc"  // NOLINT(build/include) -- the expectations X-macro
+#undef CVAP_SIGNATURE
+#undef CVAP_IMPLEMENTATION
+#undef CVAP_EXPECT
+};
+#endif
+
 #undef CVAP_THUNK
 #undef CVAP_VTABLE
 
@@ -232,6 +254,19 @@ const Build* Detect() {
   }
   return nullptr;
 }
+
+#ifdef CVAP_DEV
+std::optional<Address> ExpectedAddress(std::string_view name) {
+  const Build* build = Detect();
+  if (build == nullptr) return std::nullopt;
+  for (const ExpectedSignature& signature : kExpectedSignatures) {
+    if (signature.name == name && signature.build == build->name) {
+      return memory::AddressOf(GetModuleHandleW(nullptr)) + signature.rva;
+    }
+  }
+  return std::nullopt;
+}
+#endif
 
 Result<Engine> FindEngine(const gml::mod::Host& host) {
   const Image image = MainModule();
