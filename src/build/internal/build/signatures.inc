@@ -69,6 +69,13 @@ CVAP_THUNK(rpc_server_gain_item, "Steam 1.53.93354", 0x85B2030)
 CVAP_VTABLE(rpc_server_gain_item, "Steam 1.53.93354", 0x2CCE598)
 CVAP_EXPECT(rpc_server_gain_item, "Steam 1.53.93354", 0x84F6810)
 
+// BossAreaBase:MulticastGainRewards, a multicast RPC: a tail jump through [rax+0x5F0]
+// at +0x18 in the thunk (research/engine.md, "Hooking a member function").
+CVAP_IMPLEMENTATION(multicast_gain_rewards, "BossAreaBase:MulticastGainRewards", "48 8B 01 48 FF A0 ?? ?? ?? ??", 3, kVtable, 0x1F)
+CVAP_THUNK(multicast_gain_rewards, "Steam 1.53.93354", 0x23A7C90)
+CVAP_VTABLE(multicast_gain_rewards, "Steam 1.53.93354", 0x2D06FD0)
+CVAP_EXPECT(multicast_gain_rewards, "Steam 1.53.93354", 0x6A0B170)
+
 // FieldTriggerItemBase's virtual override of FieldTriggerBase:ProcessInputButtonEvent.
 CVAP_IMPLEMENTATION(pickup_input, "FieldTriggerItemBase:ProcessInputButtonEvent", "48 89 7B 20 48 8B 06 FF 90 ?? ?? ?? ??", 7, kVtable, 0x107)
 CVAP_THUNK(pickup_input, "Steam 1.53.93354", 0x849D900)

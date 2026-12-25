@@ -17,8 +17,8 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 |---|---|---|---|---|---|
 | Ground item | wip | — | — | n/a | Correlated gain, hold state and flag evidence on four placements (#7) |
 | Chest | wip | — | — | n/a | Completed openings with contents and hold evidence (#69) |
-| Boss reward | — | — | — | n/a | four reward lists per area (prior-art) |
-| Boss kill | — | n/a | — | n/a | also feeds Seals and `all_bosses` |
+| Boss reward | wip | — | — | n/a | Final-phase observer with four configured lists, checked on Oliver and a Depths miniboss (#70) |
+| Boss kill | wip | n/a | — | n/a | Final-phase reward event includes the defeat symbol; the write can follow the award (#70) |
 | Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live vestige sample pending (#9) |
 | Vestige restoration | — | — | — | n/a | |
 | Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |

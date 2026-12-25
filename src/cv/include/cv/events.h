@@ -74,11 +74,42 @@ struct ChestOpened {
   std::vector<FlagSet> flags;
 };
 
+struct BossReward {
+  std::string article;
+  int32_t count = 0;
+  bool gain_only_once = false;
+  std::string once_symbol;
+};
+
+struct BossCooperativeReward {
+  std::string article;
+  int32_t count = 0;
+};
+
+// A final-phase reward call. The four lists are the arena's configured rewards, including
+// entries that the original may skip. Item gains and acquisition flags can share the observation
+// tick. A defeat flag write can arrive later (research/bosses.md, "Live battles").
+struct BossRewards {
+  std::string actor;
+  std::string level;
+  std::string package;
+  std::string area_id;
+  std::string defeat_symbol;
+  std::string append_defeat_symbol;
+  int phase = 0;  // battle phase 1 or 2
+  bool not_goal = false;
+  bool last_boss = false;
+  std::vector<BossReward> host;
+  std::vector<BossReward> guest;
+  std::vector<BossCooperativeReward> co_op_host;
+  std::vector<BossCooperativeReward> co_op_guest;
+};
+
 // Each kind of event; a module adds its own here.
 // The flag journal's (cv/flag_copy.h, cv/flow.h): a flag that changed, the writes that changed
 // nothing, and the loads that replace the table.
-using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, ChestOpened, FlagSet,
-                               FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
+using EventData = std::variant<PlayerDied, ItemGained, LocationTaken, ChestOpened, BossRewards,
+                               FlagSet, FlagWritesUnchanged, SaveLoaded, SaveUnloaded, NewGame>;
 
 struct Event {
   // ue::TickCount() when it was observed (the hook's call, the flow read, or the pass that found

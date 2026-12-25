@@ -446,9 +446,9 @@ dump's `FunctionsInfo`) and live with Frida in the test save at the Underground 
     (`+0x380`) before it reads the vtable. The offset is in the class's reflected `Interfaces`
     (`PointerOffset`), not read here.
 *   **`MulticastGainRewards`** is reached the same way as a `call` (the decoder takes `jmp` too);
-    its entry is a real function (`0x6A0B170`). It wasn't seen called (no boss was beaten): #70
-    adds its `CVAP_IMPLEMENTATION` line (`48 FF A0` and the displacement, resolve `kVtable`, within
-    `0x1F`) and checks a defeat.
+    its entry is a real function (`0x6A0B170`). #70 added its `CVAP_IMPLEMENTATION` line
+    (virtual tail jump within `0x1F`) and observed the call at two in-game defeats
+    ([bosses.md](bosses.md)).
 
 **A pickup** (the mod's hook, `cv/items.cc`, and Frida's trace of `ProcessEvent` before it): the
 ground item `FieldTrigger_Item_C11_12` near the Underground Entrance Mistle, the player moved next

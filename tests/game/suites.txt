@@ -8,6 +8,7 @@ functions
 call
 declarations
 progress
+bosses
 pickups
 chests
 performance

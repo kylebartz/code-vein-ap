@@ -28,6 +28,7 @@
 #include "base/memory.h"
 #include "base/timing.h"
 #include "build/build.h"
+#include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/death.h"
@@ -260,7 +261,9 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!input) return input;
   const auto hold = cv::CallPickupHoldIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!hold) return hold;
-  return cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
+  const auto chest = cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!chest) return chest;
+  return cv::CallBossRewardIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 
 static Outcome Performance(const Call& /*call*/) {
@@ -400,6 +403,26 @@ static Outcome DeclarationsResolved(const Call& /*call*/) {
     if (!flags) return std::unexpected(flags.error());
     if (!*flags) return Skipped("no progress flag table (load a save)");
     if (flags->Bools().Empty()) return Fail("BoolMap is empty with a save loaded");
+    return Passed();
+  });
+}
+
+// The vtable slot of the native area is shared by the sampled arena Blueprints
+// (research/bosses.md).
+static Outcome Bosses(const Call& /*call*/) {
+  return OnGameThread([](ue::GameThread game_thread) -> Outcome {
+    const memory::Address implementation = cv::BossRewardImplementation();
+    if (implementation == 0) return Fail("the boss reward implementation isn't hooked");
+    const build::Build* build = build::Detect();
+    if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
+      const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
+      CVAP_REQUIRE("MulticastGainRewards's implementation RVA", memory::Address{0x6A0B170},
+                   implementation - image);
+    }
+    const auto checked = cv::CheckBossRewardDispatch(game_thread);
+    if (!checked) return std::unexpected(checked.error());
+    if (*checked == 0) return Skipped("no boss arena loaded (load a save near an arena)");
+    gml::mod::CurrentHost().Info("bosses: verified reward dispatch for {} loaded arenas", *checked);
     return Passed();
   });
 }
@@ -646,6 +669,7 @@ static constexpr std::array kSuites = {
     Suite{.name = "call", .run = &CallFunction},
     Suite{.name = "declarations", .run = &DeclarationsResolved},
     Suite{.name = "progress", .run = &FlagJournal},
+    Suite{.name = "bosses", .run = &Bosses},
     Suite{.name = "pickups", .run = &Pickups},
     Suite{.name = "chests", .run = &Chests},
     Suite{.name = "performance", .run = &Performance},

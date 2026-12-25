@@ -22,12 +22,21 @@ namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
   static const std::array kGroups = {
-      &ChestDeclarations(),           &DeathDeclarations(),    &FlowDeclarations(),
-      &InstanceDeclarations(),        &ItemDeclarations(),     &PickupDeclarations(),
-      &PlayerDeclarations(),          &ProgressDeclarations(),
+      &BossDeclarations(),
+      &ChestDeclarations(),
+      &DeathDeclarations(),
+      &FlowDeclarations(),
+      &InstanceDeclarations(),
+      &ItemDeclarations(),
+      &PickupDeclarations(),
+      &PlayerDeclarations(),
+      &ProgressDeclarations(),
 #ifdef CVAP_DEV
-      &ProgressCommandDeclarations(), &GrantDeclarations(),    &CheckPointDeclarations(),
-      &OnlineDeclarations(),          &WorldDeclarations(),
+      &ProgressCommandDeclarations(),
+      &GrantDeclarations(),
+      &CheckPointDeclarations(),
+      &OnlineDeclarations(),
+      &WorldDeclarations(),
 #endif
   };
   return kGroups;
@@ -59,6 +68,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
     }
   }
   if (installed && ChestDeclarations().Ready()) installed = InstallChestHooks(host);
+  if (installed && BossDeclarations().Ready()) installed = InstallBossHooks(host);
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -77,6 +87,7 @@ static void WatchProgress(ue::GameThread game_thread) {
 }
 
 void OnEveryTick(ue::GameThread game_thread) {
+  OnBossTick(game_thread);
   OnItemTick(game_thread);
   WatchProgress(game_thread);
   OnPickupTick(game_thread);
@@ -84,6 +95,7 @@ void OnEveryTick(ue::GameThread game_thread) {
 }
 
 void Stop() {
+  ForgetBossHooks();
   ForgetChestHooks();
   ForgetDeathHooks();
   ForgetItemHooks();

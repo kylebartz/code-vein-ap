@@ -19,6 +19,7 @@ namespace cvap::cv {
 
 // death.cc, flow.cc, instance.cc, items.cc, pickups.cc, player.cc, progress.cc: each module's
 // declarations.
+[[nodiscard]] ue::Declarations& BossDeclarations();
 [[nodiscard]] ue::Declarations& ChestDeclarations();
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
@@ -38,6 +39,10 @@ namespace cvap::cv {
 // Finds the actor's component by its native class. An empty result value means there is none.
 [[nodiscard]] Result<ue::Object> FindComponent(ue::GameThread game_thread, ue::Object actor,
                                                ue::Class component);
+
+[[nodiscard]] Result<void> InstallBossHooks(const gml::mod::Host& host);
+void ForgetBossHooks();
+void OnBossTick(ue::GameThread game_thread);
 
 // death.cc: the hook on AIDataManager::OnPlayerDeath, once its declarations resolved; and
 // forgetting it in OnShutdown.

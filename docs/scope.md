@@ -371,8 +371,10 @@ Option `goal`, both in v1:
 *   `all_bosses` (boss rush): defeat every story boss; with `include_depths`, every Depths boss too.
     The overlay shows how many are left.
 
-Either is reported with `goal()`. Both rest on the boss defeat flags, which Seals need anyway,
-except the final boss's (above).
+Either is reported with `goal()`. A last-phase reward call is live evidence of a defeat.
+Defeat symbols identify most arenas, but story advancement can imply a defeat and a Mistle
+can reset a Depths symbol. #9 checks how the goal can recover progress across loads
+([bosses.md](../research/bosses.md), [progress-flags.md](../research/progress-flags.md)).
 Later, once their flags are known: a specific ending (Heirs, To Eternity, Dweller in the Dark,
 which depend on how many Successors' vestiges are restored), "restore N vestiges", "defeat N
 bosses".
@@ -530,6 +532,7 @@ The contracts between them:
     `LocationTaken{actor, level, vanilla article, hold, flags}`,
     `ChestOpened{actor, level, package, contents, hold, flags}` (one completed opening,
     including its spawned contents),
+    `BossRewards{actor, level, defeat symbols, configured reward lists}`,
     `ShopOpened{vendor, slots}`, `EnteringArea`, `PlayerDied{character, level}`,
     `SafePoint{kind}`. Each carries the tick it was observed in (the hook's call, the flow read, or
     the pass that found it; `cv/events.h`), and dev's journal logs each as one line.

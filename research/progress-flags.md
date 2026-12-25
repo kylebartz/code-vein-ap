@@ -30,7 +30,8 @@ save files after the experiment.
 Compare the same Offline test save before writing the symbol, after writing it, after
 `reload-progress`, and after reloading the level. Check the world and the corresponding
 game state separately. The flag journal records a table change even when the world behaves
-the same.
+the same. The reward traces show the complementary case: a genuine Depths reward can precede
+its defeat flag by several ticks ([bosses.md](bosses.md#live-battles)).
 
 The census provides independent identities for the test objects. The Antique Coin on
 `St02_Underpass_GameBP.FieldTrigger_Item_C11_12` uses `IAF_Expendables_NonEssential_9`;

@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -91,6 +92,39 @@ std::string Describe(uint64_t tick, const cv::ItemGained& gained) {
   line.Add("article", gained.article);
   line.Add("count", std::to_string(gained.count));
   line.Add("owner", gained.owner);
+  return std::move(line).Text();
+}
+
+template <typename Reward>
+void AddRewards(Line& line, std::string_view key, const std::vector<Reward>& rewards) {
+  line.Add(std::format("{}_count", key), std::to_string(rewards.size()));
+  for (std::size_t index = 0; index < rewards.size(); ++index) {
+    const auto& reward = rewards.at(index);
+    const std::string entry = std::format("{}_{}", key, index);
+    line.Add(entry + "_article", reward.article);
+    line.Add(entry + "_count", std::to_string(reward.count));
+    if constexpr (std::is_same_v<Reward, cv::BossReward>) {
+      line.Add(entry + "_gain_only_once", reward.gain_only_once ? "1" : "0");
+      line.Add(entry + "_once_symbol", reward.once_symbol);
+    }
+  }
+}
+
+std::string Describe(uint64_t tick, const cv::BossRewards& rewards) {
+  Line line("BossRewards", tick);
+  line.Add("actor", rewards.actor);
+  line.Add("level", rewards.level);
+  line.Add("package", rewards.package);
+  line.Add("area_id", rewards.area_id);
+  line.Add("defeat_symbol", rewards.defeat_symbol);
+  line.Add("append_defeat_symbol", rewards.append_defeat_symbol);
+  line.Add("phase", std::to_string(rewards.phase));
+  line.Add("not_goal", rewards.not_goal ? "1" : "0");
+  line.Add("last_boss", rewards.last_boss ? "1" : "0");
+  AddRewards(line, "host", rewards.host);
+  AddRewards(line, "guest", rewards.guest);
+  AddRewards(line, "co_op_host", rewards.co_op_host);
+  AddRewards(line, "co_op_guest", rewards.co_op_guest);
   return std::move(line).Text();
 }
 
