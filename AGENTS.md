@@ -1,7 +1,8 @@
 # Agent guide
 
-Archipelago randomizer for Code Vein: a Windows x64 client mod (`src/`) and an apworld
-(`apworld/`, planned). Read README.md first; it covers building.
+The Code Vein Archipelago randomizer has a Windows x64 client mod (`src/`). An apworld
+(`apworld/`) and optional PopTracker pack (`poptracker/`) are planned. Read README.md first
+for build instructions.
 
 ## Commands
 
@@ -68,7 +69,7 @@ development build").
 *   Releases never include the hot-reload host (it opens a command port): they are built with the
     `*-release` presets (`CODE_VEIN_AP_DEV=OFF`).
 *   The mod stays loader-agnostic. Development uses Ultimate ASI Loader as `winmm.dll` (its
-    `xinput1_3.dll` build crashes the game); how releases are packaged is not decided.
+    `xinput1_3.dll` build crashes the game); the release loader is undecided.
 *   Downloads (CMake FetchContent) are pinned by a GitHub URL with their version in it and the
     archive's `URL_HASH`, game-mod-libs included (a commit's archive), as in game-mod-libs: one
     policy for both repositories. The reasons, and how Renovate keeps the hash, are in

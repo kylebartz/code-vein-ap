@@ -32,9 +32,10 @@ Labels:
 |---|---|
 | `type:research` | answer a question; the result is a note in `research/` |
 | `type:build` | mod code in `src/` |
-| `type:tooling` | `tools/` (extraction, pak, test rigs) |
+| `type:tooling` | `tools/` and automation (extraction, pak, test rigs, packaging) |
 | `type:data` | the shared location and item tables |
 | `type:apworld` | `apworld/` |
+| `type:tracker` | PopTracker pack in `poptracker/` |
 | `type:docs` | `docs/`, README |
 | `type:refactor` | same behaviour, better code |
 | `needs-game` | needs the game installed and running |

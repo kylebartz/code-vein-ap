@@ -90,7 +90,7 @@ the pair unavailable. Atomic replacement of each file provides no cross-file ato
 
 ## Open
 
-*   #18 needs a confirmed native writer and loader boundary, range and size tests for the
+*   #74 needs a confirmed native writer and loader boundary, range and size tests for the
     carrier, and a round trip using the actual library binding. Check first-save, autosave, slot
     switching, title return and hot reload paths. Verify finite bounds, invalid payload handling
     and unmodded compatibility.

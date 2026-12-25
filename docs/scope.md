@@ -30,7 +30,7 @@ breaks the game stays vanilla, or becomes an option clearly marked as risky.
 
 It has to be correct the way the library defines it: no lost checks, no item given twice, saves
 bound to one slot, offline play that catches up later. The mod is the whole client; there is no
-separate Python client to run.
+separate Python client to run. Players can optionally follow their slot in PopTracker.
 
 ### v1 (first public release)
 
@@ -318,7 +318,7 @@ in carried inventory on Steam 1.53.93354, despite the article census's `bIgnoreS
 With `auto_use_regen_factors` enabled (off by default), apply the upgrade directly instead
 of granting the consumable. Raise each level to at least the number of factors of its kind
 received by this save. Repeating the same target leaves the level unchanged. In this mode
-the client holds receipts beyond the supported levels as unsupported with the cap reason (#18).
+the client holds receipts beyond the supported levels as unsupported with the cap reason (#76).
 
 ### How open can the world be
 
@@ -475,6 +475,46 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 *   Tests with Archipelago's world test framework: every location reachable in every option set, no
     item missing, no gate unreachable.
 
+### First generated seed
+
+Start with a packaged world, sample YAML and a reachable Oliver test goal (#77). Use a chest,
+Oliver and a few [Ruined City Underground placements](../research/checks-rcu.md), including
+`BP_FieldTriggerItem_Add4` and `FieldTrigger_Item_UC4`. These [Awake MJ018 pickups](../research/pickups.md)
+share an article flag but count as separate checks. Expand to 27 ground items, six chests
+and Oliver. Keep the four Mistles and Bloodspring optional and the scripted Berserker Core
+separate. Oliver serves as a test goal only.
+
+Keep [the fixed two-slot rig](../research/ap-test-rig.md) for repeatable delivery tests (#18).
+Separately, generate a room with a scripted second player (#79). Check that an Underground
+pickup sends the other slot an item, a remote check delivers an item in game, and PopTracker
+updates both the map and progression. Test two identical receipts, reconnect and a second seed
+with different active checks. Record any vanilla awards separately until M4 suppresses them.
+
+## PopTracker pack (`poptracker/`)
+
+Offer a full map and an items-only layout (#78). Both work manually. The map shows remaining
+checks by area, landmarks and unmet requirements. Draw original route diagrams with separate
+floors where paths overlap. Use text or shapes alongside color for checked, reachable, blocked
+and unknown states. Flag missables and hide unhinted rewards. Hints are opt-in.
+
+The compact panel tracks Seals, keys, Depths maps, both Regen tracks, Blood Codes and vestiges.
+Count received factors regardless of consumption or `auto_use_regen_factors`. Show server
+progress explicitly. A held item, an older save or offline play can put the character out of
+sync. The pack cannot infer remaining consumables, equipment, unsaved checks or player position.
+
+Connect directly to Archipelago. On connection, reset the pack and rebuild from `slot_data`,
+checked and missing locations, and item history. Count each receipt index once per replay.
+Keep checks excluded from progression placement visible when active. Hide disabled checks.
+Use versioned goal, feature, logic and route settings from the world. Never send the placement
+solution in slot data or scout every check. Warn on incompatible versions and disable affected
+predictions. Test reconnect and switching seeds.
+
+Use the [Dark Souls III pack](https://github.com/TVV1GK/DS3_AP_Maptracker) as a reference for
+map and items-only variants and the [Zelda pack](https://github.com/StripesOO7/alttp-ap-poptracker-pack)
+for boss logic and settings. Follow PopTracker's
+[pack format](https://github.com/black-sliver/PopTracker/blob/master/doc/PACKS.md) and
+[Archipelago callbacks](https://github.com/black-sliver/PopTracker/blob/master/doc/AUTOTRACKING.md#archipelago-interface).
+
 ## The client mod (`src/`)
 
 ### Systems it touches
@@ -574,7 +614,7 @@ The contracts between them:
 
 Store the library's complete encoded binding in namespaced integer chunks in the character's
 progress table. A [disposable Offline test](../research/save.md) saved a binding-shaped payload
-with the item effects and read it back in a fresh process. #18 must locate the snapshot boundary
+with the item effects and read it back in a fresh process. #74 must locate the snapshot boundary
 and verify it captures the binding with the effects already reported to the library. Validate the
 carrier at production sizes. A sidecar can lose or duplicate deliveries if the files diverge,
 including when only the game file is restored. Treat any mismatched saved pair as a stop condition.
@@ -665,10 +705,14 @@ Location and item tables live in the repository as text (`data/locations.tsv`,
 *   item: ID, name, class, game article path (or mod item), count, unique or not;
 *   areas and Mistles: FieldID, PointIndex, the story symbols an area needs (from R1).
 
-The apworld reads them; the mod's `data/` is generated from them at build time. Neither half
-hand-copies an ID. They hold names and identifiers only (as every apworld does), never asset
-dumps. That is within the repository rule on "anything generated from game binaries"
-(decided).
+Keep reviewed names, identifiers, groups and rules in shared data (#73). Retire IDs permanently.
+Validate uniqueness and references, keeping #19 fixture IDs separate. Package the required
+tables inside the apworld and generate the mod's lookups and tracker mappings from the same
+revision. Keep asset dumps and extracted art out of the repository.
+
+Express counts, prerequisites, options and routes once. The apworld decides reachability for
+generation. Compare tracker predictions with world results for identical inventories and
+settings. Show unknown for unsupported rules.
 
 Building them takes **tooling** (`tools/`, Python, read-only on a game install the user points
 it at):
@@ -722,13 +766,17 @@ Each ends with something that runs in the game or answers a question.
 | M1 | Observer and dev commands: log every flag and hold-state change, pickup, chest, boss reward, restoration, purchase and death with its key; give, set flag, teleport, reload progress; play Ruined City Underground | the detection model holds |
 | R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
 | M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
-| M3 | Library wired: config-file connect, save binding stored, checks logged offline, items pulled at safe points, against a local server and a scripted second player | correctness, end to end, with stand-in tables |
+| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging | replay on the fixed rig and one generated Underground multiworld across all three components |
 | M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced; synthetic articles researched | the core randomizer loop |
-| M5 | Tables, tooling and apworld for the main game, `world_order: vanilla`; both goals; one full seed played | **first playable** |
-| M6 | Overlay UI, shop panel, native notices with the AP icons | usable by players |
-| M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink | v1 complete |
-| M8 | `open_areas`, then `open_mistles`, as far as R1 allows | the open world |
-| — | Packaging and release (loader choice still open, AGENTS.md) | |
+| M5 | Base game tables, tooling, apworld and matching tracker maps, `world_order: vanilla`; both goals; one full seed played | **first playable** |
+| M6 | Overlay UI, shop panel, native notices with the AP icons, accessible tracker layouts and filters | usable by players |
+| M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink and corresponding tracker coverage | v1 feature complete |
+| M8 | `open_areas`, then `open_mistles`, as far as R1 allows, with matching tracker logic | the open world |
+| v1 | Release the mod, apworld and tracker together (#80), with loader instructions | all three install outside the checkout |
+
+Build all three downloads from one revision, with checksums, provenance and compatibility
+notes. Keep the mod-only dev release until all three pass installation tests. Publish complete
+sets as previews until playable. See [Releases](../README.md#releases).
 
 R1 can run beside M2–M5: it needs only M1's dev commands.
 
@@ -776,7 +824,7 @@ R1 can run beside M2–M5: it needs only M1's dev commands.
 
 ## Decide
 
-1.  **Release packaging** (deferred, 2026-12-22). What players install beside `code-vein-ap.dll`,
+1.  **Mod loader** (deferred, 2026-12-22). What players install beside `code-vein-ap.dll`,
     since the mod is loaded by something else. The lean is **our own loader**: we ship a small
     `winmm.dll` proxy that loads only our mod, and the mod absorbs what CodeVeinFix does plus other
     QoL ([Quality of life](#quality-of-life)), so players need nothing else. Not settled. The

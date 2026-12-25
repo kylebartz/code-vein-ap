@@ -92,7 +92,7 @@ and 883.3 µs with the new checks. Neither replay added object-array walks.
 
 ## Open
 
-*   #18 will use the library's per-save receipt tracking and the
+*   #76 will use the library's per-save receipt tracking and the
     [native stack policy](../docs/scope.md#internal-structure-interfaces-to-build). The 200
     stored copies were a full grant. We have no observed partial grant or measured storage cap.
 *   The acquisition effects of DLC entitlements and special non-pool articles were outside

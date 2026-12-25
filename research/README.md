@@ -93,18 +93,18 @@ later).
 | Chests | verified | [chests.md](chests.md): completed opening and native spawn traced live; 57 placed item chests in the census; spawned contents are part of the chest check | serialized hold identity and suppression | M1/M4 | #69 |
 | Boss areas and rewards | partial | [bosses.md](bosses.md): the reward multicast checks the last phase; Oliver and a Swirling Flood miniboss each logged one reward event; the miniboss's defeat flag followed the award by 46 ticks. [locations.md](locations.md): 78 arenas, 75 unique defeat symbols; Gaol's three ending variants have none | ending signal and co-op grants | M1 | #70, #9 |
 | Boss mist wall entry (Seals) | none | | the entry check to block | M4 | #20 |
-| Item granting and inventory | verified | [granting.md](granting.md): census asset paths, carried and stored counts, ability ownership, upgrade levels, idempotence, native notices and safe timing | receipt integration (M3) | M2 | #14 |
+| Item granting and inventory | verified | [granting.md](granting.md): census asset paths, carried and stored counts, ability ownership, upgrade levels, idempotence, native notices and safe timing | receipt integration (M3) | M2/M3 | #14, #76 |
 | Blood Code grants after memories | third-party | co-op: granted after the memory, fails in cutscenes | how to suppress reliably | M4 | #20 |
 | Vestige restoration | partial | [restorations.md](restorations.md): joined the restoration UI lookup with its same-tick reward, once per repair; 53 distinct census articles and memory symbols | #9 location key and broader playthrough | M1 | #71, #9 |
 | Gifts (learned and locked state, gift list UI) | none | | everything | M2/M7 | #15 |
 | Equipment (auto-equip) | none | | equip functions per slot | M7 | #16 |
-| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants. Both unused articles survived cold Continue | stored factor persistence and effective values with regeneration passives | M1/M2/M3 | #10, #14, #17 |
+| Regen factors | verified | [regen.md](regen.md): consumables raise separate levels when used. The native setters apply the levels directly for replay-safe grants. Both unused articles survived cold Continue | stored factor persistence and effective values with regeneration passives | M1/M2/M3 | #10, #14, #17, #76 |
 | Shops (stock data, purchase, UI; Murasame found-stock) | partial | [shops.md](shops.md): native purchase and stable trader/product key, sampled Murasame WAF rule and Coco story gate | native UI and Coco trading thresholds | M1/M7 | #59, #23 |
 | Mistles and teleport | partial | [progress-flags.md](progress-flags.md): `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)` verified between Home Base, Ruined City Underground and Ruined City Center; [locations.md](locations.md): 73 placed Mistles, 57 with an authored `ARRIVED_FLAG` | activation event, teleport list UI | M1/M8 | #8 |
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
-| Save format and binding storage | partial | [save.md](save.md): a binding-shaped payload in namespaced `ValMap` chunks survived cold Continue with item effects | production snapshot boundary and payload sizes | M3 | #17, #18 |
+| Save format and binding storage | partial | [save.md](save.md): a binding-shaped payload in namespaced `ValMap` chunks survived cold Continue with item effects | production snapshot boundary and payload sizes | M3 | #17, #74, #18 |
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | showing our own text | M6 | #22 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |
@@ -118,9 +118,9 @@ later).
 | Pak format | third-party | co-op: v4, no encryption, zlib | | M5 | #21 |
 | Ruined City Underground checks | verified | [checks-rcu.md](checks-rcu.md): all 38 placements, the scripted Bloodspring and Core, hold-record keys, actual rewards and reloads | on-disk encoding and checks outside RCU | M1 | #9 |
 | Level placements (items, chests, bosses, Mistles, shops) | partial | [locations.md](locations.md): CUE4Parse reads all 797 maps (`task census-extract`): 849 placements by area and kind, the 12 unique enemy drops (`DropProgressSymbol`) included; other drops are weighted random pools | run-time identity outside RCU | M5 | #72, #21 |
-| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types; [locations.md](locations.md): 1,394 articles with their English names (`Game.locres` under each string table's namespace); the article ID is the asset path (`ArticleID` collides on 56 articles) | the item table's rows (#21) | M1 (census), M5 | #72, #21 |
+| Item and article tables, game text | partial | co-op: `locres.py`; QueenIO table types; [locations.md](locations.md): 1,394 articles with their English names (`Game.locres` under each string table's namespace); the article ID is the asset path (`ArticleID` collides on 56 articles) | the item table's rows (#21) | M1 (census), M3, M5 | #72, #73, #21 |
 | `DT_ProgressSymbol` (story line) | third-party | co-op: `main_progress.txt`, 195 symbols | | R1 | #11 |
-| Location list and names | partial | Manual: 771 locations, regions; [locations.md](locations.md): 634 of the Manual's 644 item and drop locations matched to a placement, the 64 placements it lacks (DLC Depths, Tower of Trials, …) listed | the locations no level places (quests, gifts, shops, restorations); our IDs, DS3-style names | M1 (census), M5 | #72, #9, #21 |
+| Location list and names | partial | Manual: 771 locations, regions; [locations.md](locations.md): 634 of the Manual's 644 item and drop locations matched to a placement, the 64 placements it lacks (DLC Depths, Tower of Trials, …) listed | the locations no level places (quests, gifts, shops, restorations); our IDs, DS3-style names | M1 (census), M3, M5 | #72, #9, #73, #21 |
 | Building paks from sources | none | | writer choice (UAssetAPI, CUE4Parse, own) | if needed | #21 |
 
 ### Archipelago
@@ -128,6 +128,7 @@ later).
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
 | Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
-| Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed remote and own-world receipts, reconnect | game delivery and rollback (#18) | M3 | #19 |
+| Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed remote and own-world receipts, reconnect | game delivery and rollback (#18) | M3 | #19, #18 |
+| PopTracker pack | third-party | [scope and references](../docs/scope.md#poptracker-pack-poptracker): map variants and Archipelago callbacks | pack loading, replay and rule parity | M3 | #78, #79 |
 | Dark Souls III world (reference) | verified | options, names, missables, shop prices (scope) | | M5 | |
 | Archipelago logo and image terms | verified | `data/icon.png` MIT; website branding all rights reserved (scope) | | M6 | |

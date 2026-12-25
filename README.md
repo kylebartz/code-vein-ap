@@ -7,12 +7,14 @@ An [Archipelago](https://archipelago.gg) multiworld randomizer for
 
 **Status:** research. Nothing playable yet.
 
-The project has two halves:
+Three components will share one release. Only the mod is available today.
 
-*   **Client mod** (`src/`): a DLL loaded into the game that will connect to an Archipelago
-    server, report location checks and grant received items. Today it loads and logs.
-*   **apworld** (`apworld/`, planned): the Archipelago game definition (items, locations, logic)
-    used to generate seeds.
+*   The **client mod** (`src/`) observes checks and can grant items in development builds.
+    It will connect to Archipelago and deliver items in game.
+*   The **apworld** (planned in `apworld/`) will let the seed generator choose options and
+    build a multiworld with Code Vein locations, items and progression rules.
+*   The optional **PopTracker pack** (planned in `poptracker/`) will show area maps and
+    progression. Players can track manually or connect PopTracker directly to the room.
 
 Code Vein runs on a modified Unreal Engine 4.18, so engine internals (GObjects, FName,
 ProcessEvent) are located with our own signatures rather than off-the-shelf UE tooling.
@@ -144,8 +146,8 @@ For startup, `task frida SCRIPT=boot` selects Offline and invokes Continue. Deta
 the save loads and before reloading the mod. See [the flag-write experiments](research/progress-flags.md)
 for what changes when a flag is written.
 
-Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. How
-releases will be packaged for players is still to be decided.
+Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. The
+choice of loader for players is still open.
 
 ### Hangs and crashes
 
@@ -238,8 +240,14 @@ shell and publishes it:
 *   every **push to `main`** replaces the `dev` pre-release with a build of that commit
     (`dev-<commit>`).
 
-Each release has `code-vein-ap-<version>.zip`, laid out like the game folder, and `SHA256SUMS` for
-the zip and each file in it. Until the packaging is decided ([scope.md](docs/scope.md#decide)), the
+Once [all three packages pass installation tests](https://github.com/kylebartz/code-vein-ap/issues/80),
+each release will offer separate downloads built from the same commit. Players install the mod,
+seed generators put `codevein.apworld` in Archipelago's custom worlds directory, and tracker users
+put `code-vein-poptracker-<version>.zip` in PopTracker's packs directory without unpacking it.
+The release notes will list compatible versions. Previews will be marked until a seed is playable.
+
+Today each release has `code-vein-ap-<version>.zip` with the game folder layout and `SHA256SUMS` for
+the zip and each file in it. Until the loader is chosen ([scope.md](docs/scope.md#decide)), the
 zip holds the mod alone: it needs a loader that provides the hot-reload contract (for now, the
 development setup above), and there is nothing to play yet.
 

@@ -85,5 +85,5 @@ the articles. Storage persistence for factors already in storage was outside thi
 
 ## Open
 
-*   Identify the fields that preserve unused articles if #18 needs them.
+*   Identify the fields that preserve unused articles if #76 needs them.
 *   Measure the effects of Regeneration passives on the effective values.
