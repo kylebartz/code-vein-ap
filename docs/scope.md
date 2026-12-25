@@ -76,7 +76,8 @@ The observer looks for evidence that the player took the location.
     flag can tell us the player acquired an article, but several placements can share that flag.
 *   Each placed `AFieldTriggerItemBase` has its own `HoldState`. For pickups, #7 correlates the
     hold-state save, the flag change and the item grant, and records when the actor path becomes
-    available. #9 checks the run-time key against the census.
+    available. The [RCU replay](../research/checks-rcu.md) checked the run-time keys against
+    the census.
 
 A trigger's `ProcessInputButtonEvent` only reports a button press. Every interactable shares it,
 so it cannot confirm a pickup.
@@ -99,8 +100,9 @@ files. The census of the game's files and the community's guides (#72,
     849 placements, in the files, no address. A re-cooked level could rename its actors, but the
     game is no longer updated, so that is accepted. The pickup flags (`IAF_…`, `WAF_…`) are not
     keys: each is an article's `ArticleFlagSymbol`, set the first time the article is had, and 481
-    placements share one with another; `HoldStateFlagName` is set on none. Open for #9: that the
-    game's hold state and the mod see the same path at run time.
+    placements share one with another. No placement authors `HoldStateFlagName`. The
+    [RCU replay](../research/checks-rcu.md) confirmed the actor paths and the separate
+    per-component hold evidence.
 *   **Bosses and minibosses: `BossDefeatSymbol`**, a progress flag, unique on the 75 boss areas
     that have one. The final boss has none: its three areas in the Gaol of the Stagnant Blood are
     one fight, a variant per ending, and save no defeat flag (`bIsIgnoreSaved`); one location
@@ -368,14 +370,14 @@ Option `goal`, both in v1:
 
 *   `final_boss` (default): defeat the final boss. It saves no defeat flag (three boss areas, one
     per ending, each `bIsIgnoreSaved` with no `BossDefeatSymbol`; research/locations.md, "The
-    final boss"), so the goal is the end of that fight or the ending's scenario symbol, which #9
-    or #70 find in play.
+    final boss"), so the goal uses the fight end or an ending scenario symbol. That signal
+    remains open for an ending playthrough.
 *   `all_bosses` (boss rush): defeat every story boss; with `include_depths`, every Depths boss too.
     The overlay shows how many are left.
 
 Either is reported with `goal()`. A last-phase reward call is live evidence of a defeat.
 Defeat symbols identify most arenas, but story advancement can imply a defeat and a Mistle
-can reset a Depths symbol. #9 checks how the goal can recover progress across loads
+can reset a Depths symbol. Recovery of goal progress across loads still needs testing
 ([bosses.md](../research/bosses.md), [progress-flags.md](../research/progress-flags.md)).
 Later, once their flags are known: a specific ending (Heirs, To Eternity, Dweller in the Dark,
 which depend on how many Successors' vestiges are restored), "restore N vestiges", "defeat N

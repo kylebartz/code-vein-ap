@@ -15,19 +15,19 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 
 | Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |
 |---|---|---|---|---|---|
-| Ground item | wip | — | — | n/a | Correlated gain, hold state and flag evidence on four placements (#7) |
-| Chest | wip | — | — | n/a | Completed openings with contents and hold evidence (#69) |
-| Boss reward | wip | — | — | n/a | Final-phase observer with four configured lists, checked on Oliver and a Depths miniboss (#70) |
+| Ground item | wip | — | — | n/a | Gain and persistent hold evidence matched against the [RCU census](../research/checks-rcu.md) (#7, #9) |
+| Chest | wip | — | — | n/a | Completed openings with contents and hold evidence, compared with the [RCU census](../research/checks-rcu.md) (#69, #9) |
+| Boss reward | wip | — | — | n/a | Final-phase observer with four configured lists, checked on [Oliver](../research/checks-rcu.md) and a Depths miniboss (#70, #9) |
 | Boss kill | wip | n/a | — | n/a | Final-phase reward event includes the defeat symbol; the write can follow the award (#70) |
-| Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live vestige sample pending (#9) |
+| Vestige pickup | wip | — | — | n/a | Uses the field-item observer. Live placed vestige sample pending |
 | Vestige restoration | wip | — | — | n/a | Io repair reward and memory lookup joined against the census (#71) |
-| Blood Code grant (memory, NPC, core) | — | — | — | n/a | riskiest: granted after a memory, `AcquireBloodCode` fails in cutscenes |
+| Blood Code grant (memory, NPC, core) | — | — | — | n/a | The scripted [RCU Core](../research/checks-rcu.md) has a native item gain and acquisition flag alongside the Blood Code unlock |
 | NPC gift / quest | — | — | — | n/a | |
 | Shop slot | wip | — | — | — | native purchase with trader and product row, quantity, price and stock type (#59) |
 | Murasame "found joins stock" | — | — | n/a | n/a | must follow received items, not taken locations |
 | Gift purchase | — | — | — | n/a | option, off |
 | Area reached | — | n/a | — | n/a | option, off |
-| Mistle / Bloodspring | — | n/a | — | n/a | option, off |
+| Mistle / Bloodspring | — | n/a | — | n/a | Option off. Independent [RCU checks](../research/checks-rcu.md) observed Mistle arrival flags and the separate Bloodspring's hold state |
 | Depths (all of the above) | — | — | — | n/a | |
 
 ## Item kinds

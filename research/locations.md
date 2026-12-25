@@ -2,7 +2,8 @@
 
 Every location and every article of the game, from the game's files and from the community's
 lists, and the key that identifies each kind game-wide (issue #72). Checked on Steam 1.53.93354,
-2026-12-24, from the paks alone (no game run). The run-time side of each key is #9's to confirm.
+2026-12-24, from the paks alone (no game run). The [RCU replay](checks-rcu.md) checks its
+placements against the live observer (#9).
 
 ## Method
 
@@ -102,11 +103,12 @@ What each candidate gives across all 849 placements and 1,394 articles (the requ
     no collision, and holds no address or run-time number. An update that re-cooked a level with
     its actors renamed would change it, and nothing in the files is safer, since the pickup flags
     are per article; the game is no longer updated, so that risk was accepted (2026-12-24). Seen
-    at run time as the actor's outer level and name; #9 checks that this is what the game's hold
-    state and the mod see.
+    at run time as the actor's outer level and name. The [RCU replay](checks-rcu.md) also
+    found the class and full object path in the game's hold-record lookup.
 *   **Bosses: `BossDefeatSymbol`** (`Boss_St02`; `Boss_PDFixed09_Sub1` for a Depths miniboss), a
-    progress flag the flag journal (#6) already reports. The exception is the final boss (below,
-    "The final boss").
+    progress symbol. The [RCU replay](checks-rcu.md) observed Oliver's ordered symbol through
+    the native setter. The flag journal reports changes to boolean flags, such as the sampled
+    Depths miniboss's defeat. The final boss has no defeat symbol.
 *   **Mistles: the actor path**; `ARRIVED_FLAG` where it has one is the flag the game sets.
 
 **The article ID is its asset path** (`CodeVein/Content/Items/Category/BuildUpBc/
@@ -139,7 +141,7 @@ Each is `bIsLastBoss` and `bIsIgnoreSaved` and has no `BossDefeatSymbol`, so its
 no progress flag: the ending's own symbols are what the game records. One location then, or the
 goal itself, since the game ends there. The Manual counts two bosses here (Skull King, The
 Virgin Born, likely its two phases) and an ending as its victory. Which ending picks which area,
-and which flag the end sets, is #9's or a play-through's to see.
+and which flag the end sets still need a playthrough.
 
 ## Enemy drops
 
@@ -172,7 +174,7 @@ its type at weight 100, which the map sets on one placed enemy (no class's list 
 So the first kill of that enemy drops the item, unless its symbol is set; no farming. The symbol
 is no key: 8 of them are the article's own pickup flag, which the game sets whenever the
 article is first had, so receiving such a key from the multiworld would likely mark the drop as
-done (#9 checks; M4 has to replace the drop before that). The Eagle Key, which the Manual calls
+done (to check in play before M4 replaces the drop). The Eagle Key, which the Manual calls
 "Item Dropped By Enemy Near Locked Lever", is a ground item in the files
 (`St06_Geofront_GameBP.FieldTrigger_ItemKey`).
 
@@ -229,19 +231,18 @@ the main areas', Gaol's and the DLC Depths'.
 
 ## Open
 
-*   #9: in play, that a ground item's and a chest's hold state is saved under its actor path (or
-    what the game uses instead), and what the mod sees for it at run time; that a Mistle's
-    activation sets its `ARRIVED_FLAG`; which ending picks which of the final boss's areas and
-    what flag its end sets; that a unique drop comes on the first kill, and whether having its
-    article already (8 symbols are the article's flag) stops it.
+*   The [RCU replay](checks-rcu.md) verified its ground and chest keys, traced the hold-record
+    lookup, and observed its Mistles' arrival flags. Check which ending picks each final arena
+    and what flag its end sets, when unique drops first appear, and whether already owning the
+    article stops them.
 *   The locations the files don't place (quest items, NPC gifts, the starting gear, the
-    Berserker Vestige Core, Io's 53 restorations, shops) need their own keys: progress flags or
-    the grant's call (#7).
+    Io restoration rewards and shop items) need source-specific keys. The RCU replay identified
+    the Berserker Vestige Core through its scripted gain and article flag.
 *   Home Base's two Blood Code triggers (Harbinger, Astrea): neither guide lists them; the first
-    is behind a pre-order flag. Whether either is a location is #9's or a play-through's to say.
+    is behind a pre-order flag. A separate replay can check whether either belongs in the pool.
 *   Four Pure Bloods in the Cathedral: `BP_FieldTriggerItem_PB1` to `PB5` stand at one spot
     (`PB5` tagged `St07_Item_PB5`), so the level's script likely moves or shows them one at a
     time; the Manual lists two (`PB1`, `PB2`). `FieldTrigger_Item_UC5` is elsewhere, tagged
     `AreaC_ItemA`. The extra items of seven areas carry nothing that sets them apart from the
-    placements the Manual lists, so it likely missed them. #9 (RCU's extra Awake MJ018) or a
-    play-through decides.
+    placements the Manual lists. The [RCU replay](checks-rcu.md) confirmed all five Awakes.
+    The other areas still need sampling.
