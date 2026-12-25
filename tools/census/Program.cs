@@ -138,17 +138,24 @@ public static class Program {
   }
 
   private static IEnumerable<JObject> ActorsOf(string path, IEnumerable<UObject> exports) {
-    foreach (var export in exports) {
+    var all = exports.ToList();
+    var drops = DropsByActor(all);
+    foreach (var export in all) {
       if (export.Outer?.Class?.Name.Text != "Level") {
         continue;
       }
       var chain = ClassChain(export);
       var properties = PropertiesOf(export);
       var holdsArticle = _articleProperties.Any(properties.ContainsKey);
-      if (!holdsArticle && !chain.Any(_placedBases.Contains)) {
+      var dropList = drops.GetValueOrDefault(export.GetPathName());
+      // A drop given once, behind its own progress symbol, is a location; the rest of a drop list
+      // is a weighted pool.
+      var dropsOnce = dropList?.Any(d => !string.IsNullOrEmpty(
+          d["DropProgressSymbol"]?.ToString())) ?? false;
+      if (!holdsArticle && !dropsOnce && !chain.Any(_placedBases.Contains)) {
         continue;
       }
-      yield return new JObject {
+      var record = new JObject {
         ["map"] = path,
         ["level"] = export.Outer.Name.Text,
         ["actor"] = export.Name,
@@ -157,7 +164,27 @@ public static class Program {
         ["properties"] = properties,
         ["own_properties"] = new JArray(OwnProperties(export)),
       };
+      if (dropList != null) {
+        record["drops"] = dropList;
+      }
+      yield return record;
     }
+  }
+
+  /// <summary>The drop list (DropItemInfos) that each placed actor's DropItemComponent stores in
+  /// the map, by the actor's path. A list the map doesn't override is its class's: on Steam
+  /// 1.53.93354 no class's list has a DropProgressSymbol.</summary>
+  private static Dictionary<string, JArray> DropsByActor(List<UObject> exports) {
+    var found = new Dictionary<string, JArray>();
+    foreach (var export in exports) {
+      if (export.Class?.Name.Text != "DropItemComponent" ||
+          export.Outer?.Outer?.Class?.Name.Text != "Level" ||
+          SerializedProperties(export)["DropItemInfos"] is not JArray list) {
+        continue;
+      }
+      found[export.Outer.GetPathName()] = list;
+    }
+    return found;
   }
 
   private static IEnumerable<JObject> ArticlesOf(string path, IEnumerable<UObject> exports) {

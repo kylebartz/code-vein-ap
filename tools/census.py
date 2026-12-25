@@ -86,6 +86,10 @@ MANUAL_OTHER = {"Quests", "Starting Locations"}
 
 VESTIGE_FOLDER = "/Items/Category/BloodCrystal/"
 
+# The placements that hold an item, and the community's kinds they are matched with.
+ITEM_KINDS = ("ground", "vestige", "chest", "drop")
+COMMUNITY_ITEM_KINDS = ("ground", "chest", "drop")
+
 
 @dataclass
 class Placement:
@@ -128,7 +132,7 @@ class Community:
 
     source: str
     area: str
-    kind: str  # ground, chest, boss, other
+    kind: str  # ground, chest, drop, boss, other
     item: str
     label: str
 
@@ -213,26 +217,41 @@ def articles_of(properties: dict) -> list[tuple[str, int]]:
     return [(asset, count) for asset, count in found if asset]
 
 
+def drops_once(record: dict) -> list[dict]:
+    """The entries of an enemy's drop list that it drops once, behind their DropProgressSymbol.
+
+    The rest of a list is a weighted pool (each pool's weights sum to 100, one entry often
+    nothing). Each of these is the only entry of its pool, at weight 100.
+    """
+    return [d for d in record.get("drops", []) if d.get("DropProgressSymbol")]
+
+
 def placement_of(record: dict) -> Placement | None:
     """The placement an extracted actor is, or None if it is no location."""
     properties = record["properties"]
     kind = kind_of(record["classes"], properties, set(record["own_properties"]))
+    once = drops_once(record)
+    if not kind and once:
+        kind = "drop"
     if not kind:
         return None
     rewards = properties.get("BossAreaRewards", [])
+    symbols = [r["SymbolForGainOnlyOnce"] for r in rewards if r.get("SymbolForGainOnlyOnce")]
+    articles = articles_of(properties)
+    if kind == "drop":
+        symbols = [d["DropProgressSymbol"] for d in once]
+        articles = [(object_path(d["ItemArticle"]), int(d.get("ItemCount", 1))) for d in once]
     return Placement(
         area=area_of(record["map"]),
         kind=kind,
         level=Path(record["map"]).stem,
         actor=record["actor"],
         actor_class=record["classes"][0] if record["classes"] else "",
-        articles=articles_of(properties),
+        articles=articles,
         hold_state_name=properties.get("HoldStateFlagName", ""),
         arrived_flag=properties.get("ARRIVED_FLAG", ""),
         defeat_symbol=properties.get("BossDefeatSymbol", ""),
-        once_symbols=[
-            r["SymbolForGainOnlyOnce"] for r in rewards if r.get("SymbolForGainOnlyOnce")
-        ],
+        once_symbols=symbols,
         location=record.get("location"),
     )
 
@@ -291,6 +310,9 @@ def area_key(area: str) -> str:
 
 # The vanilla item in parentheses at the end; three names close it with "_" or ")_" instead.
 MANUAL_ITEM = re.compile(r"\(([^()]*?)\)?_?\s*$")
+# A Depths key drop the Manual names without parentheses: "Depths: COR South Path Cliffs Of Rust
+# Key 2 Enemy Drop" (the key's name, up to three words and "Key N", before "Enemy Drop").
+MANUAL_KEY_DROP = re.compile(r"((?:\S+ ){1,3}Key \d+) Enemy Drop$")
 # A chest unless the chest is only a landmark: "RCU, Item In 1st Chest (…)" and "DUT, Caverns
 # Cliffs Chest (…)" are chests, "RCU, Item At Dead End By 1st Chest (…)" is not.
 CHEST_LANDMARK = re.compile(r"\b(?:By|Near|Before|Below|Behind|Beside|After|Under)\b[^,]*\bChest\b")
@@ -317,8 +339,11 @@ def manual_location(record: dict) -> Community:
         kind = "other"
     else:
         kind = "chest" if is_chest(name) else "ground"
+    key_drop = MANUAL_KEY_DROP.search(name)
     if match:
         item = match.group(1)
+    elif key_drop:
+        item = key_drop.group(1)
     elif kind == "boss":
         item = name.removeprefix("Beat ")
     else:
@@ -411,7 +436,7 @@ def duplicates(census: Census, reach: float = 100.0) -> list[tuple[str, str, str
     """
     found, seen = [], defaultdict(list)
     for p in census.placements:
-        if p.articles and p.location and p.kind in ("ground", "vestige", "chest"):
+        if p.articles and p.location and p.kind in ITEM_KINDS:
             seen[(p.area, p.articles[0][0])].append(p)
     for (_, asset), group in seen.items():
         for i, first in enumerate(group):
@@ -425,7 +450,7 @@ def duplicates(census: Census, reach: float = 100.0) -> list[tuple[str, str, str
 def key_collisions(census: Census) -> dict[str, dict[str, list[str]]]:
     """Every candidate key's collisions, by key name."""
     placed = census.placements
-    items = [p for p in placed if p.kind in ("ground", "vestige", "chest")]
+    items = [p for p in placed if p.kind in ITEM_KINDS]
     articles = census.articles.values()
     return {
         "actor path (level.actor)": collisions((p.actor_path, p.area) for p in placed),
@@ -433,6 +458,9 @@ def key_collisions(census: Census) -> dict[str, dict[str, list[str]]]:
         "HoldStateFlagName": collisions((p.hold_state_name, p.actor_path) for p in placed),
         "Mistle ARRIVED_FLAG": collisions((p.arrived_flag, p.actor_path) for p in placed),
         "boss BossDefeatSymbol": collisions((p.defeat_symbol, p.actor_path) for p in placed),
+        "drop DropProgressSymbol": collisions(
+            (s, p.actor_path) for p in placed if p.kind == "drop" for s in p.once_symbols
+        ),
         "vanilla article's ArticleFlagSymbol": collisions(
             (census.articles[a].flag_symbol, p.actor_path)
             for p in items
@@ -465,8 +493,8 @@ def file_items(census: Census, area: str) -> list[tuple[str, str, str]]:
     """The (item, kind, actor path) of an area's ground items and chests: a chest's first item."""
     found = []
     for p in census.placements:
-        if area_key(p.area) == area and p.kind in ("ground", "vestige", "chest") and p.articles:
-            kind = "chest" if p.kind == "chest" else "ground"
+        if area_key(p.area) == area and p.kind in ITEM_KINDS and p.articles:
+            kind = p.kind if p.kind in ("chest", "drop") else "ground"
             found.append((normalize(census.name_of(p.articles[0][0])), kind, p.actor_path))
     return found
 
@@ -483,7 +511,7 @@ def match_area(census: Census, area: str, community: list[Community]) -> Match:
     """Matches an area's community item locations to its placements, pass by pass."""
     result = Match(area)
     free = file_items(census, area_key(area))
-    wanted = [c for c in community if c.kind in ("ground", "chest")]
+    wanted = [c for c in community if c.kind in COMMUNITY_ITEM_KINDS]
     for number, accepts in enumerate(PASSES):
         left = []
         for location in wanted:
@@ -538,7 +566,7 @@ def counts(census: Census) -> dict[str, Counter]:
     return table
 
 
-KINDS = ("ground", "vestige", "chest", "boss", "miniboss", "mistle")
+KINDS = ("ground", "vestige", "chest", "drop", "boss", "miniboss", "mistle")
 
 
 def counts_table(census: Census) -> list[str]:
@@ -582,7 +610,7 @@ def collision_lines(found: dict[str, dict[str, list[str]]], census: Census) -> l
 
 def match_lines(matches: list[Match], community: list[Community]) -> list[str]:
     """The Markdown table of the match per area."""
-    wanted = Counter(area_key(c.area) for c in community if c.kind in ("ground", "chest"))
+    wanted = Counter(area_key(c.area) for c in community if c.kind in COMMUNITY_ITEM_KINDS)
     lines = [
         "| Area | community items | matched | kind differs | name differs | only community | "
         "only files | bosses (community, files) |",
@@ -715,7 +743,7 @@ def report(
     lines += ["## Tables that name an article", ""] + table_lines(census) + [""]
     for source, results in matches.items():
         lines += [f"## Match: {source}", ""] + match_lines(results, community[source]) + [""]
-        other = Counter(c.kind for c in community[source] if c.kind not in ("ground", "chest"))
+        other = Counter(c.kind for c in community[source] if c.kind not in COMMUNITY_ITEM_KINDS)
         lines += [f"Not matched by item: {dict(sorted(other.items()))}.", ""]
     return lines
 

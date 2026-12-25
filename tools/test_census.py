@@ -1,5 +1,6 @@
 """Tests for census.py on a made-up extract and community lists: `task test`."""
 
+from collections import Counter
 import contextlib
 import io
 import json
@@ -15,10 +16,12 @@ BOSS = ["BP_BossArea", "BP_BossAreaBase", "BossAreaBase"]
 MISTLE = ["BP_CheckPoint", "BP_CheckPointBase", "CheckPointBase"]
 CHAIR = ["BP_FieldTriggerMessage_SittingChair1", "BP_FieldTriggerItemBase", "FieldTriggerItemBase"]
 HAZE = ["BP_LostExp", "FTLostExp", "FieldTriggerItemBase"]
+ENEMY = ["BP_SlaveVampire_Sword_St02Underpass", "BP_SlaveVampire", "EnemyCommonBase"]
 
 IRON = "CodeVein/Content/Items/Category/BuildUp/DA_Item_QueenIron"
 AXE = "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_B"
 PART = "CodeVein/Content/Items/Category/BloodCrystal/DA_Item_BloodCrystal_Hunter_A"
+EAGLE = "CodeVein/Content/Items/Category/Key/DA_Item_Important_Key_3"
 REGEN = "CodeVein/Content/Items/Category/ItemHeal/DA_ItemHeal"
 MAP = "CodeVein/Content/Environment/St02_Underpass/Maps/St02_Underpass_GameBP.umap"
 EXIT_MAP = "CodeVein/Content/Environment/St02_Underpass/Maps/St02_St05_Exit_GameBP.umap"
@@ -86,10 +89,25 @@ ACTORS = [
         inherited={"ItemArticle": ref(REGEN), "PriorityType": "EFieldTriggerPriorityType::Message"},
     ),
     actor(MAP, "BP_LostExp1", HAZE, ItemArticle=ref(IRON)),
+    # An enemy that drops a key once, behind its own symbol, besides its weighted pool; and one
+    # with only a pool, which is no location.
+    {
+        **actor(ENEMY_MAP, "BP_SlaveVampire_Sword_St02Underpass_7", ENEMY),
+        "drops": [
+            {"ItemArticle": ref(IRON), "Weight": 20, "DropProgressSymbol": ""},
+            {"ItemArticle": None, "Weight": 80, "DropProgressSymbol": ""},
+            {"ItemArticle": ref(EAGLE), "Weight": 100, "DropProgressSymbol": "IAF_Important_Key_3"},
+        ],
+    },
+    {
+        **actor(ENEMY_MAP, "BP_SlaveVampire_Sword_St02Underpass_8", ENEMY),
+        "drops": [{"ItemArticle": ref(IRON), "Weight": 100, "DropProgressSymbol": ""}],
+    },
 ]
 
 ARTICLES = [
     article(IRON, "Queen Iron", "Item_QueenIron_NAME", "IAF_QueenIron"),
+    article(EAGLE, "Eagle Key", "Item_Important_Key_3_NAME", "IAF_Important_Key_3"),
     article(AXE, "Heavy Axe", "Weapon_5010_NAME", "WAF_Hammer_B", "WeaponArticleBase"),
     # Two articles under one ArticleID, as the game's gifts and their "Past" twins are.
     article(PART, "Hunter Vestige Part A", "Weapon_5010_NAME", "IAF_BloodCrystal_Hunter_A"),
@@ -153,17 +171,26 @@ class PlacementTest(unittest.TestCase):
                 "St02_Underpass_Enemy.BP_BossArea_St02": ("boss", area),
                 "St02_Underpass_Enemy.BP_BossArea1": ("miniboss", area),
                 "St02_Underpass_GameBP.BP_CheckPoint2_482": ("mistle", area),
+                "St02_Underpass_Enemy.BP_SlaveVampire_Sword_St02Underpass_7": ("drop", area),
             },
         )
         self.assertEqual(
             self.census.skipped,
-            {"BP_FieldTriggerMessage_SittingChair1": 1, "BP_LostExp": 1},
+            {
+                "BP_FieldTriggerMessage_SittingChair1": 1,
+                "BP_LostExp": 1,
+                "BP_SlaveVampire_Sword_St02Underpass": 1,
+            },
         )
 
     def test_articles_of_a_chest_and_a_boss(self):
         by_path = {p.actor_path: p for p in self.census.placements}
         self.assertEqual(by_path["St02_Underpass_GameBP.BP_ItemBox2_1139"].articles, [(AXE, 1)])
         self.assertEqual(by_path["St02_Underpass_Enemy.BP_BossArea_St02"].articles, [(AXE, 1)])
+        drop = by_path["St02_Underpass_Enemy.BP_SlaveVampire_Sword_St02Underpass_7"]
+        self.assertEqual(
+            (drop.articles, drop.once_symbols), ([(EAGLE, 1)], ["IAF_Important_Key_3"])
+        )
 
     def test_key_collisions(self):
         found = census.key_collisions(self.census)
@@ -185,6 +212,18 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(found["article object name"], {})
         self.assertEqual(found["boss BossDefeatSymbol"], {})
 
+    def test_a_drop_symbol_on_two_enemies_collides(self):
+        once = {"ItemArticle": ref(EAGLE), "Weight": 100, "DropProgressSymbol": "St02_Drop01"}
+        enemies = [
+            {**actor(ENEMY_MAP, name, ENEMY), "drops": [once]} for name in ("Enemy_1", "Enemy_2")
+        ]
+        placed = census.Census([census.placement_of(e) for e in enemies], {}, [], Counter())
+        self.assertEqual(
+            census.key_collisions(placed)["drop DropProgressSymbol"],
+            {"St02_Drop01": ["St02_Underpass_Enemy.Enemy_1", "St02_Underpass_Enemy.Enemy_2"]},
+        )
+        self.assertEqual(census.key_collisions(self.census)["drop DropProgressSymbol"], {})
+
     def test_duplicates_need_two_maps_and_one_spot(self):
         self.assertEqual(census.duplicates(self.census), [])
         self.assertEqual(
@@ -201,7 +240,7 @@ class PlacementTest(unittest.TestCase):
     def test_match_with_the_manual(self):
         community = [census.manual_location(r) for r in MANUAL]
         match = census.match_area(self.census, "Ruined City Underground", community)
-        self.assertEqual(match.matched, 4)
+        self.assertEqual(match.matched, 5)
         self.assertEqual(match.kind_differs, [])
         self.assertEqual(
             match.name_differs,
@@ -243,6 +282,10 @@ class ManualTest(unittest.TestCase):
         self.assertEqual(
             self.kind_and_item("HP, Enemy Drop After Door (Moss-Covered Key)")[0], "drop"
         )
+        self.assertEqual(
+            self.kind_and_item("Depths: COR South Path Cliffs Of Rust Key 2 Enemy Drop"),
+            ("drop", "Cliffs Of Rust Key 2"),
+        )
         self.assertEqual(self.kind_and_item("COSB, Leda Gives Isis Vestige Part D")[0], "other")
         self.assertEqual(
             self.kind_and_item("RCU, Berserker Vestige Core"), ("ground", "Berserker Vestige Core")
@@ -282,12 +325,12 @@ class MainTest(unittest.TestCase):
                 self.assertEqual(census.main(["--census", folder]), 0)
             report = (Path(folder) / "report.md").read_text(encoding="utf-8")
             self.assertEqual(printed.getvalue(), report)
-            self.assertIn("| Ruined City Underground | 2 | 1 | 1 | 1 | 1 | 1 | 7 |", report)
+            self.assertIn("| Ruined City Underground | 2 | 1 | 1 | 1 | 1 | 1 | 1 | 8 |", report)
             self.assertIn("| STR_TradeItemInfo | 1 | 1 |", report)
             for name in ("placements", "articles", "collisions", "mismatches"):
                 self.assertTrue((Path(folder) / f"{name}.tsv").is_file(), name)
             placements = (Path(folder) / "placements.tsv").read_text(encoding="utf-8")
-            self.assertEqual(len(placements.splitlines()), 1 + 7)
+            self.assertEqual(len(placements.splitlines()), 1 + 8)
 
     def test_a_missing_extract_is_a_message(self):
         with tempfile.TemporaryDirectory() as folder:

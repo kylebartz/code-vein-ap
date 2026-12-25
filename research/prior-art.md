@@ -161,4 +161,7 @@ lists the census reads are kept under `local/census/community/`, never committed
     `Gaol_of_The_Stagnant_Blood`. Its Home Base page says it is based on the network test.
 *   **Left out**: [Fandom](https://codevein.fandom.com/wiki/Ruined_City_Underground) (404) and
     [PowerPyx's vestige guide](https://www.powerpyx.com/code-vein-all-vestige-locations/), which
-    refuses automated reading (402), as speedrun.com does.
+    refuses automated reading (402), as speedrun.com does; and a
+    [Steam community guide](https://steamcommunity.com/sharedfiles/filedetails/?id=1873427186),
+    asked for as a third source on Map: Zero District, which answered three tries on 2026-12-24
+    with 429 (too many requests).

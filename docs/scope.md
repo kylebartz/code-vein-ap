@@ -100,14 +100,17 @@ The same holds for an item's article: one ID per article, stable across builds, 
 files. The census of the game's files and the community's guides (#72,
 [research/locations.md](../research/locations.md)) settled the candidates; #9 checks them in play:
 
-*   **Ground items, vestiges, chests and Mistles: the actor path**, the level's package and the
-    actor's name (`St02_Underpass_GameBP.BP_FieldTriggerItem_Add1`): unique on all 837 placements,
-    in the files, no address. The pickup flags (`IAF_…`, `WAF_…`) are not keys: each is an
-    article's `ArticleFlagSymbol`, set the first time the article is had, and 479 placements share
-    one with another; `HoldStateFlagName` is set on none. Open for #9: that the game's hold state
-    and the mod see the same path at run time.
+*   **Ground items, vestiges, chests, unique enemy drops and Mistles: the actor path**, the level's
+    package and the actor's name (`St02_Underpass_GameBP.BP_FieldTriggerItem_Add1`): unique on all
+    849 placements, in the files, no address. A re-cooked level could rename its actors, but the
+    game is no longer updated, so that is accepted. The pickup flags (`IAF_…`, `WAF_…`) are not
+    keys: each is an article's `ArticleFlagSymbol`, set the first time the article is had, and 481
+    placements share one with another; `HoldStateFlagName` is set on none. Open for #9: that the
+    game's hold state and the mod see the same path at run time.
 *   **Bosses and minibosses: `BossDefeatSymbol`**, a progress flag, unique on the 75 boss areas
-    that have one. Open: the Gaol of the Stagnant Blood's three areas, which have none.
+    that have one. The final boss has none: its three areas in the Gaol of the Stagnant Blood are
+    one fight, a variant per ending, and save no defeat flag (`bIsIgnoreSaved`); one location
+    at most, or only the goal ([Goal](#goal)).
 *   **An article's ID: its asset path** (`CodeVein/Content/Items/Category/BuildUpBc/
     DA_Item_BuildUp_EnhanceBc_1`), unique on all 1,394; the game's own `ArticleID` is shared by
     56.
@@ -128,8 +131,9 @@ files. The census of the game's files and the community's guides (#72,
 | Gift purchase | a gift learned at a Mistle ([Gifts](#blood-codes-and-gifts)) | the code's gift state | hundreds | off |
 | Area reached | `Reached_St…` story flags | progress flag | ~15 | off |
 | Mistle | `CheckPointBase` activation; Bloodsprings | its open/save event | 73 | off |
-| Depths | the above, inside the 12 Depths and the DLC's 3 | as above | 197 in the 12, 42 in the DLC's 3, of the totals above (Mistles not counted) | on (`include_depths`) |
-| Enemy drops | `UDropItemComponent` | n/a | | **not checks** (random, repeatable) |
+| Depths | the above, inside the 12 Depths and the DLC's 3 | as above | 202 in the 12, 42 in the DLC's 3, of the totals above (Mistles not counted) | on (`include_depths`) |
+| Unique enemy drop | a placed enemy's `DropItemComponent` entry with a `DropProgressSymbol` (keys, two Regen Activation Factors, Depths keys), dropped once on the first kill | the drop; its symbol | 12 | **open**: a location like a ground item? |
+| Other enemy drops | `DropItemComponent`'s weighted pools (`Spawned`, `Directed`) | n/a | | **not checks** (random, repeatable) |
 
 Counts are the census's placements in the files (#72,
 [research/locations.md](../research/locations.md), which has them per area), the DLC Depths and
@@ -366,11 +370,15 @@ Cheaper variants come first:
 
 Option `goal`, both in v1:
 
-*   `final_boss` (default): defeat the final boss (its defeat flag).
+*   `final_boss` (default): defeat the final boss. It saves no defeat flag (three boss areas, one
+    per ending, each `bIsIgnoreSaved` with no `BossDefeatSymbol`; research/locations.md, "The
+    final boss"), so the goal is the end of that fight or the ending's scenario symbol, which #9
+    or #70 find in play.
 *   `all_bosses` (boss rush): defeat every story boss; with `include_depths`, every Depths boss too.
     The overlay shows how many are left.
 
-Either is reported with `goal()`. Both rest on the boss defeat flags, which Seals need anyway.
+Either is reported with `goal()`. Both rest on the boss defeat flags, which Seals need anyway,
+except the final boss's (above).
 Later, once their flags are known: a specific ending (Heirs, To Eternity, Dweller in the Dark,
 which depend on how many Successors' vestiges are restored), "restore N vestiges", "defeat N
 bosses".
