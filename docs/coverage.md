@@ -11,6 +11,13 @@ stays listed below until it's fixed.
 
 Status words: **—** not started, **wip**, **done** (works in a played seed), **n/a**.
 
+## Seed generation
+
+The [Underground preview](../apworld/README.md) generates four checks covering the two distinct
+Awake pickups, the first chest and Oliver, with an optional fifth check for the Antique Coin.
+Oliver's completion event is separate from his reward check. This covers offline generation
+(#77). In-game delivery and played-seed verification are tracked in #76 and #79.
+
 ## Location kinds
 
 | Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |

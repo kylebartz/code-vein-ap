@@ -1,0 +1,5 @@
+name: CodeVein
+game: Code Vein
+Code Vein:
+  # Enable the Antique Coin check and add one Coin to the item pool.
+  extra_pickups: false

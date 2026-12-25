@@ -16,5 +16,9 @@ and the optional coin uses `St02_Underpass_GameBP.FieldTrigger_Item_C11_12`.
 Offline tests drive the generator CLI, including reordered inputs, invalid IDs and
 references, and the two separate Awake representations. Preview access rules leave every
 active check reachable from the starting region. The [static story audit](story-order.md)
-records the area and the post-boss transition separately. Full reachability and the
-in-game behavior of a generated seed remain with #77 and #79.
+records the area and the post-boss transition separately. The [packaged world](../apworld/README.md)
+was verified with Archipelago 0.6.7. The world framework reached every active check from an
+empty inventory in both option states. Sweeping the local Oliver event satisfied completion
+while leaving Oliver’s numbered reward check in the randomized pool. The release generator
+produced four checks solo and nine across two Code Vein players with different option values
+(#77). In-game behavior and parity across consumers remain with #79.

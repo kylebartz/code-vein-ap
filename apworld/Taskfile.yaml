@@ -1,0 +1,37 @@
+version: '3'
+
+vars:
+  OUTPUT: '{{.TASKFILE_DIR}}/../build/apworld'
+  AP_PYTHON: '{{.AP_PYTHON | default "python"}}'
+
+tasks:
+  package:
+    desc: Build codevein.apworld using a dedicated Archipelago source checkout
+    requires:
+      vars: [AP_SOURCE]
+    dir: '{{.AP_SOURCE}}'
+    env:
+      SKIP_REQUIREMENTS_UPDATE: '1'
+    cmds:
+      - |
+        set -eu
+        test -f Launcher.py
+        mkdir worlds/codevein
+        trap 'rm -rf worlds/codevein' EXIT
+        cp -R {{shellQuote .TASKFILE_DIR}}/codevein/. worlds/codevein/
+        {{shellQuote .AP_PYTHON}} {{shellQuote .TASKFILE_DIR}}/../tools/shared_data.py --output {{shellQuote .OUTPUT}}
+        cp {{shellQuote .OUTPUT}}/world.json worlds/codevein/
+        rm -f build/apworlds/codevein.apworld
+        {{shellQuote .AP_PYTHON}} Launcher.py "Build APWorlds" "Code Vein"
+        cp build/apworlds/codevein.apworld {{shellQuote .OUTPUT}}/
+
+  test:
+    desc: Run world framework tests on the archive installed in AP_SOURCE/custom_worlds
+    requires:
+      vars: [AP_SOURCE]
+    dir: '{{.AP_SOURCE}}'
+    env:
+      SKIP_REQUIREMENTS_UPDATE: '1'
+    cmd: >-
+      {{shellQuote .AP_PYTHON}} -m unittest discover -v
+      -s {{shellQuote .TASKFILE_DIR}}/tests
