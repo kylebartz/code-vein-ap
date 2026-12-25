@@ -71,6 +71,11 @@ class FlowWatch {
 // Whether the last WatchFlow saw the game settled in a save's world.
 [[nodiscard]] bool InField(ue::GameThread game_thread);
 
+#ifdef CVAP_DEV
+// Requires a settled host field and the game's Offline mode.
+[[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);
+#endif
+
 }  // namespace cvap::cv
 
 #endif  // SRC_CV_INCLUDE_CV_FLOW_H_

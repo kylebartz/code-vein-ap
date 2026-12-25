@@ -3,6 +3,9 @@
 
 #include "cv/flow.h"
 
+#ifdef CVAP_DEV
+#include <expected>
+#endif
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,6 +45,23 @@ struct FlowTypes {
     ue::Field<ue::Object> active_transition{*this, "ActiveTransition"};
   } manager{group};
 };
+
+#ifdef CVAP_DEV
+struct OnlineTypes {
+  ue::Declarations group{"online"};
+
+  // The game's Blueprint-visible online-mode query (Dumper-7 SDK, Extensions).
+  struct AppOnlineWrapper : ue::Bind {
+    explicit AppOnlineWrapper(ue::Declarations& g) : Bind(g, "AppOnlineWrapper") {}
+    ue::StaticFunction<bool(ue::Object)> is_online{*this, "BPIsOnlineMode", {"WorldContextObject"}};
+  } online{group};
+};
+
+OnlineTypes& Online() {
+  static auto& types = *new OnlineTypes;
+  return types;
+}
+#endif
 
 FlowTypes& Types() {
   static auto& types = *new FlowTypes;
@@ -128,5 +148,21 @@ bool InField(ue::GameThread game_thread) {
   game_thread.Check();
   return Last().watch.InField();
 }
+
+#ifdef CVAP_DEV
+ue::Declarations& OnlineDeclarations() { return Online().group; }
+
+Result<void> RequireOfflineField(ue::GameThread game_thread) {
+  const OnlineTypes& types = Online();
+  if (const Result<void> ready = types.group.Ready(); !ready) return ready;
+  if (!InField(game_thread)) return Fail("load an offline save first");
+  const Result<ue::Object> instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance || types.online.is_online.Call(game_thread, *instance)) {
+    return Fail("load an offline save first");
+  }
+  return {};
+}
+#endif
 
 }  // namespace cvap::cv

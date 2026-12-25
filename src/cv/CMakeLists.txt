@@ -15,3 +15,7 @@ cvap_layer(
     progress.cc
   USES cvap::ue cvap::base gml::mod
 )
+
+if(CODE_VEIN_AP_DEV)
+  target_sources(cvap_cv PRIVATE grants.cc checkpoints.cc)
+endif()

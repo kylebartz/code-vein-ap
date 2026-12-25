@@ -48,6 +48,14 @@ class ProgressFlags {
 // What the flag journal saw since the DLL loaded (cv/flag_journal.h), with the hooks.
 [[nodiscard]] FlagWrites SeenFlagWrites(ue::GameThread game_thread);
 
+#ifdef CVAP_DEV
+// Writes a progress symbol through the save manager in an offline field.
+[[nodiscard]] Result<void> SetFlag(ue::GameThread game_thread, std::string_view symbol, bool value);
+
+// Reapplies progress to the loaded level actors. Returns how many loaders were called.
+[[nodiscard]] Result<int> ReloadProgress(ue::GameThread game_thread);
+#endif
+
 // For the in-game suite: writes `symbol` of `map` back with the value it holds, `times` times,
 // through SetGameProgress or SetGameProgressInt as the game's logic calls them, so the hook sees
 // each write and nothing changes. Fails if the map has no such flag.

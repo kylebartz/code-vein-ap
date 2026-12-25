@@ -4,7 +4,7 @@
 // The player's death, observed: a hook on AIDataManager::OnPlayerDeath's implementation, which the
 // game's death sequence calls once per death of the player character, as the death fade begins,
 // and not for an enemy's (research/engine.md, "Detecting the player's death"). Each death is a
-// PlayerDied event (cv/events.h). Nothing here changes what the game does.
+// PlayerDied event (cv/events.h). Development builds can also request the player's death.
 #ifndef SRC_CV_INCLUDE_CV_DEATH_H_
 #define SRC_CV_INCLUDE_CV_DEATH_H_
 
@@ -52,6 +52,11 @@ struct DeathsSeen {
   int deaths = 0;
 };
 [[nodiscard]] DeathsSeen SeenDeaths();
+
+#ifdef CVAP_DEV
+// Forces the current player character's normal death sequence in an offline field.
+[[nodiscard]] Result<void> KillPlayer(ue::GameThread game_thread);
+#endif
 
 // For the performance suite: calls AIDataManager:OnPlayerDeath through ProcessEvent `calls` times
 // with no world and no target, which the game's implementation has nothing to act on and the hook

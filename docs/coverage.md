@@ -46,6 +46,10 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
 | Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |
 
+The offline development commands exercise article grants, flag writes and checkpoint spawns.
+Their observations are recorded in [progress-flags.md](../research/progress-flags.md). The grant
+column tracks grants in the randomizer.
+
 ## Gates
 
 | Gate | Block | Notice | Unblocks live | Can't trap | Notes |

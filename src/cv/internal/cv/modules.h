@@ -25,6 +25,17 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& PickupDeclarations();
 [[nodiscard]] ue::Declarations& PlayerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressDeclarations();
+#ifdef CVAP_DEV
+[[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
+[[nodiscard]] ue::Declarations& GrantDeclarations();
+[[nodiscard]] ue::Declarations& CheckPointDeclarations();
+[[nodiscard]] ue::Declarations& OnlineDeclarations();
+[[nodiscard]] ue::Declarations& WorldDeclarations();
+#endif
+
+// Finds the actor's component by its native class. An empty result value means there is none.
+[[nodiscard]] Result<ue::Object> FindComponent(ue::GameThread game_thread, ue::Object actor,
+                                               ue::Class component);
 
 // death.cc: the hook on AIDataManager::OnPlayerDeath, once its declarations resolved; and
 // forgetting it in OnShutdown.

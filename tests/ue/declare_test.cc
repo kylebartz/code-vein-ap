@@ -340,6 +340,37 @@ void LogEvent(Address object, Address function, void* params) {
 
 }  // namespace
 
+TEST_CASE("a parameterless Blueprint event dispatches the receiver's override") {
+  FunctionEngine e;
+  // The native event and Blueprint override are separate UFunctions (research/engine.md,
+  // "Hooking a member function"). ProcessEvent must get the latter to run the Blueprint.
+  e.fake.AddFunction(e.helper, "ReloadProgress", kNative, 0, 0xFFFF, 0);
+  const Address blueprint = e.fake.MakeClass("BP_ProgressLoader_C", e.helper);
+  const Address overriding_event = e.fake.AddFunction(blueprint, "ReloadProgress", 0, 0, 0xFFFF, 0);
+  const Address receiver = e.fake.AddObject("ProgressLoader", blueprint);
+
+  ue::Declarations group("scenario");
+  ue::Bind loader(group, "CharacterHelper");
+  const ue::MemberFunction<void()> reload(loader, "ReloadProgress", {});
+  REQUIRE(Resolve(group).empty());
+  e.SetProcessEvent(receiver, [](Address object, Address function, void* /*params*/) {
+    seen = {.object = object, .function = function, .params = {}, .text = {}};
+  });
+  seen = {};
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    const Result<bool> native = reload.CallOverride(game_thread, ue::Object(e.instance));
+    REQUIRE(native);
+    CHECK_FALSE(*native);
+    CHECK_EQ(seen.function, 0);
+    const Result<bool> dispatched = reload.CallOverride(game_thread, ue::Object(receiver));
+    REQUIRE(dispatched);
+    CHECK(*dispatched);
+    CHECK_EQ(seen.object, receiver);
+    CHECK_EQ(seen.function, overriding_event);
+  });
+}
+
 TEST_CASE("typed calls go through ProcessEvent, statics on the default object") {
   FunctionEngine e;
   ue::Declarations group("helper");

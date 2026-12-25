@@ -13,6 +13,10 @@
 #include "base/memory.h"
 #include "cv/events.h"
 #include "cv/modules.h"
+#ifdef CVAP_DEV
+#include "cv/flow.h"
+#include "cv/player.h"
+#endif
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/hook.h"
@@ -99,6 +103,25 @@ Result<void> InstallDeathHooks(const gml::mod::Host& host) {
 void ForgetDeathHooks() { DeathHook::Forget(); }
 
 DeathsSeen SeenDeaths() { return {.implementation = DeathHook::Target(), .deaths = deaths}; }
+
+#ifdef CVAP_DEV
+Result<void> KillPlayer(ue::GameThread game_thread) {
+  const DeathTypes& types = Types();
+  if (const Result<void> ready = types.group.Ready(); !ready) return ready;
+  if (const Result<void> offline = RequireOfflineField(game_thread); !offline) {
+    return std::unexpected(offline.error());
+  }
+  const Result<Player> player = Player::Find(game_thread);
+  if (!player) return std::unexpected(player.error());
+  if (!*player) return Fail("no player character");
+
+  if (!types.helper.try_execute_death.Call(game_thread, player->Character(),
+                                           CharacterDownType::kNone, false, true)) {
+    return Fail("the game declined to kill the player");
+  }
+  return {};
+}
+#endif
 
 Result<void> CallDeathHookIdle(ue::GameThread game_thread, int calls) {
   const DeathTypes& types = Types();

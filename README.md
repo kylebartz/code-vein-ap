@@ -124,6 +124,22 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     The host only listens on localhost; from another machine, forward the port
     (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.
 
+Load an Offline save before using the commands that change the game. Use a disposable test save
+and back it up as described below. Writes can persist at the next autosave. Dismiss the Blood
+Code acquisition dialog before using another command.
+
+| Command (after `task host --`) | Action |
+|---|---|
+| `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Use count 1 for Blood Codes and Gifts. |
+| `set-flag <symbol> <0-or-1>` | Write a boolean or story progress symbol through the game's save manager. |
+| `reload-progress` | Ask the loaded scenario progress loaders to reapply the current story state. |
+| `teleport <FieldID> <PointIndex>` | Request a spawn at the given checkpoint. The arguments are the game's zero-based checkpoint indices. |
+| `kill` | Start the current player character's death sequence. |
+
+For startup, `task frida SCRIPT=boot` selects Offline and invokes Continue. Detach Frida after
+the save loads and before reloading the mod. See [the flag-write experiments](research/progress-flags.md)
+for what changes when a flag is written.
+
 Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. How
 releases will be packaged for players is still to be decided.
 

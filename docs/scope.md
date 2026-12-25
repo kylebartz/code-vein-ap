@@ -679,7 +679,7 @@ work on this game. What we take:
 | Story application | `SetGameProgress` then `ScenarioProgressLoader:ReloadProgress` | `set_story` |
 | Flag journal | CoopProgress's observer (rewards, flag diffs, load detection, story position) | the M1 observer's design |
 | Drop-style spawn | `BeginDeferredActorSpawnFromClass`, `SetDropItem(true)`, `FinishSpawningActor` | spawning pickups if we need visible AP items |
-| Dev shortcuts | auto-continue past the title (`BP_TitleCreditUIComponent:Close`, `RequestContinue`), test commands (give, kill, teleport, census) | `dev/` |
+| Dev shortcuts | auto-continue past the title, and test commands for giving articles, setting flags, reloading progress, teleporting and killing the player | `tools/frida/boot.js` and the development command registry |
 | Save backup | copy saves before the first write | the save layer |
 | Pitfalls | `HookLoadMap`, Blueprint-called hooks freezing, `RPCClient_GainItem` with weapons, `AcquireBloodCode` in cutscenes | design rules |
 

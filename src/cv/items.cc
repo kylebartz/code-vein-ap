@@ -116,6 +116,14 @@ void ForgetItemHooks() { ItemHook::Forget(); }
 
 GainsSeen SeenGains() { return {.implementation = ItemHook::Target(), .gains = gains}; }
 
+Result<ue::Object> FindComponent(ue::GameThread game_thread, ue::Object actor,
+                                 ue::Class component) {
+  const ItemTypes& types = Types();
+  if (const Result<void> ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  if (!types.actor.Is(actor)) return Fail("no actor to find a component on");
+  return types.actor.get_component_by_class.Call(game_thread, actor, component);
+}
+
 Result<void> CallItemHookIdle(ue::GameThread game_thread, int calls) {
   const ItemTypes& types = Types();
   if (const Result<void> ready = types.group.Ready(); !ready) return ready;
@@ -124,11 +132,11 @@ Result<void> CallItemHookIdle(ue::GameThread game_thread, int calls) {
   if (!*player) return Fail("no player character (load a save)");
 
   const ue::Class item_class(types.component.Type().Address());
-  const ue::Object component =
-      types.actor.get_component_by_class.Call(game_thread, player->Character(), item_class);
-  if (!types.component.Is(component)) return Fail("the player character has no ItemComponent");
+  const Result<ue::Object> component = FindComponent(game_thread, player->Character(), item_class);
+  if (!component) return std::unexpected(component.error());
+  if (!types.component.Is(*component)) return Fail("the player character has no ItemComponent");
   for (int i = 0; i < calls; ++i) {
-    types.component.rpc_server_gain_item.Call(game_thread, component, ue::Object(), 0);
+    types.component.rpc_server_gain_item.Call(game_thread, *component, ue::Object(), 0);
   }
   return {};
 }

@@ -9,6 +9,7 @@
 #include <chrono>
 #include <expected>
 #include <format>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -19,10 +20,12 @@
 #include "base/error.h"
 #include "base/timing.h"
 #include "build/build.h"
+#include "cv/checkpoints.h"
 #include "cv/cv.h"
 #include "cv/death.h"
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
+#include "cv/grants.h"
 #include "cv/items.h"
 #include "cv/player.h"
 #include "cv/progress.h"
@@ -175,6 +178,59 @@ static Result<void> ShowFlags(const Call& call) {
   return {};
 }
 
+template <typename T, typename Work>
+[[nodiscard]] static Result<T> RunCommand(Work work) {
+  Result<T> result;
+  const Result<void> ran = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) { result = work(game_thread); }, std::chrono::seconds(30));
+  if (!ran) return std::unexpected(ran.error());
+  return result;
+}
+
+[[nodiscard]] static Result<void> Give(const Call& call) {
+  const std::string_view path = call.Arguments().Word(0);
+  const int count = call.Arguments().Integer(1);
+  const Result<void> given = RunCommand<void>(
+      [&](ue::GameThread game_thread) { return cv::Give(game_thread, path, count); });
+  if (!given) return given;
+  call.Reply().Print("grant called for {} x{}\n", path, count);
+  return {};
+}
+
+[[nodiscard]] static Result<void> SetFlag(const Call& call) {
+  const std::string_view symbol = call.Arguments().Word(0);
+  const bool value = call.Arguments().Integer(1) != 0;
+  const Result<void> set = RunCommand<void>(
+      [&](ue::GameThread game_thread) { return cv::SetFlag(game_thread, symbol, value); });
+  if (!set) return set;
+  call.Reply().Print("{} = {}\n", symbol, value);
+  return {};
+}
+
+[[nodiscard]] static Result<void> ReloadProgress(const Call& call) {
+  const Result<int> reloaded = RunCommand<int>(&cv::ReloadProgress);
+  if (!reloaded) return std::unexpected(reloaded.error());
+  call.Reply().Print("reload called on {} scenario progress loader(s)\n", *reloaded);
+  return {};
+}
+
+[[nodiscard]] static Result<void> Teleport(const Call& call) {
+  const int field = call.Arguments().Integer(0);
+  const int point = call.Arguments().Integer(1);
+  const Result<void> requested = RunCommand<void>(
+      [&](ue::GameThread game_thread) { return cv::Teleport(game_thread, field, point); });
+  if (!requested) return requested;
+  call.Reply().Print("requested checkpoint spawn at field {}, point {}\n", field, point);
+  return {};
+}
+
+[[nodiscard]] static Result<void> Kill(const Call& call) {
+  const Result<void> killed = RunCommand<void>(&cv::KillPlayer);
+  if (!killed) return killed;
+  call.Reply().Text("player death requested\n");
+  return {};
+}
+
 static Result<void> Hang(const Call& call) {
   const int seconds = call.Arguments().Integer(0);
   const Result<void> ran =
@@ -221,7 +277,49 @@ static Result<void> ShowPerformance(const Call& call) {
 static constexpr std::array kHangArguments = {
     Argument{.name = "seconds", .kind = Argument::Kind::kInteger, .min = 1, .max = 120}};
 
+static constexpr std::array kGiveArguments = {Argument{.name = "asset-path"},
+                                              Argument{.name = "count",
+                                                       .kind = Argument::Kind::kInteger,
+                                                       .min = 1,
+                                                       .max = std::numeric_limits<int>::max()}};
+static constexpr std::array kSetFlagArguments = {
+    Argument{.name = "symbol"},
+    Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
+static constexpr std::array kTeleportArguments = {Argument{.name = "FieldID",
+                                                           .kind = Argument::Kind::kInteger,
+                                                           .min = 0,
+                                                           .max = std::numeric_limits<int>::max()},
+                                                  Argument{.name = "PointIndex",
+                                                           .kind = Argument::Kind::kInteger,
+                                                           .min = 0,
+                                                           .max = std::numeric_limits<int>::max()}};
+
 static constexpr std::array kCommands = {
+    Command{.name = "give",
+            .arguments = kGiveArguments,
+            .help = "grants an article by its census asset path",
+            .needs_game_thread = true,
+            .run = &Give},
+    Command{.name = "set-flag",
+            .arguments = kSetFlagArguments,
+            .help = "writes a boolean or story progress symbol",
+            .needs_game_thread = true,
+            .run = &SetFlag},
+    Command{.name = "reload-progress",
+            .arguments = {},
+            .help = "reapplies flags through the loaded scenario progress loaders",
+            .needs_game_thread = true,
+            .run = &ReloadProgress},
+    Command{.name = "teleport",
+            .arguments = kTeleportArguments,
+            .help = "requests a spawn at a checkpoint",
+            .needs_game_thread = true,
+            .run = &Teleport},
+    Command{.name = "kill",
+            .arguments = {},
+            .help = "starts the player character's death sequence",
+            .needs_game_thread = true,
+            .run = &Kill},
     Command{.name = "engine",
             .arguments = {},
             .help = "finds the engine's entry points again and checks them against the live engine "

@@ -3,11 +3,14 @@
 
 #include "cv/progress.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <expected>
 #include <format>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "gml/mod.h"
@@ -56,6 +59,36 @@ struct ProgressTypes {
             *this, "SetGameProgressInt", {"Symbol", "WorldContextObject", "Value"}};
   } save_manager{group};
 };
+
+#ifdef CVAP_DEV
+struct ProgressCommandTypes {
+  ue::Declarations group{"progress commands"};
+
+  // MainProgress symbols are evaluated by the game, outside BoolMap (research/progress-flags.md).
+  struct AppSaveManager : ue::Bind {
+    explicit AppSaveManager(ue::Declarations& g) : Bind(g, "AppSaveManager") {}
+    ue::StaticFunction<bool(ue::FString, ue::Object)> check_progress{
+        *this, "CheckGameProgress", {"Symbol", "WorldContextObject"}};
+  } save_manager{group};
+
+  // A BlueprintNativeEvent whose native implementation is empty (research/engine.md,
+  // "Hooking a member function"). Call through ProcessEvent to run the override.
+  struct ScenarioProgressLoader : ue::Bind {
+    explicit ScenarioProgressLoader(ue::Declarations& g) : Bind(g, "ScenarioProgressLoader") {}
+    ue::MemberFunction<void()> reload_progress{*this, "ReloadProgress", {}};
+  } loader{group};
+
+  struct World : ue::Bind {
+    explicit World(ue::Declarations& g) : Bind(g, "World") {}
+    ue::Field<ue::TArray<ue::Object>> levels{*this, "Levels"};
+  } world{group};
+};
+
+ProgressCommandTypes& ProgressCommands() {
+  static auto& types = *new ProgressCommandTypes;
+  return types;
+}
+#endif
 
 ProgressTypes& Types() {
   static auto& types = *new ProgressTypes;
@@ -165,6 +198,72 @@ FlagWrites SeenFlagWrites(ue::GameThread game_thread) {
   seen.set_game_progress_int = SetGameProgressIntHook::Target();
   return seen;
 }
+
+#ifdef CVAP_DEV
+ue::Declarations& ProgressCommandDeclarations() { return ProgressCommands().group; }
+
+Result<void> SetFlag(ue::GameThread game_thread, std::string_view symbol, bool value) {
+  if (const Result<void> offline = RequireOfflineField(game_thread); !offline) return offline;
+  const ProgressCommandTypes& commands = ProgressCommands();
+  if (const Result<void> ready = commands.group.Ready(); !ready) return ready;
+  const Result<ProgressFlags> flags = ProgressFlags::Find(game_thread);
+  if (!flags) return std::unexpected(flags.error());
+  if (!*flags) return Fail("there is no progress flag table");
+
+  const Result<ue::Object> instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  const std::u16string key(symbol.begin(), symbol.end());  // Game progress symbols are ASCII.
+  const auto& check = commands.save_manager.check_progress;
+
+  // CheckGameProgress reports false for unset and unknown symbols alike. An already-clear
+  // boolean is identifiable in the table; an unset story symbol is indistinguishable from a typo.
+  if (!value && !check.Call(game_thread, key, *instance) &&
+      !std::ranges::any_of(flags->Bools(), [&](const auto& flag) { return flag.key.Is(key); })) {
+    return Fail(std::format("progress symbol {} is unset or unknown", symbol));
+  }
+
+  Types().save_manager.set_game_progress.Call(game_thread, key, *instance, value);
+  if (check.Call(game_thread, key, *instance) != value) {
+    return Fail(std::format("the game did not set {} to {}", symbol, value));
+  }
+  return {};
+}
+
+Result<int> ReloadProgress(ue::GameThread game_thread) {
+  if (const Result<void> offline = RequireOfflineField(game_thread); !offline) {
+    return std::unexpected(offline.error());
+  }
+  const ProgressCommandTypes& types = ProgressCommands();
+  if (const Result<void> ready = types.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+
+  const Result<ue::Object> world = GameWorld(game_thread);
+  if (!world) return std::unexpected(world.error());
+  if (!types.world.Is(*world)) return Fail("there is no active world");
+  const ue::TArray<ue::Object> levels = types.world.levels.Read(*world);
+
+  // std-exception: performance -- explicit dev command, like classes and dump; loaders are
+  // streamed with their levels, so resolve once per request and recheck before each call.
+  std::vector<std::pair<int, ue::Object>> loaders;
+  ue::ForEachObject(game_thread, [&](ue::Object object) {
+    if (types.loader.Is(object) && std::ranges::find(levels, ue::Outer(object)) != levels.end()) {
+      loaders.emplace_back(ue::ObjectIndex(object), object);
+    }
+    return true;
+  });
+
+  int reloaded = 0;
+  for (const auto& [index, loader] : loaders) {
+    if (const ue::Object object = ue::StillAt(game_thread, index, loader)) {
+      const Result<bool> ran = types.loader.reload_progress.CallOverride(game_thread, object);
+      if (!ran) return std::unexpected(ran.error());
+      if (*ran) ++reloaded;
+    }
+  }
+  return reloaded;
+}
+#endif
 
 Result<void> RewriteFlag(ue::GameThread game_thread, FlagMap map, std::u16string_view symbol,
                          int times) {

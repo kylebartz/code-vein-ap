@@ -732,6 +732,25 @@ class MemberFunction<R(A...)> final : public FunctionDeclaration<R(A...), false>
                        const typename Reflected<A>::Argument&... arguments) const {
     return this->CallOn(game_thread, self, arguments...);
   }
+
+  // On demand, dispatches a parameterless event through the instance's class. Reports whether
+  // an override ran. The native declaration stays bound to the base class.
+  [[nodiscard]] Result<bool> CallOverride(GameThread game_thread, Object self) const
+    requires(std::is_void_v<R> && sizeof...(A) == 0)
+  {
+    game_thread.Check();
+    if (!this->Get() || !this->Owner().Is(self)) return Fail("event or receiver is unavailable");
+    const Result<detail::FoundFunction> found =
+        detail::FindFunctionOf(ClassOf(self), this->Name(), false);
+    if (!found) return std::unexpected(found.error());
+    if (found->function == this->Get()) return false;
+    if (!found->parameters.empty() || found->return_value.property) {
+      return Fail("the event override has an unexpected signature");
+    }
+    Params params(found->function);
+    ue::Call(game_thread, self, params);
+    return true;
+  }
 };
 
 // Implementation.

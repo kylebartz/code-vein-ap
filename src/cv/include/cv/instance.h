@@ -17,6 +17,11 @@ namespace cvap::cv {
 // didn't resolve, or the instance isn't an AppGameInstance.
 [[nodiscard]] Result<ue::Object> GameInstance(ue::GameThread game_thread);
 
+#ifdef CVAP_DEV
+// The game viewport's active World, or an empty value if the viewport has no world.
+[[nodiscard]] Result<ue::Object> GameWorld(ue::GameThread game_thread);
+#endif
+
 }  // namespace cvap::cv
 
 #endif  // SRC_CV_INCLUDE_CV_INSTANCE_H_

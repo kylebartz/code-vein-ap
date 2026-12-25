@@ -25,10 +25,31 @@ struct InstanceTypes {
     ue::Field<ue::Object> game_instance{*this, "GameInstance"};
   } game_engine{group};
 
-  struct AppGameInstance : ue::Bind {
-    explicit AppGameInstance(ue::Declarations& g) : Bind(g, "AppGameInstance") {}
-  } app_game_instance{group};
+  ue::Bind app_game_instance{group, "AppGameInstance"};
 };
+
+#ifdef CVAP_DEV
+struct WorldTypes {
+  ue::Declarations group{"world"};
+
+  struct GameEngine : ue::Bind {
+    explicit GameEngine(ue::Declarations& g) : Bind(g, "GameEngine") {}
+    ue::Field<ue::Object> game_viewport{*this, "GameViewport"};
+  } game_engine{group};
+
+  // The viewport gives the current world even when other maps still have objects in memory
+  // (Dumper-7 SDK, Engine.GameViewportClient).
+  struct GameViewportClient : ue::Bind {
+    explicit GameViewportClient(ue::Declarations& g) : Bind(g, "GameViewportClient") {}
+    ue::Field<ue::Object> world{*this, "World"};
+  } viewport{group};
+};
+
+WorldTypes& World() {
+  static auto& types = *new WorldTypes;
+  return types;
+}
+#endif
 
 InstanceTypes& Types() {
   static auto& types = *new InstanceTypes;
@@ -53,5 +74,21 @@ Result<ue::Object> GameInstance(ue::GameThread game_thread) {
   }
   return instance;
 }
+
+#ifdef CVAP_DEV
+ue::Declarations& WorldDeclarations() { return World().group; }
+
+Result<ue::Object> GameWorld(ue::GameThread game_thread) {
+  const WorldTypes& types = World();
+  if (const Result<void> ready = types.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  const ue::Object engine = ue::Engine(game_thread);
+  if (!types.game_engine.Is(engine)) return ue::Object();
+  const ue::Object viewport = types.game_engine.game_viewport.Read(engine);
+  if (!types.viewport.Is(viewport)) return ue::Object();
+  return types.viewport.world.Read(viewport);
+}
+#endif
 
 }  // namespace cvap::cv
