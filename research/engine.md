@@ -631,9 +631,9 @@ the implementations of `OnPlayerDeath`, `CharacterHelper:TryExecuteDeath`,
     respawned at the Mistle. So it marks the start of the death fade, when the death is decided.
 *   **An enemy** (`BP_SlaveVampire_Bayonet_St02Underpass_1741`) killed the same way:
     `EnemyCommonBase:OnDeath` through `ProcessEvent`, and no `OnPlayerDeath`.
-*   Neither `RequestTryExecuteDeath` nor `GetDeathCount` was called, and
-    `DeathComponent:Multicast_MigrationToDeath` (docs/scope.md's guess for the decision) never went
-    through `ProcessEvent` offline. The hook on `0x61B1BF0`, taken from `TryExecuteDeath`'s thunk by
+*   In these forced-death trials, neither `RequestTryExecuteDeath` nor `GetDeathCount` was
+    observed, and `DeathComponent:Multicast_MigrationToDeath` did not go through `ProcessEvent`.
+    The hook on `0x61B1BF0`, taken from `TryExecuteDeath`'s thunk by
     disassembly, didn't see the call either: that thunk's implementation wasn't found.
 *   **No cause:** the arguments are the world context and the dying character. What killed the
     player would have to come from elsewhere (`CharacterHelper:GetTakeDamageHistory` is a
@@ -645,13 +645,6 @@ the implementations of `OnPlayerDeath`, `CharacterHelper:TryExecuteDeath`,
 *   **The flow state** (`AppGameInstance.FlowManager`'s `CurrentFlowState`, sampled every 50 ms)
     stayed `FieldAsHost` through each death and respawn: a death is not a flow transition.
 
-Not measured: a death the game decides by itself (an enemy's hits, a fall), and a partner reviving
-the player. `GameplayStatics:ApplyDamage` with 100,000 damage left the player's health as it was
-(the game has its own damage), and teleporting the player next to enemies (`K2_SetActorLocation`)
-left it stuck in the level's geometry, unharmed. The forced death runs the game's own sequence (the
-call came from it, 2.85 s later), so it is taken as the death path; #10 checks a combat death and a
-revive.
-
 **The mod's hook** (`cv/death.cc`, 2026-12-24, the same save): installed at the first tick of
 each load at `0x6BF2560` (the pattern found it; `task sigscan` finds it in the exe). Three deaths
 forced as above, two in a row and one after a hot reload, gave one journal line each (`journal
@@ -662,8 +655,45 @@ The observer averaged 18 to 27 ns over the `performance` suite's 1,000 idle call
 a wrong RVA expected. A death while the DLL reloads is missed (the hook is out), and a job queued
 before a reload is dropped with the queue.
 
-**Status:** verified (live, as above), but only on deaths forced through `TryExecuteDeath`
-(#10 checks one the game decides by itself).
+### Natural combat and NPC revive
+
+Steam 1.53.93354, 2026-12-25, Offline disposable save. Frida observed the native
+`/Script/Extensions.AIDataManager:OnPlayerDeath` implementation and relevant
+`ProcessEvent` calls, and sampled the player via the reflected
+`/Script/Extensions.CharacterHelper` getters about every 33 ms. The mod's hook records the tick
+of the native call and queues `PlayerDied` for a later tick. The event carries the observation
+tick. We entered Oliver Collins's arena in Ruined City Underground using a checkpoint teleport
+and position setup, and let Oliver land the hits.
+
+| Case | Observed sequence | Native `OnPlayerDeath` | Queued `PlayerDied` |
+|---|---|---|---|
+| Lethal hit with Louis | From 20 to 0 HP with `IsDying=true` and `IsDeath=false`. `KetsugiFunctionBase:OnNarrowEscape` followed `OnDying` by 1.47 s. The same pawn recovered to about 260 HP and `IsDying=false`. | 0 | 0 |
+| Lethal hit after `CharacterHelper:ResetBuddy` | From 20 to 0 HP and a 3.25 s dying interval. The setting read 255 while Louis's actor remained present until respawn. | 1 at fade onset | 1 |
+| Solo lethal hit after respawn | `GetBuddy=255` and `GetBuddyInstance(target, NPC)=nullptr`. Ordinary hits reduced full HP to zero. `IsDying=true` at zero HP for about 3.2 s, then `IsDeath=true` at the fade. | 1 at fade onset | 1 |
+
+For the solo death, `OnDying` ran at 34,190 ms and the sampled HP reached zero at 34,220 ms.
+The death fade and the native `OnPlayerDeath` call both began at 37,423 ms. Both arguments
+pointed to `BP_Player_C_5` and the caller's return address was RVA `0x6334993`, the same as in
+the forced-death trials. The mod logged `journal PlayerDied tick=33750 character=BP_Player_C_5
+level=MainGame`. A new pawn spawned about 4.4 s after the fade began. The flow stayed
+`FieldAsHost`. `IsDowned` was briefly true at about 174 HP on a preceding hit, and false in the
+zero-HP samples. `KetsugiFunctionBase:OnDying` and `OnDeath` each appeared twice on the final
+death path, so neither is a once-per-death signal.
+
+### Solo fall
+
+In the same game, we activated `St07_Duomo_GameBP.BP_CheckPoint1` in the Cathedral of Sacred
+Blood and placed the living pawn just beyond the platform using `Actor:K2_SetActorLocation`.
+Gravity took the pawn from about 587 HP to a fall death with no NPC present. The game called
+the native implementation of `/Script/Extensions.CharacterHelper:RequestTryExecuteDeath`
+(RVA `0x617DEE0`), then `DeathComponent:Multicast_MigrationToDeath` through `ProcessEvent`.
+Within 2 ms of the request, the fade began and the native `OnPlayerDeath` ran once, again from
+RVA `0x6334993` with the same dying pawn in both arguments. The next sample had zero HP,
+`IsDeath=true` and `IsDying=false`. There was no sampled dying interval. The mod logged one
+`PlayerDied` for `BP_Player_C_7`, followed by a new pawn at the Mistle.
+
+**Status:** verified for forced death, natural combat and fall deaths, and a successful NPC
+revive on Steam Offline. The native death call marks final death across the observed paths.
 
 ## The progress flags: setters and loads
 

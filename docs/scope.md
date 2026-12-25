@@ -180,8 +180,8 @@ Restorations, Shops, NPC Gifts, Missable, Depths, and one per area.
     derives them from the items the save has received (`received_items()`), so they roll back with
     the save and need no inventory slot.
 *   **Unique items are granted idempotently** ("make sure the player has X"), as the spec asks: key
-    items, maps, Blood Codes, vestiges, gift unlocks; Regen factors, if the game stores them as a
-    count, are set from the items received, never added to.
+    items, maps, Blood Codes, vestiges and gift unlocks. The two Regeneration upgrade levels
+    are set from the received counts for Activation and Extension Factors.
 *   Starting gear: vanilla by default; `randomize_starting_gear` (option) randomizes the starting
     Blood Code, weapon and veil.
 
@@ -287,11 +287,12 @@ no story-flag edits. Seals are for story bosses only; the Depths are gated by th
 
 ### Regen logic
 
-The game's heals are **Regeneration** charges, and two pickups improve them: **Regen Activation
-Factors** and **Regen Extension Factors** (between them, more uses and more healing per use; which
-does which is to confirm in M1). There are 17 in the base game, spread along the story. A
-vanilla player reaches Crown of Sand with most of them; a randomized one could arrive with none,
-which makes later areas brutal without being impossible. `regen_logic` makes the factors
+The game's heals are **Regeneration** charges. **Regen Activation Factors** increase healing per
+charge, and **Regen Extension Factors** increase the number of charges. Vanilla applies each
+upgrade when the player uses the factor from inventory. See the
+[Regeneration research](../research/regen.md). There are 17 in the base game, spread along the
+story. A vanilla player reaches Crown of Sand with most of them. A randomized player could
+arrive with none, making later areas much harder. `regen_logic` makes the factors
 progression items and tells the generator how many a region may expect:
 
 *   `strict`: a region needs **every** factor a vanilla player would have collected before it.
@@ -410,19 +411,19 @@ Archipelago connection itself is the mod's own socket and is unaffected.
 
 Option `death_link`, both directions:
 
-*   **Sending**: when the player's death is final, the mod sends a death (`bounce` with the
-    DeathLink tag, the cause in the message). With a partner or in co-op, the game first puts a
-    downed player into a revivable "dying" state before the death is decided (not
-    `CharacterHelper:IsDying`, which stayed false through a solo death); with no partner nobody can
-    revive, so solo that state (if the game uses it at all) always ends in death. The mod sends at
-    the decision, never at being downed, so a death is sent once, and only if it really happened:
-    the `PlayerDied` event, from `AIDataManager:OnPlayerDeath`, which the death sequence calls once
-    per death as the death fade begins (research/engine.md, "Detecting the player's death"). #10
-    confirms the solo sequence on a death the game decides by itself, and a revive.
-*   **Receiving**: the player dies at once, through the game's own death path
-    (`CharacterHelper:RequestTryExecuteDeath`), skipping the dying state: haze dropped, respawn at
-    the last Mistle, as for any death. If the player is in a cutscene, loading or a menu, the death
-    waits for the next safe point.
+*   **Sending**: the mod sends one DeathLink bounce when it receives `PlayerDied`. The game calls
+    `AIDataManager:OnPlayerDeath` once as the fade begins for a final combat or fall death.
+    The mod queues the event with the tick of that call. A lethal combat hit can set
+    `CharacterHelper:IsDying` even in solo play. An NPC partner can revive the player during
+    that interval. A successful NPC revive produces no death call. The death message includes
+    the cause when available. See the
+    [death trace](../research/engine.md#detecting-the-players-death).
+*   **Receiving**: a DeathLink starts the game's forced death sequence when gameplay is safe
+    so the player drops haze and respawns at the last Mistle. A cutscene, load or menu defers
+    it until the next safe point. The dev command exercised
+    `CharacterHelper:TryExecuteDeath` with `IsForce=true`, and the game used
+    `CharacterHelper:RequestTryExecuteDeath` for the observed fall. The network-driven path
+    still needs verification.
 *   The mod drops its own echoes, and a death it received is never sent back.
 
 ## Quality of life
@@ -477,7 +478,7 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 | Travel | teleport to a Mistle or a point; detect stage boundaries | `RequestPlayerSpawnToCheckPoint(FieldID, PointIndex)`, `CharacterHelper::RequestPlayerTeleport` |
 | Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
 | Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
-| Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68); `CharacterHelper::TryExecuteDeath` (killed the player through `ProcessEvent`), `RequestTryExecuteDeath` / `SetHealth` |
+| Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68; natural deaths and NPC revive checked in #10); `CharacterHelper::TryExecuteDeath` with `IsForce=true` (dev command) |
 | Rendering/UI | draw the overlay; show game-style notices | DX11 `Present`; the game's pickup message (`UpdateWeaponInventoryInfo` shows one) |
 
 Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on

@@ -41,7 +41,7 @@ Status words: **—** not started, **wip**, **done** (works in a played seed), *
 | Vestige part / core | — | — | n/a | |
 | Gift unlock | — | — | n/a | option |
 | Key item, Depths map / key | — | — | n/a | |
-| Regen factor | — | — | n/a | set from received count if the game stores a count |
+| Regen factor | — | — | n/a | set the heal-value and usage-count levels from the received factor counts ([research](../research/regen.md)) |
 | Haze (Loss Shards) | — | n/a | n/a | |
 | Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
 | Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |

@@ -1,0 +1,50 @@
+# Regeneration upgrades
+
+Steam 1.53.93354, verified in an Offline disposable save in Ruined City Underground.
+A factor is a consumable article while the player is holding it. Using it removes the article
+and increases one of two independent Regeneration levels on the player. The
+[census](locations.md) identifies the articles by asset path.
+
+| Inventory article under `CodeVein/Content/Items/Category/BuildUpPlayer/` | On use | Live result at level 0 → 1 |
+|---|---|---|
+| `DA_Item_BuildUp_EnhancePlayer_1` (Regen Extension Factor) | Raises usage-count level | 3 → 4 Regeneration charges |
+| `DA_Item_BuildUp_EnhancePlayer_2` (Regen Activation Factor) | Raises heal-value level | 350 → 470 HP per charge |
+
+## Inventory and upgrade levels
+
+We granted one of each article with the development `give` command at the Underground Entrance
+Mistle. The inventory showed one of each and both levels remained zero. The progress journal
+recorded `ItemGained` and a boolean write to `IAF_BuildUp_EnhancePlayer_1` or
+`IAF_BuildUp_EnhancePlayer_2` on the corresponding grant. The symbols track article acquisition.
+From the inventory, selecting **Use** for Activation first and then Extension triggered
+`Func_Item_BuildUp_EnhancePlayer_2_C:OnStarted` and
+`Func_Item_BuildUp_EnhancePlayer_1_C:OnStarted`, respectively. Each use raised only its own level.
+
+The four getters are reflected on `/Script/Extensions.CharacterHelper` and take the player
+actor as their target. The level getters return integers. The heal-value getter returns a float.
+
+| Sample | `GetRegenerationHealValueLevel` | `GetRegenerationUsageCountLevel` | `GetRegenerationHealValue` | `GetRegenerationUsageCount` |
+|---|---:|---:|---:|---:|
+| Before and after both grants | 0 | 0 | 350 | 3 |
+| After using Activation | 1 | 0 | 470 | 3 |
+| After using Extension | 1 | 1 | 470 | 4 |
+| After a checkpoint teleport and pawn replacement | 1 | 1 | 470 | 4 |
+| After restarting the game and continuing Offline | 1 | 1 | 470 | 4 |
+
+Both used factors were absent from the inventory after the restart. The two levels survived
+deaths and a new process loading the saved game. On a new pawn, the effective values can
+briefly read zero while the game initializes it.
+
+The Steam SDK dump locates the live values at the reflected fields
+`/Script/Extensions.HumanContextComponent.RegenerationHealValueInfo` and
+`RegenerationUsageCountInfo`. Each struct has a `Level` and its effective value
+(`HealValue` or `HealUsageCount`). The award path can use the corresponding
+`CharacterHelper:SetRegenerationHealValueLevel` and `SetRegenerationUsageCountLevel` as
+candidates for applying the number of received factors directly.
+
+## Open
+
+*   Test the level setters for immediate refresh, persistence, and idempotence when granting
+    received items (#14). The trace above used the inventory's normal item-use path.
+*   Identify the on-disk fields if save parsing needs them (#17).
+*   Measure later level values and the effects of Regeneration passives on the effective values.
