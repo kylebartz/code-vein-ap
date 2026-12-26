@@ -158,6 +158,11 @@ struct PickupEngine {
     const Address engine = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
     const Address instance = fake.MakeClass("AppGameInstance", fake.ObjectClass(), 0x38);
     const Address flow = fake.MakeClass("AppFlowManager", fake.ObjectClass(), 0x38);
+    const Address transition = fake.MakeClass("AppFlowTransition", fake.ObjectClass(), 0x28);
+    const Address get_event =
+        fake.AddFunction(transition, "GetTransitionEvent", kNative, 1, 0, thunk);
+    fake.AddProperty(get_event, "ReturnValue", fake.PropertyClass("NameProperty"), 0, 8,
+                     kReturnParm);
     fake.AddProperty(engine, "GameInstance", object_type, 0x28, 8);
     fake.AddProperty(instance, "FlowManager", object_type, 0x28, 8);
     fake.AddProperty(flow, "CurrentFlowState", fake.PropertyClass("NameProperty"), 0x28, 8);

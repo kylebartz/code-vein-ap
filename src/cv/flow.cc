@@ -27,6 +27,8 @@ constexpr std::string_view kField = "FieldAsHost";
 constexpr std::string_view kTitle = "Title";
 constexpr std::string_view kAvatarCreation = "AvatarCreation";
 constexpr std::string_view kBetween = "None";
+// MainGame holds this transition until the first character save succeeds (research/save.md).
+constexpr std::string_view kNewGameSaved = "StartGameWithNewlySavedata";
 // Continue and Load use this transition after the title screen (research/engine.md).
 constexpr std::string_view kLoadFromTitle = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad";
 
@@ -44,6 +46,12 @@ struct FlowTypes {
     ue::Field<ue::FName> current_flow_state{*this, "CurrentFlowState"};
     ue::Field<ue::Object> active_transition{*this, "ActiveTransition"};
   } manager{group};
+
+  struct AppFlowTransition : ue::Bind {
+    explicit AppFlowTransition(ue::Declarations& g) : Bind(g, "AppFlowTransition") {}
+    // MainGame passes a transition event independently of the object name (research/save.md).
+    ue::MemberFunction<ue::FName()> get_transition_event{*this, "GetTransitionEvent", {}};
+  } transition{group};
 };
 
 struct OnlineTypes {
@@ -102,15 +110,20 @@ Seen& Last() {
 
 ue::Declarations& FlowDeclarations() { return Types().group; }
 
-std::optional<FlowChange> FlowWatch::See(std::string_view state, std::string_view transition) {
+std::optional<FlowChange> FlowWatch::See(std::string_view state, std::string_view transition,
+                                         std::string_view event) {
   if (!transition.empty() || state == kBetween) {
-    if (!transition.empty()) via_ = transition;
+    if (!transition.empty()) {
+      via_ = transition;
+      new_game_transition_ = event == kNewGameSaved;
+    }
     moved_ = true;
     in_field_ = false;
     return std::nullopt;
   }
 
   const bool moved = std::exchange(moved_, false);
+  const bool new_game_transition = std::exchange(new_game_transition_, false);
   FlowChange change{
       .state = std::string(state), .via = std::exchange(via_, {}), .event = std::nullopt};
   in_field_ = state == kField;
@@ -126,6 +139,7 @@ std::optional<FlowChange> FlowWatch::See(std::string_view state, std::string_vie
       change.event = SaveLoaded{.via = change.via, .from_title = change.via == kLoadFromTitle};
       change.copy = CopyAction::kRetake;
     } else if (before.empty() || before == kAvatarCreation) {  // a hot reload; a new game's world
+      if (before == kAvatarCreation && new_game_transition) change.event = NewGameSaved{};
       change.copy = CopyAction::kRetake;
     } else {  // from a state not studied: report what changed meanwhile
       change.copy = CopyAction::kCompare;
@@ -158,7 +172,11 @@ std::optional<FlowChange> WatchFlow(ue::GameThread game_thread) {
   last.state = state;
   last.transition = transition.Address();
   // An FName of index 0 is None: also what a missing manager reads as.
-  return last.watch.See(state.Text(), transition ? ue::ObjectName(transition) : std::string());
+  if (!transition) return last.watch.See(state.Text(), {});
+  const auto event = types.transition.Is(transition)
+                         ? types.transition.get_transition_event.Call(game_thread, transition)
+                         : ue::FName{};
+  return last.watch.See(state.Text(), ue::ObjectName(transition), event.Text());
 }
 
 bool InField(ue::GameThread game_thread) {

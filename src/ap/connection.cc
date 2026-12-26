@@ -1,0 +1,311 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "gml/archipelago/client.h"
+#include "gml/archipelago/items.h"
+#include "gml/archipelago/session.h"
+#include "gml/mod.h"
+
+#include "ap/rig.h"
+#include "ap/runtime.h"
+#include "ap/save_binding.h"
+#include "base/entry.h"
+#include "base/error.h"
+#include "cv/flow.h"
+#include "ue/game_thread.h"
+
+namespace cvap::ap::runtime {
+
+constexpr std::string_view kIncompleteBinding =
+    "Archipelago: could not complete binding. Reload the character to replay checks";
+
+enum class Confirmation : uint8_t { kExpired, kIncomplete, kBound };
+
+// The named callable keeps the release DLL independent of the build directory.
+struct ConfirmProposal {
+  uint64_t id;
+  std::reference_wrapper<Confirmation> confirmation;
+
+  [[nodiscard]] Result<void> operator()(gml::archipelago::Client& client) const {
+    // A superseded proposal is harmless. A later event carries the new proposal.
+    if (client.AnswerBind(id, gml::archipelago::BindDecision::kConfirm)) {
+      confirmation.get() =
+          client.Binding().Bound() ? Confirmation::kBound : Confirmation::kIncomplete;
+    }
+    return {};
+  }
+};
+
+void ReportDiagnostic(const archipelago::Event& event, BindingDiagnostic diagnostic) {
+  const auto& host = gml::mod::CurrentHost();
+  if (const auto* problem = std::get_if<ev::BindingProblem>(&event)) {
+    if (problem->kind == ev::BindingProblem::Kind::kSeedMismatch) {
+      host.Error("Archipelago: this character belongs to a different room seed");
+    } else {
+      host.Error("Archipelago: this character belongs to a different room slot");
+    }
+  }
+  const auto* log = std::get_if<ev::Log>(&event);
+  // Library diagnostics can contain the configured URL or server-supplied text.
+  if (log == nullptr || log->level == ev::Log::Level::kInfo) return;
+  // The pinned library uses this diagnostic for both phases of Client::AnswerCurrentBind.
+  if (diagnostic == BindingDiagnostic::kLoadFailed &&
+      log->text == "could not complete the Archipelago save load") {
+    return;
+  }
+  if ((diagnostic == BindingDiagnostic::kHandled || diagnostic == BindingDiagnostic::kFollowUp) &&
+      log->text == "could not complete the Archipelago binding decision") {
+    if (diagnostic == BindingDiagnostic::kFollowUp) {
+      host.Error("Archipelago: character bound. A follow-up step failed. Reload to retry checks");
+    }
+    return;
+  }
+  host.Error("Archipelago: client warning. Check connection settings and check-log access");
+}
+
+void ReportDiagnostics(const std::vector<archipelago::Event>& events, std::size_t first,
+                       std::size_t last, BindingDiagnostic diagnostic) {
+  for (std::size_t index = first; index < last; ++index) {
+    ReportDiagnostic(events[index], diagnostic);
+  }
+}
+
+static ue::Step RetireOnGameThread(ue::GameThread game_thread) {
+  game_thread.Check();
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  auto& [events, reported, diagnostic] = state.retired_events.front();
+  const auto remaining = events.size() - std::min(events.size(), kEventsPerStep);
+  ReportDiagnostics(events, std::max(reported, remaining), events.size(), diagnostic);
+  events.resize(remaining);
+  if (events.empty()) state.retired_events.pop_front();
+  state.retiring_queued = !state.retired_events.empty();
+  return state.retiring_queued ? ue::Step::kMore : ue::Step::kDone;
+}
+
+void ScheduleRetirement(Saves& state) {
+  if (!state.retired_events.empty() && !state.retiring_queued) {
+    state.retiring_queued =
+        ue::QueueOnGameThread("retire Archipelago events", &RetireOnGameThread).has_value();
+  }
+}
+
+static void Retire(Saves& state, std::vector<archipelago::Event> batch, std::size_t reported = 0,
+                   BindingDiagnostic diagnostic = BindingDiagnostic::kDefault) {
+  if (batch.empty()) return;
+  state.retired_events.push_back(
+      {.events = std::move(batch), .reported = reported, .diagnostic = diagnostic});
+  ScheduleRetirement(state);
+}
+
+void RetireCurrentEvents(Saves& state) {
+  Retire(state, std::exchange(state.events, {}), std::exchange(state.next_event, 0),
+         std::exchange(state.event_diagnostic, BindingDiagnostic::kDefault));
+}
+
+[[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
+                                  const archipelago::SaveBinding& binding) {
+  Retire(state, client.Poll());
+  client.LoadSave(binding);
+  auto events = client.Poll();
+  if (client.Binding().save_id != binding.save_id) {
+    Retire(state, std::move(events), 0, BindingDiagnostic::kLoadFailed);
+    return Fail("Archipelago did not attach the character binding");
+  }
+  state.log_blocked = !binding.Bound() && state.failed_unbound_log == binding.save_id;
+  if (!state.log_blocked) state.failed_unbound_log.clear();
+  if (!binding.Bound() && !events.empty()) {
+    state.log_validation = LogValidation{.events = std::move(events), .save_id = binding.save_id};
+  } else {
+    Retire(state, std::move(events));
+  }
+  return {};
+}
+
+void ConnectAttached(Saves& state) {
+  if (!state.connection || state.connection_suppressed || state.log_validation ||
+      state.log_blocked || state.departing) {
+    return;
+  }
+  const auto& connection = *state.connection;
+  state.client->Connect(connection.server, connection.slot, connection.password);
+  gml::mod::CurrentHost().Info("Archipelago: connecting");
+}
+
+static void RequestDisconnect(Saves& state, bool keep_save) {
+  const auto& host = gml::mod::CurrentHost();
+  if (state.client->RequestDisconnect()) {
+    host.Info("Archipelago: disconnect requested");
+    return;
+  }
+
+  host.Error("Archipelago: could not queue disconnect. Closing the client");
+  auto disconnected = std::move(state.client);
+  Retire(state, disconnected->Poll());
+  state.failed_unbound_log.clear();
+  // std-exception: performance -- A rejected disconnect must close the existing socket now.
+  if (!keep_save) return;
+
+  state.connection_suppressed = true;
+  const bool restored = entry::Run("reattaching offline character", [&]() -> Result<void> {
+    const auto binding = disconnected->Binding();
+    if (state.slot && state.attached_pickup != nullptr) {
+      state.blocked_pickup = PickupIdentity{.slot = *state.slot, .save_id = binding.save_id};
+    }
+    disconnected.reset();
+    auto offline = std::make_unique<archipelago::Client>(*state.client_config);
+    const auto attached = Attach(state, *offline, binding);
+    if (!attached) return attached;
+    state.blocked_pickup.reset();
+    ReconcilePickup(state, *offline, binding.Bound());
+    state.client = std::move(offline);
+    return {};
+  });
+  if (!restored) {
+    state.slot.reset();
+    state.attached_pickup = nullptr;
+    state.attempted = false;
+    state.retried_attachment = false;
+  }
+}
+
+static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
+  if (outcome == Confirmation::kExpired) return;
+  auto events = state.client->Poll();
+  if (events.empty()) return;
+  const auto diagnostic = outcome == Confirmation::kBound && !state.snapshot_blocked
+                              ? BindingDiagnostic::kFollowUp
+                              : BindingDiagnostic::kHandled;
+  state.confirmation_events.push_back(
+      {.events = std::move(events), .reported = 0, .diagnostic = diagnostic});
+}
+
+static void ProposeBinding(ue::GameThread game_thread, Saves& state,
+                           const archipelago::event::BindProposed& proposal) {
+  // The rig IDs are valid only in Vein's slot in the fixed #19 fixture.
+  if (!RigBindingAllowed(state.connection && state.connection->delivery_rig,
+                         OwnsPickup(state) || state.client->Collected(kRigPickup), proposal.seed,
+                         proposal.slot)) {
+    if (state.client->AnswerBind(proposal.proposal_id, archipelago::BindDecision::kDecline)) {
+      RequestDisconnect(state, true);
+      gml::mod::CurrentHost().Error("Archipelago: the delivery rig requires the Vein slot");
+    }
+    return;
+  }
+
+  entry::Run("binding character to Archipelago", [&]() -> Result<void> {
+    // The seed and name can each escape to three bytes per input byte. Allow room for
+    // the slot number and changes to the binding's fixed fields (archipelago/SPEC.md).
+    auto growth = (3 * (proposal.seed.size() + proposal.slot_name.size())) + 32;
+    const auto player_size = std::to_string(proposal.slot).size();
+    if (player_size > 2) {
+      // Binding replaces the two-byte unbound player (-1) on each unbound pickup receipt.
+      const auto binding = state.client->Binding();
+      const auto unbound =
+          std::ranges::count(binding.pickups, -1, &archipelago::PickupGrant::player);
+      growth += (player_size - 2) * static_cast<std::size_t>(unbound);
+    }
+    const auto proposal_id = proposal.proposal_id;
+    auto confirmation = Confirmation::kExpired;
+    const auto bound =
+        WithBinding(game_thread, growth,
+                    ConfirmProposal{.id = proposal_id, .confirmation = std::ref(confirmation)});
+    CaptureBindingEvents(state, confirmation);
+    if (!bound && confirmation == Confirmation::kBound && state.snapshot_blocked) {
+      RequestDisconnect(state, true);
+      return Fail("Archipelago could not store the binding in the character. " +
+                  bound.error().message);
+    }
+
+    if ((!bound || confirmation == Confirmation::kIncomplete) &&
+        state.client->AnswerBind(proposal_id, archipelago::BindDecision::kDecline)) {
+      RequestDisconnect(state, true);
+    }
+    if (bound && confirmation == Confirmation::kIncomplete) {
+      return Fail(std::string(kIncompleteBinding));
+    }
+    return bound;
+  });
+}
+
+template <typename Event>
+static void Report(const Event& event) {
+  const auto& host = gml::mod::CurrentHost();
+  if constexpr (std::is_same_v<Event, ev::Connected>) {
+    host.Info("Archipelago: connected as slot {}", event.slot);
+  } else if constexpr (std::is_same_v<Event, ev::Disconnected>) {
+    host.Info("Archipelago: disconnected");
+  } else if constexpr (std::is_same_v<Event, ev::Refused>) {
+    host.Error("Archipelago: room refused the connection. Check your slot and password");
+  } else if constexpr (std::is_same_v<Event, ev::SaveBound>) {
+    host.Info("Archipelago: character bound to slot {}, {} offline checks merged",
+              event.binding.slot, event.merged_checks);
+  } else if constexpr (std::is_same_v<Event, ev::CheckConfirmed>) {
+    host.Info("Archipelago: confirmed check {}", event.location);
+  } else if constexpr (std::is_same_v<Event, ev::ServerRollback>) {
+    host.Error("Archipelago: the room lost progress. Ask the host to restore its latest save");
+  } else if constexpr (std::is_same_v<Event, ev::ServerRollbackResolved>) {
+    host.Info("Archipelago: room progress restored");
+  }
+}
+
+static void ReportEvent(const Saves& state, const archipelago::Event& event) {
+  if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
+  ReportDiagnostic(event, state.event_diagnostic);
+  std::visit([](const auto& value) { Report(value); }, event);
+}
+
+ue::Step PollOnGameThread(ue::GameThread game_thread) {
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  state.polling_queued = false;
+  if (!state.client || !state.slot || !state.connection || state.log_validation ||
+      state.log_blocked || !cv::InField(game_thread)) {
+    return ue::Step::kDone;
+  }
+  if (state.next_event == state.events.size()) {
+    if (state.confirmation_events.empty()) {
+      state.events = state.client->Poll();
+      state.event_diagnostic = BindingDiagnostic::kDefault;
+    } else {
+      state.events = std::move(state.confirmation_events.front().events);
+      state.event_diagnostic = state.confirmation_events.front().diagnostic;
+      state.confirmation_events.pop_front();
+    }
+    state.next_event = 0;
+  }
+  if (state.events.empty()) return ue::Step::kDone;
+
+  const auto& event = state.events[state.next_event++];
+  if (const auto* proposal = std::get_if<archipelago::event::BindProposed>(&event)) {
+    ProposeBinding(game_thread, state, *proposal);
+  } else {
+    ReportEvent(state, event);
+  }
+  state.polling_queued = state.next_event < state.events.size();
+  if (state.polling_queued) return ue::Step::kMore;
+
+  RetireCurrentEvents(state);
+  return ue::Step::kDone;
+}
+
+void Detach(Saves& state, bool attached) {
+  state.client->UnloadSave();
+  Retire(state, state.client->Poll());
+  if (attached && state.connection) RequestDisconnect(state, false);
+}
+
+}  // namespace cvap::ap::runtime

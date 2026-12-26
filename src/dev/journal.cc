@@ -270,6 +270,10 @@ std::string Describe(uint64_t tick, const cv::NewGame& /*new_game*/) {
   return Line("NewGame", tick).Text();
 }
 
+std::string Describe(uint64_t tick, const cv::NewGameSaved& /*saved*/) {
+  return Line("NewGameSaved", tick).Text();
+}
+
 void Log(ue::GameThread /*game_thread*/, const cv::Event& event) {
   gml::mod::CurrentHost().Info("{}", JournalLine(event));
 }

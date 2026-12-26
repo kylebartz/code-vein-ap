@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -20,6 +21,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "cv/events.h"
 #include "cv/flag_copy.h"
 #include "cv/flag_journal.h"
@@ -127,13 +129,18 @@ using SetGameProgressIntHook =
 std::atomic<BeforeSave> before_save = nullptr;
 std::atomic<bool> save_hooks_installed = false;
 SaveSlotReader read_slot = nullptr;
+SaveTaskReader read_save_task = nullptr;
+thread_local unsigned async_save_depth = 0;
+thread_local uint64_t armed_attempt = 0;
+thread_local uint64_t published_attempt = 0;
+timing::Timing character_save_start_time{std::chrono::microseconds(10)};
 
 // std-exception: performance -- both writers capture state during the native call. Preparing
 // the binding on a later tick would miss that capture, including the async writer's. The guard
 // compares the latest client binding with the current table under the save-specific budget.
-Result<bool> PrepareSave(SaveRequest request) {
+[[nodiscard]] Result<SavePreparation> PrepareSave(SaveRequest request) {
   const auto prepare = before_save.load();
-  if (prepare == nullptr) return true;
+  if (prepare == nullptr) return SavePreparation{};
   const auto game_thread = ue::GameThread::Current();
   if (!game_thread) return Fail("character save requested off the game thread");
   return prepare(*game_thread, request);
@@ -156,26 +163,52 @@ class CaptureSave {
   std::optional<Result<bool>>* previous_;
 };
 
-Result<bool> GuardSave(SaveRequest request) {
+[[nodiscard]] Result<bool> GuardSave(SaveRequest request, uint64_t& attempt) {
   auto* outcome = save_outcome;
-  Result<bool> decision = PrepareSave(request);
+  auto prepared = PrepareSave(request);
+  if (prepared) attempt = prepared->attempt;
+  Result<bool> decision =
+      std::move(prepared).transform([](SavePreparation value) { return value.run; });
   if (outcome == nullptr) return decision;
   const bool allowed = decision.value_or(false);
   outcome->emplace(std::move(decision));
   return allowed;
 }
 
-Result<bool> BeforeSyncSave(ue::Object /*context*/, int32_t slot) {
-  return GuardSave({.slot = slot, .async = false});
+[[nodiscard]] Result<bool> BeforeSyncSave(ue::Object /*context*/, int32_t slot) {
+  uint64_t ignored_attempt = 0;
+  return GuardSave({.slot = slot, .async = false}, ignored_attempt);
 }
-Result<bool> BeforeAsyncSave(ue::Object /*context*/, int32_t slot) {
-  return GuardSave({.slot = slot, .async = true});
+[[nodiscard]] Result<bool> BeforeAsyncSave(ue::Object /*context*/, int32_t slot) {
+  uint64_t attempt = 0;
+  const auto allowed = GuardSave({.slot = slot, .async = true}, attempt);
+  if (!allowed.value_or(false)) return allowed;
+  armed_attempt = 0;
+  if (++async_save_depth != 1 || attempt == 0 || read_save_task == nullptr) return allowed;
+  entry::Run("observing character save before task publication", [&]() -> Result<void> {
+    const auto pending = read_save_task();
+    if (!pending) return std::unexpected(pending.error());
+    if (!*pending) armed_attempt = attempt;
+    return {};
+  });
+  return allowed;
+}
+
+[[nodiscard]] Result<void> AfterAsyncSave(ue::Object /*context*/, int32_t /*slot*/) {
+  const timing::Scope measured(character_save_start_time);
+  if (--async_save_depth != 0) return {};
+  const auto attempt = std::exchange(armed_attempt, 0);
+  if (attempt == 0) return {};
+  const auto pending = read_save_task();
+  if (!pending) return std::unexpected(pending.error());
+  if (*pending) published_attempt = attempt;
+  return {};
 }
 
 using SaveHook =
     ue::NativeHook<decltype(ProgressTypes::AppSaveManager::save), &BeforeSyncSave, false, true>;
 using AsyncSaveHook = ue::NativeHook<decltype(ProgressTypes::AppSaveManager::save_async),
-                                     &BeforeAsyncSave, false, true>;
+                                     &BeforeAsyncSave, false, true, &AfterAsyncSave>;
 
 Result<void> InstallSaveGuards(const gml::mod::Host& host) {
   const auto sync = SaveHook::Install(host, Types().save_manager.save);
@@ -183,6 +216,7 @@ Result<void> InstallSaveGuards(const gml::mod::Host& host) {
   const auto async = AsyncSaveHook::Install(host, Types().save_manager.save_async);
   if (!async) return std::unexpected(async.error());
   host.Info("character saves: hooked Save at {:016X} and SaveASync at {:016X}", *sync, *async);
+  timing::Register("hook AppSaveManager:SaveASync task publication", &character_save_start_time);
   save_hooks_installed = true;
   return {};
 }
@@ -244,7 +278,8 @@ void ForgetProgressHooks() {
   SetGameProgressIntHook::Forget();
 }
 
-void ConfigureSave(SaveSlotReader slot_reader, BeforeSave prepare) {
+void ConfigureSave(SaveSlotReader slot_reader, BeforeSave prepare, SaveTaskReader task_reader) {
+  read_save_task = task_reader;
   read_slot = slot_reader;
   before_save = prepare;
 }
@@ -258,6 +293,30 @@ bool SaveHooksInstalled(ue::GameThread game_thread) {
   game_thread.Check();
   return save_hooks_installed;
 }
+
+uint64_t TakePublishedSaveAttempt(ue::GameThread game_thread) {
+  game_thread.Check();
+  return std::exchange(published_attempt, 0);
+}
+
+#ifdef CVAP_DEV
+Result<void> CallSaveTaskObserverIdle(ue::GameThread game_thread, int calls) {
+  if (!SaveHooksInstalled(game_thread) || read_save_task == nullptr) {
+    return Fail("character save hooks are unavailable");
+  }
+  const auto pending = read_save_task();
+  if (!pending) return std::unexpected(pending.error());
+  if (*pending) return Fail("character save task is still running");
+  // Only the game thread can start the task. Measure the observer with no native save.
+  for (int i = 0; i < calls; ++i) {
+    async_save_depth = 1;
+    armed_attempt = 1;
+    const auto observed = AfterAsyncSave({}, -1);
+    if (!observed) return observed;
+  }
+  return {};
+}
+#endif
 
 void ForgetSaveHooks() {
   before_save = nullptr;

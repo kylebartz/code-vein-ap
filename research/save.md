@@ -185,6 +185,117 @@ the worst frame was 76.1 ms.
 The post-reload suites passed 16 of 16 with slot 1 loaded. The first tick took
 46.8 ms and the binding load was the longest queue step at 3.6 ms in that run.
 
+## First-save completion
+
+Static inspection of Steam 1.53.93354 for #96 found that the character `Save` body and
+the `SaveASync` worker call the same native writer. The writer returns a boolean. Both
+callers set a result byte on `AppSaveManager` to 0 before calling it and to 1 on success
+or 2 on failure. The async caller's result update is recognizable by
+`48 8B 8B ?? ?? ?? ?? 84 C0 0F 94 D0 48 83 C1 30 FE C0 88 83 ?? ?? ?? ??`.
+The SDK exposes `/Script/Extensions.AppSaveManager:GetLatestResult` alongside
+`SaveASyncIsDone`. The candidate completion implementation reached from the async task
+returns true on the path where the work pointer is null. A result byte can outlive its
+request. To enable AP during creation, the mod needs proof that a successful write
+belongs to the current character snapshot, including its binding ID and selected slot.
+The carrier write in the save guard confirms only the live table contents.
+
+Static inspection of `/Game/Maps/MainGame.MainGame_C:ExecuteUbergraph_MainGame` found
+that Avatar Creation holds a transition token. The `FieldAsHost` branch calls
+`SaveASync(self, -1)` after setting `charamake`. It waits on `SaveASyncIsDone` and
+retries the same save if `GetLatestResult` is false. Success withdraws the token and
+advances the transition. The two cooked requests for `StartGameWithNewlySavedata`
+both run from `AvatarCreation` to `FieldAsHost`. The SDK identifies that argument as
+`InTransitionEvent`. AP classifies creation by
+`/Script/Extensions.AppFlowTransition:GetTransitionEvent`; the transition object's
+name remains the journal's description.
+
+The async implementation publishes the task after the native capture at the signature
+`48 89 35 ?? ?? ?? ?? EB 0A 48 89 DE 48 89 1D ?? ?? ?? ?? F6 C3 01 74 ?? 48 8B 8D F8 00 00 00`.
+The guard pairs an idle task pointer with a save-attempt number before entering the
+original call. The post-call observer records the attempt only if the native
+task is published. When the transition settles, AP checks that attempt against
+its prepared snapshot and verifies the live slot and carrier ID before attaching.
+An ordinary title load also supplies evidence for attachment.
+During creation an earlier character's carrier supplies neither verification nor a
+destination for the new character's pickup evidence. Pending evidence stays with
+the prepared save ID or the current field session until the new snapshot is proved.
+A retry with an existing carrier must match the prepared slot and save ID before
+the native writer runs. The mod keeps the same ID when it has to prepare the
+carrier again for the same slot during creation. The host records whether Offline
+creation is awaiting its first preparation, recovering an interrupted carrier
+write or readback, or awaiting verification of a prepared snapshot. The flow must still
+report AvatarCreation for preparation to resume before the first snapshot.
+The save guard confirms Offline mode at capture, even if the mode was
+unavailable when the resumed flow was first observed.
+An interrupted write can replace only a compatible invalidated carrier for the
+retained slot and ID with Offline mode confirmed. A failed final readback can
+retry with the same ID if the complete live carrier matches the expected
+initial record for that slot. An earlier publication carries no authority after
+the failed rewrite. Neither case proves durability. A transient field
+observation of another slot leaves the prepared identity intact. A prepared
+snapshot can authorize a matching native retry. In either generation, an eligible pickup
+can wait in session recovery if the current Offline field has the matching
+prepared slot and carrier ID.
+The old attempt's publication evidence ends at DLL shutdown. Once preparation
+was interrupted, a genuine title load verifies the saved carrier before AP attaches
+or reports the pending pickup.
+The explicit-slot `IsExistSaveFile` uses save-manager state and is unsuitable as a
+read-only persistence probe.
+
+On Steam 1.53.93354, the first guarded snapshot for a new Offline character went to
+slot 1. The journal recorded `NewGameSaved`, followed by first-save verification
+and attachment of the 106-byte binding while still in the new character's field.
+A separate process continued Offline from a hash-verified copy of that first
+GameData, without any prior check logs. It created an unbound log whose save
+ID matched the carrier ID read in the first process. A separate title Load of
+an existing vanilla character reached `SaveLoaded` and was refused
+with instructions to create a new Offline character with the mod active.
+
+With the fixed MultiServer 0.6.8 rig unavailable, taking Add4 wrote check
+`591001` to that character's unbound log. When the rig became available,
+the mod merged the pending check and confirmed it. Dropping and restoring
+the connection left `591001` checked in the same server slot. The server
+accepted the repeated report without a second award.
+
+In a separate process without Frida, hot reload restored the bound 124-byte
+carrier for slot 1. The 16 in-game suites passed with the Underground boss
+arena loaded. The first tick after that reload took 45.4 ms and the longest
+production queue step took 3.3 ms. A cold first tick took 50.6 ms, an instance
+of the existing first-tick budget issue tracked in #89.
+
+The first measurement of the task-publication observer took 80.9 µs while
+it still resolved the active slot and called AP from the native return path.
+After moving that validation to the settled transition, a fresh Offline
+creation exercised one armed callback at 600 ns. The separate save guard
+took 146.9 µs and the binding-load job took 2.8 ms. That character attached
+in the initial field and restored slot 2 after a clean hot reload.
+The arena run of `task game-test` passed all 16 suites on the same build.
+It measured 1,000 idle observer calls at 18 ns mean, with a 45.4 ms first
+tick and a 3.0 ms longest production queue step.
+
+On Steam 1.53.93354 with `05bbee6`, an early development reload during
+AvatarCreation resumed creation. The new Offline character saved in slot 2
+and attached in the first field. A second new character exercised the
+automatic reload after its first snapshot in slot 3. The old host logged
+completed shutdown and hook removal 33 ms after preparation, about 19 ms
+before the previously absent GameData file was created. The new generation
+needed a title load before attaching. Offline Continue opened the same
+hash-verified GameData, attached its AP identity and kept it through a
+clean reload. The three characters retained distinct IDs.
+
+On this build, one armed first-save observer took 200 ns. The save guard
+took 210.7 µs separately. The settled tutorial `task game-test` exited
+nonzero with 15 suites passing. The bosses suite skipped because the
+tutorial had no boss arena loaded. Its idle observer measured 1,000 calls
+at 18 ns mean and 100 ns worst. The first tick after reload was 45.0 ms.
+The earlier 16-suite result was from the separate arena build above.
+
+The [Steam evidence and deferred risks on #96][first-save-evidence] record
+two portable failure cases involving missing or damaged AP data after a
+failed write. Steam completed the natural save paths in this run.
+
+[first-save-evidence]: https://github.com/kylebartz/code-vein-ap/issues/96#issuecomment-8101284469
+
 ## Open
 
 *   #76 should budget delivery batches together with the carrier commit. The large

@@ -169,9 +169,9 @@ to empty. Internal spaces, `#` and additional `=` characters in a value are lite
 Keep this local file private. The host log gives connection results without printing settings.
 
 Choose Offline in Code Vein and create a character with the mod active. The first native save
-stores its unbound Archipelago ID. Before collecting checks, return to the title and load the
-new character so the mod can read its saved ID. Pending pickup evidence from before that load
-stays in memory for the same game session. Characters created without a binding cannot connect.
+stores its unbound Archipelago ID. The mod can attach as soon as it verifies that first save,
+while the new character is still loaded. A later load verifies the stored ID again.
+Characters created without a binding cannot connect.
 A save from an older mod version can connect if its carrier and library binding formats are
 supported. After upgrading the mod during play, load the character from the title to verify its
 saved ID. The host log reports an unsupported format so the player can choose a compatible

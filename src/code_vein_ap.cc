@@ -62,7 +62,10 @@ static Result<void> Start(const gml::mod::Host& host) {
     if (!slot) return slot;
     const auto started = ap::Start(*saves);
     if (!started) return started;
-    cv::ConfigureSave(&build::ReadCharacterSlot, &ap::BeforeSave);
+    const auto task = build::FindCharacterSaveTask(host);
+    if (!task) host.Error("{}", task.error().message);
+    cv::ConfigureSave(&build::ReadCharacterSlot, &ap::BeforeSave,
+                      task ? &build::CharacterSaveActive : nullptr);
     return {};
   });
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);

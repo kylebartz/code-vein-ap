@@ -12,6 +12,7 @@
 #include "gml/mod.h"
 
 #include "base/error.h"
+#include "base/memory.h"
 #include "support/fake_host.h"
 
 namespace cvap {
@@ -35,6 +36,13 @@ Result<bool> Known(std::string_view line, const gml::mod::Reply& reply) {
 }
 
 void Observe(int /*value*/) {}
+
+Result<bool> Allow(const int* state) { return *state == 0; }
+void Original(int* state) { *state = 1; }
+void Completed(int* state) {
+  CHECK_EQ(*state, 1);
+  *state = 2;
+}
 
 }  // namespace
 
@@ -84,6 +92,26 @@ TEST_CASE("a hook the host refuses is an error, and stays uninstalled") {
   REQUIRE_FALSE(installed);
   CHECK_EQ(installed.error().message, "hooking 0000000000001000 failed");
   CHECK_EQ(Hook::Target(), 0);
+}
+
+TEST_CASE("a guarded hook observes completion only after the native call runs") {
+  test::UseFakeHost();
+  test::AcceptHooks();
+  using Hook = entry::Hook<void (*)(int*), &Allow, false, true, &Completed>;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- native test target.
+  const auto target = reinterpret_cast<memory::Address>(&Original);
+  REQUIRE(Hook::Install(gml::mod::CurrentHost(), target));
+  REQUIRE_EQ(test::Hooks().size(), 1);
+  const auto detour = memory::Function<Hook::Fn>(memory::AddressOf(test::Hooks().front().detour));
+
+  int refused = -1;
+  detour(&refused);
+  CHECK_EQ(refused, -1);
+
+  int allowed = 0;
+  detour(&allowed);
+  CHECK_EQ(allowed, 2);
+  Hook::Forget();
 }
 
 }  // namespace cvap

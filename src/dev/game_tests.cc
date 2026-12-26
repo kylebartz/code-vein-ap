@@ -41,6 +41,7 @@
 #include "cv/player.h"
 #include "cv/progress.h"
 #include "cv/restorations.h"
+#include "cv/save.h"
 #include "cv/shops.h"
 #include "dev/registry.h"
 #include "ue/containers.h"
@@ -270,6 +271,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!restoration) return restoration;
   const auto boss = cv::CallBossRewardIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!boss) return boss;
+  const auto save = cv::CallSaveTaskObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!save) return save;
   return cv::CallShopPurchaseIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 

@@ -1,0 +1,169 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#ifndef SRC_AP_INTERNAL_AP_RUNTIME_H_
+#define SRC_AP_INTERNAL_AP_RUNTIME_H_
+
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "gml/archipelago/client.h"
+
+#include "ap/config.h"
+#include "base/error.h"
+#include "cv/events.h"
+#include "cv/save.h"
+#include "ue/game_thread.h"
+
+namespace cvap::ap::runtime {
+
+namespace archipelago = gml::archipelago;
+namespace ev = archipelago::event;
+namespace fs = std::filesystem;
+inline constexpr std::size_t kEventsPerStep = 16;
+
+enum class BindingDiagnostic : uint8_t { kDefault, kHandled, kFollowUp, kLoadFailed };
+
+struct RetiredEvents {
+  std::vector<archipelago::Event> events;
+  std::size_t reported;
+  BindingDiagnostic diagnostic;
+};
+
+struct LogValidation {
+  std::vector<archipelago::Event> events;
+  std::string save_id;
+};
+
+enum class CreationPhase : uint8_t {
+  kNone,
+  kAwaitingPreparation,
+  kWriteInterrupted,
+  kReadbackPending,
+  kPrepared,
+};
+
+struct PendingCreation {
+  // SaveBinding::Create generates 16 hexadecimal characters in the pinned library.
+  std::array<char, 16> save_id{};
+  int32_t slot = -1;
+  CreationPhase phase = CreationPhase::kNone;
+};
+
+struct PickupIdentity {
+  int32_t slot;
+  std::string save_id;
+};
+
+struct Saves {
+  // Protects the client and reload state against shutdown during a save hook. A nested
+  // save request on the game thread enters recursively and is rejected during preparation.
+  std::recursive_mutex mutex;
+  std::unique_ptr<archipelago::Client> client;
+  std::optional<archipelago::Config> client_config;
+  std::optional<archipelago::SaveBinding> initial_binding;
+  std::optional<Connection> connection;
+  std::optional<LogValidation> log_validation;
+  std::string failed_unbound_log;
+  std::optional<std::string> first_snapshot_id;
+  uint64_t first_save_attempt = 0;
+  uint64_t save_attempt_sequence = 0;
+  std::map<std::string, bool> local_pickups;
+  bool* attached_pickup = nullptr;
+  std::optional<PickupIdentity> blocked_pickup;
+  // Host-owned retry identity for creation interrupted by a DLL reload.
+  PendingCreation* creation = nullptr;
+  std::vector<archipelago::Event> events;
+  std::list<RetiredEvents> confirmation_events;
+  std::list<RetiredEvents> retired_events;
+  std::size_t next_event = 0;
+  std::chrono::steady_clock::time_point next_attachment;
+  std::optional<Error> attachment_error;
+  std::optional<int32_t> provisional_slot;
+  std::optional<int32_t> slot;
+  std::optional<int32_t> created_slot;
+  std::optional<cv::SaveRequest> deferred;
+  BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
+  bool connection_suppressed = false;
+  bool log_blocked = false;
+  bool log_validation_queued = false;
+  bool rig_eligible = true;
+  bool unresolved_pickup = false;
+  bool pickup_queued = false;
+  bool pickup_reported = false;
+  bool departing = false;
+  bool retiring_queued = false;
+  bool polling_queued = false;
+  bool attempted = false;
+  bool retried_attachment = false;
+  bool attachment_delayed = false;
+  bool first_attachment = true;
+  bool loading_queued = false;
+  bool awaiting_initial_snapshot = false;
+  bool loaded_from_title = false;
+  bool preparing = false;
+  bool applying = false;
+  bool snapshot_blocked = false;
+  bool new_game = false;
+  bool new_game_saved = false;
+  bool first_save_started = false;
+  bool at_title = false;
+};
+
+Saves& State();
+
+// Callers hold state.mutex for helpers that take Saves. The OnGameThread queue callbacks
+// take the mutex themselves before using the runtime state.
+[[nodiscard]] bool AdoptNewSlot(Saves& state, int32_t slot);
+[[nodiscard]] Result<void> RequireAttachedField(ue::GameThread game_thread, int32_t slot);
+void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now);
+// An interrupted creation needs a title load before the runtime can attach.
+[[nodiscard]] bool NeedsTitleLoad(const Saves& state);
+[[nodiscard]] Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state,
+                                                int32_t prepared_slot, std::string_view save_id);
+ue::Step LoadOnGameThread(ue::GameThread game_thread);
+
+// Returns the pending pickup flag for this save ID, using host state across reload.
+bool& PickupForBinding(Saves& state, std::string_view save_id);
+bool OwnsPickup(const Saves& state);
+bool HasUnreportedPickup(const Saves& state);
+void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound);
+[[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
+                                        const cv::PickupEvidence& pickup);
+void ReportActivePickup(Saves& state);
+// Reports through the departing character's live client before that attachment is released.
+void ReportDepartingPickup(Saves& state);
+ue::Step SendPickupOnGameThread(ue::GameThread game_thread);
+// Requires an engaged log_validation. Clears it after draining the last batch.
+void ValidateLogStep(Saves& state);
+ue::Step ValidateLogOnGameThread(ue::GameThread game_thread);
+
+void ReportDiagnostic(const archipelago::Event& event, BindingDiagnostic diagnostic);
+void ReportDiagnostics(const std::vector<archipelago::Event>& events, std::size_t first,
+                       std::size_t last,
+                       BindingDiagnostic diagnostic = BindingDiagnostic::kDefault);
+void ScheduleRetirement(Saves& state);
+void RetireCurrentEvents(Saves& state);
+// Loads the verified character into the runtime's client and queues its unbound-log diagnostics.
+[[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
+                                  const archipelago::SaveBinding& binding);
+// Requires a live attached client. Opens the connection after log validation has cleared.
+void ConnectAttached(Saves& state);
+// Requires a live client. Releases its save and requests disconnect if it owned the attachment.
+void Detach(Saves& state, bool attached);
+ue::Step PollOnGameThread(ue::GameThread game_thread);
+
+}  // namespace cvap::ap::runtime
+
+#endif  // SRC_AP_INTERNAL_AP_RUNTIME_H_

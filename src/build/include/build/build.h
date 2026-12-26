@@ -33,6 +33,8 @@ struct Build {
 // Resolves the active character slot in AppSaveManager (research/save.md).
 [[nodiscard]] Result<void> FindCharacterSlot(const gml::mod::Host& host);
 [[nodiscard]] Result<int32_t> ReadCharacterSlot(memory::Address manager);
+[[nodiscard]] Result<void> FindCharacterSaveTask(const gml::mod::Host& host);
+[[nodiscard]] Result<bool> CharacterSaveActive();
 
 #ifdef CVAP_DEV
 // The address independently recorded by CVAP_EXPECT in signatures.inc for this build and

@@ -44,6 +44,7 @@ struct EventName {
   std::string operator()(const cv::SaveUnloaded& unloaded) const {
     return " SaveUnloaded{" + unloaded.via + "}";
   }
+  std::string operator()(const cv::NewGameSaved& /*saved*/) const { return " NewGameSaved"; }
   std::string operator()(const cv::NewGame& /*new_game*/) const { return " NewGame"; }
 };
 
@@ -102,6 +103,22 @@ TEST_CASE("a new game: character creation drops the copy, its world takes it wit
 
   CHECK_EQ(See(watch, "None", "ToFieldAsHost"), "nothing");
   CHECK_EQ(See(watch, "FieldAsHost"), "FieldAsHost retake via=ToFieldAsHost");
+}
+
+TEST_CASE(
+    "only settled avatar creation through StartGameWithNewlySavedata confirms the save gate") {
+  FlowWatch creation;
+  CHECK_EQ(See(creation, "AvatarCreation"), "AvatarCreation drop via= NewGame");
+  CHECK_FALSE(creation.See("None", "CreationTransition", "StartGameWithNewlySavedata"));
+  CHECK_EQ(See(creation, "FieldAsHost"), "FieldAsHost retake via=CreationTransition NewGameSaved");
+
+  FlowWatch other_event;
+  CHECK(other_event.See("AvatarCreation", ""));
+  CHECK_FALSE(other_event.See("None", "StartGameWithNewlySavedata", "OtherEvent"));
+  CHECK_EQ(See(other_event, "FieldAsHost"), "FieldAsHost retake via=StartGameWithNewlySavedata");
+
+  FlowWatch reload;
+  CHECK_EQ(See(reload, "FieldAsHost"), "FieldAsHost retake via=");
 }
 
 TEST_CASE("a transition back into the world compares the table, with no event") {

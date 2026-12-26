@@ -64,3 +64,21 @@ execute_process(
 add_library(cvap_shared_data_test OBJECT shared_data_test.cc)
 target_include_directories(cvap_shared_data_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(cvap_shared_data_test PRIVATE cvap_options)
+
+if(TARGET gml::archipelago)
+  FetchContent_GetProperties(game-mod-libs SOURCE_DIR ap_library_source)
+  FetchContent_GetProperties(gml_archipelago_json SOURCE_DIR ap_json_source)
+  add_library(cvap_ap_test_server STATIC "${ap_library_source}/archipelago/tests/fake_server.cc")
+  target_include_directories(
+    cvap_ap_test_server
+    SYSTEM
+    PUBLIC "${ap_library_source}" "${ap_json_source}/include"
+  )
+  target_link_libraries(
+    cvap_ap_test_server
+    PUBLIC gml::archipelago
+    PRIVATE gml_archipelago_ixwebsocket
+  )
+  target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
+  target_sources(test_ap PRIVATE cv/fake_game_thread.cc ap/runtime_test.cc)
+endif()

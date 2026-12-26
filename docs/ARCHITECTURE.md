@@ -21,7 +21,7 @@ sources, and the unit tests against them (`tests/`, below).
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, the engine's containers, declarations of a game's types, calling a `UFunction` and hooking a native one, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
 | `cv/` | the game layer: Code Vein's systems, one module each, which owns its declarations of the game's types and its hooks and exposes typed handles ([standards/game-types.md](standards/game-types.md)) | `ue/`, `base/`, `gml::mod` | every build |
-| `ap/` | Archipelago config, connection, check reporting and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | Portable config and rig mapping. Connection and save binding in DLL builds |
+| `ap/` | Archipelago config, connection, check reporting and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | DLL and portable tests with the same pinned client |
 | `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `cv/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
 | `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
@@ -43,9 +43,16 @@ so a temporarily unwritable log can recover after hot reload. A late confirmatio
 previous attachment cannot clear that evidence.
 Before connecting an unbound character, the queue processes check-log diagnostics in bounded
 steps and leaves the socket closed if the log cannot be read.
-The first native save of a new Offline character writes its ID. The native saved-data load
-from the title verifies that ID before attachment. Host state keeps this proof across hot
-reloads for that saved character.
+For a new Offline character, AP waits for the native async character task and the settled
+transition through the game's first-save gate. It checks the slot and ID against the prepared
+snapshot before attaching. A native saved-data load from the title also verifies the ID.
+Host state keeps this proof across hot reloads for that saved character.
+Readiness, attribution of new pickups and binding mutation require a settled Offline field
+and a resolved native slot matching the attachment.
+It also keeps the phase of an unfinished Offline creation. A reload in AvatarCreation can
+resume preparation. An interrupted carrier write can be retried with the retained slot and
+ID. Once a snapshot was prepared, a reload discards the old attempt's publication evidence
+and AP requires a genuine title load to attach.
 The journal's completed pickup event can arrive later with final flag and animation observations.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
@@ -59,14 +66,18 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | File | Does |
 |---|---|
 | `ap/config.cc` | parses the local connection settings without including setting text in errors |
-| `ap/save_binding.h`, `save_binding.cc` | owns the library client, backs up Steam saves before binding writes, attaches the character before connecting, consumes library events through the game-thread queue and reports the rig pickup. A native save requested inside a binding operation is deferred until the operation succeeds |
+| `ap/save_binding.h`, `save_binding.cc` | coordinates save events, the game-thread queue and shutdown. Exposes character readiness after a verified binding attaches and its check log is validated |
+| `ap/character.cc` | creates and restores character bindings and prepares native snapshots. A native save requested inside a binding operation is deferred until the operation succeeds |
+| `ap/connection.cc` | attaches and detaches the pinned client, manages connection requests and proposals, and drains diagnostics in bounded steps |
+| `ap/check_recovery.cc` | associates Add4 evidence with the save ID, validates the unbound check log and reports the rig pickup |
+| `ap/internal/ap/runtime.h` | shared runtime state guarded across native save entry and shutdown, holding one active client and its binding |
 | `cv/save.h`, `cv/save_record.h` | the typed character slot, native save guards, and versioned progress table carrier. The game declarations remain in `cv/progress.cc` |
 | `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, starts the game thread with `cv/`'s first-tick and every-tick functions, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, then the game thread (which closes the queue and waits for running tick functions and queue steps), then `cv/` |
 | `base/memory.h`, `memory.cc` (portable) | trusted and guarded reads of game memory, a prefetch hint for walks, the casts between addresses and pointers, and the `Source` a test replaces the process's memory with |
 | `base/entry.h`, `entry.cc` (portable) | `entry::Run` (an entry function's body: logic, then its failure logged once), `entry::Command<>` (a command handler) and `entry::Hook<>` (a typed hook that observes inputs or results; a guard can defer or reject the original call) |
 | `base/timing.h`, `timing.cc` (portable) | `Timing` (durations of one kind of work: count, mean, worst, slow ones; cheap enough for a hot hook), `Scope`, and the registry of named timings the `perf` command lists |
 | `base/error.h` (portable) | `Error`, `Result<T>` (`std::expected<T, Error>`) and `Fail` |
-| `base/win32.h` | an owned `HANDLE` and a scope exit |
+| `base/win32.h`, `base/scope_exit.h` | an owned Windows `HANDLE` and a portable scope guard |
 | `build/build.h`, `build.cc` | the known builds (by PE header), the main module's sections, `FindEngine` (GNames, GUObjectArray, ProcessEvent by signature; the ProcessEvent and engine tick vtable slots), `CheckEngine` against the live engine, and `FindImplementation` (a native function's C++ implementation, by its pattern inside the thunk: a call's target, or for a member function the entry its virtual call reads from the vtable it is given) |
 | `build/internal/build/signatures.inc` | the signatures and the implementations' thunk patterns (with expected RVAs for the live suites and the vtable's RVA per build for a member function's, `CVAP_VTABLE`, for `tools/sigscan.py`), one macro per line, read by the mod, `tools/sigscan.py` and the Frida helper (signatures only) |
 | `build/scan.h`, `scan.cc` (portable) | an image's executable sections, pattern parsing and scanning, rip-relative targets, Denuvo `jmp` stubs, virtual calls (`VirtualCallOffset`), and `FindInThunk` (one match in a thunk's first bytes, resolved as a call or through a vtable) |

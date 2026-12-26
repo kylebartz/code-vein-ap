@@ -5,6 +5,7 @@
 #define SRC_AP_INCLUDE_AP_SAVE_BINDING_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 
@@ -19,7 +20,10 @@ namespace cvap::ap {
 [[nodiscard]] Result<void> Start(const std::filesystem::path& saves);
 void Stop();
 void OnTick(ue::GameThread game_thread);
-[[nodiscard]] Result<bool> BeforeSave(ue::GameThread game_thread, cv::SaveRequest request);
+// The current Offline character has an attached, verified binding and can report checks.
+[[nodiscard]] bool CharacterReady(ue::GameThread game_thread);
+[[nodiscard]] Result<cv::SavePreparation> BeforeSave(ue::GameThread game_thread,
+                                                     cv::SaveRequest request);
 
 // Apply a game effect and report it to the library in one game-thread operation. A save
 // requested inside it is issued when the operation returns successfully. The caller supplies

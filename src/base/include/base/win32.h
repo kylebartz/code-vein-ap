@@ -9,6 +9,8 @@
 
 #include <utility>
 
+#include "base/scope_exit.h"
+
 namespace cvap::win32 {
 
 // An owned HANDLE, closed when it goes. Empty: null or INVALID_HANDLE_VALUE (Win32 uses both).
@@ -40,20 +42,7 @@ class Handle {
   HANDLE handle_ = nullptr;
 };
 
-// Runs fn when it goes out of scope: the undo of a step that has no handle (ResumeThread).
-template <typename Fn>
-class ScopeExit {
- public:
-  explicit ScopeExit(Fn fn) : fn_(std::move(fn)) {}
-  ScopeExit(const ScopeExit&) = delete;
-  ScopeExit& operator=(const ScopeExit&) = delete;
-  ScopeExit(ScopeExit&&) = delete;
-  ScopeExit& operator=(ScopeExit&&) = delete;
-  ~ScopeExit() { fn_(); }
-
- private:
-  Fn fn_;
-};
+using cvap::ScopeExit;
 
 }  // namespace cvap::win32
 

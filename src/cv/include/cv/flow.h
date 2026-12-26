@@ -29,7 +29,8 @@ struct SaveLoaded {  // a save was loaded and its world entered (Continue, Load)
 struct SaveUnloaded {  // the game left a save's world for the title screen
   std::string via;
 };
-struct NewGame {};  // a new game began (character creation opened; the table was just cleared)
+struct NewGame {};       // a new game began (character creation opened; the table was just cleared)
+struct NewGameSaved {};  // the native first-save gate released the transition to the field
 
 // What the progress flags' copy (cv/flag_copy.h) must do after a change of the flow.
 enum class CopyAction : uint8_t {
@@ -43,7 +44,7 @@ enum class CopyAction : uint8_t {
 struct FlowChange {
   std::string state;
   std::string via;  // the last transition on the way, if any
-  std::optional<std::variant<SaveLoaded, SaveUnloaded, NewGame>> event;
+  std::optional<std::variant<SaveLoaded, SaveUnloaded, NewGame, NewGameSaved>> event;
   CopyAction copy = CopyAction::kKeep;
 };
 
@@ -53,7 +54,8 @@ class FlowWatch {
   // The flow as read now: the state's name and the transition's (empty: none). A state is settled
   // when it isn't None and no transition is in progress; returns a change when the settled state
   // changes, or when the game settles again in the same state after a transition.
-  [[nodiscard]] std::optional<FlowChange> See(std::string_view state, std::string_view transition);
+  [[nodiscard]] std::optional<FlowChange> See(std::string_view state, std::string_view transition,
+                                              std::string_view event = {});
 
   // Settled in a save's world (FieldAsHost), where the progress flags are compared.
   [[nodiscard]] bool InField() const { return in_field_; }
@@ -62,7 +64,8 @@ class FlowWatch {
  private:
   std::string settled_;  // empty before the first settled state of this load of the DLL
   std::string via_;      // the last transition seen since then
-  bool moved_ = false;   // a transition or None seen since then
+  bool new_game_transition_ = false;
+  bool moved_ = false;  // a transition or None seen since then
   bool in_field_ = false;
 };
 

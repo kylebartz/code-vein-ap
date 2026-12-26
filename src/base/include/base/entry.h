@@ -82,14 +82,17 @@ bool Command(std::string_view line, const gml::mod::Reply& reply) noexcept {
 // the original's result before the arguments when the function returns a value.
 // The observer returns nothing or a Result. The original runs once and the detour returns its
 // result, regardless of the observer's outcome. A guarded void call runs only when its guard
-// returns a successful true. One type per hook owns its state.
-template <typename Fn, auto Observe, bool After = false, bool Guarded = false>
+// returns a successful true. Its optional AfterGuard observes only calls that entered the
+// original. One type per hook owns its state.
+template <typename Fn, auto Observe, bool After = false, bool Guarded = false,
+          auto AfterGuard = nullptr>
 class Hook;
 
-template <typename Ret, typename... Args, auto Observe, bool After, bool Guarded>
-class Hook<Ret (*)(Args...), Observe, After, Guarded> {
+template <typename Ret, typename... Args, auto Observe, bool After, bool Guarded, auto AfterGuard>
+class Hook<Ret (*)(Args...), Observe, After, Guarded, AfterGuard> {
  public:
   using Fn = Ret (*)(Args...);
+  static_assert(AfterGuard == nullptr || Guarded);
 
   // Hooks `target` through the host (once: a second call is a no-op).
   [[nodiscard]] static Result<void> Install(const gml::mod::Host& host, memory::Address target) {
@@ -131,7 +134,12 @@ class Hook<Ret (*)(Args...), Observe, After, Guarded> {
       });
       // std-exception: entry-points -- a character snapshot must wait for the binding to
       // be prepared, or the game's effects could be saved with stale receipt state.
-      if (prepared && enter) original_(args...);
+      if (prepared && enter) {
+        original_(args...);
+        if constexpr (AfterGuard != nullptr) {
+          Run("hook completion", [&] { return AfterGuard(args...); });
+        }
+      }
     } else {
       Run("hook", [&] { return Observe(args...); });
       return original_(args...);

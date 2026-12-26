@@ -227,6 +227,7 @@ class SigscanTest(unittest.TestCase):
                 "save_character",
                 "save_character_async",
                 "character_slot",
+                "character_save_task",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))

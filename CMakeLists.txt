@@ -50,7 +50,7 @@ endif()
 
 # game-mod-libs: its hot-reload library (the contract the mod exports, gml::mod, and the host that
 # loads the mod and reloads it while the game runs, for development installs) and its Archipelago
-# client (gml::archipelago, Windows builds only for now). Pinned, like every download, by a URL
+# client (gml::archipelago). Pinned, like every download, by a URL
 # with its version (here a commit's archive) and the archive's hash (.renovate/customManagers.json5
 # says why). SYSTEM: our warnings don't fire on its headers. To work on both projects at once,
 # configure with -DFETCHCONTENT_SOURCE_DIR_GAME-MOD-LIBS=<your checkout>.
@@ -58,8 +58,8 @@ include(FetchContent)
 FetchContent_Declare(
   game-mod-libs
   URL
-    https://github.com/kylebartz/game-mod-libs/archive/83c54b8099c37cb559f0d1267f45861aefd60d0e.tar.gz
-  URL_HASH SHA256=726a9ac3cd471868269fec26862b43a3a75e5d256687ec0e7ff0634db77584e7
+    https://github.com/kylebartz/game-mod-libs/archive/790510d1488802693b1a7c84edba8110841fa442.tar.gz
+  URL_HASH SHA256=d0dfee0e54ba6ba1cc90114377f39154f4794a2982c30be14e2512045675275d
   SYSTEM
 )
 set(GML_HOT_RELOAD ON)
@@ -80,7 +80,12 @@ endif()
 set(CVAP_SANITIZE "" CACHE STRING "Sanitizers for the layers and tests, e.g. address;undefined")
 option(CVAP_COVERAGE "gcc coverage for the layers and tests (the native-coverage preset)" OFF)
 
-set(GML_ARCHIPELAGO ${CODE_VEIN_AP_DLL})
+include(CTest)
+if(CODE_VEIN_AP_DLL OR BUILD_TESTING)
+  set(GML_ARCHIPELAGO ON)
+else()
+  set(GML_ARCHIPELAGO OFF)
+endif()
 FetchContent_MakeAvailable(game-mod-libs)
 
 # The version the mod reports (its log's first line). Release builds take it from the tag (README,
@@ -93,7 +98,6 @@ else()
 endif()
 
 include(cmake/options.cmake)
-include(CTest)
 add_subdirectory(src)
 if(BUILD_TESTING)
   add_subdirectory(tests)

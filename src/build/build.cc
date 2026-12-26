@@ -303,6 +303,7 @@ Result<Engine> FindEngine(const gml::mod::Host& host) {
 
 // Set at init before the save hooks can run.
 static Address character_slot_offset = 0;
+static Address character_save_task = 0;
 
 Result<std::filesystem::path> FindSaveDirectory() {
   // Only Steam's path is established (research/save.md).
@@ -329,6 +330,22 @@ Result<int32_t> ReadCharacterSlot(Address manager) {
   const auto slot = memory::TryRead<int32_t>(manager + character_slot_offset);
   if (!slot || *slot < 0) return Fail("there is no active character save slot");
   return *slot;
+}
+
+Result<void> FindCharacterSaveTask(const gml::mod::Host& host) {
+  const auto found = Find(host, MainModule(), kSignatures.character_save_task);
+  if (!found) return std::unexpected(found.error());
+  if (memory::CheckedView(*found, sizeof(Address)).empty()) {
+    return Fail("cannot read the native character save task");
+  }
+  character_save_task = *found;
+  return {};
+}
+
+Result<bool> CharacterSaveActive() {
+  if (character_save_task == 0) return Fail("the native character save task was not resolved");
+  // The signature gives the address of a readable cell in the loaded game image.
+  return memory::Read<Address>(character_save_task) != 0;
 }
 
 Result<Address> FindTradeItemRow(const gml::mod::Host& host) {

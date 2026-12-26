@@ -127,3 +127,7 @@ CVAP_EXPECT(save_character_async, "Steam 1.53.93354", 0x6D48210)
 // Load resolves SlotId into the active save-manager field before opening GameData (save.md).
 CVAP_SIGNATURE(character_slot, "active character slot displacement", "85 FF 78 08 89 BE ?? ?? ?? ?? EB 10 8B 86 ?? ?? ?? ?? 85 C0 78 06 89 86 ?? ?? ?? ?? 44 8B 8E", 6, kNone)
 CVAP_EXPECT(character_slot, "Steam 1.53.93354", 0x6D280F9)
+
+// SaveASync publishes its character task after it captures the guarded progress table (save.md).
+CVAP_SIGNATURE(character_save_task, "character async save task", "48 89 35 ?? ?? ?? ?? EB 0A 48 89 DE 48 89 1D ?? ?? ?? ?? F6 C3 01 74 ?? 48 8B 8D F8 00 00 00", 3, kRip32)
+CVAP_EXPECT(character_save_task, "Steam 1.53.93354", 0x413F990)

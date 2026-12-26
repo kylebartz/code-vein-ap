@@ -18,12 +18,27 @@ struct SaveRequest {
   int32_t slot;
   bool async;
 };
-using BeforeSave = Result<bool> (*)(ue::GameThread game_thread, SaveRequest request);
+using SaveTaskReader = Result<bool> (*)();
+struct SavePreparation {
+  bool run = true;
+  // The guard assigns an attempt when an async request can capture a prepared first
+  // snapshot. Zero leaves the native call eligible to run without observing publication.
+  uint64_t attempt = 0;
+};
+using BeforeSave = Result<SavePreparation> (*)(ue::GameThread game_thread, SaveRequest request);
 
-void ConfigureSave(SaveSlotReader slot_reader, BeforeSave prepare);
+void ConfigureSave(SaveSlotReader slot_reader, BeforeSave prepare, SaveTaskReader task_reader);
+// Consumes the game thread's published attempt, or returns zero if none was observed.
+// A published task has only started. The caller must verify transition completion and
+// that the prepared attempt, slot and live save ID still match before attaching.
+[[nodiscard]] uint64_t TakePublishedSaveAttempt(ue::GameThread game_thread);
 [[nodiscard]] Result<void> ScheduleSaveHooks();
 [[nodiscard]] bool SaveHooksInstalled(ue::GameThread game_thread);
 void ForgetSaveHooks();
+
+#ifdef CVAP_DEV
+[[nodiscard]] Result<void> CallSaveTaskObserverIdle(ue::GameThread game_thread, int calls);
+#endif
 
 // True if the native guard allowed the writer to run. False means it deferred the request.
 [[nodiscard]] Result<bool> RequestCharacterSave(ue::GameThread game_thread, SaveRequest request);

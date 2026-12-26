@@ -75,7 +75,8 @@ class NativeHookOn {
   using Hook = typename Call::Hook;
 };
 
-template <typename Declaration, auto Observe, typename R, bool After, bool Guarded, typename... P>
+template <typename Declaration, auto Observe, typename R, bool After, bool Guarded, auto AfterGuard,
+          typename... P>
 struct DirectNativeCall {
   static_assert(!After || std::is_void_v<R>);
   using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
@@ -90,7 +91,13 @@ struct DirectNativeCall {
   // (docs/standards/performance.md).
   static inline timing::Timing observer_time_{Guarded ? std::chrono::milliseconds(2)
                                                       : std::chrono::microseconds(10)};
-  using Hook = entry::Hook<Fn, &Typed, After, Guarded>;
+  using Completion = std::conditional_t<AfterGuard == nullptr, std::type_identity<void>,
+                                        std::invoke_result<decltype(AfterGuard), P...>>;
+  static typename Completion::type Completed(typename Reflected<P>::Raw... raw) {
+    if constexpr (AfterGuard != nullptr) return AfterGuard(Reflected<P>::FromRaw(raw)...);
+  }
+  using Hook =
+      entry::Hook<Fn, &Typed, After, Guarded, AfterGuard == nullptr ? nullptr : &Completed>;
 };
 
 template <typename Declaration, auto Observe, typename... P>
@@ -116,16 +123,17 @@ struct NativeMemberNameCall {
 // Result. After observes a void implementation on return, with its out arguments still
 // available. The implementation runs once unless a guarded void call is deferred or rejected.
 // The boundary logs observer errors.
-template <typename Declaration, auto Observe, bool After = false, bool Guarded = false>
+template <typename Declaration, auto Observe, bool After = false, bool Guarded = false,
+          auto AfterGuard = nullptr>
 class NativeHook;
 
 // A static function's: Observe(A...).
-template <typename R, typename... A, auto Observe, bool After, bool Guarded>
-class NativeHook<StaticFunction<R(A...)>, Observe, After, Guarded>
-    : public detail::NativeHookOn<
-          StaticFunction<R(A...)>,
-          detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, After, Guarded, A...>,
-          Guarded> {};
+template <typename R, typename... A, auto Observe, bool After, bool Guarded, auto AfterGuard>
+class NativeHook<StaticFunction<R(A...)>, Observe, After, Guarded, AfterGuard>
+    : public detail::NativeHookOn<StaticFunction<R(A...)>,
+                                  detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R,
+                                                           After, Guarded, AfterGuard, A...>,
+                                  Guarded> {};
 
 // A member function's: Observe(Object self, A...), `self` the object it was called on (`this`,
 // which the x64 convention passes first).
@@ -133,7 +141,7 @@ template <typename R, typename... A, auto Observe, bool After>
 class NativeHook<MemberFunction<R(A...)>, Observe, After>
     : public detail::NativeHookOn<MemberFunction<R(A...)>,
                                   detail::DirectNativeCall<MemberFunction<R(A...)>, Observe, R,
-                                                           After, false, Object, A...>> {};
+                                                           After, false, nullptr, Object, A...>> {};
 
 template <typename... A, auto Observe>
 class NativeHook<MemberFunction<FName(A...)>, Observe, false>
