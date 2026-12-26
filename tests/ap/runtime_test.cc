@@ -25,6 +25,7 @@
 #include "cv/flow.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
+#include "support/fake_host.h"
 #include "ue/game_thread.h"
 
 namespace cvap {
@@ -840,6 +841,8 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
   constexpr int64_t kPriorCheck = 12345;
   const auto path =
       saves / "archipelago" / archipelago::CheckLog::UnboundFileName(attached.save_id);
+  const auto foreign_path =
+      saves / "archipelago" / archipelago::CheckLog::UnboundFileName(foreign.save_id);
   {
     archipelago::CheckLog baseline;
     REQUIRE(baseline.Open(path, {.seed = {}, .slot_name = {}, .save_id = attached.save_id}) ==
@@ -876,7 +879,13 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
 
     const cv::PickupEvidence pickup{
         .actor = "BP_FieldTriggerItem_Add4", .level = "St02_Underpass_GameBP", .gained = true};
+    if (!game->slot_known) test::Logged().clear();
     cv::Emit(token, {.data = pickup});
+    if (!game->slot_known) {
+      const std::vector<std::string> expected{
+          "error: identifying character for Archipelago pickup: injected slot lookup failure"};
+      CHECK_EQ(test::Logged(), expected);
+    }
     Tick();
     {
       archipelago::CheckLog log;
@@ -884,6 +893,7 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
             archipelago::CheckLog::OpenResult::kOpened);
       CHECK_EQ(log.Checks(), std::vector<int64_t>{kPriorCheck});
     }
+    CHECK_FALSE(fs::exists(foreign_path));
 
     game->slot_known = true;
     game->slot = 2;
@@ -926,10 +936,8 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
     Tick();
     CHECK_EQ(game->table, *foreign_carrier);
     archipelago::CheckLog other;
-    CHECK(
-        other.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(foreign.save_id),
-                   {.seed = {}, .slot_name = {}, .save_id = foreign.save_id}) ==
-        archipelago::CheckLog::OpenResult::kOpened);
+    CHECK(other.Open(foreign_path, {.seed = {}, .slot_name = {}, .save_id = foreign.save_id}) ==
+          archipelago::CheckLog::OpenResult::kOpened);
     CHECK(other.Checks().empty());
   });
 }

@@ -53,7 +53,9 @@ bool HasUnreportedPickup(const Saves& state) {
                                 {creation.save_id.data(), creation.save_id.size()});
   }
   if (state.attached_pickup != nullptr && state.slot) {
-    if (RequireAttachedField(game_thread, *state.slot)) *state.attached_pickup = true;
+    const auto field = RequireAttachedField(game_thread, *state.slot);
+    if (!field) return field;
+    *state.attached_pickup = true;
     return {};
   }
   if (state.new_game && state.created_slot && state.first_snapshot_id) {
