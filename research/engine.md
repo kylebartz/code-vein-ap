@@ -126,15 +126,85 @@ On Steam 1.53.93354: `Default__GameEngine`'s slot `0x4D` holds stub `0x141DD8120
 `UGameEngine::Tick` 22 bytes in (return address `0x146922D06`); either is called once a frame on
 the game thread.
 
-**At the title screen the engine doesn't tick.** The hook is in place 10 s after the game starts
-(when the engine object exists), but the first call comes when a save starts loading (Continue);
-the game log's frame counter stays `[0]` until then, although `ProcessEvent` runs thousands of
-times a second for the title's UI. Work for the game thread queued at the title waits until a
-save loads; title-screen features need another hook (not looked for yet).
+**At the title screen the engine ticks** (corrected by #102; an earlier version of this note said
+it didn't before a save loaded). On the stock game the body above ran 60 times a second at the
+cold Offline title menu, on the main thread, before any save loaded, and went on through Continue
+(["Game thread at the cold title"](#game-thread-at-the-cold-title)). The mod's own log agrees: its
+`first engine tick` line comes seconds after the hook and long before `SaveLoaded`.
 
 **Status:** verified (live: the vtable slots above with Frida; Frida's count of calls to
 `UGameEngine::Tick`, 120 in 2 s, all from `AppGameEngine::Tick`; the mod's hook ran queued work on
-every tick from the Continue loading screen on, and survived three hot reloads in a row).
+every tick, and survived three hot reloads in a row; the cold-title trace below).
+
+## Game thread at the cold title
+
+**What:** the callback for the mod's work at the first title screen, before a save loads (#100's
+label, a connection preflight's results for #97 and #99). It is the engine Tick above, which the
+mod already hooks (`src/ue/game_thread.cc`). No new hook is needed.
+
+**Trace** (Steam 1.53.93354, 2026-12-26, stock game: loader moved aside, disposable Offline saves,
+Steam Cloud off). The game was started by hand, Offline chosen on screen, and
+`tools/frida/title_tick.js` attached at the title menu for 150 s (`task frida-bundle
+SCRIPT=title_tick`, then `bt frida code-vein local/frida/title_tick.js --for 150 -- -P '{}'`).
+About 46 s in, Continue loaded the most recent save. The probe only records: one walk of the
+object array before its hooks go in, none after.
+
+| Callback | Calls | Thread | Time inside |
+|---|---|---|---|
+| Engine Tick (slot `0x4D`, body `0x146922CF0`) at the title | 59.6 and 60.0 a second (5 s windows) | main (UE's game thread) | mean 1.3 to 1.5 ms, max 1.7 ms after the first window |
+| `Title_C:ReceiveTick` (`/Game/Maps/Title`'s level script) | one per engine tick (298 against 298 in the first 5 s) | main | |
+| `BP_TitleMenuUIComponent_C:ReceiveTick` | one per engine tick | main | |
+| Engine Tick during Continue's load | 43.8 and 49.4 a second, one frame of 552 ms | main | |
+| Engine Tick in the world | 60.0 a second | main | mean 8.3 ms |
+
+The times inside include the probe's own `ProcessEvent` hook (about 6,600 calls a second at the
+title, 55,000 in the world), so they bound the engine's work from above; the first 5 s window's
+max of 51 ms came while the probe resolved names.
+
+*   **Late attachment.** Hooked at the open title menu, the engine Tick's first call came 12 ms
+    later, on the main thread, which also ran every title `ReceiveTick` and every
+    `ProcessEvent` call at the title.
+*   **One-shot and recurring.** The tick is recurring: 60 a second for as long as the title is
+    open, so it serves a poll for asynchronous results as well as a one-shot mount (the first
+    tick at the title, or the first after `CurrentFlowState` becomes `Title`).
+*   **The title's owners** (paths as the trace read them): the menus are widgets of the game
+    instance (`AppGameEngine_0.App_GameInstance_C_0.WDT_TitleMenu_C_0`, with
+    `WDT_TitleTopMenu_C_0` and `WDT_TitleIdleMenu_C_0`); the menu component is
+    `MainGame.PersistentLevel.BP_AppHUD_C_0.NODE_AddBP_TitleMenuUIComponent-1_0`; the level script
+    is `Title.PersistentLevel.Title_C_0`. At Continue the component's last `ReceiveTick` came 0.5 s
+    before the menus' `OnFinish` and `Destruct`, then the component's `ReceiveEndPlay`, and
+    `Title_C:ReceiveEndPlay` 0.9 s after. The engine Tick went on throughout. A title feature
+    owned by the menu has to go with it there.
+*   **Before the title menu.** The trace attached after Offline was chosen; the logo, auto-save
+    notice and "Press Any Key" screens weren't hooked. The game log's frame counter (which
+    counts engine frames, modulo 1,000) went from 1 at 11 s after the log opened, before the
+    auto-save notice showed, on at 60 a second through the title (352 at the title, 891 at the
+    Offline choice 25.7 s later). That suggests the engine ticks on those screens too, but it is
+    not measured.
+*   **With the mod.** The trace ran on the stock game. Two of the mod's own logs from earlier
+    Offline runs on this build show the same at a start: the hook in place, its `first engine
+    tick` 6.5 s and 6.8 s later, and `SaveLoaded` 6.6 s and 47 s after that (tick 190 and tick
+    2,774). Neither log records title input, so they place the first tick before the load, not
+    on a particular screen. The mod's first tick (resolving declarations, installing its hooks,
+    47 to 48 ms in those logs) therefore runs at the title, not behind the Continue loading screen.
+*   **After Continue** `ProcessEvent` also ran on four other threads (about 13,000 to 28,000 calls
+    each per 5 s in the world), unlike at the title. The probe didn't record which functions.
+
+The probe also hooked the body of the first vtable slot it found dispatching `Title_C`'s
+`ReceiveTick`: slot `0x3F`, `AActor`'s `ProcessEvent` override (`0x14DF74D20`), about 5,500
+calls a second from every actor. It is no narrow candidate. Detaching it for 5 s and attaching
+it again (as a hot reload unhooks and hooks again) resumed the counts at once.
+
+**Proposal for #100 and #97.** Use the existing engine Tick hook and its queue: a one-shot on
+the game thread once the flow state is `Title` and the title menu exists, and the per-tick
+callback to poll a preflight's results. The cost is the queue's existing per-tick budget ("The
+queue's budget per tick"). It needs no global `ProcessEvent` detour, object walk or change to
+when gameplay starts. Reaching the title menu's owner without walking the object array is the
+work of #100.
+
+**Status:** verified (live trace above, stock game; the mod's logs for the hook at a start).
+Not measured: the screens before the title menu, the mod's hook while a hot reload happens at
+the title, and a return to the title (which ticks, "The progress flags: setters and loads").
 
 ## Load guard
 
@@ -538,7 +608,8 @@ budget, the order, carried work, steps and closing on a fake clock).
 
 The mod logs each part of the first tick (`first tick: <objects>; types …, members …, hooks …`,
 `cv::OnFirstTick`). Measured on Steam 1.53.93354 (2026-12-24), in the same save, after a start
-(331,429 objects at the Continue loading screen) and after hot reloads at the Mistle (about
+(331,429 objects; recorded then as the Continue loading screen, though the first tick at a
+start comes at the title, "Game thread at the cold title") and after hot reloads at the Mistle (about
 501,000 objects), each change on its own, in order:
 
 | Change | Start | Hot reload | Types walk | Default-object walk |
@@ -859,6 +930,11 @@ match but the name pool is still null: `check: no names yet (the engine has not 
 Anything that reads names or objects must wait for the engine (#2, #4).
 
 ## Open
+
+*   The game-thread callback at the cold title (#102) wasn't measured on the logo, auto-save
+    notice and "Press Any Key" screens, nor with the mod hot-reloaded at the title.
+*   The mod's own messages and standards still say the engine doesn't tick at the title, and that
+    the first tick at a start is hidden behind the Continue loading screen (#104).
 
 *   Not compared with UE4SS's own scans (patternsleuth): they find these globals on this exe, but
     by which patterns hasn't been looked at. Not needed while ours hold.

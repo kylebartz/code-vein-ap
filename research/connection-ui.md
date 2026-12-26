@@ -81,10 +81,10 @@ binding supplies the slot name and excludes different seeds. Its
 `Connect(server, slot_name, password)` supports supplying a new endpoint. Code Vein's
 integration consumes its configuration at initialization and calls `ConnectAttached` after
 attachment and log validation. The title preflight needs a path to submit the draft and
-poll a sanitized result while the cold title is still open. The
-[engine tick finding](engine.md#game-thread-the-engines-tick) shows why the ordinary game-thread queue
-cannot drive this cold-title step. Actual binding still waits on attachment and the
-library proposal. The selected save row alone cannot establish eligibility or consent.
+poll a sanitized result while the cold title is still open. The ordinary game-thread queue
+can drive this step: the engine ticks at the cold title, 60 times a second on the game thread
+([engine.md](engine.md#game-thread-at-the-cold-title), #102). Actual binding still waits on
+attachment and the library proposal. The selected save row alone cannot establish eligibility or consent.
 Use the saved slot as read-only only when `SaveBinding::Bound()` is true. An attached
 unbound save still needs an editable slot and the applicable binding proposal. Implementation and
 connection timing belong to #99 and #96.

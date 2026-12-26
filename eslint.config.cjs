@@ -23,6 +23,7 @@ const frida = Object.fromEntries(
     "NativeCallback",
     "Interceptor",
     "Thread",
+    "Backtracer",
     "ptr",
     "NULL",
     "int64",

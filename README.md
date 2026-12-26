@@ -122,8 +122,8 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     flag journal saw (the hooks' writes and how they compared, its passes, the copy's size, whether
     the game is in the world), and `perf` replies with the frame times, the mod's tick work, each
     hook's cost and the walks of the object array since the last `perf`
-    (docs/standards/performance.md). Those on the game thread work only once a save is loading or
-    loaded: the engine doesn't tick at the title at a start, though it does after a return to it.
+    (docs/standards/performance.md). Those on the game thread work once the engine has ticked,
+    which it does at the title screen (`research/engine.md`, "Game thread at the cold title").
     Release builds have no commands.
     The host only listens on localhost; from another machine, forward the port
     (`ssh -L 27050:127.0.0.1:27050 <game machine>`) or give `HOST_PORT=<host>:<port>`.

@@ -7,8 +7,9 @@ mod first (so the `reload` suite runs on a reloaded mod), then sends `test` and 
 (`pass <suite>`, `fail <suite>: why`, `skip <suite>: why`) with the expected list
 (tests/game/suites.txt). Exits 1 on any fail, any skip (unless --allow-skip), a suite missing from
 the reply or not in the list, or no connection. After the reload it waits up to 10 s for the
-mod's first tick; at the title screen the game doesn't tick, so load a save first. Then prints the
-mod's `perf` reply: frame times, its tick work and each hook's cost since the reload.
+mod's first tick (the engine ticks at the title screen too, but the suites need a loaded save).
+Then prints the mod's `perf` reply: frame times, its tick work and each hook's cost since the
+reload.
 """
 
 import argparse
