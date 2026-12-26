@@ -368,7 +368,8 @@ widget has separate text blocks for name, code name, level, area, play time and 
 equals the manager's `int32` at `+0x108`. It returns that list **index**, or 0 when none
 matches or the list is empty. It writes nothing. Map the index through the same `SaveInfos`
 to get the slot. Index 0 is also the not-found result, so compare the entry's `SlotId` with
-`+0x108` before relying on it. `tools/frida/boot.js` prints the index as a slot.
+`+0x108` before relying on it. `tools/frida/boot.js` prints the index as a slot
+([#105](https://github.com/kylebartz/code-vein-ap/issues/105)).
 
 **The list cannot verify eligibility.** The carrier lives in the per-character
 `GameProgressFlagTable.ValMap`, inside `AppSaveGame.__buffer` of GameData. The sampled
@@ -400,9 +401,8 @@ Continue targeted slot 2.
 
 **Not tested.** Slot 0 was not loaded, so whether it was bound or unbound was not observed. Loading
 or continuing into the truncated slot 3 was not tried. No list without an eligible character was
-staged. These cases change only what the runtime finds at load. Before a load the list looks the
-same for all of them, so they do not change the recommendation. #99 should check them with its
-labels.
+staged. These checks are deferred to
+[#99](https://github.com/kylebartz/code-vein-ap/issues/99), which records them.
 
 **Demonstration labels.** These labels came from the probe's parameters, not from detection.
 Appending `[AP demo]`, `[Non-AP demo]` or `[Unverified demo]` to the row's `Text_PlayerName`
