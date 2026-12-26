@@ -80,6 +80,17 @@ chat text or the item stream cannot identify every checked location in our world
 This probe used two Python clients. The generated world and tracker comparison is in
 issue #79. Issue #95 covers in-game suppression and preserving independent story events.
 
+## Holding an own-world item
+
+A native Linux probe against game-mod-libs `83c54b8` used the setup from
+`pickup_is_granted_once_and_the_server_entry_is_absorbed` in
+`archipelago/tests/items_test.cc`. After `Found(500, 9, 1, 1)`, take one item and call
+`MarkHeld` with its index, a temporary hold and the reason `unsafe`. The result was
+`index=-1 accepted=0 held=0 pending=1`. The item remained pending at the front of the
+queue. The library specification requires a way to hold this item. Track the correction in
+[game-mod-libs #35](https://github.com/kylebartz/game-mod-libs/issues/35) and verify the
+updated binding size in #98 before enabling delivery in #76.
+
 ## Open
 
 The #18 integration uses [the manual sequence](../tools/README.md#drive-delivery-for-18) to test the

@@ -104,10 +104,11 @@ later).
 | Partner dismiss and block | none | guides: dismissible, never forced | the functions; forced story segments | M4 | #20 |
 | Online mode | third-party | co-op: `SetSelectedAppNetworkMode`, rescue-signal state | forcing offline cleanly | M4 | #20 |
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
-| Save format and binding storage | verified | [save.md](save.md): character save guards write the library binding in `ValMap`; 4,096 bytes survived cold Continue, and a GameData-only restore rolled back both effects and receipts; a legacy character switch clears the carrier to zero | network receipt replay and interrupted filesystem writes | M3 | #17, #74, #75, #18 |
+| Save format and binding storage | verified | [save.md](save.md): character save guards write the library binding in `ValMap`; 4,096 bytes survived cold Continue, and a GameData-only restore rolled back both effects and receipts; a legacy character switch clears the carrier to zero | verify the first persisted character ID without a reload, network receipt replay and interrupted filesystem writes | M3 | #17, #74, #75, #18, #96 |
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | custom text and explicit decisions | M3/M4 | #90, #91 |
 | Native widgets and UMG | none | | creation, styling, focus, travel and teardown | M3 | #90 |
+| Connection menus | none | | New Game, Load, Continue and in-game reconnect | M3 | #97 |
 | Randomized pickup previews | none | | full item and recipient before pickup or chest opening | M3 | #91 |
 | Archipelago chatbox | none | | HUD feed, filtering, history and input | M3 | #92 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M3/M4 | #91, #20 |
@@ -131,7 +132,7 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
+| Client library contract | partial | game-mod-libs `archipelago/SPEC.md` and [Found hold probe](ap-test-rig.md#holding-an-own-world-item) | verify deferred Found items by location and encoded size against the updated pin | M3 | #98 |
 | Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed receipts, and live offline check sync through reload and reconnect | item delivery and generated-room parity | M3 | #19, #75 |
 | Remote checks | partial | [MultiServer 0.6.8](ap-test-rig.md#remote-checks) checked our locations during play and while disconnected through `!collect` and `!release` | generated room, tracker parity and safe reward suppression | M3/M4 | #79, #95 |
 | PopTracker pack | verified | [poptracker.md](poptracker.md): installed ZIP, original schematic and both variants, room snapshots and replay in PopTracker 0.36.0 | live generated-seed parity | M3 | #78, #79 |

@@ -633,15 +633,19 @@ The contracts between them:
     a live player in a settled field, outside loading screens, cutscenes, menus and dialogs.
     Summarize catch-up batches once. Only the library tracks which deliveries this save has
     received. Spending an item does not make its receipt pending again.
+*   **Own-world items** for the exact bound slot arrive at the first safe opportunity, even
+    offline when the library has a verified item list and cached placement. Unknown placements
+    wait for the server. Hold unsafe or unsuccessful Found grants by location with a reason
+    (#98, #76). Two locations can award identical items. Each grants once, whether its server
+    receipt arrives before or after retry. Budget encoded binding growth before applying effects.
 *   **Stackable consumables** go through the native grant once per delivery, without a capacity
     check or a separate record of quantities owed. If the game accepts the grant but limits the
     quantity, log the requested and actual amounts, report the delivery as applied and accept
     the vanilla loss. Never retry a partially delivered stack. Hold an unsafe or unsuccessful
     grant with a reason. A zero increase alone does not prove the game accepted a grant.
-*   **Hot reload** (AGENTS.md): the Archipelago client is created in `OnInit` and connects after an
-    Offline character attaches; state that
-    must survive a reload lives in `host.State<T>()` as plain data. The character's live
-    progress table supplies its binding after a reload.
+*   **Hot reload** (AGENTS.md) creates the Archipelago client in `OnInit`. State that must
+    survive a reload lives in `host.State<T>()` as plain data. The character's live progress
+    table supplies its binding after a reload.
 
 ### Save binding
 
@@ -649,8 +653,10 @@ The character progress table stores the library's complete encoded binding, toge
 character's effects. The native character save entry points prepare the record on the game
 thread before the game snapshots either one. An older character file restores the older binding
 with its effects. An Offline character created with the mod gets an unbound ID in its first
-native save. Archipelago activates after that character is loaded from disk. A character
-without a binding is ineligible for Archipelago. Save compatibility
+native save. Today, loading that character from disk verifies the ID. For the playable prologue,
+verify persistence in place (#96) before enabling randomized checks or deliveries. A write to
+the live table alone is insufficient. Keep randomized rewards unavailable until the character
+is ready. Never convert a vanilla character. Save compatibility
 depends on the mod's carrier format and the library's binding format. An unsupported version
 or a damaged record disables Archipelago until a compatible, valid character file is loaded.
 [Save binding research](../research/save.md) records the carrier, native boundary and measurements.
@@ -697,14 +703,28 @@ Prototype a translucent feed with fading messages, bounded scrollback, readable 
 keyboard and controller navigation. Passive messages must leave gameplay input alone.
 Test focus restoration after closing history or text entry. Explore adjustable placement.
 
-Use the config file for the demo connection. Where the library requires a decision about
-binding, rollback or re-sync, present an explicit prompt with the relevant consequences.
-Chat alone cannot collect consent. Drive native dialogs carefully. The co-op mod reported
-a freeze when hooking the decision path in `DialogBase`.
+#### Connection menus
 
-Later, add a connection form for server, slot and password, a status view for outstanding
-checks, held items and boss progress, and shop integration. Prefer the game's title screen,
-menus and shop list for those controls.
+The playable prologue includes connection controls (#97, #99). Keep Code Vein itself Offline.
+Retain the config file for development and automated tests.
+
+*   **New Game** asks for server, slot and password before character creation. Validate the
+    room and slot, then bind only after verifying the first persisted character ID and the
+    current proposal. No manual title reload. Cancellation must leave existing saves safe.
+*   **Load Game and Continue** offer only eligible characters where safe (#93). Preserve
+    occupied slots and refuse ineligible characters even if the menu cannot filter them.
+    Prefill the last server and saved slot. Allow server and password changes. A bound
+    character keeps its seed and slot and can play disconnected.
+*   **In game**, show connection status, outstanding checks, held items and chat history.
+    Support connecting, disconnecting, changing the endpoint and reconnecting without a
+    character reload. Retry a dropped connection automatically. Respect a manual disconnect.
+
+Mask passwords and keep credentials out of logs, chat and character saves. Where the library
+requires a decision about binding, rollback or re-sync, present an explicit prompt with the
+relevant consequences. Chat alone cannot collect consent. Drive native dialogs carefully.
+The co-op mod reported a freeze when hooking the decision path in `DialogBase`.
+
+Later, add boss progress and shop integration to the native menus.
 
 ### Archipelago item icons
 
@@ -817,8 +837,8 @@ Each ends with something that runs in the game or answers a question.
 | M1 | Observer and dev commands: log every flag and hold-state change, pickup, chest, boss reward, restoration, purchase and death with its key; give, set flag, teleport, reload progress; play Ruined City Underground | the detection model holds |
 | R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
 | M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
-| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90–#92) | replay on the fixed rig and one generated Underground multiworld across all three components |
-| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, pickup previews, native acquisition and chat | player-facing Underground demo |
+| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90–#93, #97) | replay on the fixed rig and one generated Underground multiworld across all three components |
+| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, connection menus (#99), pickup previews, native acquisition and chat | player-facing Underground demo |
 | M5 | Base game tables, tooling, apworld and matching tracker maps, `world_order: vanilla`; both goals; one full seed played | **first playable** |
 | M6 | Connection and status UI, shop panel, AP icons, chat polish, accessible tracker layouts and filters | usable by players |
 | M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink and corresponding tracker coverage | v1 feature complete |
