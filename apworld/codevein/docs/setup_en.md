@@ -1,6 +1,7 @@
 # Code Vein Underground preview
 
-Install [Archipelago 0.6.7](https://github.com/ArchipelagoMW/Archipelago/releases/tag/0.6.7).
+Install [Archipelago 0.6.8](https://github.com/ArchipelagoMW/Archipelago/releases/tag/0.6.8) or
+[0.6.7](https://github.com/ArchipelagoMW/Archipelago/releases/tag/0.6.7).
 Open `codevein.apworld` with the Archipelago Launcher to install it. Put the supplied
 `CodeVein.yaml` in the generator's player YAML directory and run Generate. To include multiple
 players, give each YAML its own filename and each player a unique `name`.

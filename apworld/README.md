@@ -1,7 +1,8 @@
 # Code Vein AP World
 
 The [setup guide](codevein/docs/setup_en.md) explains how to install the archive and generate a
-seed with the [sample player YAML](CodeVein.yaml). The package targets Archipelago 0.6.7.
+seed with the [sample player YAML](CodeVein.yaml). Build and framework tests use
+Archipelago 0.6.7. The resulting archive has been tested with the 0.6.7 and 0.6.8 generators.
 
 ## Build and test
 
@@ -26,7 +27,7 @@ exercises the installed ZIP through Archipelago's world test framework with both
 
 ## Generate with a clean install
 
-Install the ZIP into a fresh Archipelago 0.6.7 distribution. Under its writable install
+Install the ZIP into a fresh Archipelago 0.6.7 or 0.6.8 distribution. Under its writable install
 directory, create `solo-players/` and `duo-players/`. Copy the sample YAML into both. Add a second
 copy in `duo-players/` with a different file and player name and set `extra_pickups: true` in
 that copy. From the install directory on Linux:
@@ -39,3 +40,11 @@ that copy. From the install directory on Linux:
 The solo output has four randomized checks. The two-player output has nine across both
 players. Each player has a local Oliver completion event and slot metadata that follows
 the [shared data contract](../data/README.md#preview-slot-data-contract-for-77-and-78).
+
+Both Linux release versions generated seed 77 with the same active check IDs and item totals,
+including two Awake receipts per player and the Coin for the slot with extra pickups enabled.
+Both two-player rooms had six cross-slot placements and the same slot metadata.
+Archipelago 0.6.8 MultiServer also hosted its generated two-player room over loopback. Connecting
+to the two slots reported four and five unchecked locations respectively and returned the exact
+slot metadata from the generator. This is the version used by the
+[fixed #19 test rig](../research/ap-test-rig.md).
