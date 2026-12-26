@@ -723,7 +723,9 @@ Retain the config file for development and automated tests.
     still an AP character. Explain damaged or unverified records separately. If Continue
     targets an ineligible character, explain why and return to selection. Never silently
     switch characters or convert a vanilla save. Check eligibility before AP play even
-    when the menu cannot label a slot.
+    when the menu cannot label a slot. The native list exposes no eligibility before a load,
+    so a row stays `Unverified` until the runtime has verified that character
+    ([Load menu labels](../research/save.md#load-menu-labels)).
     Prefill the last server and saved slot. Allow server and password changes. A bound
     character keeps its seed and slot and can play disconnected.
 *   **In game**, show connection status, outstanding checks, held items and chat history.

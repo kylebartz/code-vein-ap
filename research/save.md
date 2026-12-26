@@ -345,6 +345,91 @@ encoded line shrinks again as holds resolve. The 4,096-byte live round trip
 [above](#character-snapshot-integration) used version 1; #76 should repeat it with a held
 Found item before relying on version 2 in a native save.
 
+## Load menu labels
+
+Steam 1.53.93354, #93. Static evidence comes from the SDK dump and the native code. The live
+results come from disposable Offline copies with the mod built from `b41c105`. The probe was
+a display-only Frida script; it changed no save.
+
+**The native list.** `WDT_SaveDataLoad_C` fills one `WDT_SaveDataSlot_C` row for each entry of
+`TitleMenuUIComponent:GetSaveInfos`. The entries are copies of `AppSaveManager.SaveInfos`
+(`TArray<STR_SaveInfo>`, 0x98-byte entries). `OnPopulateSaveSlotWidget(Index, SaveSlotWidget)`
+receives the list index, and the confirmed row loads that entry's `SlotId`
+([dispatch](connection-ui.md#title-and-field-dispatch)). `STR_SaveInfo` holds `SlotId`,
+`PlayerName`, `PlayerLevel`, `CodeName`, `PositionTag`, `PlayTime`, `WriteTimeText`,
+`BossKillCount`, `IsCorrupt`, `IsLostDLC` and an unreflected `OpenedKeys`
+(`TArray<FString>`). None of these fields carries the `CodeVeinAP_Binding_` record. The row
+widget has separate text blocks for name, code name, level, area, play time and date, and
+`UpdateSlotSavedata(IsCorrupt, IsLostDLC)` switches its state.
+
+**Continue's target.** The native `GetContinueSlotIndex` (thunk
+`/Script/Extensions.AppSaveManager:GetContinueSlotIndex`, jump stubs to the body) scans
+`SaveInfos` (data at `+0x118`, count at `+0x120`, stride 0x98) for the entry whose `SlotId`
+equals the manager's `int32` at `+0x108`. It returns that list **index**, or 0 when none
+matches or the list is empty. It writes nothing. Map the index through the same `SaveInfos`
+to get the slot. Index 0 is also the not-found result, so compare the entry's `SlotId` with
+`+0x108` before relying on it. `tools/frida/boot.js` prints the index as a slot.
+
+**The list cannot verify eligibility.** The carrier lives in the per-character
+`GameProgressFlagTable.ValMap`, inside `AppSaveGame.__buffer` of GameData. The sampled
+buffers are encoded: no `IAF_` keys appear in four 3 MB GameData files or their CommonData
+file. Parsing the encoded files is outside this study. Until the existing runtime has verified
+a character's identity at load, the menu labels it `Unverified`. Slot number, timestamps,
+the last room and Continue's target never establish eligibility.
+
+`AppSaveManager:TempLoad(SlotId)` deserializes a slot through the same path as `Load`,
+replaces the manager's `SaveGame` (`+0x2F0`) and calls a state routine. It is not a
+read-only preflight. Neither is the explicit-slot `IsExistSaveFile`
+([connection menus](connection-ui.md#title-and-field-dispatch)). The title-side SaveInfos
+update runs behind obfuscated jump trampolines. Whether it decodes whole files was not traced.
+
+**The list, live.** Four disposable slots were staged: two characters the mod created (slots 0
+and 1), a vanilla copy (slot 2) and a copy truncated to 1,000,000 bytes (slot 3). Across three
+game starts and a mod hot reload, Load listed all four in `SlotId` order. The truncated slot
+showed level 0 and an empty name, with `IsCorrupt` 0, and its date was the current time at each
+start while its file was unchanged: the native list does not flag every unreadable slot.
+`OpenedKeys` held DLC and bonus keys (`BNF_…`, `DLC_Pack…`), none from the mod; the vanilla copy
+had none.
+
+**Continue, live.** `GetContinueSlotIndex` returned index 1 (slot 1), and Load opened with its
+cursor on that row. Continue loaded slot 1. The mod logged `character binding: restored slot 1`
+and the character entered the field. Loading the vanilla slot 2 from the list also worked; the
+mod logged `character has no Archipelago binding` in its log only, so the player saw nothing.
+Neither load wrote a save: every staged file kept its hash. After a native save on slot 2,
+Continue targeted slot 2.
+
+**Not tested.** Slot 0 was not loaded, so whether it was bound or unbound was not observed. Loading
+or continuing into the truncated slot 3 was not tried. No list without an eligible character was
+staged. These cases change only what the runtime finds at load. Before a load the list looks the
+same for all of them, so they do not change the recommendation. #99 should check them with its
+labels.
+
+**Demonstration labels.** These labels came from the probe's parameters, not from detection.
+Appending `[AP demo]`, `[Non-AP demo]` or `[Unverified demo]` to the row's `Text_PlayerName`
+showed in the native rows and stayed while the cursor moved; the other fields kept their native
+text. Rows are filled through `WDT_SaveDataLoad_C:PopulateWidget(Index, Widget, scrollerId)`
+during `OnOpen`; `OnPopulateSaveSlotWidget` does not pass through `ProcessEvent`. After the probe
+ended, reopening Load showed the native names again.
+
+**Forced Continue routing (demonstration).** With slot 2 as Continue's target and the probe told
+to treat it as ineligible, Decide on Continue was redirected before it ran: the probe called
+`MenuBase:SetSelectedMenuPiece(Load)` when `WDT_TitleMenu_C:InpActEvt_Decide` came with
+`SelectedMenuPiece` (`+0x298`) on `Continuation`, and rewrote the piece of
+`OnMouseLeftClickMenuPiece` for a click. The native Load list opened with an explanation in
+`Text_EditTitle` and its cursor on slot 2; nothing loaded, and Back returned to the title with
+New still available. `CurrentMenuPiece` (`+0x3A0`) is the last decided piece, null on the first
+keyboard Decide, so the highlight is `SelectedMenuPiece`. The Load widget is reused and `OnOpen`
+does not reset `Text_EditTitle`: the explanation stayed after the probe ended, so whoever sets it
+must restore the native title. With no redirect, Continue behaved as vanilla.
+
+**Recommendation.** The game exposes no reliable eligibility before a load, and the only
+read-only native input, Continue's target, says nothing about it. #99 should label every row
+`Unverified` until the existing runtime has verified that character's identity at load, keep the
+runtime guard as the protection, and show an AP or non-AP label only from that verified evidence,
+never from slot, timestamps, last room or Continue's target. Normal Continue stays as is for an
+eligible character. Rerouting Continue to Load is feasible through `SetSelectedMenuPiece` before
+Decide, but it needs a verified reason to fire; demonstrated here only with supplied labels.
+
 ## Open
 
 *   #76 should budget delivery batches together with the carrier commit, as in
@@ -354,8 +439,11 @@ Found item before relying on version 2 in a native save.
 *   #18, using #19, should exercise two distinct saves and an older-save restore on the same
     slot. Test crash or interrupted-write boundaries, a non-idempotent item, held receipts and pickups.
     Compare both the binding and observable game effects on each load.
-*   [#93](https://github.com/kylebartz/code-vein-ap/issues/93) tracks whether the native Load
-    Game and Continue menus can show only characters eligible for Archipelago.
+*   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) implements the
+    [Load menu labels](#load-menu-labels): `Unverified` until the runtime verifies identity,
+    restoring the native `Text_EditTitle`, and comparing the Continue entry's `SlotId` before
+    trusting index 0. It should also try the cases the study left untested: an unbound mod
+    character, loading a damaged slot, and a list without an eligible character.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md
 [spec-held-found]: https://github.com/kylebartz/game-mod-libs/blob/e64ae13e705be261030c705ff03971e2102e0512/archipelago/SPEC.md
