@@ -54,7 +54,8 @@ are milliseconds since the probe attached.
 | ms | Call |
 |---:|---|
 | 7630 | `FieldTriggerBase:OnElected` on `BP_FieldTriggerItem_Add4` |
-| 7630 | `WDT_FieldTriggerMenu_C:Construct`, `OnStartOpening`, `OnOpen` |
+| 7630 | `WDT_FieldTriggerMenu_C:Construct`, `OnStartOpening` |
+| 7631 | `WDT_FieldTriggerMenu_C:OnOpen` |
 | 7631 | `BP_FieldTriggerItemBase_C:GetActionButtonString`: `Pick Up` |
 | later | no further logged `GetActionButtonString` while the player stays in range |
 
