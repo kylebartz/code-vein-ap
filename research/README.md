@@ -108,7 +108,7 @@ later).
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | custom text and explicit decisions | M3/M4 | #90, #91 |
 | Native widgets and UMG | none | | creation, styling, focus, travel and teardown | M3 | #90 |
-| Connection menus | none | | New Game, Load, Continue and in-game reconnect | M3 | #97 |
+| Connection menus | partial | [connection-ui.md](connection-ui.md): cooked dispatch, live New and Load navigation, field mount followed by unexplained termination | live form, focus, cancellation, reconnect and teardown | M3 | #97 |
 | Randomized pickup previews | none | | full item and recipient before pickup or chest opening | M3 | #91 |
 | Archipelago chatbox | none | | HUD feed, filtering, history and input | M3 | #92 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M3/M4 | #91, #20 |
