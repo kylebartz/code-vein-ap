@@ -780,6 +780,8 @@ choosing:
         the few types we need) keeps the tool small.
 
 M3 tests runtime presentation (#90, #91). Record any pak requirements here before M4 integration.
+The ground item and chest prompt takes text only, so previews need no article, texture or pak
+([pickup previews](../research/pickup-ui.md)).
 
 ## Shared data: one source of truth
 

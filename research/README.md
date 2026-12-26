@@ -109,7 +109,7 @@ later).
 | Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | custom text and explicit decisions | M3/M4 | #90, #91 |
 | Native widgets and UMG | none | | creation, styling, focus, travel and teardown | M3 | #90 |
 | Connection menus | partial | [connection-ui.md](connection-ui.md): cooked dispatch, live New and Load navigation, field mount followed by unexplained termination | live form, focus, cancellation, reconnect and teardown | M3 | #97 |
-| Randomized pickup previews | none | | full item and recipient before pickup or chest opening | M3 | #91 |
+| Randomized pickup previews | partial | [pickup-ui.md](pickup-ui.md): vanilla prompts say only `Pick Up` or `Open`; the item and chest Blueprints' `GetActionButtonString` is read once per election; display-only supplied text (long names included) showed in the native prompt with the award and notice unchanged; no article, texture or pak needed | production hook, in-place refresh, seed-generated `Lookup` text, delayed, offline and missing data, travel and hot reload | M3 | #91, #103 |
 | Archipelago chatbox | none | | HUD feed, filtering, history and input | M3 | #92 |
 | Synthetic articles and run-time textures | none | | whether run time is enough | M3/M4 | #91, #20 |
 | Microsoft Store build | none | | install, save path, binary | later | |
