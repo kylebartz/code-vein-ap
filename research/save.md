@@ -296,11 +296,61 @@ failed write. Steam completed the natural save paths in this run.
 
 [first-save-evidence]: https://github.com/kylebartz/code-vein-ap/issues/96#issuecomment-8101284469
 
+## Held Found budget
+
+Issue #98 pinned game-mod-libs `e64ae13` ([its specification][spec-held-found]; the exact
+main push CI run 51994964183 passed all six jobs). Verified against the published archive by the
+portable tests in `tests/ap/binding_budget_test.cc` and `tests/ap/runtime_test.cc`; no game
+was run.
+
+The API reports a Found batch by location: `MarkFound(location)` after a grant and
+`MarkFoundHeld(location, kind, reason)` for a deferral, with the same calls on a Found retry.
+A verified receipt takes precedence over the retry, even from the offline cache. Once the live
+receipt reaches the handled prefix the hold is indexed and uses the ordinary hold calls.
+`Check(location, OwnItem::kAlreadyGiven)` can return the appended
+`CheckResult::kRetryGrantReport`: the check is logged but the grant evidence is not. Repeat the
+same call, without granting again, before pulling items or saving the grant. The development
+rig reports with the default `kDeliver`, so `check_recovery.cc` logs that result as an error.
+
+`Encode()` writes version 1 unless `held_found` is nonempty or an indexed hold reason is the
+literal `-`. Version 2 adds `held_found <count> ...` before `name`, `held_found 0` when only a
+dash requires it, and writes a literal dash as `%2D`. The writer returns to version 1 once
+neither remains. A version 1 line written by hand from 790510d's format, with `-` for an
+empty reason, decodes to the same fields and re-encodes byte for byte.
+
+The carrier keeps its byte length in its own key and needs no terminator, so the encoded line
+itself has the full 4,096 bytes (`kSaveRecordLimit`). With `B` the version 1 bytes of the same
+base fields, `H` held Found items with raw reason lengths `r_i`, and `D` indexed dash reasons,
+version 2 is at most `B + 12 + digits10(H) + Σ(56 + max(1, 3·r_i)) + 2·D` bytes. The tests
+check the bound with the widest IDs and flags and fully escaped reasons, round-trip both
+versions through the carrier, accept a version 2 line of exactly 4,096 bytes and reject one
+more. `WithBinding` accepts a growth that fills the carrier exactly and refuses one byte more
+before invalidating the record or running the effect.
+
+`WithBinding(max_growth)` is the only budget, against the live encoding. Delivery (#76) passes
+the worst case of everything one operation may change, computed from `client.Binding()` at
+that moment, without a separate ledger:
+
+*   each new Found hold: 56 + max(1, 3 × reason bytes), plus 12 + digits10(H) for the first
+    one, or the digit growth of the count once version 2 is in use;
+*   each new indexed dash reason: 2 more bytes, plus the version 2 header if it is the first;
+*   base growth: the applied count's digits, new indexed holds and their reasons, and the pickup
+    grant an `OwnItem::kAlreadyGiven` report records (its retry adds no second grant), all at
+    three bytes per escaped byte;
+*   a retry for a held location or reconciliation to an indexed hold may replace an entry
+    with a longer reason: count the new reason in full rather than the difference.
+
+If the bound does not fit, apply nothing and leave the item pending in the library. The
+encoded line shrinks again as holds resolve. The 4,096-byte live round trip
+[above](#character-snapshot-integration) used version 1; #76 should repeat it with a held
+Found item before relying on version 2 in a native save.
+
 ## Open
 
-*   #76 should budget delivery batches together with the carrier commit. The large
-    capacity fixture used hundreds of synchronous offline check writes in one dev
-    command and does not measure the commit in isolation.
+*   #76 should budget delivery batches together with the carrier commit, as in
+    [Held Found budget](#held-found-budget). The large capacity fixture used hundreds of
+    synchronous offline check writes in one dev command and does not measure the commit in
+    isolation.
 *   #18, using #19, should exercise two distinct saves and an older-save restore on the same
     slot. Test crash or interrupted-write boundaries, a non-idempotent item, held receipts and pickups.
     Compare both the binding and observable game effects on each load.
@@ -308,3 +358,4 @@ failed write. Steam completed the natural save paths in this run.
     Game and Continue menus can show only characters eligible for Archipelago.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md
+[spec-held-found]: https://github.com/kylebartz/game-mod-libs/blob/e64ae13e705be261030c705ff03971e2102e0512/archipelago/SPEC.md

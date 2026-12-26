@@ -101,6 +101,10 @@ static void ReportPickup(archipelago::Client& client) {
     case archipelago::CheckResult::kNoSave:
       host.Error("Archipelago: check {} has no attached character", kRigPickup);
       break;
+    case archipelago::CheckResult::kRetryGrantReport:
+      // Only an OwnItem::kAlreadyGiven report asks for this, and the rig delivers its own item.
+      host.Error("Archipelago: check {} unexpectedly requested a native grant report", kRigPickup);
+      break;
   }
 }
 

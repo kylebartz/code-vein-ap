@@ -132,7 +132,7 @@ later).
 
 | Topic | Status | Known so far | Open | Needed by | Issue |
 |---|---|---|---|---|---|
-| Client library contract | partial | game-mod-libs `archipelago/SPEC.md` and [Found hold probe](ap-test-rig.md#holding-an-own-world-item) | verify deferred Found items by location and encoded size against the updated pin | M3 | #98 |
+| Client library contract | verified | game-mod-libs `archipelago/SPEC.md`, [Found hold probe](ap-test-rig.md#holding-an-own-world-item) and the pinned `e64ae13`: [held Found items by location, version 1 and 2 bindings and their 4,096-byte budget](save.md#held-found-budget) | held Found items in a native save and live delivery | M3 | #98, #76 |
 | Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed receipts, and live offline check sync through reload and reconnect | item delivery and generated-room parity | M3 | #19, #75 |
 | Remote checks | partial | [MultiServer 0.6.8](ap-test-rig.md#remote-checks) checked our locations during play and while disconnected through `!collect` and `!release` | generated room, tracker parity and safe reward suppression | M3/M4 | #79, #95 |
 | PopTracker pack | verified | [poptracker.md](poptracker.md): installed ZIP, original schematic and both variants, room snapshots and replay in PopTracker 0.36.0 | live generated-seed parity | M3 | #78, #79 |

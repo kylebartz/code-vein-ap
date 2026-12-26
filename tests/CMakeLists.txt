@@ -80,5 +80,8 @@ if(TARGET gml::archipelago)
     PRIVATE gml_archipelago_ixwebsocket gml_instrumentation
   )
   target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
-  target_sources(test_ap PRIVATE cv/fake_game_thread.cc ap/runtime_test.cc)
+  target_sources(
+    test_ap
+    PRIVATE cv/fake_game_thread.cc ap/binding_budget_test.cc ap/runtime_test.cc
+  )
 endif()

@@ -87,9 +87,10 @@ A native Linux probe against game-mod-libs `83c54b8` used the setup from
 `archipelago/tests/items_test.cc`. After `Found(500, 9, 1, 1)`, take one item and call
 `MarkHeld` with its index, a temporary hold and the reason `unsafe`. The result was
 `index=-1 accepted=0 held=0 pending=1`. The item remained pending at the front of the
-queue. The library specification requires a way to hold this item. Track the correction in
-[game-mod-libs #35](https://github.com/kylebartz/game-mod-libs/issues/35) and verify the
-updated binding size in #98 before enabling delivery in #76.
+queue. The library specification requires a way to hold this item.
+[game-mod-libs #35](https://github.com/kylebartz/game-mod-libs/issues/35) added holds by
+location (`MarkFoundHeld`), pinned with its binding size budget in #98
+([Held Found budget](save.md#held-found-budget)). Delivery in #76 uses them.
 
 ## Open
 

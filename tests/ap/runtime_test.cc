@@ -942,6 +942,51 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
   });
 }
 
+TEST_CASE(
+    "a declared growth reaching 4,096 bytes is accepted and one byte more is refused before "
+    "effects") {
+  const RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=ws://127.0.0.1:1\nslot=Vein\nchecks=delivery-rig\n";
+    REQUIRE(config.good());
+  }
+  REQUIRE(ap::Start(saves));
+  // A near-full binding: unbound pickup grants stand in for whatever a long game accumulates.
+  auto binding = archipelago::SaveBinding::Create();
+  for (int64_t location = 1; binding.Encode().size() < cv::kSaveRecordLimit - 64; ++location) {
+    binding.pickups.push_back({.player = -1, .location = location, .item = 0});
+  }
+  const std::size_t current = binding.Encode().size();
+  const auto carrier = cv::EncodeSaveRecord(2, binding.Encode());
+  REQUIRE(carrier);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    Enter(token, 2, *carrier);
+    Tick();
+    REQUIRE(ap::CharacterReady(token));
+    REQUIRE_EQ(game->table, *carrier);
+    const int invalidations = game->invalidations;
+    int applications = 0;
+    const auto apply = [&](archipelago::Client& client) -> Result<void> {
+      ++applications;
+      CHECK_EQ(client.Binding().Encode().size(), current);
+      return {};
+    };
+
+    CHECK_FALSE(ap::WithBinding(token, cv::kSaveRecordLimit - current + 1, apply));
+    CHECK_EQ(applications, 0);
+    CHECK_EQ(game->invalidations, invalidations);
+    CHECK_EQ(game->table, *carrier);
+
+    REQUIRE(ap::WithBinding(token, cv::kSaveRecordLimit - current, apply));
+    CHECK_EQ(applications, 1);
+    CHECK_EQ(game->table, *carrier);
+  });
+}
+
 TEST_CASE("an empty prepared carrier cannot publish an unbound native capture") {
   const RuntimeFixture fixture;
   const auto saves = fixture.root / "SaveGames";
