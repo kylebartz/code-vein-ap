@@ -133,6 +133,7 @@ later).
 |---|---|---|---|---|---|
 | Client library contract | verified | game-mod-libs `archipelago/SPEC.md` | | M3 | |
 | Local delivery rig | verified | [ap-test-rig.md](ap-test-rig.md): real MultiServer, indexed receipts, and live offline check sync through reload and reconnect | item delivery and generated-room parity | M3 | #19, #75 |
+| Remote checks | partial | [MultiServer 0.6.8](ap-test-rig.md#remote-checks) checked our locations during play and while disconnected through `!collect` and `!release` | generated room, tracker parity and safe reward suppression | M3/M4 | #79, #95 |
 | PopTracker pack | verified | [poptracker.md](poptracker.md): installed ZIP, original schematic and both variants, room snapshots and replay in PopTracker 0.36.0 | live generated-seed parity | M3 | #78, #79 |
 | Dark Souls III world (reference) | verified | options, names, missables, shop prices (scope) | | M5 | |
 | Archipelago logo and image terms | verified | `data/icon.png` MIT; website branding all rights reserved (scope) | | M6 | |

@@ -43,6 +43,7 @@ Oliver's completion event is separate from his reward check. This covers offline
 |---|---|---|
 | Connection from config and character binding | wip | [Development rig lifecycle](../research/ap-test-rig.md#client-check-sync) (#75) |
 | Report ground pickup offline and synchronize | wip | Add4 maps to #19 location 591001. Its unbound and bound offline logs both synchronized on reconnect (#75) |
+| Reconcile remotely checked rewards in game | — | [Server behavior verified with probes](../research/ap-test-rig.md#remote-checks). Tracker comparison #79 and in-game suppression #95 remain open. |
 
 ## Item kinds
 

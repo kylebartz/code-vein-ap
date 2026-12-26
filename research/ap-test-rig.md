@@ -39,6 +39,47 @@ seed and slot, `Connected.checked_locations` contained 591001. The reconnect pac
 started at index 0, so its offsets 0, 1 and 2 were the same receipts as the live
 packets at indices 0, 1 and 2. The server then closed.
 
+## Remote checks
+
+MultiServer 0.6.8 on Linux, Python 3.13.18, pure Python location store. The
+[server implementation](https://github.com/ArchipelagoMW/Archipelago/blob/54803be064fc7e80c4628777ed0b46a9390f255f/MultiServer.py#L1171-L1202)
+selects locations by **recipient** for `!collect` and by **source world** for `!release`.
+The recipient's own locations can be included. Each command has its own permission. A room
+can disable it, allow it before or after goal, or run it automatically at goal.
+
+To reproduce, use a separate copy of the two-slot fixture above with the following
+`locations` mapping in the multidata. Keep the original #19 fixture unchanged. Start a
+fresh server with `--collect_mode goal --release_mode goal`, both clients using mask 7.
+
+| World | Location | Item | Recipient |
+|---|---|---|---|
+| Vein (1) | 591001 | 590002 | Script (2) |
+| Vein (1) | 591002 | 590001 | Vein (1) |
+| Script (2) | 591003 | 590001 | Script (2) |
+
+1.  Connect both slots. Script sent `!collect` through `Say` before goal and was refused.
+    After `StatusUpdate` with status 30, the same command succeeded. Vein received
+    `RoomUpdate.checked_locations` with `[591001]` twice without sending a check.
+2.  Reconnect both slots. Vein's `Connected` listed 591001 checked and 591002 missing.
+    Script's `ReceivedItems` replay started at index 0 with locations 591001 and 591003.
+3.  Send a duplicate `LocationChecks` for 591001 from Vein, then report Vein's goal and
+    send `!release`. Vein received `[591002]` followed by `[591001, 591002]`. On reconnect
+    both were checked, Script's two receipts were unchanged and Vein had one receipt for
+    591002. The duplicate check yielded no second item.
+4.  In a fresh room, connect only Script, report its goal and collect. Vein's first
+    connection already listed 591001 checked and 591002 missing.
+
+The [protocol](https://github.com/ArchipelagoMW/Archipelago/blob/54803be064fc7e80c4628777ed0b46a9390f255f/docs/network%20protocol.md#roomupdate)
+allows partial updates. An update can also repeat known IDs. The pinned
+[client](https://github.com/kylebartz/game-mod-libs/blob/83c54b8099c37cb559f0d1267f45861aefd60d0e/archipelago/src/client.cc#L842-L856)
+merges server checks and emits `CheckConfirmed` only for newly confirmed local log entries.
+Use `Collected(location)` for world state. A confirmation listener alone misses remote checks.
+Server-only checks live in session memory and can be learned again on connection. Inspecting
+chat text or the item stream cannot identify every checked location in our world.
+
+This probe used two Python clients. The generated world and tracker comparison is in
+issue #79. Issue #95 covers in-game suppression and preserving independent story events.
+
 ## Open
 
 The #18 integration uses [the manual sequence](../tools/README.md#drive-delivery-for-18) to test the

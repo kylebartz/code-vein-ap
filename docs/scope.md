@@ -161,9 +161,29 @@ Restorations, Shops, NPC Gifts, Missable, Depths, and one per area.
     the list stays reviewed (in [coverage.md](coverage.md)).
 *   A location that depends on story choices gets the logic of its earliest safe point; if no point
     is safe it is missable.
-*   When the server says a location is collected (in another save, or by `!collect`), the mod marks
-    it taken on load (the flag, or the hold state plus its save event, as the co-op mod does), so it
-    doesn't reappear: the spec's `collected()` rule.
+
+### Remotely checked locations
+
+Another player can use `!collect` to receive their items from our world while we are looking
+at a pickup. Our own `!release` can check every remaining location here. The room controls
+when these commands are available. Shared slots and host actions can also change the checked
+set. Follow the [library's collected state](../research/ap-test-rig.md#remote-checks) for
+each active randomized location regardless of the cause.
+
+*   Reconcile on field load, connection, reconnect and during play. Bound the work per tick
+    and recheck `Collected(location)` at interaction. A fresh offline client may only know
+    local checks until it reconnects.
+*   Hide a checked pickup or show its reward as collected. Clear stale prompts, prevent a
+    second reward and avoid charging for a claimed shop item. Use the placement key so the
+    other Awake MJ018 pickup stays available. Keep any required interaction usable.
+*   A checked boss reward leaves the fight, story, memory and goal intact. Defeating Oliver
+    still requires playing the fight. Never infer a defeat, Mistle activation or quest
+    completion from a reward check.
+*   A remote update alone creates no local pickup, grant or outgoing chat announcement.
+    Report actual local checks to the library even if they race the update. Apply items only
+    through the library's delivery paths, including own-slot items sent by the server.
+
+Test the room and tracker in #79. Verify Underground reward suppression in game in #95.
 
 ## What is randomized (items)
 
