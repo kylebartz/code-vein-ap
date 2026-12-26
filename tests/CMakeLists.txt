@@ -77,7 +77,7 @@ if(TARGET gml::archipelago)
   target_link_libraries(
     cvap_ap_test_server
     PUBLIC gml::archipelago
-    PRIVATE gml_archipelago_ixwebsocket
+    PRIVATE gml_archipelago_ixwebsocket gml_instrumentation
   )
   target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
   target_sources(test_ap PRIVATE cv/fake_game_thread.cc ap/runtime_test.cc)

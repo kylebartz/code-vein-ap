@@ -86,6 +86,10 @@ if(CODE_VEIN_AP_DLL OR BUILD_TESTING)
 else()
   set(GML_ARCHIPELAGO OFF)
 endif()
+# MSVC's STL requires matching ASan annotations in every object linked into the tests.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CVAP_SANITIZE)
+  set(GML_SANITIZE address)
+endif()
 FetchContent_MakeAvailable(game-mod-libs)
 
 # The version the mod reports (its log's first line). Release builds take it from the tag (README,
