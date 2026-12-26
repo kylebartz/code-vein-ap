@@ -564,8 +564,7 @@ Measured with the mod's `perf` command (`base/timing.h`, docs/standards/performa
 1.53.93354 (2026-12-24), in the test save at the Underground Entrance Mistle, standing still:
 
 *   **Frames:** over 30 s, 1,817 frames, mean 16.7 ms, worst 17.3 ms, none over 50 ms (60 fps,
-    vsync). Loading the save from the title gave 17 frames over 50 ms and one of 2.24 s: the
-    game's own loading, before and around the first tick.
+    vsync). Loading the save from the title gave 17 frames over 50 ms and one of 2.24 s.
 *   **The mod's tick work** (the queue, nothing queued): mean 1.3 us, worst 14.2 us.
 *   **The first tick** (resolving the three declaration groups and installing the `IsDying` hook):
     99.7 ms after a start, 134 to 136 ms after hot reloads, before #66; 24.5 to 27.5 ms and 26.5
