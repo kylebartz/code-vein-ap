@@ -703,6 +703,13 @@ Prototype a translucent feed with fading messages, bounded scrollback, readable 
 keyboard and controller navigation. Passive messages must leave gameplay input alone.
 Test focus restoration after closing history or text entry. Explore adjustable placement.
 
+#### Title screen
+
+After the mod initializes, show `Archipelago <mod version> · Mod loaded` in the free
+lower-left corner above the game's version and DLC bar (#100). Match the native styling
+and leave menu input alone. The label confirms that the local mod loaded even when no
+server is configured. Show connection status separately.
+
 #### Connection menus
 
 The playable prologue includes connection controls (#97, #99). Keep Code Vein itself Offline.
@@ -711,8 +718,12 @@ Retain the config file for development and automated tests.
 *   **New Game** asks for server, slot and password before character creation. Validate the
     room and slot, then bind only after verifying the first persisted character ID and the
     current proposal. No manual title reload. Cancellation must leave existing saves safe.
-*   **Load Game and Continue** offer only eligible characters where safe (#93). Preserve
-    occupied slots and refuse ineligible characters even if the menu cannot filter them.
+*   **Load Game and Continue** keep all occupied slots visible in their original positions
+    (#93). Label verified characters `AP` or `Non-AP`. An eligible unbound character is
+    still an AP character. Explain damaged or unverified records separately. If Continue
+    targets an ineligible character, explain why and return to selection. Never silently
+    switch characters or convert a vanilla save. Check eligibility before AP play even
+    when the menu cannot label a slot.
     Prefill the last server and saved slot. Allow server and password changes. A bound
     character keeps its seed and slot and can play disconnected.
 *   **In game**, show connection status, outstanding checks, held items and chat history.
