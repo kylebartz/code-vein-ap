@@ -130,7 +130,7 @@ the game thread.
 it didn't before a save loaded). On the stock game the body above ran 60 times a second at the
 cold Offline title menu, on the main thread, before any save loaded, and went on through Continue
 (["Game thread at the cold title"](#game-thread-at-the-cold-title)). The mod's own log agrees: its
-`first engine tick` line comes seconds after the hook and long before `SaveLoaded`.
+`first engine tick` line comes seconds after the hook and before `SaveLoaded`.
 
 **Status:** verified (live: the vtable slots above with Frida; Frida's count of calls to
 `UGameEngine::Tick`, 120 in 2 s, all from `AppGameEngine::Tick`; the mod's hook ran queued work on
@@ -186,7 +186,8 @@ max of 51 ms came while the probe resolved names.
     tick` 6.5 s and 6.8 s later, and `SaveLoaded` 6.6 s and 47 s after that (tick 190 and tick
     2,774). Neither log records title input, so they place the first tick before the load, not
     on a particular screen. The mod's first tick (resolving declarations, installing its hooks,
-    47 to 48 ms in those logs) therefore runs at the title, not behind the Continue loading screen.
+    47 to 48 ms in those logs) therefore runs before the load. Which screen it lands on, and
+    whether players see that frame as a hitch, is unproven (#104).
 *   **After Continue** `ProcessEvent` also ran on four other threads (about 13,000 to 28,000 calls
     each per 5 s in the world), unlike at the title. The probe didn't record which functions.
 
@@ -609,7 +610,7 @@ budget, the order, carried work, steps and closing on a fake clock).
 The mod logs each part of the first tick (`first tick: <objects>; types …, members …, hooks …`,
 `cv::OnFirstTick`). Measured on Steam 1.53.93354 (2026-12-24), in the same save, after a start
 (331,429 objects; recorded then as the Continue loading screen, though the first tick at a
-start comes at the title, "Game thread at the cold title") and after hot reloads at the Mistle (about
+start comes before the load, "Game thread at the cold title") and after hot reloads at the Mistle (about
 501,000 objects), each change on its own, in order:
 
 | Change | Start | Hot reload | Types walk | Default-object walk |
@@ -639,13 +640,16 @@ objects); after a start, types 23.9 ms, members 0.46 ms, hooks 11.1 ms.
 *   **Matching on FName indices wasn't done.** Once only classes and structs reach the name
     lookup, 5,909 objects do, and reading and looking up their names took 0.74 to 0.81 ms of the
     walk's 41 ms (timed separately in an experiment): not worth a second way of comparing names.
-*   **When a player's first tick happens.** At a start, the engine's first tick comes with
+*   **When a player's first tick happens** (historical, 2026-12-24; superseded by "Game thread at
+    the cold title", #102). As recorded then: at a start, the engine's first tick comes with
     Continue: in the game's log the frame counter went from 0 to 1 about 0.4 s after the mod's
     first tick, the frame after the first tick took 2.30 s (the game's own load, `perf`), and the
     world appeared about 6 s after Continue. Screenshots taken during Continue's stall, before
     the first tick, and in the seconds after it showed the loading screen (an item's lore page)
     each time. So players never see the first tick; only a hot reload during play does, as one
-    or two long frames.
+    or two long frames. #102 contradicts this: the stock game's engine ticked at the cold Offline
+    title menu, and the mod's logs put its first tick (47 to 48 ms) before `SaveLoaded`. Which
+    screen that tick lands on, and whether players see it as a hitch, is unproven (#104).
 *   **Spreading the resolving over ticks wasn't needed:** at 28 ms at most, the first tick is well under
     its budget of 50 ms (docs/standards/performance.md). The walk cost 63 to 69 ns per object
     after a start (331,429 objects) and 48 to 50 ns after a reload (about 501,000): at the
@@ -805,7 +809,8 @@ same offset, `0x480` bytes on, so its pattern is searched only inside its own th
     `ProcessEvent` left `BoolMap` at 1,950 entries and `TempBoolMap` empty. The empty symbols at a
     load are writes of this kind (the mod counts them "unknown", and a pass finds nothing).
 *   **The return to the title:** nothing writes the table, which keeps the last save's flags. The
-    engine ticks at the title after a return (about 60 a second), unlike at a start.
+    engine ticks at the title after a return (about 60 a second), as at a start ("Game thread at
+    the cold title").
 *   **A new game:** the table is cleared with no setter when character creation opens: 13 bools
     from 1 to 0, `CountedVoiceNum` from 15 to 0, and `ValMap`'s key `None` removed (29 entries
     left).
@@ -827,8 +832,10 @@ as a reflected `FName`, `CurrentFlowState`, and the move in progress as `ActiveT
 
 The load's transition began in the tick the save was copied in (seen within 11 ms, polled every
 50 ms), and `FieldAsHost` came about 1.5 s later, after the entitlement flags. So the journal
-takes its copy of the table without reporting when the game enters `FieldAsHost` from `Title`, or
-first after a start (the mod's first tick comes during Continue's load), or after a hot reload;
+takes its copy of the table without reporting when the game enters `FieldAsHost` from `Title`
+(which covers a start's Continue: the mod's first tick comes before the load, #102), or from a
+load already under way when the mod first saw the flow (a hot reload during a load), or after a hot
+reload;
 it drops the copy at the title and at character creation, and compares and reports when the game
 settles in the world after any other transition.
 
