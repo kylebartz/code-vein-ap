@@ -79,7 +79,7 @@ later).
 | Enums (`UEnumProperty`, `TEnumAsByte`, `UEnum` names) | verified | [engine.md](engine.md): `Enum` at `+0x78` of an `EnumProperty` (its underlying property at `+0x70`), at `+0x70` of a `ByteProperty`; names stored `ECharacterDownType::Prone`; `ECharacterDownType`, `EArmamentDegenerationBuildType`, `EFieldTriggerChestState` read live; the mod declares the first two | | M1 | #63 |
 | Blueprint classes' lifetime | verified | [engine.md](engine.md): a level's `_C` classes load seconds after the first tick and after `SaveLoaded`, leave at the return to the title and at a garbage collection; the item, chest and boss ones add nothing the observers read | travel between areas | M1 | #63 |
 | Type dump vs the Dumper-7 SDK | verified | [engine.md](engine.md): the mod's `dump` against the public SDK: every member offset, function flag and address the same; sizes differ only by Dumper-7's rounding | | M0 | #5 |
-| D3D11 `Present` (overlay) | none | | | M6 | #22 |
+| D3D11 `Present` (fallback overlay) | none | | gaps left by native widgets | M6 | #22 |
 
 ### Game
 
@@ -106,8 +106,11 @@ later).
 | Death (solo) | verified | [engine.md](engine.md#detecting-the-players-death): solo lethal combat enters `IsDying`. One `AIDataManager:OnPlayerDeath` call at the fade queues one `PlayerDied` for combat and fall deaths. An NPC revive produces neither | cause extraction and DeathLink integration | M1/M7 | #10, #68 |
 | Save format and binding storage | verified | [save.md](save.md): character save guards write the library binding in `ValMap`; 4,096 bytes survived cold Continue, and a GameData-only restore rolled back both effects and receipts | network receipt replay and interrupted filesystem writes | M3 | #17, #74, #18 |
 | Story order (R1) | partial | [story-order.md](story-order.md): cooked bytecode inventory and static area graph with scene branches and authored arenas | unresolved operands and live area classification | R1 | #11, #12, #13 |
-| Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | showing our own text | M6 | #22 |
-| Synthetic articles and run-time textures | none | | whether run time is enough | M4 | #20 |
+| Notices and dialogs (pickup message, `DialogBase`) | partial | [granting.md](granting.md): field pickup notices, Blood Code acquisition dialog and Haze HUD indicator | custom text and explicit decisions | M3/M4 | #90, #91 |
+| Native widgets and UMG | none | | creation, styling, focus, travel and teardown | M3 | #90 |
+| Randomized pickup previews | none | | full item and recipient before pickup or chest opening | M3 | #91 |
+| Archipelago chatbox | none | | HUD feed, filtering, history and input | M3 | #92 |
+| Synthetic articles and run-time textures | none | | whether run time is enough | M3/M4 | #91, #20 |
 | Microsoft Store build | none | | install, save path, binary | later | |
 
 ### Data and tooling

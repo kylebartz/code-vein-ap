@@ -44,14 +44,14 @@ separate Python client to run. Players can optionally follow their slot in PopTr
 *   The Depths (option, on by default).
 *   Goals: defeat the final boss, or every boss (boss rush). DeathLink both ways, as an option.
 *   Partner off by default (option), online play disabled, auto-equip (option).
-*   The game's own notices and UI wherever possible, Archipelago item icons, an ImGui overlay for
-    the rest (connecting, status).
+*   Full pickup previews, native acquisition notices, Archipelago icons and an in-game chatbox.
+    Prefer Code Vein widgets, then native Unreal widgets. Use a custom overlay only where needed.
 
 ### Later
 
 In rough order: entrance randomization (if the study allows it), the three Tower of Trials DLCs,
 ending-specific goals, weapon upgrade scaling, traps (v2), gift mastery checks, Microsoft Store
-build, more native UI (shop lists, dialogs, menus) in place of the overlay. Each gets its own
+build, further integration with shop lists, dialogs and menus. Each gets its own
 section here before work starts.
 
 ### Not planned
@@ -254,8 +254,8 @@ Shops in v1, behind `shop_checks` (on):
         Items of other games take the category of the vanilla item they replaced.
 *   Opening a shop calls `hint_locations()` for its slots, so their receivers learn where their
     items are (spec: MAY).
-*   What a slot holds is shown in the overlay while the shop is open (item, receiving player,
-    progression flag). Writing it into the shop's own list is the later native UI.
+*   Show the full randomized item, recipient and progression flag before purchase. Prefer the
+    native shop list and description. Use an adjacent panel if the list cannot show them.
 *   **Shop tiers as items** (option `shop_unlocks`): "Progressive Coco Stock",
     "Progressive Murasame Stock" replace the story steps that grow the stock; slots of a tier stay
     hidden until it is received.
@@ -384,7 +384,7 @@ Option `goal`, both in v1:
     final boss"), so the goal uses the fight end or an ending scenario symbol. That signal
     remains open for an ending playthrough.
 *   `all_bosses` (boss rush): defeat every story boss; with `include_depths`, every Depths boss too.
-    The overlay shows how many are left.
+    The status view shows how many are left.
 
 Either is reported with `goal()`. A last-phase reward call is live evidence of a defeat.
 Defeat symbols identify most arenas, but story advancement can imply a defeat and a Mistle
@@ -443,7 +443,7 @@ Option `death_link`, both directions:
 ## Quality of life
 
 The mod may carry small fixes so players need fewer other mods. Each is a client setting (in the
-config file and overlay, not the YAML: they don't change the seed), off unless it's harmless, and
+config file and settings UI, independent of the seed), off unless it's harmless, and
 credited to where it came from. Candidates, none decided:
 
 *   **Ultrawide and FOV** from [CodeVeinFix](https://github.com/PolarWizard/CodeVeinFix) (MIT):
@@ -490,12 +490,22 @@ pickup sends the other slot an item, a remote check delivers an item in game, an
 updates both the map and progression. Test two identical receipts, reconnect and a second seed
 with different active checks. Record any vanilla awards separately until M4 suppresses them.
 
+### Player-facing prologue demo
+
+The M3 room test (#79) can use diagnostic logs. For the M4 demo, a player with a configured
+connection should be able to bind a new save, explore Underground, preview and collect randomized
+items, exchange them with another slot and defeat Oliver without a console, logs or development
+commands. Suppress the original awards. When a Seal is required, explain the missing Seal in
+chat and allow entry as soon as it arrives. Confirm goal completion in chat. Test the
+[UI](#ui) with PopTracker closed as well as connected.
+
 ## PopTracker pack (`poptracker/`)
 
 Offer a full map and an items-only layout (#78). Both work manually. The map shows remaining
 checks by area, landmarks and unmet requirements. Draw original route diagrams with separate
 floors where paths overlap. Use text or shapes alongside color for checked, reachable, blocked
-and unknown states. Flag missables and hide unhinted rewards. Hints are opt-in.
+and unknown states. Flag missables. PopTracker hides unhinted rewards and offers hints
+on request. In-game interaction prompts always reveal the randomized contents.
 
 The compact panel tracks Seals, keys, Depths maps, both Regen tracks, Blood Codes and vestiges.
 Count received factors regardless of consumption or `auto_use_regen_factors`. Show server
@@ -534,7 +544,7 @@ for boss logic and settings. Follow PopTracker's
 | Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
 | Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
 | Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68; natural deaths and NPC revive checked in #10); `CharacterHelper::TryExecuteDeath` with `IsForce=true` (dev command) |
-| Rendering/UI | draw the overlay; show game-style notices | DX11 `Present`; the game's pickup message (`UpdateWeaponInventoryInfo` shows one) |
+| Rendering/UI | show pickup previews, native notices and chat | field HUD `NotifyItemGet`, DX11 `Present` for fallback rendering |
 
 Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on
 this game, and hooks on some functions Blueprints call (conversations, `IsAuthorization`,
@@ -561,8 +571,7 @@ src/
                      chests, boss areas, shops, gifts, equipment, travel, partner, online, death
   ap/                the integration: owns the gml::archipelago Client, maps locations and items,
                      runs the per-tick item budget, stores the binding, enforces gates, DeathLink
-  ui/                overlay (connect form, status, held items, pending checks, shop contents,
-                     messages) and game-native notices
+  ui/                pickup previews, acquisition notices, chat, prompts, status and settings
   dev/               development commands (give, set flag, teleport, reload progress, kill, dump);
                      not in release builds
   data/              generated from the shared tables: location table, item table
@@ -629,31 +638,49 @@ Subsequent starts keep the initial backup.
 
 ### UI
 
-**Native first.** Whatever the player sees should look like Code Vein wherever the game has a way
-to show it. An ImGui overlay covers the rest in v1, and each release should move something from
-the overlay into the game's own UI. Every UI surface is listed with where it lives today and where
-it should end up:
+**Native first.** Reuse a Code Vein widget when it fits. Otherwise try composing a widget
+with Unreal Motion Graphics (UMG) using the game's fonts and styling (#90). Reserve Dear
+ImGui on the D3D11 swap chain for surfaces that native widgets cannot support reliably.
 
-| What | v1 | Target |
-|---|---|---|
-| Item received, check sent ("Sent Hookshot to Alice") | the game's pickup message, with an Archipelago icon for other games' items | same |
-| Gate notices ("The mist won't part: you need the Seal of …") | the game's own message or dialog | same |
-| What a shop slot holds | overlay panel beside the shop | the shop's own list: AP item name and icon in the slot, its receiver in the description |
-| AP items in the inventory and on pickups | n/a (other games' items never enter the inventory) | the pickup prompt names the item ("Hookshot for Alice") |
-| Bind prompt, rollback notice, re-sync preview | overlay | the game's dialog (`DialogBase`; the co-op mod warns that hooking its decision froze the game, so drive it, don't hook it) |
-| Connection state, pending checks, held items, boss-rush progress | overlay | a page or panel in the game's menu |
-| Server messages (`PrintJSON`) | overlay log, filtered and rate-limited | the game's notification feed |
-| Connect form (server, slot, password) | overlay, plus a config file | title-screen menu entry with the game's text input |
+#### Pickup previews and acquisition
 
-*   **Overlay**: Dear ImGui on the game's D3D11 swap chain, hooked through the host. Toggled by a
-    key; never needed to play once connected.
-*   **A config file** holds the same settings, so the mod can connect without the overlay.
+Always show the full randomized item name before taking a ground pickup or opening a chest.
+Show the quantity where relevant and name the recipient for another slot, for example
+`Queen Iron ×3` or `Hookshot for Alice`. There is no visibility setting. Apply the same
+rule to shop purchases.
 
-How native text gets in: the game shows articles (name, icon, description) everywhere. The DS3
-randomizer adds synthetic item rows for other games' items (one shared icon, the name per item);
-the equivalent here is a **synthetic article** made at run time (a copy of a harmless article
-with our name, description and icon) or added through a data-table pak. Which one works is a
-research item for M4; it decides how far native UI can go.
+Use the library's `Lookup(location)` for the current seed and slot, including cached results
+offline. If details are unavailable, say so and refresh the prompt when they arrive. Never
+substitute vanilla contents or a previous slot's data. Test custom text first, then a
+display-only article and icon if the widget requires an article (#91). A foreign item never
+enters the character's inventory.
+
+When an item reaches the character, preserve the game's own acquisition feedback, including
+its icon, quantity, animation, sound and any Blood Code dialog. See the
+[native notice tests](../research/granting.md). Sender names are optional polish. The demo
+requires no extra sender line or second acquisition popup.
+
+#### Archipelago chat and decisions
+
+Use one in-game chatbox for AP information, with the Lies of P Archipelago chatbox as a
+design reference (#92). Show connection and reconnect status, player chat, relevant hints,
+sent and received items, pending checks, held items with reasons, errors, missing gate
+requirements and goal completion. Distinguish a queued check from a confirmed send and a
+held receipt from an applied grant. Filter and rate-limit `PrintJSON` so unrelated activity
+and duplicate announcements do not bury local events. Keep credentials out of chat.
+
+Prototype a translucent feed with fading messages, bounded scrollback, readable colors and
+keyboard and controller navigation. Passive messages must leave gameplay input alone.
+Test focus restoration after closing history or text entry. Explore adjustable placement.
+
+Use the config file for the demo connection. Where the library requires a decision about
+binding, rollback or re-sync, present an explicit prompt with the relevant consequences.
+Chat alone cannot collect consent. Drive native dialogs carefully. The co-op mod reported
+a freeze when hooking the decision path in `DialogBase`.
+
+Later, add a connection form for server, slot and password, a status view for outstanding
+checks, held items and boss progress, and shop integration. Prefer the game's title screen,
+menus and shop list for those controls.
 
 ### Archipelago item icons
 
@@ -697,7 +724,7 @@ choosing:
         can't run in CI. Writing assets directly (UAssetAPI or CUE4Parse's writer, or our own for
         the few types we need) keeps the tool small.
 
-M4 finds out how far run time goes; this section then records what, if anything, needs a pak.
+M3 tests runtime presentation (#90, #91). Record any pak requirements here before M4 integration.
 
 ## Shared data: one source of truth
 
@@ -766,10 +793,10 @@ Each ends with something that runs in the game or answers a question.
 | M1 | Observer and dev commands: log every flag and hold-state change, pickup, chest, boss reward, restoration, purchase and death with its key; give, set flag, teleport, reload progress; play Ruined City Underground | the detection model holds |
 | R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
 | M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
-| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging | replay on the fixed rig and one generated Underground multiworld across all three components |
-| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced; synthetic articles researched | the core randomizer loop |
+| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90–#92) | replay on the fixed rig and one generated Underground multiworld across all three components |
+| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, pickup previews, native acquisition and chat | player-facing Underground demo |
 | M5 | Base game tables, tooling, apworld and matching tracker maps, `world_order: vanilla`; both goals; one full seed played | **first playable** |
-| M6 | Overlay UI, shop panel, native notices with the AP icons, accessible tracker layouts and filters | usable by players |
+| M6 | Connection and status UI, shop panel, AP icons, chat polish, accessible tracker layouts and filters | usable by players |
 | M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink and corresponding tracker coverage | v1 feature complete |
 | M8 | `open_areas`, then `open_mistles`, as far as R1 allows, with matching tracker logic | the open world |
 | v1 | Release the mod, apworld and tracker together (#80), with loader instructions | all three install outside the checkout |
@@ -809,9 +836,9 @@ R1 can run beside M2–M5: it needs only M1's dev commands.
     location groups.
 *   **Save binding**: research the save format first (before M3, which stores the binding).
 *   **Shared tables** of names and identifiers are allowed in the repository; never asset dumps.
-*   **UI native first**: the game's own notices and UI wherever possible, ImGui for the rest, and a
-    path that moves the overlay's parts into the game's UI over time. Other games' items get
-    Archipelago icons, with variants.
+*   **UI native first**. Use existing widgets, then native UMG, with ImGui as a fallback.
+    Always preview randomized pickups in full. Keep native acquisition notices and put AP
+    feedback in [chat](#archipelago-chat-and-decisions).
 *   **UE4SS** is a development tool only, never a runtime dependency.
 *   **Tooling**: try CUE4Parse for levels and data tables, the co-op mod's Kismet decompiler for
     story scripts; our own tools where they are easier to use and fit better.
