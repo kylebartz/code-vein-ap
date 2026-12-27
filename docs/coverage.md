@@ -96,6 +96,13 @@ record; the location table's `missable` column is generated from it or checked a
 | Location | Why it can be missed | Since |
 |---|---|---|
 
+## Reward presentation
+
+The [prompt experiment](../research/pickup-ui.md) stayed separate from the mod. Ground and
+chest prompts remain generic. [Grant tests](../research/granting.md) verified native item
+notices and a Blood Code dialog. Randomized local and outbound feedback across sources
+still needs verification (#126, #127, #123).
+
 ## PopTracker
 
 The [Underground preview pack](../poptracker/README.md) tracks the four receipt types and
@@ -103,3 +110,4 @@ four default checks, plus the optional locker check. Both variants support manua
 and direct Archipelago tracking. The map adds check markers and landmarks. The optional
 check follows the world setting, and mismatched slot data shows unknown availability.
 [Pack verification](../research/poptracker.md) used the packaged ZIP and a loopback room.
+The check-focused layout (#128) and calibrated markers (#129) are planned.

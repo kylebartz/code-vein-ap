@@ -1,11 +1,10 @@
 # Randomized pickup and chest previews
 
 This study covers the native prompt for ground items and chests on Steam 1.53.93354 (#91).
-The [scope](../docs/scope.md#pickup-previews-and-acquisition) asks for the full randomized
-item, its quantity where relevant and the recipient of another slot before a ground item is
-taken or a chest is opened. The [pickup](pickups.md) and [chest](chests.md) notes cover the
-award, and [granting.md](granting.md) covers the native acquisition notice. #103 owns the
-production hook, the text generated from a seed, refresh in place and the remaining live cases.
+The experiment tested a design retired with #103. The current
+[scope](../docs/scope.md#reward-disclosure-and-acquisition) keeps both prompts unchanged.
+The [pickup](pickups.md) and [chest](chests.md) notes cover the award.
+[Granting](granting.md) covers native notices. #126 records the presentation matrix.
 
 ## Player scenarios
 
@@ -20,7 +19,7 @@ or from `Lookup`. "Logged" is the probe's `ProcessEvent` log; "seen" is a screen
 | Own item with a count, first chest `BP_ItemBox2_1139` | `Open: Queen Iron ×3`, then opened | logged and seen |
 | Long item and player names, Add2 Awake MJ018 pickup | 97 characters (below) | logged and seen |
 | A real local reward is taken | native notice | Add4 and chest logged and seen; UC4 logged only |
-| Delayed names, offline cache, missing data, travel, hot reload | | unverified, #103 |
+| Delayed names, offline cache, missing data, travel, hot reload | | unverified in #91 |
 
 ## The vanilla prompt names nothing
 
@@ -76,7 +75,7 @@ rewrite any `GetActionButtonString` call nested in that refresh. No call was log
 | `09-add4-after-update-vanilla.png` | about 12 s later, after the popup call at 27638 ms | `Pick Up` |
 
 What restored the vanilla text, and when, is not established. Whether a native hook can
-rewrite a refreshed prompt in place is #103's question.
+rewrite a refreshed prompt in place was left open in this study.
 
 ## Supplying the text
 
@@ -125,7 +124,7 @@ fallback for previews.
 ## The `Lookup` contract
 
 **Status:** library contract at game-mod-libs `e64ae13` (`archipelago/SPEC.md`, "Location
-contents"; `LocationContents` in `location_cache.h`). Not exercised; #103 tests it on a seed.
+contents"; `LocationContents` in `location_cache.h`). Not exercised in #91.
 
 `Lookup` gives the item ID and name, the receiving slot, its name and game, `own_world` and the
 progression, useful and trap flags. It gives no count. The count of this world's item comes from
@@ -133,15 +132,15 @@ the shared item table's `count` ([data contract](../data/README.md)). A remote i
 in Archipelago. The cache is per seed and slot, works offline once the slot has connected, keeps
 an empty name until the data package arrives, and a damaged file is not used at all.
 
-| Case | Proposed text | Status |
+| Case | Historical proposal for #91 | Status |
 |---|---|---|
 | Own item, name known | `<action>: <name> ×<count>` (no `×1`) | unverified |
 | Remote item, names known | `<action>: <item> for <player>` | unverified |
-| Contents cached, item name empty | `<action>: item details pending`, with `for <player>` when known | unverified; refresh is #103 |
+| Contents cached, item name empty | `<action>: item details pending`, with `for <player>` when known | unverified in #91 |
 | No cached contents for this seed and slot | `<action>: no Archipelago data` | unverified |
 | Location already collected | the scope's collected state (#95) | unverified |
 
-A text never falls back to the vanilla article or to another seed's or slot's data. Keep the
+The proposal ruled out showing the vanilla article or another slot's data. It kept the
 game's action word from the original text.
 
 ## Reuse for shops
@@ -152,9 +151,9 @@ The display path does not carry over: shop slots are a list widget with names, i
 the inventory. A shop slot shows an icon, so the display-only article and texture question in
 the scope stays open there.
 
-## Production candidates
+## Historical candidates
 
-Unverified; #103 chooses and measures one.
+These options were unverified in #91 and are outside the current plan.
 
 *   Replace `Func` on the two Blueprint `UFunction`s with a mod thunk that runs the original and
     rewrites the return value, instead of a global `ProcessEvent` hook. The Blueprint classes
@@ -181,12 +180,3 @@ The run used a disposable copy of `issue9-fresh` with the deployed development b
 `Config` and the folder list under `Saved` matched the pre-run manifests, and the seven deployed
 files matched their hashes. The mod's `SaveGames.cvap-backup` of the disposable save was moved
 aside with the run's save. The tunnel, lock and desktop were released.
-
-## Open
-
-Issue #103 owns these.
-
-*   The production hook, its cost, and rewriting a prompt that is already shown.
-*   The `Lookup` cases on a generated seed: delayed data package, offline cache, missing cache
-    and a collected location.
-*   Travel, a return to the title and hot reload with the hook installed.

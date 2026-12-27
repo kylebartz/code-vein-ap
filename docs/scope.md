@@ -37,20 +37,20 @@ separate Python client to run. Players can optionally follow their slot in PopTr
 *   The base game, Steam build 1.53.93354 (the current one), single player, multiplayer off.
 *   Checks: ground items, chests, bosses (kills and rewards), vestige pickups and restorations,
     NPC gifts and quests (missable ones marked), shops; options for Mistles, areas reached, gift
-    purchases.
+    purchases and Gift mastery.
 *   Randomized: everything those checks hold in vanilla, Blood Codes, and the progression items the
     mod adds (boss Seals; access and Mistle items if the study allows them).
 *   Logic: vanilla area order with boss Seals as the floor; open order where the study allows it.
 *   The Depths (option, on by default).
 *   Goals: defeat the final boss, or every boss (boss rush). DeathLink both ways, as an option.
 *   Partner off by default (option), online play disabled, auto-equip (option).
-*   Full pickup previews, native acquisition notices, Archipelago icons and an in-game chatbox.
+*   Native acquisition notices, Archipelago icons and an in-game chatbox.
     Prefer Code Vein widgets, then native Unreal widgets. Use a custom overlay only where needed.
 
 ### Later
 
 In rough order: entrance randomization (if the study allows it), the three Tower of Trials DLCs,
-ending-specific goals, weapon upgrade scaling, traps (v2), gift mastery checks, Microsoft Store
+ending-specific goals, weapon upgrade scaling, traps (v2), Microsoft Store
 build, further integration with shop lists, dialogs and menus. Each gets its own
 section here before work starts.
 
@@ -125,6 +125,7 @@ files. The census of the game's files and the community's guides (#72,
 | NPC gift / quest | scenario scripts (Home Base talks, side quests) | progress flag | ~37 | on, missable ones off |
 | Shop slot | Coco, Murasame, Shang ([Shops](#shops)) | purchase | 527 rows in 14 trade tables, to sort | on |
 | Gift purchase | a gift learned at a Mistle ([Gifts](#blood-codes-and-gifts)) | the code's gift state | hundreds | off |
+| Gift mastery | first mastery of an inheritable Gift | proficiency or material completion, to verify (#15, #130) | to count | off |
 | Area reached | `Reached_St…` story flags | progress flag | ~15 | off |
 | Mistle | `CheckPointBase` activation; Bloodsprings | its open/save event | 73 | off |
 | Depths | the above, inside the 12 Depths and the DLC's 3 | as above | 202 in the 12, 42 in the DLC's 3, of the totals above (Mistles not counted) | on (`include_depths`) |
@@ -134,8 +135,7 @@ files. The census of the game's files and the community's guides (#72,
 Counts are the census's placements in the files (#72,
 [research/locations.md](../research/locations.md), which has them per area), the DLC Depths and
 the Tower of Trials included; the other rows are the community Manual's (771 locations in all),
-until our own tables replace them. Gift mastery and level milestones are possible later kinds
-(grindy: off if ever added).
+until our own tables replace them. Level milestones remain a possible later check type.
 
 ### Names and groups
 
@@ -173,7 +173,7 @@ each active randomized location regardless of the cause.
 *   Reconcile on field load, connection, reconnect and during play. Bound the work per tick
     and recheck `Collected(location)` at interaction. A fresh offline client may only know
     local checks until it reconnects.
-*   Hide a checked pickup or show its reward as collected. Clear stale prompts, prevent a
+*   Hide a checked pickup or mark the location as collected. Clear stale prompts, prevent a
     second reward and avoid charging for a claimed shop item. Use the placement key so the
     other Awake MJ018 pickup stays available. Keep any required interaction usable.
 *   A checked boss reward leaves the fight, story, memory and goal intact. Defeating Oliver
@@ -213,7 +213,7 @@ Test the room and tracker in #79. Verify Underground reward suppression in game 
 How it works in vanilla: a Blood Code gives stats, an equipment class and a list of **gifts**
 (skills, `UKetsugiArticleBase`). A gift is learned at a Mistle for haze once its code is owned;
 some gifts are locked until a **vestige** of that code is restored by Io at Home Base (vestiges
-come in parts: a Core and Parts A–D). Using a gift enough **masters** it, so it can be used with
+come in parts: a Core and Parts A–D). An inheritable Gift can be **mastered** for use with
 other codes too.
 
 What we randomize:
@@ -232,6 +232,11 @@ What we randomize:
 *   **Gift purchases** (option `gift_checks`, off): learning each gift the first time is a check,
     like a shop. Hundreds of locations, so off by default; with it on, the haze economy becomes part
     of progression.
+*   **Gift mastery** (`gift_mastery_checks`, off by default, #130) checks the first time an
+    inheritable Gift reaches full proficiency. Test both combat and Awake materials.
+    Keep learning, mastery, receiving a Gift and restoring a Vestige independent. Show the
+    outcome and recipient for each enabled decision in its own list before the player farms
+    or spends resources, including the prerequisites of locked entries (#131).
 
 ### Auto-equip
 
@@ -274,7 +279,8 @@ Shops in v1, behind `shop_checks` (on):
         Items of other games take the category of the vanilla item they replaced.
 *   Opening a shop calls `hint_locations()` for its slots, so their receivers learn where their
     items are (spec: MAY).
-*   Show the full randomized item, recipient and progression flag before purchase. Prefer the
+*   Show the actual item, quantity, recipient, classification and full price before purchase
+    (#132), including purchases for another player. Prefer the
     native shop list and description. Use an adjacent panel if the list cannot show them.
 *   **Shop tiers as items** (option `shop_unlocks`): "Progressive Coco Stock",
     "Progressive Murasame Stock" replace the story steps that grow the stock; slots of a tier stay
@@ -485,7 +491,8 @@ Plain Archipelago world in Python, built to the "adding games" guide.
 *   It **reads the shared data tables** (below); it does not hand-copy IDs.
 *   Options (v1): `goal` (`final_boss`, `all_bosses`), `world_order`, `boss_seals`, `regen_logic`,
     `auto_use_regen_factors`, `include_depths`, `shop_checks`, `shop_prices`, `shop_unlocks`,
-    `randomize_gifts`, `gift_unlock`, `gift_checks`, `mistle_checks`, `area_checks`,
+    `randomize_gifts`, `gift_unlock`, `gift_checks`, `gift_mastery_checks`, `mistle_checks`,
+    `area_checks`,
     `randomize_starting_gear`, `level_cap`, `partner`, `auto_equip`, `auto_equip_weapon_slot`,
     `missable_location_behavior`,
     `excluded_location_behavior` (as DS3), `death_link`, plus Archipelago's standard ones (local and
@@ -515,7 +522,7 @@ with different active checks. Record any vanilla awards separately until M4 supp
 ### Player-facing prologue demo
 
 The M3 room test (#79) can use diagnostic logs. For the M4 demo, a player with a configured
-connection should be able to bind a new save, explore Underground, preview and collect randomized
+connection should be able to bind a new save, explore Underground, collect randomized
 items, exchange them with another slot and defeat Oliver without a console, logs or development
 commands. Suppress the original awards. When a Seal is required, explain the missing Seal in
 chat and allow entry as soon as it arrives. Confirm goal completion in chat. Test the
@@ -523,26 +530,29 @@ chat and allow entry as soon as it arrives. Confirm goal completion in chat. Tes
 
 ## PopTracker pack (`poptracker/`)
 
-Offer a full map and an items-only layout (#78). Both work manually. The map shows remaining
-checks by area, landmarks and unmet requirements. Draw original route diagrams with separate
-floors where paths overlap. Use text or shapes alongside color for checked, reachable, blocked
-and unknown states. Flag missables. PopTracker hides unhinted rewards and offers hints
-on request. In-game interaction prompts always reveal the randomized contents.
+Track active check locations and access requirements (#128). Show completion separately
+from reachability. Use green for reachable in logic, yellow for a known route outside the
+seed's logic (a sequence break), and red for blocked. Mark cleared, unknown and missable
+checks distinctly. Provide text or shapes alongside color. A sequence break never justifies
+a placement in the generator. Hide disabled checks and keep active checks excluded from
+progression placement visible.
 
-The compact panel tracks Seals, keys, Depths maps, both Regen tracks, Blood Codes and vestiges.
-Count received factors regardless of consumption or `auto_use_regen_factors`. Show server
-progress explicitly. A held item, an older save or offline play can put the character out of
-sync. The pack cannot infer remaining consumables, equipment, unsaved checks or player position.
+Support manual marking and direct Archipelago tracking. Rebuild from slot settings and
+server check state on connection. Only use receipts that affect access, such as a required
+Oliver Seal (#120), counting each index once. Omit ordinary reward tallies, location
+contents and inventory estimates. Never scout the pool or include the solution in slot
+data. Show unknown access on incompatible data. Verify reconnect and seed changes.
 
-Connect directly to Archipelago. On connection, reset the pack and rebuild from `slot_data`,
-checked and missing locations, and item history. Count each receipt index once per replay.
-Keep checks excluded from progression placement visible when active. Hide disabled checks.
-Use versioned goal, feature, logic and route settings from the world. Never send the placement
-solution in slot data or scout every check. Warn on incompatible versions and disable affected
-predictions. Test reconnect and switching seeds.
+Use top-down floor plans with clear walkable areas, landmarks and separate levels where
+paths overlap (#129). Prefer existing maps with documented permission for redistribution
+and any edits. Record author, source, license and attribution. Investigate Fextralife and
+use original plans if permission is unclear. Calibrate each floor against known landmarks.
+Check census coordinates against observed placements, including the approach and side of
+each wall. Verify the first five markers before expanding to all Underground checks (#124).
 
 Use the [Dark Souls III pack](https://github.com/TVV1GK/DS3_AP_Maptracker) as a reference for
-map and items-only variants and the [Zelda pack](https://github.com/StripesOO7/alttp-ap-poptracker-pack)
+map layout, [Lies of P](https://github.com/CaFlavien/Lies-of-P-Poptracker) for floor plans
+and the [Zelda pack](https://github.com/StripesOO7/alttp-ap-poptracker-pack)
 for boss logic and settings. Follow PopTracker's
 [pack format](https://github.com/black-sliver/PopTracker/blob/master/doc/PACKS.md) and
 [Archipelago callbacks](https://github.com/black-sliver/PopTracker/blob/master/doc/AUTOTRACKING.md#archipelago-interface).
@@ -566,7 +576,7 @@ for boss logic and settings. Follow PopTracker's
 | Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
 | Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
 | Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68; natural deaths and NPC revive checked in #10); `CharacterHelper::TryExecuteDeath` with `IsForce=true` (dev command) |
-| Rendering/UI | show pickup previews, native notices and chat | field HUD `NotifyItemGet`, DX11 `Present` for fallback rendering |
+| Rendering/UI | show native acquisition feedback and chat | field HUD `NotifyItemGet`, DX11 `Present` for fallback rendering |
 
 Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on
 this game, and hooks on some functions Blueprints call (conversations, `IsAuthorization`,
@@ -593,7 +603,7 @@ src/
                      chests, boss areas, shops, gifts, equipment, travel, partner, online, death
   ap/                the integration: owns the gml::archipelago Client, maps locations and items,
                      runs the per-tick item budget, stores the binding, enforces gates, DeathLink
-  ui/                pickup previews, acquisition notices, chat, prompts, status and settings
+  ui/                acquisition notices, chat, prompts, status and settings
   dev/               development commands (give, set flag, teleport, reload progress, kill, dump);
                      not in release builds
   data/              generated from the shared tables: location table, item table
@@ -677,23 +687,28 @@ Subsequent starts keep the initial backup.
 with Unreal Motion Graphics (UMG) using the game's fonts and styling (#90). Reserve Dear
 ImGui on the D3D11 swap chain for surfaces that native widgets cannot support reliably.
 
-#### Pickup previews and acquisition
+#### Reward disclosure and acquisition
 
-Always show the full randomized item name before taking a ground pickup or opening a chest.
-Show the quantity where relevant and name the recipient for another slot, for example
-`Queen Iron ×3` or `Hookshot for Alice`. There is no visibility setting. Apply the same
-rule to shop purchases.
+Preserve the game's reveal timing. The interaction determines when to reveal the reward.
+The item received determines how to present it (#126). There is no visibility setting.
 
-Use the library's `Lookup(location)` for the current seed and slot, including cached results
-offline. If details are unavailable, say so and refresh the prompt when they arrive. Never
-substitute vanilla contents or a previous slot's data. Test custom text first, then a
-display-only article and icon if the widget requires an article (#91). A foreign item never
-enters the character's inventory.
+*   Leave ground and chest prompts at the native `Pick Up` and `Open`. Preserve animations.
+    Standing nearby, canceling or opening a menu reveals nothing. Keep boss rewards hidden
+    until victory and preserve scripted progression.
+*   Show the full offer and recipient before a shop purchase. Gift and restoration lists
+    identify the outcome of each randomized investment before the player commits resources.
+*   When the character actually receives an item, preserve its native icon, quantity,
+    animation, sound and any acquisition dialog (#127). A chest awarding a Blood Code would
+    use the Blood Code dialog. Keep mandatory story sequences independent. See the
+    [native notice tests](../research/granting.md). Sender names are optional.
+*   After successful collection for another player, show the item and recipient once,
+    for example `Hookshot for Alice` (#107, #123). Use the current seed and slot's
+    `Lookup` data. Indicate pending details when unavailable. Never substitute vanilla
+    contents, expose a previous slot's data or insert a display item into inventory.
 
-When an item reaches the character, preserve the game's own acquisition feedback, including
-its icon, quantity, animation, sound and any Blood Code dialog. See the
-[native notice tests](../research/granting.md). Sender names are optional polish. The demo
-requires no extra sender line or second acquisition popup.
+Keep queued checks, confirmed sends and held receipts distinct in chat. Avoid duplicate
+acquisition popups. Remove the feed on field exit, title return and shutdown. Restore it
+once on field entry without obscuring menu controls or taking focus (#90, #92, #122).
 
 #### Archipelago chat and decisions
 
@@ -746,8 +761,8 @@ Later, add boss progress and shop integration to the native menus.
 
 ### Archipelago item icons
 
-Items of other games need an image wherever the game shows one (pickup message, shop slot,
-prompt). Decided: icons **based on the Archipelago logo**, drawn in the game's item-icon style
+Items of other games need an image wherever the game shows one (acquisition message or
+shop slot). Decided: icons **based on the Archipelago logo**, drawn in the game's item-icon style
 and settled **case by case**, starting from existing Archipelago images. Variants:
 
 *   by **classification**: progression, useful, filler, trap (the flags `lookup()` gives);
@@ -787,8 +802,8 @@ choosing:
         the few types we need) keeps the tool small.
 
 M3 tests runtime presentation (#90, #91). Record any pak requirements here before M4 integration.
-The ground item and chest prompt takes text only, so previews need no article, texture or pak
-([pickup previews](../research/pickup-ui.md)).
+The [native prompt study](../research/pickup-ui.md) records an earlier experiment.
+Ground and chest prompts stay unchanged.
 
 ## Shared data: one source of truth
 
@@ -858,10 +873,10 @@ Each ends with something that runs in the game or answers a question.
 | R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
 | M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
 | M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90–#93, #97) | replay on the fixed rig and one generated Underground multiworld across all three components |
-| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, connection menus (#99), pickup previews, native acquisition and chat | player-facing Underground demo |
+| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, connection menus (#99), native acquisition and chat | player-facing Underground demo |
 | M5 | Base game tables, tooling, apworld and matching tracker maps, `world_order: vanilla`; both goals; one full seed played | **first playable** |
 | M6 | Connection and status UI, shop panel, AP icons, chat polish, accessible tracker layouts and filters | usable by players |
-| M7 | Depths, vestige restorations, NPC gifts, shops, gifts options, DeathLink and corresponding tracker coverage | v1 feature complete |
+| M7 | Depths, vestige restorations, NPC gifts, shops, Gift purchase and mastery options, DeathLink and corresponding tracker coverage | v1 feature complete |
 | M8 | `open_areas`, then `open_mistles`, as far as R1 allows, with matching tracker logic | the open world |
 | v1 | Release the mod, apworld and tracker together (#80), with loader instructions | all three install outside the checkout |
 
@@ -901,7 +916,7 @@ R1 can run beside M2–M5: it needs only M1's dev commands.
 *   **Save binding**: research the save format first (before M3, which stores the binding).
 *   **Shared tables** of names and identifiers are allowed in the repository; never asset dumps.
 *   **UI native first**. Use existing widgets, then native UMG, with ImGui as a fallback.
-    Always preview randomized pickups in full. Keep native acquisition notices and put AP
+    Preserve vanilla reveal timing. Keep native acquisition notices and put AP
     feedback in [chat](#archipelago-chat-and-decisions).
 *   **UE4SS** is a development tool only, never a runtime dependency.
 *   **Tooling**: try CUE4Parse for levels and data tables, the co-op mod's Kismet decompiler for
