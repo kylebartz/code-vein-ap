@@ -303,6 +303,21 @@ a check or a receipt.
 At the end Vein had checked [611000] and had one receipt, and Script one: the server saw four
 `LocationChecks`, 611000 three times (reconnect, both reloads) and Script's 611002.
 
+**Final runtime.** The 16 of 16 above ran on `b1de52a3…86c2`, a candidate from before review
+moved the matcher (one `IsAdd4Pickup` for both kinds of room) and split the decline message. A third,
+focused window ran only the final build, with no reload and no game-test: DLL SHA-256
+`F67F0E9F…7D22DF` (5,050,880 bytes), the same built and deployed, checked again before each Add4.
+The character was staged afresh for each room, and each room was fresh.
+
+| Room | Result |
+|---|---|
+| A, fresh (no prior `Connect`) | Bound to slot 1. Add4: "sending check 611000", "confirmed check 611000". Vein then had checked [611000]; Script's receipt 0 was 610002 from 611000, found by slot 1, and Script had no other. Neither the mod's log nor the server's names a 591xxx location. |
+| The #19 rig (canonical, `checks=delivery-rig`) | Bound to slot 1. Add4: "sending check 591001", "confirmed check 591001". The server sent Vein receipt 0, 590002 from 591001, and the mod gave it once (`DA_Item_BuildUp_EnhanceWeapon_1`), next to Add4's own vanilla award (`DA_Item_BuildUp_EnhanceBc_1`). The mod's log never names 611000. |
+
+The first staging of this window used a save backup that no longer existed. The script had already
+emptied the save folder, so the game began a new game. Its terms dialog was left unanswered, the game
+was closed with Alt+F4, and the save was staged again from an existing backup.
+
 **Tracker.** PopTracker 0.36.0 (the pack's map variant, connected to the room as Vein) showed room A
 before `!collect` with 2 Awake receipts, Add4 cleared, 3 checks remaining, extra pickups off and no
 locker marker. After `!collect` it showed 1 remaining. Room B showed 5 remaining with the locker
