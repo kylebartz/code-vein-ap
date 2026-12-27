@@ -323,7 +323,14 @@ void RemoveTitleLabel() {
   if (!ue::Ticked()) return;
   const Result<void> ran = ue::RunOnGameThread(
       [](ue::GameThread game_thread) {
-        State().watch.Stop();
+        Label& label = State();
+        label.watch.Stop();
+        // The declarations FindCanvas needs (the names only while the menu's name isn't cached):
+        // their failures were logged at the first tick, and without them no label was mounted.
+        if (!Types().group.Ready() || !InstanceDeclarations().Ready() ||
+            (!label.menu_name && !NameDeclarations().Ready())) {
+          return;
+        }
         const Result<ue::Object> canvas = FindCanvas(game_thread);
         if (!canvas) {
           gml::mod::CurrentHost().Error("title label: not removed: {}", canvas.error().message);

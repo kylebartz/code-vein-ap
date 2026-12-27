@@ -183,9 +183,11 @@ queues one attempt per visit once the flow is settled at `Title`. It retries eve
 the title made a new menu (`WDT_TitleBG_C_1`), and the next visit mounted the label again.
 `OnShutdown` removes it on the game thread before the game thread stops. An attempt queued in
 the same tick as that removal runs after it and finds the watch stopped, so the removal stands. If
-the removal can't find the canvas (a lookup fails, not just no title menu open), it logs `title
-label: not removed: …` once. That line came after the live runs below: they are of the build
-with DLL SHA-256 `2eb49e9e…` (`3d52b27`), which removed the label on every unload.
+the removal can't find the canvas because a lookup fails at unload (not because no title menu is
+open, and not because the declarations it needs failed at the first tick, which was logged then
+and mounted no label), it logs `title label: not removed: …` once. That line came after the
+live runs below: they are of the build with DLL SHA-256 `2eb49e9e…` (`3d52b27`), which removed
+the label on every unload.
 
 **Evidence** (live, 2026-12-26, Offline, a disposable copy of an Underground save, no
 `archipelago.cfg`):
