@@ -224,6 +224,36 @@ after restore, with all 384 save-tree entries and the deployment, `winmm.log` an
 `deployed.json` matching. `archipelago.cfg` was absent. The game and Frida were stopped,
 and the desktop, tunnel and lock released.
 
+## Two field edit boxes
+
+On 2026-12-27 UTC, stock Steam 1.53.93354 ran Offline with the same disposable
+Underground fixture. The probe used the field menu events and Tick schedule from the
+single-box run. Each trial mounted a fresh `UIBase` containing one `VerticalBox` and two
+`AppEditableTextBox` children, appended in order with
+`/Script/UMG.VerticalBox:AddChildToVerticalBox`. The probe left the stock menu active
+and used the default widget navigation. It created no form and submitted no text.
+
+| Trial | Live result |
+|---|---|
+| Two inert mounts | In both cycles neither box reported `Widget:HasKeyboardFocus`. Both pairs were removed cleanly. |
+| Explicit focus transfer | `Widget:SetKeyboardFocus` first gave the first box focus, then gave the second box focus in the same trial. The probe verified a single focused box at each sample. |
+| Tab | With the first box focused, one Tab moved focus to the second. The second box still held it at removal. |
+| Shift+Tab | With the second box focused, Shift+Tab opened the Steam overlay. No reverse transfer was sampled. The second box still had focus at timed removal. This does not establish whether the shortcut reaches native navigation with the overlay absent. |
+
+All five removals cleared `UserWidget:IsInViewport` and both children's sampled
+keyboard focus. The native menu's sampled selected piece, focused piece and
+keyboard-focus flag matched before and after removal. The final successful marker was
+the Shift+Tab pair's removal at 80.7 s after attachment. The probe stopped after the
+overlay result. After closing the overlay, stock Escape returned to play, and stock
+Quit returned to title and then exited normally with code 0. Escape with a probe box
+focused and controller navigation remain untested.
+
+The fixture was prepared in a separate directory and its source and staged hashes
+matched before switching saves. After exit, SSH and independent Windows-MCP verified
+the original and backup manifests at all 384 save-tree entries and checked the
+deployment, `winmm.log`, `deployed.json` and absent `archipelago.cfg`. The game and Frida
+were stopped, and the tunnel, desktop and lock released.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -340,8 +370,8 @@ first.
 | Field reconnect | Retain the same pawn and save attachment while demonstrating endpoint edit, locked slot and return to play. |
 | Form and teardown | Test dummy server, slot and masked password, invalid endpoint and error display, keyboard and controller navigation, cancel, title return and unload/reload. Verify restored originals and releases. |
 
-For a future isolated Offline run, reproduce the single-box result and check the focused
-descendant or selected row. Test focus transfer between controls with keyboard and controller.
-Test a focused box during native menu closure before testing travel or hot reload. Record
-the last successful operation, process exit status and game diagnostics on any failure
-before proceeding.
+For a future isolated Offline run, reproduce the forward Tab result, then test reverse
+navigation under a fixture where the Steam overlay leaves the key available. Check
+controller navigation and cancellation while a box has focus. Test native menu closure
+before testing travel or hot reload. Record the last successful operation, process exit
+status and game diagnostics on any failure before proceeding.
