@@ -222,8 +222,9 @@ save, no `archipelago.cfg`). Four runs, each with its own build:
     suites' reload in the field. The longest job step was 4.1 ms (character save hooks). #89
     tracks first ticks over budget, at startup and after a hot reload in the field, from before
     this label. It is a known issue with the same symptom, not a proven cause of this overrun
-    and not proof that the label added nothing to it. No cold first tick was measured in this
-    run.
+    and not proof that the label added nothing to it. No `perf` was taken at this run's cold
+    launch: its log gave only the first tick's parts (types 27.4 ms, members 4.3 ms, hooks
+    27.9 ms), which this note doesn't add into a first-tick figure.
 *   **Cost** (run 3: `3d52b27` against the base `640a15c` (DLL `7c19cdb5…`), swapped by hot
     reload at the settled Offline title menu, two runs each):
     *   Steady tick work, over 30 s after the reload's first tick: base 5.7 and 5.1 µs a tick,
