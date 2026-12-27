@@ -96,7 +96,10 @@ offline cold start held it with the Regen reason. The rig's
 [extended rooms](ap-test-rig.md#extended-rooms) (#18) send the option. With it off, two Activation
 and one Extension receipt arrived as carried articles and the levels stayed 0. With it on, no
 article was created; heal level went 0 → 1 → 2 (350 → 470 → 530 HP) and usage level 0 → 1 (3 → 4
-charges), unchanged after a native save and a reconnect. The cap was not reached live.
+charges), unchanged after a native save and a reconnect. In both rooms the articles or levels and
+the binding (applied 3) were the same after a native save, a process restart and a Continue, and
+again after the reconnect replayed the receipts ([cold Continue](ap-test-rig.md#extended-rooms)).
+The cap was not reached live.
 
 ## Open
 

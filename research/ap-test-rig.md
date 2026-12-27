@@ -239,6 +239,25 @@ Unity: the census gives that article `MaxInventoryNumber` 1 and `bSendableToStor
 | Limited stack, cap reached: 0 of 3 | With one Needle carried, the game added none (1 carried, 0 stored): held as temporary, "the game did not give the item". It was retried when the menu closed and on reconnect, each time with none added. The second receipt was held the same way; a native save wrote applied 5 with indices 3 and 4 held. |
 | Over the carried cap with storage: 2 of 2 (development `give`, not delivery) | Two Activation Factors requested with two carried (cap 3): "added 2 of 2 (1 sent to storage)", carried 2 → 3, stored 0 → 1. |
 
+**Cold Continue.** A second Steam window ran both rooms again on 3769c77, whose mod code differs
+from 146e54f only in `rig.h`'s comment and `590005`. Each room started the same way. The rig's
+server was started with that room's `--fixture`, so the room was fresh: it keeps no state between
+runs, and the seed name is `CodeVeinDelivery` in both rooms. The save folder was then staged from
+the same backup (`20261226-084650-auto`): its `CommonData` and slot 1 `GameData`, with the mod's
+`archipelago` folder (check logs and item cache) deleted and the same `archipelago.cfg`. Both rooms
+therefore used the same disposable character with save ID `91a31d3fc6f9d391`, bound afresh to slot
+1, and the same three receipts gave both bindings the same fingerprint. The manual room's server was
+stopped before the auto room was staged. In each room checks 591004–591006 were sent at the
+Underground Entrance Mistle and a native save wrote applied 3, nothing held. Then the game process
+was stopped and started again, with the rig's forward down, and the save was Continued. That shows
+what loaded from the save on its own. The forward was then restored, the room still running, and
+the server resent indices 0–2 in one `ReceivedItems` packet (the reconnect replay).
+
+| Room | Before the stop (saved) | After the cold Continue, offline | After the reconnect replay |
+|---|---|---|---|
+| Manual | Activation 2, Extension 1 carried; both levels 0; applied 3, nothing held | The same | Nothing given; the same |
+| Auto | No articles; heal level 2 (530 HP), usage level 1 (4 charges); applied 3, nothing held | The same | Nothing given; the same |
+
 A successful partial grant (some but not all of the copies requested) is covered only by the
 portable tests: spending the Needle to make room didn't work, because `ConsumeItem` returned true
 and left it carried, and the census has no other article that is both limited and kept out of
