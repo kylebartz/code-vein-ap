@@ -92,10 +92,13 @@ unsupported. Until the option is known a factor is held and comes back on the ne
 library doesn't cache slot data, so a session started Offline never learns it, and neither does a
 character loaded Offline after another one's connection closed. In a local probe the
 rig's room, which has no option, received the Activation Factor as a carried article; the probe's
-offline cold start held it with the Regen reason. The option-on path was covered only by the
-fake-server tests: the fixed rig sends no slot data.
+offline cold start held it with the Regen reason. The rig's
+[extended rooms](ap-test-rig.md#extended-rooms) (#18) send the option. With it off, two Activation
+and one Extension receipt arrived as carried articles and the levels stayed 0. With it on, no
+article was created; heal level went 0 → 1 → 2 (350 → 470 → 530 HP) and usage level 0 → 1 (3 → 4
+charges), unchanged after a native save and a reconnect. The cap was not reached live.
 
 ## Open
 
-*   The rig has no factor placement or Regen option, so auto-use has no live delivery sample.
+*   The Regen cap hold (past level 6 or 7) has only the fake-server tests.
 *   Measure the effects of Regeneration passives on the effective values.

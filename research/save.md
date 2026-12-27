@@ -466,9 +466,9 @@ Decide, but it needs a verified reason to fire; demonstrated here only with supp
     delivery step measured live was 933 µs. A held Found item retried at full capacity stops
     deliveries, as measured above
     ([#106](https://github.com/kylebartz/code-vein-ap/issues/106)).
-*   #18, using #19, should exercise two distinct saves and an older-save restore on the same
-    slot. Test crash or interrupted-write boundaries, a non-idempotent item, held receipts and pickups.
-    Compare both the binding and observable game effects on each load.
+*   #18 ran [completed-save, older-save and stopped-before-a-save loads](ap-test-rig.md#save-reconnect-and-rollback)
+    with a spent item, an offline pickup and held receipts: each load matched its binding.
+    A stop during the save's file write is untested.
 *   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) implements the
     [Load menu labels](#load-menu-labels): `Unverified` until the runtime verifies identity,
     restoring the native `Text_EditTitle`, and comparing the Continue entry's `SlotId` before

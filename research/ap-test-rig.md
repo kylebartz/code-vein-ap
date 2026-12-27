@@ -94,11 +94,10 @@ location (`MarkFoundHeld`), pinned with its binding size budget in #98
 
 ## Open
 
-The #18 integration uses [the manual sequence](../tools/README.md#drive-delivery-for-18) to test the
-mod with the library. Found offers use index −1 before their server receipt. Compare
-the server's receipt sequence with the library's binding and the game's inventory
-effects. Save persistence, consumption, held items and rollback need their own
-game-side evidence. This run used the Python probe and exercised the server on Linux.
+*   Found offers use index −1 before their server receipt. This section's run used the Python
+    probe on Linux; the game-side runs are in [Save, reconnect and
+    rollback](#save-reconnect-and-rollback) and [Extended rooms](#extended-rooms).
+*   Not run on Steam: a partial grant, and a stop during a save's file write.
 
 ## Client check sync
 
@@ -170,8 +169,8 @@ tracked in [#89](https://github.com/kylebartz/code-vein-ap/issues/89).
 ## Game delivery
 
 Issue #76 maps the rig's items in `src/ap/include/ap/rig.h`: `590001` is a Regen Inducer and
-`590002` a Queen Iron, one unit each; `590003` and `590004`, reserved for factors, are not placed by
-the fixture.
+`590002` a Queen Iron, one unit each. `590003`–`590005` (the factors and a limited stack) are
+placed only by the [extended rooms](#extended-rooms).
 
 **Portable coverage.** The fake-server and unit tests in `tests/ap/delivery_test.cc` cover a
 game-limited partial stack (as `Classify`), a refused grant and a zero-add grant (each held and
@@ -203,6 +202,44 @@ waiting for the mod's `Connected` event, the room's Regen option scoped to the c
 cleared when a character leaves with it, one log line per hold and per repeated grant report, and
 the tests that go with them.
 
-**Deferred to [#18](https://github.com/kylebartz/code-vein-ap/issues/18).** The unchanged fixture
-places only single units and no factor. Manual and automatic Regen, a stack the game limits and a
-refused or zero-add grant need an extended fixture on Steam, and #18 runs them.
+## Save, reconnect and rollback
+
+Issue #18 ran these with #76's delivery (146e54f) and this branch's rig catalog, which adds only
+`590005`, on Steam
+1.53.93354, Offline, with Steam Cloud off for the game. Each room used a disposable copy of the same
+mod-created character, moved from the prologue to the Underground Entrance Mistle with `teleport 1
+0`; it started with no rig items and one Needle of Unity. Inventory was read with the host's
+`inventory`, the binding from `ValMap` (which holds the in-memory copy, written to disk only by a
+save), and saves were made with the game's own `AppSaveManager:Save`.
+
+| Case | What was done | Result |
+|---|---|---|
+| Same item twice | Script checks 591002 and 591003, both item 590001 | Index 0 (catch-up label) and index 1 (live) each gave one Inducer: 0 → 1 → 2; the binding went from applied 1 to 2 with a new fingerprint. |
+| Hot reload | `bt mod reload` between the two receipts | The binding was restored (124 bytes); nothing was given again. |
+| Offline pickup | Forward down, Add4 taken | The vanilla article and one Queen Iron; check 591001 queued, then confirmed on reconnect. The receipt at index 2 was absorbed: applied 3, no pickups, Queen Iron still 1. |
+| Spent item, reconnect | One Inducer used through `CharacterHelper:ConsumeItem` (2 → 1), saved, forward dropped and restored | The server resent indices 0–2; nothing was given; Inducer 1, Queen Iron 1. |
+| Completed save, cold Continue | The N = 3 save (applied 3, two Inducers, one Queen Iron) loaded against a fresh room | Nothing given again; inventory as saved. The fresh room was behind the save until the mod resent 591001's check: it logged "the room lost progress", then "room progress restored". |
+| Older save | Only `GameData` replaced by the save taken at N = 1 (one Inducer, no Queen Iron); the room and the check logs at N = 3 | "Received 2 items while away": exactly indices 1 and 2 returned, Inducer 2 and Queen Iron 1. Add4, still in that world, gave only its vanilla article. A native save then wrote applied 3, nothing held. |
+| Stopped before a save | The game process killed right after that catch-up, the file still the N = 1 one (hash unchanged) | On the next Continue the same two receipts returned once: Inducer 2, Queen Iron 1. |
+
+The first room was a fresh one rebuilt in the same order, since the rig's server keeps no state
+between runs. A stop in the middle of a save's file write was not tried: the two interruption cases
+are before a save starts and after one has finished.
+
+## Extended rooms
+
+The [extended rooms](../tools/README.md#extended-rooms) place two Activation Factors (590003), an
+Extension Factor (590004) and two limited stacks (590005), which `rig.h` maps to three Needles of
+Unity: the census gives that article `MaxInventoryNumber` 1 and `bSendableToStorage` false.
+
+| Case | Result |
+|---|---|
+| Manual room (option 0) | Activation 0 → 1 → 2 and Extension 0 → 1 as carried articles; both Regeneration levels stayed 0. |
+| Auto room (option 1) | No articles. Heal level 0 → 1 → 2 (350 → 470 → 530 HP) and usage level 0 → 1 (3 → 4 charges); unchanged after a native save and a reconnect. |
+| Limited stack, cap reached: 0 of 3 | With one Needle carried, the game added none (1 carried, 0 stored): held as temporary, "the game did not give the item". It was retried when the menu closed and on reconnect, each time with none added. The second receipt was held the same way; a native save wrote applied 5 with indices 3 and 4 held. |
+| Over the carried cap with storage: 2 of 2 (development `give`, not delivery) | Two Activation Factors requested with two carried (cap 3): "added 2 of 2 (1 sent to storage)", carried 2 → 3, stored 0 → 1. |
+
+A successful partial grant (some but not all of the copies requested) is covered only by the
+portable tests: spending the Needle to make room didn't work, because `ConsumeItem` returned true
+and left it carried, and the census has no other article that is both limited and kept out of
+storage ([granting.md](granting.md#limited-stacks)).

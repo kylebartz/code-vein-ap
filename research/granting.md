@@ -101,13 +101,34 @@ Queenslayer Thorn. The first tick took 44.5 ms at base and 46.6 ms with granting
 inventory. Across the same four commands the worst queued tick was 620.6 µs at base
 and 883.3 µs with the new checks. Neither replay added object-array walks.
 
+## Limited stacks
+
+The census gives most stackable articles a carried cap (`MaxInventoryNumber`) and lets the rest go
+to storage (`bSendableToStorage`). Needle of Unity (`DA_Item_GameSystem_TeleportToHost`) is the only
+non-unique article that can't go to storage, and its cap is 1, so a request for three can't be
+met. On Steam (#18, [Extended rooms](ap-test-rig.md#extended-rooms)):
+
+| Request | Game result | Delivery |
+|---|---|---|
+| Three Needles with one carried | None added: 1 carried, 0 stored | Held as temporary ("the game did not give the item"), retried at the next safe point and on reconnect, none added each time |
+| Two Activation Factors with two carried (development `give`) | "Added 2 of 2 (1 sent to storage)": carried 2 → 3, stored 0 → 1 | Not a delivery; a full grant split between carried and storage |
+
+`CharacterHelper:ConsumeItem` on the carried Needle returned true but left it carried, so room for
+a partial grant (one of three) couldn't be made; that case has only the portable tests.
+
+The progress journal's `ItemGained` line for the refused request said `count=3`:
+`RPCServer_GainItem`'s observer records the count requested, not the count added. Delivery measures
+the inventory instead, so it isn't affected.
+
 ## Open
 
 *   #76 gives received items through the library's per-save receipt tracking and the
     [native stack policy](../docs/scope.md#internal-structure-interfaces-to-build)
-    ([save.md](save.md#delivery-budget)). The 200 stored copies were a full grant. We have no
-    observed partial grant or measured storage cap: a partial grant is logged and counted as
-    applied.
+    ([save.md](save.md#delivery-budget)). The 200 stored copies were a full grant. A partial grant
+    is logged and counted as applied, but none has been observed in the game, and no storage cap
+    has been measured.
+*   The journal's `ItemGained` count is the request ([Limited stacks](#limited-stacks)); a reader
+    that needs the added count should take it from the inventory.
 *   The acquisition effects of DLC entitlements and special non-pool articles were outside
     the sample. Remnants consumed by a vanilla door or restoration may need the corresponding
     durable world state when replaying unique receipts.
