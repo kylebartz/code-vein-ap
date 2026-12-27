@@ -1,0 +1,157 @@
+# Native field HUD widgets
+
+This study covers the field HUD on Steam 1.53.93354 (#90): passive Archipelago messages, a
+feed of several lines, and an explicit decision. The [scope](../docs/scope.md#ui) asks for
+Code Vein widgets first, then native Unreal Motion Graphics (UMG), and Dear ImGui only where
+those fail. Earlier evidence reused here: the field indicator and its notices
+([granting.md](granting.md)), the prompt study that saw `ShowPopupMessage` refused while a
+prompt was open ([pickup-ui.md](pickup-ui.md#the-award-and-its-notice-stay-native)), the
+title label's mount and teardown ([connection-ui.md](connection-ui.md#title-screen-label)) and
+the field menu's empty, single and two edit box probes ([connection-ui.md](connection-ui.md)).
+
+## Player scenarios
+
+| Scenario | Surface studied |
+|---|---|
+| A short Archipelago message appears while playing and leaves input alone. | the field indicator's popup message |
+| Several recent messages stay readable together. | a composed UMG feed |
+| The feed survives the field menu and native notices, and leaves at title return and unload. | the composed feed's lifetime |
+| The mod asks the player for a yes or no decision. | the native Yes/No dialog |
+
+## The field HUD's native surfaces
+
+**Status:** static, from the effective cooked Blueprint packages and the SDK dump of Steam
+1.53.93354. Reflection paths are given; the cooked calls were decoded with
+`tools/story_audit_kismet.py`'s `Decoder` over every function export of the packages named.
+
+*   **The owner.** `/Game/UserInterface/FieldIndicator/BP_FieldIndicatorUIComponent`
+    (`BP_FieldIndicatorUIComponent_C`, native base `/Script/Extensions.FieldIndicatorUIComponent`)
+    is the HUD's component, found with `Utility:GetHUD` and `Actor:GetComponentByClass` as the
+    notices already are ([granting.md](granting.md)). Its top menu is `WDT_FieldIndicator_C`, a
+    `MenuBase`, which implements `IF_FieldIndicator_C`: `NotifyItemGet`, `NotifyFieldMessage`,
+    `ShowPopupMessage`, `ShowTutorialMessage`, `NotifyMissionAchieved` and others.
+*   **Popup message.** `/Script/Extensions.UIHelper:ShowPopupMessage(WorldContext, Message,
+    Duration, bPlaySound)` reaches the component's `ShowPopupMessage`. That function calls
+    `BaseUIComponent:GetTopMenuName`, `UIManagerComponent:GetMenu` and
+    `KismetSystemLibrary:IsValid` before forwarding to `WDT_FieldIndicator_C:ShowPopupMessage`,
+    which calls `WDT_Message_C:SetMessageText(Message, Duration)` and plays UI sound 13 when
+    asked. `WDT_Message_C` has one `T_Message` `TextBlock`, an in and out animation and a timer
+    (`KickTimer`, `OnTimerFinished`); `IsShowingMessage` and `IsHiddenByOverlay` are reflected
+    flags. One message shows at a time: a new `SetMessageText` replaces the text.
+    `HidePopupMessage` is `ShowPopupMessage` with empty text and a duration of -1. The game's
+    own callers are field triggers (`BP_FieldTriggerMessage_Mask_C`, `BP_LeverBase_C`) and
+    base NPC menus. `NotifyFieldTriggerMessage` uses it with 2 s and no sound.
+*   **Other passive text.** `UIHelper` also has `ShowNetworkMessage(Message, InDulation)`,
+    `ShowActiveUserMessage`, `ExplorationDialogShow(Speaker, Statement, Duration)` and
+    `NotifyMissionAchieved(Message, Icon, GroupId)`. The last takes a `Texture2D`, which makes
+    it a candidate surface for #107. None was exercised.
+*   **Dialogs.** `UIHelper:OpenGeneralYesNoDialog(Caller, MenuName, Layer, LayerOffset, DispId,
+    OptionTags)` opens `WDT_YesNoDialog_C`, a `DialogBase`. Every game call passes `self` as
+    `Caller`, a menu name such as `GeneralYesNoDialog`, a layer of 5, 7, 8 or 12 and `DispId`
+    `UnmaskAnalog`. The dialog's `SetupDefaultText` asks `DialogBase:GetDialogText` for
+    `Index`, `Text`, `Yes` and `No` and hides a box whose text is empty. Its opening branches
+    select `No` (`MenuBase:SetSelectedMenuPiece(No, ...)`), apart from the `ActiveUser` display,
+    which selects `Yes`. The ubergraph calls `DialogBase:DecideSimpleOption` with 2 and with 3
+    (`EN_Dialog_Option`: `Yes` 2, `No` 3) after comparing the selected piece's type with `Yes`
+    and `No`, then `LeaveDialog` (`EndListeningInput`, `DiscardActionInput('AnyInput')`,
+    `StartClosing`). The decoder lists calls, not branches, so which input reaches which
+    option is left to the live run. The caller hears
+    the result through `/Script/Extensions.DialogListenerInterface`: `OnGetDialogText`,
+    `OnNotifyDecideSimpleOption`, `OnNotifyDecideNamedOption`, `OnNotifyCloseDialog` and
+    `OnCheckDialogOpenProhibited`. `BP_FieldIndicatorUIComponent_C` implements them: its
+    `OnGetDialogText` answers only `OKText` (for its `InstallInProgress` OK dialog), and
+    `OnCheckDialogOpenProhibited` returns false. `OnNotifyDecideSimpleOption`,
+    `OnNotifyDecideNamedOption` and `OnNotifyCloseDialog` (38 bytes each) copy their parameters
+    into the ubergraph frame and call it at entry 25, 20 and 15. The ubergraph is 24 bytes
+    (`4e 00 06 00 00 00 06 19 00 00 00 06 19 00 00 00 06 19 00 00 00 04 0b 53`): a computed
+    jump whose entries 10, 15, 20 and 25 all reach `EX_Return`. The component is an existing
+    listener whose decisions have no effect.
+
+A decision therefore never needs a hook on `DialogBase`: the dialog reports to its caller.
+The co-op mod's freeze came from hooking that decision path (scope). The open part is the
+caller: a mod object has no class that implements `DialogListenerInterface`, so the dialog's
+text and the reported option have to come through an existing listener or a new class.
+
+## The live window
+
+**Status:** verified live on Steam 1.53.93354, stock game (mod loader disabled), Offline, on a
+disposable save in the prologue's first field, by a Frida probe that made every call from the
+game thread (inside the engine tick) and logged the widgets' reflected events. One window,
+2026-12-27; keyboard only. Times are the probe's milliseconds between logged events.
+
+*   **Popup message.** `UIHelper:ShowPopupMessage` with custom text and a duration of 3 s showed
+    it in the native `WDT_Message_C` box, with no prompt or menu open. A second, 104-character
+    call 1.5 s later replaced the text while `IsShowingMessage` stayed true; the hide call
+    (empty text, -1) cleared `IsShowingMessage` at once. `OnTimerFinished` still fired 3.0 s after
+    the replacing call, after the hide, so a hide does not cancel the last show's timer; it
+    changed nothing on screen. The replacement itself was not captured on screen, only in the
+    flags.
+*   **Popup over the field menu.** With the field menu open (`WDT_FieldMenu_C`), the popup showed
+    above it, `OnTimerFinished` fired 3000 ms after the call, and the menu kept its focus and
+    selected piece. This is the field menu, not a prompt: [pickup-ui.md](pickup-ui.md) saw the
+    popup refused while a pickup prompt was open.
+*   **Composed feed.** A `UIBase` made with `WidgetBlueprintLibrary:Create`, a `VerticalBox`
+    root and one `TextBlock` per line (font and colour copied from `WDT_Message_C.T_Message`),
+    set `HitTestInvisible` and added with `AddToViewport` at Z-order 5, position (80, 360) and
+    size (900, 240). It showed three lines in the native font. Sampled every tick, it never had
+    user focus. Forward movement and the native "Rest at Mistle" prompt worked while it was
+    up.
+*   **Feed over the field menu.** The feed stayed drawn above the open field menu, and its
+    lines overlapped the menu's first shortcut icon at that position: a placement to change, not
+    a focus problem. The menu took input and closed with its own Cancel.
+*   **Timed removal.** `RemoveFromParent` on the probe's timer took the feed off screen and out of
+    the viewport after 20000 ms in the field and 25008 ms with the menu opened and closed in
+    between; no focus at any sample.
+*   **Decision.** `OpenGeneralYesNoDialog` with `BP_FieldIndicatorUIComponent_C` as caller opened
+    `WDT_YesNoDialog_C` with an empty header, the stock Yes and No captions and No selected. The
+    listener got `OnGetDialogText` four times about 40 ms after the call and
+    `OnCheckDialogOpenProhibited` about 250 ms later. Cancel (`InpActEvt_Cancel`) closed the
+    dialog with `OnNotifyCloseDialog` alone, 303 ms after the key, and no decision. Decide on No
+    reported `OnNotifyDecideSimpleOption` with 3 (`No`) in the same tick as the key, then
+    `OnNotifyCloseDialog` 306 ms later. Yes was never chosen on this dialog. The listener's
+    empty handlers changed nothing; the empty header is the text this listener supplies (only
+    `OKText`).
+*   **The stock quit dialog** shows the same protocol from the game's side: its caller is
+    `WDT_FieldMenu_C`, which answers `OnGetDialogText` four times with its own text and hears
+    `OnNotifyDecideSimpleOption` with 2 on Yes before `OnNotifyCloseDialog`.
+*   **One field indicator per session.** `WDT_FieldIndicator_C_0` was already alive at the title
+    and stayed the same object into the field, through the field menu, both dialogs and the quit
+    to the title. Neither `OnFinish` nor `Destruct` fired on it at either transition; quitting to
+    the title only sent it `OnCloseExclusiveMenu`. There is no owner replacement to follow.
+*   **The feed persists on the title.** After the stock quit to the title, the feed was still
+    drawn on the "Press Any Key" screen, the Online/Offline choice and the title menu, where the
+    probe stopped as designed ("Title opened with the feed mounted"). Viewport widgets added
+    this way are not removed by the return to the title. The game then exited normally from the
+    title's Quit Game with the feed still up.
+
+Not tested in this window: the probe's unload (its tick-side `RemoveFromParent` with the feed
+still up) never ran, because the probe stopped at the title first, and a DLL hot reload was
+not attempted; [connection-ui.md](connection-ui.md#title-screen-label) verified unload and
+reload only for its title label. Checkpoint travel, cutscenes, a death, acquisition dialogs
+(no item was acquired, so feed and popup coexistence with them is unknown) and a controller
+(no device on the test machine, as for #97) were not exercised.
+
+## What the HUD work should do
+
+*   A single passive message uses the native popup. It shows over the field menu, holds one
+    message at a time and replaces it, so a burst needs a queue on the mod's side; while a pickup
+    prompt is open it is refused ([pickup-ui.md](pickup-ui.md)).
+*   Several lines use a composed UMG feed, `HitTestInvisible`, placed clear of the field menu's
+    shortcut row. It does not need to be hidden for the menu's input, only moved.
+*   The mod owns the feed's lifetime: it removes the feed when the player leaves the field (the
+    quit to the title) and at shutdown or unload, and adds it once on entering the field, because
+    nothing in the game removes it. The field indicator cannot be used as the signal: it lives
+    for the session. #92 and #122 should check in the game that no feed is left on the title, that
+    no callback of a removed feed fires, and that the feed does not cover a menu's pieces.
+*   A decision uses `OpenGeneralYesNoDialog`; the result arrives on the caller's
+    `DialogListenerInterface`, so no hook on `DialogBase` is needed.
+
+## Open
+
+*   Who supplies a decision's text and receives its result: an existing listener answers with
+    its own text (empty here), so the mod needs its own `DialogListenerInterface` implementer
+    or another listener whose text it can set.
+*   The signal for leaving and entering the field that the feed's mount and removal follow, and
+    a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
+*   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
+*   Controller input on the dialog and the field menu with the feed up.
