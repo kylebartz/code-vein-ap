@@ -25,9 +25,10 @@ inline constexpr int64_t kRigActivation = 590003;
 inline constexpr int64_t kRigExtension = 590004;
 inline constexpr int64_t kRigLimited = 590005;
 
-// The fixture's stand-in items (tools/README.md, "Drive delivery for #18"), as articles from the
-// census (research/checks-rcu.md): a stackable consumable, and an own-world reward that differs
-// from Add4's vanilla Awake MJ018, so the mod gives it rather than the native pickup.
+// The fixture's stand-in items as articles from the census (research/checks-rcu.md): a stackable
+// consumable, and an own-world reward that differs from Add4's vanilla Awake MJ018, so the mod
+// gives it rather than the native pickup (tools/README.md, "Drive delivery for #18"); then the
+// extended rooms' factors and limited stack (tools/README.md, "Extended rooms").
 [[nodiscard]] inline std::optional<Delivery> RigDelivery(int64_t item) {
   if (item == kRigConsumable) {
     return Delivery{

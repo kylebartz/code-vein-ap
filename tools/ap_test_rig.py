@@ -270,7 +270,11 @@ def _receipts(client, index, expected):
 
 def _smoke(port, fixture):
     remote = [(_STACK, location, 2) for location in _SENDS]
-    extended = [] if fixture == "canonical" else [(i, l, 2) for l, i in _EXTENDED.items()]
+    extended = (
+        []
+        if fixture == "canonical"
+        else [(item, location, 2) for location, item in _EXTENDED.items()]
+    )
     own = (_OWN, _PICKUP, 1)
     with _connect(port, 1) as (vein, vein_state), _connect(port, 2) as (bot, bot_state):
         vein.send("GetDataPackage", games=[_GAME])
