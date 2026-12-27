@@ -146,6 +146,94 @@ The original save tree and its separate backup matched the pre-run manifest at a
 entries after restore. The original loader hash also matched. Code Vein and Frida were
 stopped and the desktop, tunnel and lock were released.
 
+## Title screen label
+
+**What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
+mounted in the title background's own widget tree. It takes no input, opens no menu or overlay
+and claims no connection.
+
+**How to find it** (Steam 1.53.93354; static from the effective cooked packages, then live):
+
+*   **The owner.** `BP_TitleMenuUIComponent_C:Open` calls `BaseUIComponent:OpenTopMenu` with
+    `TitleMenuBGTop` and `WDT_TitleBG_C` (cooked bytecode). The background holds the version bar
+    and stays open behind the title's menus. The mod reaches it with
+    `/Script/Extensions.UIHelper:GetUIManager(game instance)`, then
+    `UIManagerComponent:GetMenu(TitleMenuBGTop)`. These are three reflected calls and no object
+    array walk. Every class is native, so the declarations resolve at the first tick.
+*   **The canvas.** The menu's `UserWidget.WidgetTree` has `ScaleBox_0` as its `RootWidget`,
+    not the canvas. The label goes on the first `CanvasPanel` under it, `CanvasPanel_0` in a
+    1920 by 1080 `SizeBox`, found by a breadth-first walk through `PanelWidget:GetChildrenCount`
+    and `GetChildAt` (bounded to 256 widgets). The cooked tree has about 75 widgets. None of the
+    canvas's direct children is a `TextBlock` (images, borders, a size box and an overlay), so a
+    direct `TextBlock` child is the label. Mounting removes any it finds first.
+*   **The style.** The bar's label `RomVersion` (`Application Ver.` in the package, shown as
+    `Game Client Ver.`) supplies `Font` (`GezFontSet`, typeface `Title Letter`, size 17, outline
+    2) and `ColorAndOpacity`. The mod copies both through `TextBlock:SetFont` and
+    `SetColorAndOpacity`. The label is a `TextBlock` from `GameplayStatics:SpawnObject` in the
+    widget tree. Its text comes from `KismetTextLibrary:Conv_StringToText` and `SetText`, and it
+    is added with `CanvasPanel:AddChildToCanvas`, `CanvasPanelSlot:SetLayout` and
+    `SetAutoSize`.
+*   **The place.** Anchor and alignment are bottom left. The offset is 64 units from the left
+    and 124 above the bottom. The bar's row and its dividers take the bottom 110 units. At 76
+    units the label sat inside the bar's left cell, beside the copyright.
+
+**When:** the engine Tick at the cold title ([engine.md](engine.md#game-thread-at-the-cold-title))
+queues one attempt per visit once the flow is settled at `Title`. It retries every 30 ticks while
+`GetMenu` finds no menu. The background is the menu's, so it leaves with the title. A return to
+the title made a new menu (`WDT_TitleBG_C_1`), and the next visit mounted the label again.
+`OnShutdown` removes it on the game thread before the game thread stops. An attempt queued in
+the same tick as that removal runs after it and finds the watch stopped, so the removal stands.
+
+**Evidence** (live, 2026-12-26, Offline, a disposable copy of an Underground save, no
+`archipelago.cfg`):
+
+*   **Cold launch:** the first tick came 6.7 s after the tick hook went in, and the label was
+    up 31 s after the start, behind the auto-save notice. It showed at
+    `Press Any Key` and stayed through the Online/Offline choice and the title menu. The footer
+    read `Game Client Ver. 1.53.93354`, and the DLC list at the bottom right and the menu were
+    unobstructed. Log: `title label shown on
+    …App_GameInstance_C_0.WDT_TitleBG_C_0.WidgetTree_0.CanvasPanel_0 (replaced 0)`.
+*   **Input:** keyboard Down and Enter moved through the Online/Offline choice and the title
+    menu and opened Load. Loading the save reached the field without the label, and Quit Game
+    returned to the title.
+*   **Return to title:** one label on the new menu (`replaced 0`).
+*   **Reload:** each reload logged `title label removed` before the unload, then `shown … (replaced
+    0)` in the new generation, at the cold title and after a return.
+*   **Unload:** `title label removed`, and the footer was back to stock.
+*   **Suites:** `task game-test` passed 16 of 16 suites after the save loaded at the
+    Underground Entrance, once with the build that fixed the shutdown race and once with the
+    final build. In those two runs the first tick after the suites' reload took 43.6 and
+    47.7 ms, and the longest job step was the character save hooks' (3.1 and 3.8 ms). That job is
+    older than the label, and its step stays under the 10 ms step limit.
+*   **Cost** (final build against the base `640a15c`, swapped by hot reload at the settled
+    Offline title menu, two runs each):
+    *   Steady tick work, over 30 s after the reload's first tick: base 5.7 and 5.1 µs a tick,
+        with the label 5.5 and 6.3 µs. The once-a-tick check is lost in the noise.
+    *   First tick after the reload: base 41.4 and 40.7 ms, with the label 40.7 and 40.2 ms.
+        The cold launch's first tick was 52.7 ms with the label, an instance of the cold first
+        tick tracked in #89.
+    *   The label's step: 190 µs on the cold menu, 180 µs after a reload and 186 µs on the menu
+        a return to the title made. A build with a timer around the queued job (not committed)
+        measured these. On the return, the queue's own timing in `perf` named it as the longest
+        step, at 190.7 µs (`title: label`). After a reload the character save hooks' step (3.8
+        to 3.9 ms in both builds, 4.5 ms at the cold launch) hides it from `perf`, which names
+        only the longest step.
+    *   The queue starts no new step once it has used 2 ms of a tick, and a job's step may take
+        at most 10 ms (docs/standards/performance.md). The label's step is under a tenth of the
+        first and under 2% of the second. The label added no object array walk.
+
+The first build bound the mount to the tree's root and logged `root … ScaleBox_0 isn't a
+canvas`. One attempt per visit kept that to one line.
+
+Each load of the DLL keeps one reference to its label text, an `FText` from
+`Conv_StringToText` (ue/declare.h). The engine's `FText` destructor isn't reflected.
+
+**Input note:** on the Online/Offline choice, the mouse cursor resting over `Online` won over a
+keyboard selection of `Offline`. Enter then chose Online. Move the cursor away from the menu
+first.
+
+**Status:** verified (live, as above).
+
 ## Open
 
 | Scenario | Remaining live evidence |

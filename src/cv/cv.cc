@@ -39,6 +39,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ProgressDeclarations(),
       &RestorationDeclarations(),
       &ShopDeclarations(),
+      &TitleDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
@@ -102,6 +103,7 @@ void OnEveryTick(ue::GameThread game_thread) {
   OnItemTick(game_thread);
   OnRestorationTick(game_thread);
   WatchProgress(game_thread);
+  OnTitleTick(game_thread);  // after the flow is read
   OnPickupTick(game_thread);
   OnChestTick(game_thread);
   OnShopTick(game_thread);

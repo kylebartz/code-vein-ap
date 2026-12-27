@@ -32,7 +32,13 @@ Result<void> QueueOnGameThread(std::string_view name, Job job) {
   test::Jobs().push_back({.name = std::string(name), .job = std::move(job)});
   return {};
 }
+Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
+                             std::chrono::milliseconds /*timeout*/) {
+  test::OnGameThread(fn);
+  return {};
+}
 uint64_t TickCount() { return tick; }
+bool Ticked() { return tick > 0; }
 bool IsGameThread() { return true; }
 std::optional<GameThread> GameThread::Current() { return GameThread(); }
 Object Engine(GameThread /*game_thread*/) { return engine; }

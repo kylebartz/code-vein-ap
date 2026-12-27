@@ -43,6 +43,11 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& WorldDeclarations();
 #endif
 
+// title.cc: the title label's declarations, and its part of each tick: O(1), queues an attempt
+// to mount the label when the game is settled at the title and it isn't up.
+[[nodiscard]] ue::Declarations& TitleDeclarations();
+void OnTitleTick(ue::GameThread game_thread);
+
 [[nodiscard]] ue::Declarations& ShopDeclarations();
 [[nodiscard]] Result<void> InstallShopHooks(const gml::mod::Host& host);
 void ForgetShopHooks();

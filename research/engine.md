@@ -201,7 +201,7 @@ the game thread once the flow state is `Title` and the title menu exists, and th
 callback to poll a preflight's results. The cost is the queue's existing per-tick budget ("The
 queue's budget per tick"). It needs no global `ProcessEvent` detour, object walk or change to
 when gameplay starts. Reaching the title menu's owner without walking the object array is the
-work of #100.
+work of #100 ([connection-ui.md](connection-ui.md#title-screen-label)).
 
 **Status:** verified (live trace above, stock game; the mod's logs for the hook at a start).
 Not measured: the screens before the title menu, the mod's hook while a hot reload happens at

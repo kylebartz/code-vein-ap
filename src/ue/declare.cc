@@ -71,7 +71,7 @@ Result<Shape> CheckProperty(Property property, std::string_view type, std::size_
   if (info.array_dim != 1) {
     return Fail(std::format("is an array of {}, declared one {}", info.array_dim, declared));
   }
-  return Shape{.bit_mask = info.bit_mask, .stride = 0, .map = {}, .set = {}};
+  return Shape{.bit_mask = info.bit_mask, .stride = 0, .map = {}, .set = {}, .size = 0};
 }
 
 Result<void> CheckContainer(Property property, std::string_view type, std::size_t size,
@@ -100,7 +100,11 @@ Result<Shape> CheckStruct(Property property, std::string_view name) {
     return Fail(std::format("is {} bytes, but its struct {} is {}", info.size, name,
                             StructSize(structure)));
   }
-  return Shape{};
+  return Shape{.bit_mask = 0xFF,
+               .stride = 0,
+               .map = {},
+               .set = {},
+               .size = static_cast<std::size_t>(info.size)};
 }
 
 Result<Shape> CheckEnum(Property property, std::string_view name, std::size_t size) {
@@ -193,7 +197,7 @@ std::vector<std::byte> CallWith(GameThread game_thread, Object object, Function 
 Result<Shape> Reflected<bool>::Check(Property property) {
   const PropertyInfo info = Describe(property);
   if (info.type != "BoolProperty") return Fail(std::format("is {}, declared bool", info.type));
-  return Shape{.bit_mask = info.bit_mask, .stride = 0, .map = {}, .set = {}};
+  return Shape{.bit_mask = info.bit_mask, .stride = 0, .map = {}, .set = {}, .size = 0};
 }
 
 Member::Member(Bind& owner, std::string_view name) : owner_(owner), name_(name) {

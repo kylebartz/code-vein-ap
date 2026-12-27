@@ -42,6 +42,7 @@ Oliver's completion event is separate from his reward check. This covers offline
 | Capability | Status | Evidence |
 |---|---|---|
 | Character readiness | wip | [Steam 1.53.93354](../research/save.md#first-save-completion) verified attachment in the first field, the same ID on cold Offline Continue, and refusal for a legacy character (#96). |
+| Title screen mod indicator | done | `Archipelago <version> · Mod loaded` above the version bar on [Steam 1.53.93354](../research/connection-ui.md#title-screen-label): cold launch, return to title, reload and unload (#100). It claims no connection. |
 | Connection from config and character binding | wip | [Development rig lifecycle](../research/ap-test-rig.md#client-check-sync) (#75) |
 | Report ground pickup offline and synchronize | wip | Add4 maps to #19 location 591001. Its unbound and bound offline logs both synchronized on reconnect (#75). [Offline replay and reconnect were repeated on Steam](../research/save.md#first-save-completion) (#96). |
 | Reconcile remotely checked rewards in game | — | [Server behavior verified with probes](../research/ap-test-rig.md#remote-checks). Tracker comparison #79 and in-game suppression #95 remain open. |

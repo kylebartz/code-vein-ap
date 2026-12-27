@@ -55,6 +55,7 @@ struct Shape {
   std::size_t stride = 0;
   MapLayout map;
   SetLayout set;
+  std::size_t size = 0;  // a struct's bytes, for a struct argument
 };
 
 // What reflection must say of a property for it to hold a T: its property class and element size,
@@ -237,6 +238,39 @@ struct Reflected<FString> {
   static FString FromRaw(Raw raw) { return FString(memory::AddressOf(raw)); }
 };
 
+// An FText as a parameter block holds it: a shared reference to the text's data and its flags
+// (UE 4.18's FText, 24 bytes). The mod keeps the bytes and never runs FText's copy constructor or
+// destructor. A value a call returns keeps the reference the game gave it for the rest of the
+// process. An argument is a bitwise copy, and the callee copies it again as C++ does.
+class FText {
+ public:
+  static constexpr std::size_t kSize = 0x18;
+  [[nodiscard]] std::span<const std::byte, kSize> Bytes() const { return bytes_; }
+  [[nodiscard]] static FText From(std::span<const std::byte> bytes) {
+    FText text;
+    std::memcpy(text.bytes_.data(), bytes.data(), kSize);
+    return text;
+  }
+
+ private:
+  std::array<std::byte, kSize> bytes_{};
+};
+
+template <>
+struct Reflected<FText> {
+  static std::string Name() { return "FText"; }
+  static Result<Shape> Check(Property property) {
+    return detail::CheckProperty(property, "TextProperty", FText::kSize, "FText");
+  }
+  using Argument = FText;
+  static void Encode(std::span<std::byte> to, const FText& value, const Shape& /*shape*/) {
+    std::memcpy(to.data(), value.Bytes().data(), FText::kSize);
+  }
+  static FText Decode(std::span<const std::byte> from, const Shape& /*shape*/) {
+    return FText::From(from);
+  }
+};
+
 // The game's enums. A module declares a C++ enum with the values it uses, and says beside it which
 // of the game's enums it stands for and what each value is called there:
 //
@@ -381,6 +415,38 @@ struct Reflected<StructRef<D>> {
   static std::string Name() { return std::string(D::kName); }
   static Result<Shape> Check(Property property) { return detail::CheckStruct(property, D::kName); }
   static StructRef<D> Read(memory::Address at, const Shape& /*shape*/) { return StructRef<D>(at); }
+  // As an argument: a bitwise copy of the struct the handle points at, such as another object's
+  // field. The callee copies it as C++ does, and the mod's copy is never destroyed, so what the
+  // struct holds (an object, a shared pointer) keeps its owner's reference count.
+  using Argument = StructRef<D>;
+  static void Encode(std::span<std::byte> to, StructRef<D> value, const Shape& shape) {
+    const std::span<const std::byte> from = memory::View(value.Address(), shape.size);
+    std::memcpy(to.data(), from.data(), from.size());
+  }
+};
+
+// A struct the mod fills in itself, passed by value: plain data with the game's layout, named
+// by kName (`struct AnchorData { ...; static constexpr std::string_view kName = "AnchorData"; }`).
+// Resolve checks that the game's struct of that name is exactly as big.
+template <typename T>
+concept PlainStruct = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> && requires {
+  { T::kName } -> std::convertible_to<std::string_view>;
+};
+
+template <PlainStruct T>
+struct Reflected<T> {
+  static std::string Name() { return std::string(T::kName); }
+  static Result<Shape> Check(Property property) {
+    const Result<Shape> shape = detail::CheckStruct(property, T::kName);
+    if (shape && shape->size != sizeof(T)) {
+      return Fail(std::format("is {} bytes, declared {}", shape->size, sizeof(T)));
+    }
+    return shape;
+  }
+  using Argument = T;
+  static void Encode(std::span<std::byte> to, const T& value, const Shape& /*shape*/) {
+    std::memcpy(to.data(), &value, sizeof(T));
+  }
 };
 template <typename D>
 struct Element<StructRef<D>> {
@@ -409,7 +475,8 @@ struct Reflected<TArray<E>> {
     return Shape{.bit_mask = 0xFF,
                  .stride = static_cast<std::size_t>(Describe(inner).size),
                  .map = {},
-                 .set = {}};
+                 .set = {},
+                 .size = 0};
   }
   static TArray<E> Read(memory::Address at, const Shape& shape) {
     return TArray<E>(at, shape.stride);
@@ -430,7 +497,11 @@ struct Reflected<TSet<E>> {
     const Result<Shape> element =
         Reflected<TArray<E>>::ContainedElement(detail::SetElement(property));
     if (!element) return std::unexpected(detail::PartError(Name(), "element", element.error()));
-    return Shape{.bit_mask = 0xFF, .stride = 0, .map = {}, .set = detail::ReadSetLayout(property)};
+    return Shape{.bit_mask = 0xFF,
+                 .stride = 0,
+                 .map = {},
+                 .set = detail::ReadSetLayout(property),
+                 .size = 0};
   }
   static TSet<E> Read(memory::Address at, const Shape& shape) { return TSet<E>(at, shape.set); }
 };
@@ -449,7 +520,11 @@ struct Reflected<TMap<K, V>> {
     if (!key) return std::unexpected(detail::PartError(Name(), "key", key.error()));
     const Result<Shape> value = Reflected<TArray<V>>::ContainedElement(detail::MapValue(property));
     if (!value) return std::unexpected(detail::PartError(Name(), "value", value.error()));
-    return Shape{.bit_mask = 0xFF, .stride = 0, .map = detail::ReadMapLayout(property), .set = {}};
+    return Shape{.bit_mask = 0xFF,
+                 .stride = 0,
+                 .map = detail::ReadMapLayout(property),
+                 .set = {},
+                 .size = 0};
   }
   static TMap<K, V> Read(memory::Address at, const Shape& shape) {
     return TMap<K, V>(at, shape.map);

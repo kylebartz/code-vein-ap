@@ -17,6 +17,7 @@
 #include "cv/cv.h"
 #include "cv/save.h"
 #include "cv/shops.h"
+#include "cv/title.h"
 #ifdef CVAP_DEV
 #include "dev/commands.h"
 #include "dev/diagnostics.h"
@@ -68,6 +69,7 @@ static Result<void> Start(const gml::mod::Host& host) {
                       task ? &build::CharacterSaveActive : nullptr);
     return {};
   });
+  cv::SetTitleLabel(u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);
 
 #ifdef CVAP_DEV
@@ -84,7 +86,8 @@ static void Stop() {
   dev::StopJournal();
   dev::StopDiagnostics();
 #endif
-  ue::StopGameThread();  // first: it waits for cv/'s tick functions, which may be installing hooks
+  cv::RemoveTitleLabel();  // needs the game thread
+  ue::StopGameThread();    // then this: it waits for cv/'s tick functions, which may install hooks
   cv::Stop();
   ap::Stop();
 }

@@ -775,4 +775,119 @@ TEST_CASE("a function's enum parameters are checked like a field's") {
   CHECK_EQ(errors.back(), "helper: ENoSuchEnum: no enum of that name");
 }
 
+namespace {
+
+// The struct types of the value-passing test: one passed as another object's bytes, one filled
+// in by the caller, and one of the wrong size.
+struct FontInfo {
+  static constexpr std::string_view kName = "SlateFontInfo";
+};
+struct Layout {
+  static constexpr std::string_view kName = "AnchorData";
+  std::array<float, 10> values{};
+};
+struct ShortLayout {
+  static constexpr std::string_view kName = "AnchorData";
+  float value = 0;
+};
+
+constexpr std::size_t kFontSize = 0x58;
+constexpr std::size_t kLayoutSize = 0x28;
+constexpr std::size_t kTextSize = 0x18;
+constexpr std::byte kGameText{0x5A};
+
+Address make_text_function = 0;
+
+// MakeText writes the game's text into its return value; the others keep their parameters.
+void ValueEvent(Address object, Address function, void* params) {
+  const auto size =
+      static_cast<std::size_t>(ue::ReadFunctionInfo(ue::Function(function)).parms_size);
+  const std::span bytes(static_cast<std::byte*>(params), size);
+  seen = {.object = object, .function = function, .params = {}, .text = {}};
+  if (function == make_text_function) {
+    std::ranges::fill(bytes.subspan(16), kGameText);
+    return;
+  }
+  seen.params.assign(bytes.begin(), bytes.end());
+}
+
+struct ValueEngine : FunctionEngine {
+  Address structure = fake.PropertyClass("StructProperty");
+  Address text = fake.PropertyClass("TextProperty");
+  Address font = fake.MakeStruct("SlateFontInfo", kFontSize);
+  Address layout = fake.MakeStruct("AnchorData", kLayoutSize);
+  Address make_text = fake.AddFunction(helper, "MakeText", kNativeStatic, 16 + kTextSize, 16, 0);
+  Address use_text = fake.AddFunction(helper, "UseText", kNativeStatic, kTextSize, 0xFFFF, 0);
+  Address set_font = fake.AddFunction(helper, "SetFont", kNativeStatic, kFontSize, 0xFFFF, 0);
+  Address set_layout = fake.AddFunction(helper, "SetLayout", kNativeStatic, kLayoutSize, 0xFFFF, 0);
+
+  ValueEngine() {
+    fake.AddProperty(make_text, "inString", str, 0, 16, kParm);
+    fake.AddProperty(make_text, "ReturnValue", text, 16, kTextSize, kReturnParm);
+    fake.AddProperty(use_text, "InText", text, 0, kTextSize, kParm);
+    const Address font_parameter =
+        fake.AddProperty(set_font, "InFontInfo", structure, 0, kFontSize, kParm);
+    memory.Write(font_parameter + FakeEngine::kPropertyInner, font);
+    const Address layout_parameter =
+        fake.AddProperty(set_layout, "InLayoutData", structure, 0, kLayoutSize, kParm);
+    memory.Write(layout_parameter + FakeEngine::kPropertyInner, layout);
+    make_text_function = make_text;
+    SetProcessEvent(helper_default, &ValueEvent);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("text and struct values pass through ProcessEvent as the game's bytes") {
+  ValueEngine e;
+  ue::Declarations group("values");
+  struct Values : ue::Bind {
+    explicit Values(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::StaticFunction<ue::FText(ue::FString)> make_text{*this, "MakeText", {"inString"}};
+    ue::StaticFunction<void(ue::FText)> use_text{*this, "UseText", {"InText"}};
+    ue::StaticFunction<void(ue::StructRef<FontInfo>)> set_font{*this, "SetFont", {"InFontInfo"}};
+    ue::StaticFunction<void(Layout)> set_layout{*this, "SetLayout", {"InLayoutData"}};
+  } values(group);
+  REQUIRE(Resolve(group).empty());
+
+  // Another object's font, as its field holds it.
+  const Address source = e.memory.Allocate(kFontSize);
+  for (std::size_t i = 0; i < kFontSize; ++i) {
+    e.memory.Write<uint8_t>(source + i, static_cast<uint8_t>(i + 1));
+  }
+  Layout layout;
+  float next = 1.0F;
+  for (float& value : layout.values) {
+    value = next++;
+  }
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    const ue::FText made = values.make_text.Call(game_thread, u"Archipelago");
+    CHECK(std::ranges::all_of(made.Bytes(), [](std::byte b) { return b == kGameText; }));
+
+    values.use_text.Call(game_thread, made);
+    CHECK(std::ranges::equal(seen.params, made.Bytes()));
+
+    values.set_font.Call(game_thread, ue::StructRef<FontInfo>(source));
+    REQUIRE_EQ(seen.params.size(), kFontSize);
+    CHECK(std::ranges::equal(seen.params, memory::View(source, kFontSize)));
+
+    values.set_layout.Call(game_thread, layout);
+    REQUIRE_EQ(seen.params.size(), kLayoutSize);
+    CHECK(std::ranges::equal(seen.params, std::as_bytes(std::span(layout.values))));
+  });
+}
+
+TEST_CASE("a plain struct of another size than the game's fails") {
+  const ValueEngine e;
+  ue::Declarations group("values");
+  const struct Wrong : ue::Bind {
+    explicit Wrong(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::StaticFunction<void(ShortLayout)> set_layout{*this, "SetLayout", {"InLayoutData"}};
+  } wrong(group);
+  CHECK_EQ(Resolve(group),
+           std::vector<std::string>{"values: CharacterHelper:SetLayout: InLayoutData is 40 bytes, "
+                                    "declared 4"});
+}
+
 }  // namespace cvap

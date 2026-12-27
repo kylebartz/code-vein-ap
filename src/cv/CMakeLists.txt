@@ -21,6 +21,7 @@ cvap_layer(
     restorations.cc
     save_record.cc
     shops.cc
+    title.cc
   USES cvap::ue cvap::base gml::mod
 )
 
