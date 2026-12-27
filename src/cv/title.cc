@@ -28,7 +28,12 @@
 
 namespace cvap::cv {
 
-// UMG's FAnchorData: offsets (with autosize, the position in its first two), anchors, alignment.
+// UMG's FAnchorData: Offsets (an FMargin: left, top, right, bottom; with autosize, the position
+// in its first two) at 0x0, Anchors (minimum, maximum) at 0x10, Alignment at 0x20, 0x28 bytes:
+// its reflected members in the Dumper-7 SDK of Steam 1.53.93354, which the mod's own type dump
+// matches member for member (research/engine.md, "Type dump against the Dumper-7 SDK"). Resolve
+// checks only the size; the label's placement in game (research/connection-ui.md, "Title screen
+// label") confirms the order.
 struct AnchorData {
   static constexpr std::string_view kName = "AnchorData";
   float left = 0, top = 0, right = 0, bottom = 0;
@@ -320,7 +325,11 @@ void RemoveTitleLabel() {
       [](ue::GameThread game_thread) {
         State().watch.Stop();
         const Result<ue::Object> canvas = FindCanvas(game_thread);
-        if (!canvas || !*canvas) return;
+        if (!canvas) {
+          gml::mod::CurrentHost().Error("title label: not removed: {}", canvas.error().message);
+          return;
+        }
+        if (!*canvas) return;  // no title menu open: nothing to remove
         const int removed = RemoveLabels(game_thread, *canvas);
         if (removed > 0) gml::mod::CurrentHost().Info("title label removed");
       },
