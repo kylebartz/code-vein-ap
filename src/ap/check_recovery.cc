@@ -6,6 +6,7 @@
 #include <expected>
 #include <format>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,65 +30,80 @@ namespace cvap::ap::runtime {
 
 bool RigChecks(const Saves& state) { return state.connection && state.connection->delivery_rig; }
 
-int64_t PickupLocation(const Saves& state) {
-  return RigChecks(state) ? kRigPickup : GeneratedPickup();
+std::optional<int64_t> PickupLocation(const Saves& state, Ground placement) {
+  if (!RigChecks(state)) return GroundLocation(placement);
+  if (placement == Ground::kAdd4) return kRigPickup;
+  return std::nullopt;
 }
 
-bool& PickupForBinding(Saves& state, std::string_view save_id) {
+GroundSet& PickupForBinding(Saves& state, std::string_view save_id) {
   // Each kind of room has its own evidence, so a pickup taken for one is never reported to the
-  // other after the config changes.
+  // other after the config changes. Version 2 holds a GroundSet where version 1 held one bool.
   const std::string_view kind = RigChecks(state) ? "rig" : "generated";
-  const auto name = std::format("cvap.{}-pickup.binding.v1.{}", kind,
+  const auto name = std::format("cvap.{}-pickup.binding.v2.{}", kind,
                                 archipelago::CheckLog::UnboundFileName(save_id));
-  if (auto* pending = gml::mod::CurrentHost().State<bool>(name.c_str()); pending != nullptr) {
+  if (auto* pending = gml::mod::CurrentHost().State<GroundSet>(name.c_str()); pending != nullptr) {
     return *pending;
   }
   return state.local_pickups[name];
 }
 
 bool OwnsPickup(const Saves& state) {
-  return state.slot && state.attached_pickup != nullptr && *state.attached_pickup;
+  return state.slot && state.attached_pickup != nullptr && *state.attached_pickup != 0;
+}
+
+// The pending placements the mod can resolve now: the Coin only once the bound room's slot data
+// says whether it is a check there.
+static GroundSet Resolvable(const Saves& state, GroundSet pending) {
+  if (!state.extra_pickups) pending &= static_cast<GroundSet>(~Bit(Ground::kCoin));
+  return pending & static_cast<GroundSet>(~state.reported_pickups);
 }
 
 bool HasUnreportedPickup(const Saves& state) {
-  return OwnsPickup(state) && !state.snapshot_blocked && !state.pickup_reported &&
-         !state.log_validation && !state.log_blocked;
+  return OwnsPickup(state) && !state.snapshot_blocked &&
+         Resolvable(state, *state.attached_pickup) != 0 && !state.log_validation &&
+         !state.log_blocked;
 }
 
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
                                         const cv::PickupEvidence& pickup) {
-  if (state.snapshot_blocked || !state.pickup_eligible || !state.connection ||
-      !IsAdd4Pickup(pickup)) {
-    return {};
-  }
+  if (state.snapshot_blocked || !state.pickup_eligible || !state.connection) return {};
+  const auto placement = GroundPickup(pickup);
+  if (!placement || !PickupLocation(state, *placement)) return {};
+  const auto bit = Bit(*placement);
   if (NeedsTitleLoad(state)) {
     const auto& creation = *state.creation;
     if (creation.phase != CreationPhase::kPrepared) return {};
     return KeepPickupForCarrier(game_thread, state, creation.slot,
-                                {creation.save_id.data(), creation.save_id.size()});
+                                {creation.save_id.data(), creation.save_id.size()}, bit);
   }
   if (state.attached_pickup != nullptr && state.slot) {
     const auto field = RequireAttachedField(game_thread, *state.slot);
     if (!field) return field;
-    *state.attached_pickup = true;
+    *state.attached_pickup |= bit;
     return {};
   }
   if (state.new_game && state.created_slot && state.first_snapshot_id) {
-    return KeepPickupForCarrier(game_thread, state, *state.created_slot, *state.first_snapshot_id);
+    return KeepPickupForCarrier(game_thread, state, *state.created_slot, *state.first_snapshot_id,
+                                bit);
   }
   if (state.blocked_pickup) {
     return KeepPickupForCarrier(game_thread, state, state.blocked_pickup->slot,
-                                state.blocked_pickup->save_id);
+                                state.blocked_pickup->save_id, bit);
   }
   if (state.attempted && !state.attachment_delayed && !state.awaiting_initial_snapshot) return {};
   const auto offline = cv::IsOffline(game_thread);
   if (!offline) return std::unexpected(offline.error());
   if (!*offline) return {};
   const auto slot = cv::CharacterSlot(game_thread);
-  state.unresolved_pickup = !slot;
-  if (!slot) return std::unexpected(slot.error());
+  if (!slot) {
+    state.unresolved_pickups |= bit;
+    return std::unexpected(slot.error());
+  }
   if (!AdoptNewSlot(state, *slot)) return {};
+  if (state.provisional_slot != *slot) state.provisional_pickups = 0;
   state.provisional_slot = *slot;
+  state.provisional_pickups |= bit;
   if (std::exchange(state.attachment_delayed, false)) {
     state.attempted = false;
     state.retried_attachment = false;
@@ -95,16 +111,7 @@ bool HasUnreportedPickup(const Saves& state) {
   return {};
 }
 
-static archipelago::CheckResult ReportPickup(const Saves& state, archipelago::Client& client) {
-  const auto binding = client.Binding();
-  if (binding.Bound() && !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
-    return archipelago::CheckResult::kNoSave;
-  }
-
-  // The rig's Test Own Reward differs from the vanilla Awake MJ018. A generated room's own-world
-  // item at Add4 is given as well as the vanilla award until M4 suppresses it (docs/scope.md).
-  const auto location = PickupLocation(state);
-  const auto result = client.Check(location);
+static void LogCheck(archipelago::CheckResult result, int64_t location) {
   const auto& host = gml::mod::CurrentHost();
   switch (result) {
     case archipelago::CheckResult::kSending:
@@ -123,29 +130,76 @@ static archipelago::CheckResult ReportPickup(const Saves& state, archipelago::Cl
       // ReportActivePickup logs the first; the repeats each tick stay quiet.
       break;
   }
-  return result;
+}
+
+struct Reported {
+  // The placements the library took, or that are no check in this room.
+  GroundSet handled = 0;
+  // A check whose grant report must be repeated before the next placement.
+  std::optional<int64_t> retry;
+};
+
+// Reports each placement in `placements`, which Resolvable allows, in catalog order.
+static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundSet placements) {
+  const auto binding = client.Binding();
+  if (binding.Bound() && !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
+    return {.handled = placements, .retry = std::nullopt};
+  }
+
+  Reported reported;
+  for (const auto placement : kGround) {
+    const auto bit = Bit(placement);
+    if ((placements & bit) == 0) continue;
+    if (placement == Ground::kCoin && !state.extra_pickups.value_or(false)) {
+      // The bound room's slot data says the Coin is no check: its vanilla award is all there is.
+      *state.attached_pickup &= static_cast<GroundSet>(~bit);
+      gml::mod::CurrentHost().Info("Archipelago: the locker Coin is not a check in this room");
+      reported.handled |= bit;
+      continue;
+    }
+    // The rig's Test Own Reward differs from the vanilla Awake MJ018. A generated room's own-world
+    // item at a ground placement is given as well as the vanilla award until M4 suppresses it
+    // (docs/scope.md).
+    const auto location = PickupLocation(state, placement);
+    if (!location) {
+      // RecordPickup keeps no such evidence; nothing to report in this kind of room.
+      reported.handled |= bit;
+      continue;
+    }
+    const auto result = client.Check(*location);
+    LogCheck(result, *location);
+    if (result == archipelago::CheckResult::kRetryGrantReport) {
+      reported.retry = *location;
+      return reported;
+    }
+    reported.handled |= bit;
+  }
+  return reported;
 }
 
 void ReportActivePickup(Saves& state) {
   if (!state.client || !HasUnreportedPickup(state)) return;
   // Deliveries and saves wait until the same report is recorded; the grant is never repeated.
-  if (ReportPickup(state, *state.client) == archipelago::CheckResult::kRetryGrantReport) {
+  const auto reported =
+      ReportPickups(state, *state.client, Resolvable(state, *state.attached_pickup));
+  // Check can accept an offline check in memory while the library cannot write its log.
+  // Keep the evidence until a fresh client reads it from the bound slot's log.
+  state.reported_pickups |= reported.handled;
+  if (reported.retry) {
     if (!state.retry_grant_report) {
       gml::mod::CurrentHost().Error("Archipelago: check {} is logged; repeating its grant report",
-                                    PickupLocation(state));
+                                    *reported.retry);
     }
-    state.retry_grant_report = PickupLocation(state);
+    state.retry_grant_report = reported.retry;
     return;
   }
   state.retry_grant_report.reset();
-  // Check can accept an offline check in memory while the library cannot write its log.
-  // Keep the evidence until a fresh client reads it from the bound slot's log.
-  state.pickup_reported = true;
 }
 
 void ReportDepartingPickup(Saves& state) {
-  if (!state.log_blocked && state.attached_pickup != nullptr && *state.attached_pickup) {
-    (void)ReportPickup(state, *state.client);
+  if (!state.log_blocked && state.attached_pickup != nullptr) {
+    // An unresolved Coin stays in the host's evidence for the character's next attachment.
+    (void)ReportPickups(state, *state.client, Resolvable(state, *state.attached_pickup));
   }
 }
 
@@ -167,10 +221,16 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
   if (state.attached_pickup == nullptr) return;
-  state.pickup_reported = client.Collected(PickupLocation(state));
-  if (state.pickup_reported) {
-    // An unbound check still needs the recovery copy while it is merged into the slot log.
-    *state.attached_pickup = !bound;
+  state.reported_pickups = 0;
+  for (const auto placement : kGround) {
+    const auto location = PickupLocation(state, placement);
+    if (location && client.Collected(*location)) state.reported_pickups |= Bit(placement);
+  }
+  // An unbound check still needs the recovery copy while it is merged into the slot log.
+  if (bound) {
+    *state.attached_pickup &= static_cast<GroundSet>(~state.reported_pickups);
+  } else {
+    *state.attached_pickup |= state.reported_pickups;
   }
 }
 

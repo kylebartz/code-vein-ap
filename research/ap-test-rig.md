@@ -325,16 +325,69 @@ marker and extra pickups on. The preview has no gates. The apworld's spoiler put
 sphere 0 (only the goal event in sphere 1) in both rooms, and the tracker marked every active
 location reachable from both the empty inventory and the received ones: they agree.
 
-**Reported in the game versus elsewhere.** Only Add4 is reported from the game. Its placement is the
-catalog's ground key `St02_Underpass_GameBP.BP_FieldTriggerItem_Add4`, matched from the pickup
-evidence. Every other check in these runs came from Script, from `!collect` or from the tracker's
-view of the server. UC4, the first chest, Oliver Collins and the locker coin have no in-game report
-yet: those sources are left for M4's split (#20). The vanilla awards were separate from Archipelago:
-the C12 pickup on the way gave its Loss Shard (S) and reported nothing (not a catalog location), and
-Add4 still gave its own Awake MJ018 next to the check. That is why Awake reached 3 with two receipts:
-suppression is #95.
+**Reported in the game versus elsewhere.** In #79 only Add4 was reported from the game. Its
+placement is the catalog's ground key `St02_Underpass_GameBP.BP_FieldTriggerItem_Add4`, matched
+from the pickup evidence. Every other check in these runs came from Script, from `!collect` or from
+the tracker's view of the server. UC4 and the locker coin were reported from the game later
+(#109, below); the first chest and Oliver Collins have no in-game report yet: those sources are
+left for M4's split (#20). The vanilla awards were separate from Archipelago: the C12 pickup on the
+way gave its Loss Shard (S) and reported nothing (not a catalog location), and Add4 still gave its
+own Awake MJ018 next to the check. That is why Awake reached 3 with two receipts: suppression is
+in #95.
 
 Add4 is behind the Underground's first enemies. The run reached it from the Start Mistle by moving
 the player there with a one-off Frida `K2_SetActorLocation`: the census's X and Y matched the world,
 but the level's world Z was about 40,083 above the census value (the census Z killed the
 character).
+
+**Ground placements (#109).** The mod now reports each catalog ground placement by its own key
+(`ap/generated.h`, `GroundPickup`): Add4 as 611000, UC4 as 611001 and the locker Coin
+(`FieldTrigger_Item_C11_12`) as 611004. The Coin is checked only once the bound room's
+compatible slot data says `extra_pickups`; a room that says false drops its evidence ("the locker
+Coin is not a check in this room"), and until a room says either way the Coin waits. The rig still
+has only Add4 (591001). Steam 1.53.93354, Offline, DLL SHA-256 `becfca4e…a34e9` (5,053,440 bytes),
+the same disposable character as above staged fresh for each room (its `archipelago` folder
+absent), each room fresh, moved by the same Frida placement from the Entrance Mistle (`teleport 1
+0`); Z = census Z + 40,083 (+50 to +120 to stand on the item):
+
+| Room | Step | Result |
+|---|---|---|
+| A (off) | Loss Shard (S), `FieldTrigger_Item_C12` | `PickupEvidence`, the vanilla award, no check. |
+| A | UC4 | "sending check 611001", "confirmed check 611001" 17 ms after the evidence. |
+| A | Coin | "the locker Coin is not a check in this room"; no `LocationChecks` names 611004. |
+| A | Add4 | `flags=""` (UC4 had set `IAF_BuildUp_EnhanceBc_1`), then "sending check 611000", confirmed 17 ms after the evidence. |
+| A | Server | Vein checked exactly [611000, 611001]; Script's receipts were 610000 from 611001 and 610002 from 611000, both found by slot 1. |
+| B (on) | Bind, then forward dropped | Bound to slot 1 from the fresh character; "disconnected". |
+| B | Coin, offline | "check 611004 queued for reconnect" (the setting was known from this connection, so the check is in the library's log), and its own-world Antique Coin was given once from the cached scout. |
+| B | Add4, offline | "check 611000 queued for reconnect". |
+| B | Hot reload, forward restored | The reload restored the binding (144 bytes); once the forward was back, "connected", then "confirmed check 611000" and "confirmed check 611004" in the same tick. |
+| B | Server | Vein checked exactly [611000, 611004]; receipt 0 was 610003 from 611004, found by slot 1, and the game still had 2 Antique Coins (the vanilla one and the Found one): no second grant. |
+
+UC4 was meant to be B's second offline check. The character died twice to UC4's enemies there
+(`PlayerDied`; the first pickup press closed the Mistle tutorial instead), so B used Add4; UC4's
+own ID is room A's. Both windows ended with the in-game Quit Game, and the staged saves were
+replaced by the originals, whose 184 hashed entries matched.
+
+The portable tests in `tests/ap/delivery_test.cc` cover the rest without the game: an unknown
+setting (offline from the start, or slot data the mod can't read) holds only the Coin, never logs
+it and doesn't hold back Add4 or UC4; the Coin waits across a hot reload and while another
+character of the same room connects, and is sent only once its own character's room enables it;
+a Coin taken after its room enabled it is in the log and is sent after a reload; another
+generated seed's room turns the character away before Connect, and that seed's own character
+reports none of its placements; the rig reports neither UC4 nor the Coin. Before its first save
+(`tests/ap/runtime_test.cc`), a new character keeps a placement taken while its slot lookup
+failed, but not one taken under an earlier slot or before a slot it refused. Each was red once
+against a mutation of the rule it covers, or against the defect it was written for.
+
+Changes made after the Steam run, in review, are shown only by these portable tests: the
+cross-seed test, keeping evidence taken while the slot was unknown apart from a slot's own (so a
+new character gets only its own), and the slot data reader moved to non-throwing calls. The
+ground key match moved into `ap/generated.cc` unchanged. The DLL above predates them.
+
+**Limit: an unresolved Coin lives only in the host.** Its evidence is host state, kept per
+character and kind of room across a hot reload, a disconnect and other characters, but not across
+a process exit. The vanilla Coin is taken at the pickup, so a Coin taken while its room's setting
+is unknown (offline with no connection this session, or slot data the mod can't read) and not
+resolved before the game exits is never reported. Add4, UC4 and a Coin taken after the setting was
+known are in the library's check log and survive an exit. #111's pre-interaction guard closes it:
+a randomized Coin must not be consumed while its availability is unknown.

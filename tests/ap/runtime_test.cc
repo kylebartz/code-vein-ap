@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -171,6 +172,136 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
     Tick();
     CHECK_FALSE(ap::CharacterReady(token));
   });
+}
+
+namespace {
+
+// A generated room's configuration with the server down: checks go to the unbound log.
+fs::path StartGenerated(const RuntimeFixture& fixture, fake::Server& server) {
+  const auto endpoint = server.Url();
+  server.Stop();
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << endpoint << "\nslot=Vein\n";
+    REQUIRE(config.good());
+  }
+  REQUIRE(ap::Start(saves));
+  return saves;
+}
+
+void TakeGround(ue::GameThread token, const char* actor) {
+  cv::Emit(token, {.data = cv::PickupEvidence{
+                       .actor = actor, .level = "St02_Underpass_GameBP", .gained = true}});
+}
+
+// The new character's first save in `slot`.
+cv::SaveRecord FirstSave(ue::GameThread token, int32_t slot) {
+  game->slot = slot;
+  const auto first = ap::BeforeSave(token, {.slot = slot, .async = true});
+  REQUIRE(first);
+  REQUIRE(first->run);
+  const auto persisted = game->table;
+  game->published_save_attempt = first->attempt;
+  cv::Emit(token, {.data = cv::NewGameSaved{}});
+  Tick();
+  CHECK(ap::CharacterReady(token));
+  return persisted;
+}
+
+// The ground checks the log of the character saved as `record` holds, once reported.
+std::set<int64_t> Checks(const fs::path& saves, const cv::SaveRecord& record, int32_t slot) {
+  Tick();
+  const auto encoded = cv::DecodeSaveRecord(slot, record);
+  REQUIRE(encoded);
+  REQUIRE(*encoded);
+  const auto id = archipelago::SaveBinding::Decode(**encoded);
+  if (!id) {
+    FAIL("the first native snapshot has no valid save ID");
+    return {};
+  }
+  archipelago::CheckLog log;
+  REQUIRE(log.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(id->save_id),
+                   {.seed = {}, .slot_name = {}, .save_id = id->save_id}) ==
+          archipelago::CheckLog::OpenResult::kOpened);
+  // data/catalog.json: Add4 is 611000 and UC4 611001.
+  std::set<int64_t> checks;
+  for (const int64_t location : {611000, 611001}) {
+    if (log.HasCheck(location)) checks.insert(location);
+  }
+  return checks;
+}
+
+void StartNewCharacter(ue::GameThread token) {
+  Enter(token, 2, {});
+  Tick();
+  game->field = false;
+  cv::Emit(token, {.data = cv::NewGame{}});
+  game->field = true;
+}
+
+}  // namespace
+
+TEST_CASE("a new character keeps a placement taken while its slot was unknown") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = StartGenerated(fixture, server);
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    StartNewCharacter(token);
+    // Add4 while the slot lookup fails, then UC4 once it reads, both before the first save.
+    game->slot_known = false;
+    TakeGround(token, "BP_FieldTriggerItem_Add4");
+    game->slot_known = true;
+    game->slot = 0;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+    saved = FirstSave(token, 0);
+  });
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
+}
+
+TEST_CASE("a new character's slot change leaves the earlier slot's placement behind") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = StartGenerated(fixture, server);
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    StartNewCharacter(token);
+    // Add4 under slot 1, then UC4 while the slot is unknown; the character is saved in slot 0.
+    game->slot = 1;
+    TakeGround(token, "BP_FieldTriggerItem_Add4");
+    game->slot_known = false;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+    game->slot_known = true;
+    saved = FirstSave(token, 0);
+  });
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
+}
+
+TEST_CASE("a refused slot drops what was taken while the slot was unknown") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = StartGenerated(fixture, server);
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    StartNewCharacter(token);
+    // A failed first write keeps the new character's identity in slot 0.
+    game->fail_write = true;
+    CHECK_FALSE(ap::BeforeSave(token, {.slot = 0, .async = true}).has_value());
+    game->fail_write = false;
+    // Add4 while the slot is unknown, then a pickup under slot 1, which isn't this character's.
+    game->slot_known = false;
+    TakeGround(token, "BP_FieldTriggerItem_Add4");
+    game->slot_known = true;
+    game->slot = 1;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+    // The new character's own UC4.
+    game->slot = 0;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+    saved = FirstSave(token, 0);
+  });
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
 }
 
 TEST_CASE("a prior carrier cannot attach or collect a pickup during new character creation") {

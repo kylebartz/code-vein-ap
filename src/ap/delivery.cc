@@ -277,6 +277,13 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   state.room_regen = state.regen_mode;
   state.room_compatible = SlotCompatible(connected.slot_data);
   state.slot_compatible = *state.room_compatible;
+  // A declined room's Connected follows its proposal: only the bound character's room says
+  // whether its Coin is a check.
+  state.room_extra_pickups.reset();
+  if (state.client && state.client->Binding().Bound()) {
+    state.room_extra_pickups = ExtraPickups(connected.slot_data);
+  }
+  state.extra_pickups = state.room_extra_pickups;
   if (state.regen_mode == RegenMode::kUnknown) {
     gml::mod::CurrentHost().Error("Archipelago: could not read the room's Regen setting");
   }
@@ -287,6 +294,7 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
 void OnDisconnected(Saves& state) {
   state.room_regen.reset();
   state.room_compatible.reset();
+  state.room_extra_pickups.reset();
 }
 
 void ResetDelivery(Saves& state) {
@@ -295,6 +303,7 @@ void ResetDelivery(Saves& state) {
   // The next character on the same connection follows its room.
   state.regen_mode = state.room_regen.value_or(RegenMode::kUnknown);
   state.slot_compatible = state.room_compatible.value_or(false);
+  state.extra_pickups = state.room_extra_pickups;
   state.catch_up_applied = 0;
   state.delivery_ready = false;
   state.temporary_holds = false;

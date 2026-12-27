@@ -109,14 +109,15 @@ static void Unload(Saves& state, bool new_game) {
   state.first_save_attempt = 0;
   state.initial_binding.reset();
   state.provisional_slot.reset();
-  state.unresolved_pickup = false;
+  state.unresolved_pickups = 0;
+  state.provisional_pickups = 0;
   state.attempted = false;
   state.awaiting_initial_snapshot = false;
   state.loaded_from_title = false;
   state.retried_attachment = false;
   state.attachment_delayed = false;
   state.attachment_error.reset();
-  state.pickup_reported = false;
+  state.reported_pickups = 0;
   state.snapshot_blocked = false;
   state.deferred.reset();
   ResetDelivery(state);
@@ -231,6 +232,7 @@ Result<void> Start(const std::filesystem::path& saves) {
   state.client = std::make_unique<archipelago::Client>(*state.client_config);
   state.room_regen.reset();
   state.room_compatible.reset();
+  state.room_extra_pickups.reset();
   entry::Run("reading Archipelago config", [&]() -> Result<void> {
     auto connection = ReadConnection(saves.parent_path() / "archipelago.cfg");
     if (!connection) return std::unexpected(connection.error());
@@ -264,7 +266,8 @@ void Stop() {
     state.creation = nullptr;
     state.local_pickups.clear();
     state.provisional_slot.reset();
-    state.unresolved_pickup = false;
+    state.unresolved_pickups = 0;
+    state.provisional_pickups = 0;
     state.events = std::vector<archipelago::Event>();
     state.log_validation.reset();
     state.confirmation_events.clear();
@@ -293,7 +296,7 @@ void Stop() {
   for (const auto& batch : state.confirmation_events) {
     ReportDiagnostics(batch.events, batch.reported, batch.events.size(), batch.diagnostic);
   }
-  if (state.unresolved_pickup || state.provisional_slot) {
+  if (state.unresolved_pickups != 0 || state.provisional_slot) {
     gml::mod::CurrentHost().Error(
         "Archipelago: pickup could not be linked to a character before unload");
   }

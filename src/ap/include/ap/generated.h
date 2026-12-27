@@ -4,6 +4,7 @@
 #ifndef SRC_AP_INCLUDE_AP_GENERATED_H_
 #define SRC_AP_INCLUDE_AP_GENERATED_H_
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -20,19 +21,35 @@ namespace cvap::ap {
 // The shared item's article and grant count; every preview item is a plain article.
 [[nodiscard]] std::optional<Delivery> GeneratedDelivery(int64_t item);
 
-// The catalog location the mod reports in a generated room for the Add4 pickup; the rig reports
-// the same pickup as kRigPickup.
-[[nodiscard]] int64_t GeneratedPickup();
+// The catalog's ground placements the mod reports from pickup evidence (data/catalog.json): the
+// two Awake MJ018 actors, which give the same article and flag, and the locker Coin, a check only
+// where the room's `extra_pickups` setting enables it.
+enum class Ground : uint8_t { kAdd4 = 1U << 0U, kUc4 = 1U << 1U, kCoin = 1U << 2U };
+inline constexpr std::array kGround{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
 
-// Whether gain or hold-only evidence is of the Add4 placement, the one pickup check recovery
-// follows, matched by the catalog's placement key: the UC4 pickup of the same Awake MJ018 stays
-// unreported until the mod observes more locations.
-[[nodiscard]] bool IsAdd4Pickup(const cv::PickupEvidence& pickup);
+// A set of Ground placements as bits: plain data the host keeps across a reload.
+using GroundSet = uint8_t;
+
+[[nodiscard]] constexpr GroundSet Bit(Ground placement) {
+  return static_cast<GroundSet>(placement);
+}
+
+// The placement that gain or hold-only evidence is of, matched by its level and actor against the
+// catalog's placement key (`Level.Actor`), never by the item or flag it gives.
+[[nodiscard]] std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup);
+
+// The catalog location the mod reports in a generated room for `placement`; the rig reports only
+// Add4, as kRigPickup.
+[[nodiscard]] int64_t GroundLocation(Ground placement);
 
 // Whether the Connected slot data follows the preview contract the mod was built with
 // (data/README.md, "Preview slot data contract"): slot data version 1, the packaged data version,
 // the catalog's goal and an explicit boolean for every packaged feature.
 [[nodiscard]] bool SlotCompatible(std::string_view slot_data);
+
+// Whether compatible slot data enables the locker Coin; empty for slot data the mod can't read,
+// so the Coin's availability is never guessed.
+[[nodiscard]] std::optional<bool> ExtraPickups(std::string_view slot_data);
 
 // The checks an unbound character has logged or holds as pending evidence, by kind of room.
 struct OwnedChecks {

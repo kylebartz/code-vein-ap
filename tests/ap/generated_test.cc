@@ -61,21 +61,49 @@ TEST_CASE("each shared item is its article, once per receipt") {
   CHECK_FALSE(GeneratedDelivery(611000).has_value());
 }
 
-TEST_CASE("only the Add4 placement reports its catalog check") {
-  // data/catalog.json: Add4 is 611000; UC4 (611001) shares its article but is another check.
-  // #7 observed distinct Add4 and UC4 placements in this level (research/checks-rcu.md).
-  CHECK_EQ(GeneratedPickup(), 611000);
-  CHECK(IsAdd4Pickup(Pickup("BP_FieldTriggerItem_Add4")));
-  auto held = Pickup("BP_FieldTriggerItem_Add4");
+TEST_CASE("each ground placement reports its own catalog check, matched by its actor") {
+  // data/catalog.json: Add4 is 611000, UC4 611001 and the locker Coin 611004. Add4 and UC4 give
+  // the same Awake MJ018 and UC4 sets no new flag (research/pickups.md), so only the actor
+  // tells them apart.
+  CHECK_EQ(GroundLocation(Ground::kAdd4), 611000);
+  CHECK_EQ(GroundLocation(Ground::kUc4), 611001);
+  CHECK_EQ(GroundLocation(Ground::kCoin), 611004);
+  CHECK_EQ(GroundPickup(Pickup("BP_FieldTriggerItem_Add4")), Ground::kAdd4);
+  CHECK_EQ(GroundPickup(Pickup("FieldTrigger_Item_UC4")), Ground::kUc4);
+  CHECK_EQ(GroundPickup(Pickup("FieldTrigger_Item_C11_12")), Ground::kCoin);
+  auto held = Pickup("FieldTrigger_Item_UC4");
   held.gained = false;
   held.held = true;
-  CHECK(IsAdd4Pickup(held));
+  CHECK_EQ(GroundPickup(held), Ground::kUc4);
   held.held = false;
-  CHECK_FALSE(IsAdd4Pickup(held));
-  CHECK_FALSE(IsAdd4Pickup(Pickup("FieldTrigger_Item_UC4")));
+  CHECK_FALSE(GroundPickup(held).has_value());
+  // The Loss Shard (S) on the way to Add4 is no catalog location (#79).
+  CHECK_FALSE(GroundPickup(Pickup("FieldTrigger_Item_C12")).has_value());
+  // The catalog's chest is no ground placement, and the key is split only at its level.
+  CHECK_FALSE(GroundPickup(Pickup("BP_ItemBox2_1139")).has_value());
+  auto split = Pickup("Item_UC4");
+  split.level = "St02_Underpass_GameBP.FieldTrigger";
+  CHECK_FALSE(GroundPickup(split).has_value());
   auto other_level = Pickup("BP_FieldTriggerItem_Add4");
   other_level.level = "St03_GameBP";
-  CHECK_FALSE(IsAdd4Pickup(other_level));
+  CHECK_FALSE(GroundPickup(other_level).has_value());
+}
+
+TEST_CASE("only compatible slot data says whether the Coin is a check") {
+  CHECK_EQ(ExtraPickups(kSlotData), false);
+  CHECK_EQ(ExtraPickups(R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
+                            "features": {"extra_pickups": true}})"),
+           true);
+  for (const char* text : {
+           "",
+           R"({"auto_use_regen_factors": 1})",
+           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver", "features": {}})",
+           R"({"slot_data_version": 2, "data_version": 1, "goal": "oliver",
+               "features": {"extra_pickups": true}})",
+       }) {
+    CAPTURE(text);
+    CHECK_FALSE(ExtraPickups(text).has_value());
+  }
 }
 
 TEST_CASE("slot data must follow the preview contract exactly") {

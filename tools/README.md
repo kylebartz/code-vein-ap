@@ -127,7 +127,8 @@ Script's checks, `collect` has Script say `!collect` and prints the server's ans
 Vein|Script` prints a slot's checked and missing locations, slot data and receipts by index.
 
 The mod needs no `checks=` line for these rooms: a character binds to a room whose slot data it
-reads (data/README.md), and then gets the catalog's articles and reports Add4. See [the
+reads (data/README.md), and then gets the catalog's articles and reports Add4, UC4 and, in room
+`b`, the locker Coin. See [the
 runs](../research/ap-test-rig.md#generated-rooms).
 
 ## Frida scripts

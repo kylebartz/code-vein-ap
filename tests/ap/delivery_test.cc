@@ -9,10 +9,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -987,6 +989,308 @@ TEST_CASE("an unbound character binds only to a generated room whose slot data i
     CHECK_EQ(Live().Bound(), compatible);
     if (compatible) CHECK_EQ(Live().seed, kGeneratedSeed);
   }
+}
+
+// --- The ground placements in a generated room (#109): Add4, UC4 and the locker Coin.
+
+constexpr int64_t kUc4 = 611001;
+constexpr int64_t kCoin = 611004;
+const fake::json kExtraSlotData = {{"slot_data_version", 1},
+                                   {"data_version", 1},
+                                   {"goal", "oliver"},
+                                   {"features", {{"extra_pickups", true}}}};
+
+// The catalog's ground placements, all for Script, so no own-world item is given; the Coin is a
+// location only with `extra_pickups` (apworld/codevein/__init__.py).
+void GroundRoom(fake::Room& room, bool coin) {
+  GeneratedRoom(room);
+  room.locations[kAdd4] = {.item = kHeavyAxeItem, .receiver = 2};
+  room.locations[kUc4] = {.item = kHeavyAxeItem, .receiver = 2};
+  if (coin) room.locations[kCoin] = {.item = kHeavyAxeItem, .receiver = 2};
+}
+
+void Take(const char* actor) {
+  test::OnGameThread([actor](ue::GameThread token) {
+    cv::Emit(
+        token,
+        {.data = cv::PickupEvidence{
+             .actor = actor, .level = "St02_Underpass_GameBP", .gained = true, .held = false}});
+  });
+}
+
+std::set<int64_t> Checked(fake::Server& server) {
+  return server.WithRoom([](const fake::Room& room) { return room.checked; });
+}
+
+bool LoggedCheck(int64_t location) {
+  const auto needle = std::format("check {}", location);
+  return std::ranges::any_of(test::Logged(),
+                             [&](const std::string& line) { return line.contains(needle); });
+}
+
+bool Connected(fake::Server& server) {
+  return std::ranges::contains(test::Logged(),
+                               std::string("info: Archipelago: connected as slot 1")) &&
+         server.Count("LocationScouts") > 0;
+}
+
+// A hot reload in the field: the module stops and starts with the host's state kept.
+void HotReload(const fs::path& saves) {
+  test::Jobs().clear();
+  ap::Stop();
+  REQUIRE(ap::Start(saves));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+}
+
+TEST_CASE("each ground placement reports its own check and an unrelated pickup stays vanilla") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kExtraSlotData);
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+
+  // The Loss Shard (S) next to the Start Mistle, then UC4 before Add4: the same Awake MJ018 and
+  // flag, two checks.
+  Take("FieldTrigger_Item_C12");
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kUc4);
+  }));
+  CHECK_FALSE(Checked(server).contains(kAdd4));
+  Take("FieldTrigger_Item_C11_12");
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).size() == 3;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Checked(server), std::set<int64_t>{kAdd4, kUc4, kCoin});
+  CHECK_EQ(game->grants, 0);
+}
+
+TEST_CASE("a room without extra pickups drops the Coin's evidence and keeps the Awake checks") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, false); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+
+  Take("FieldTrigger_Item_C11_12");
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kUc4);
+  }));
+  // Neither the reconnect after a reload nor the next connection brings the Coin back.
+  const auto connects = server.Count("Connect");
+  HotReload(saves);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > connects;
+  }));
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > connects + 1;
+  }));
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(Checked(server), std::set<int64_t>{kUc4});
+  CHECK_FALSE(LoggedCheck(kCoin));
+  CHECK_EQ(std::ranges::count(
+               test::Logged(),
+               std::string("info: Archipelago: the locker Coin is not a check in this room")),
+           1);
+}
+
+TEST_CASE("an unknown Coin setting holds only the Coin, in the host, until its own room says") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kExtraSlotData);
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  server.Stop();
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  // No connection this session: the room's settings are unknown.
+  const auto first = Carrier(kGeneratedSeed);
+  EnterBound(first);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  Take("FieldTrigger_Item_C11_12");
+  Take("FieldTrigger_Item_UC4");
+  Take("BP_FieldTriggerItem_Add4");
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  // The Coin waits without stalling the others, which the library's log keeps.
+  CHECK(std::ranges::contains(test::Logged(),
+                              std::string("info: Archipelago: check 611001 queued for reconnect")));
+  CHECK(std::ranges::contains(test::Logged(),
+                              std::string("info: Archipelago: check 611000 queued for reconnect")));
+  CHECK_FALSE(LoggedCheck(kCoin));
+  const auto saved = Save();
+
+  // Two pending checks and the Coin's evidence over a hot reload.
+  HotReload(saves);
+  CHECK_FALSE(LoggedCheck(kCoin));
+
+  // Another character of the same room connects first and never reports this one's Coin.
+  Reload(Carrier(kGeneratedSeed));
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_FALSE(LoggedCheck(kCoin));
+  CHECK_FALSE(Checked(server).contains(kCoin));
+
+  // Its own character, once its room's slot data enables the Coin.
+  test::Logged().clear();
+  Reload(saved);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).size() == 3;
+  }));
+  CHECK_EQ(Checked(server), std::set<int64_t>{kAdd4, kUc4, kCoin});
+  CHECK(std::ranges::contains(test::Logged(),
+                              std::string("info: Archipelago: sending check 611004")));
+}
+
+TEST_CASE("a Coin taken after its room enabled it is logged offline and survives a reload") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kExtraSlotData);
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  Take("FieldTrigger_Item_C11_12");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611004 queued for reconnect"));
+  }));
+
+  // The reload forgets the setting; the check is already in the library's log.
+  HotReload(saves);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kCoin);
+  }));
+}
+
+TEST_CASE("one generated seed's ground evidence never reaches another seed's room") {
+  constexpr std::string_view kOtherSeed = "88888888888888888888";
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kExtraSlotData);
+  server.WithRoom([&](fake::Room& room) {
+    GroundRoom(room, true);
+    room.seed = std::string(kOtherSeed);
+  });
+  server.Stop();
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  // A character of the first seed takes all three offline.
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  Take("FieldTrigger_Item_C11_12");
+  Take("FieldTrigger_Item_UC4");
+  Take("BP_FieldTriggerItem_Add4");
+  for (int tick = 0; tick < 20; ++tick) Tick();
+
+  // The other seed's room turns it away before Connect.
+  server.Start();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(),
+        std::string("error: Archipelago: this character belongs to a different room seed"));
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(server.Count("Connect"), 0);
+
+  // That room's own character connects and reports none of the first one's placements.
+  Reload(Carrier(kOtherSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(server.Count("LocationChecks"), 0);
+  CHECK(Checked(server).empty());
+  CHECK_FALSE(LoggedCheck(kCoin));
+}
+
+TEST_CASE("slot data the mod cannot read never resolves the Coin") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, {{"auto_use_regen_factors", 0}});
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  server.Stop();
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  Take("FieldTrigger_Item_C11_12");
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0 && server.OpenConnections() == 0;
+  }));
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_FALSE(LoggedCheck(kCoin));
+  CHECK_FALSE(Checked(server).contains(kCoin));
+  CHECK_FALSE(std::ranges::contains(
+      test::Logged(),
+      std::string("info: Archipelago: the locker Coin is not a check in this room")));
+}
+
+TEST_CASE("the rig reports only Add4 among the ground placements") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  test::Logged().clear();
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") > 0;
+  }));
+  Take("FieldTrigger_Item_UC4");
+  Take("FieldTrigger_Item_C11_12");
+  TakeAdd4();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(ap::kRigPickup);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Checked(server), std::set<int64_t>{ap::kRigPickup});
+  CHECK_FALSE(LoggedCheck(kUc4));
+  CHECK_FALSE(LoggedCheck(kCoin));
 }
 
 }  // namespace

@@ -57,7 +57,7 @@ static bool RetainedInitialIdentity(const Saves& state) {
          !state.initial_binding && !state.first_snapshot_id;
 }
 
-bool AdoptNewSlot(Saves& state, int32_t slot) {
+static bool AdoptSlot(Saves& state, int32_t slot) {
   if (!state.new_game) return true;
   if (RetainedInitialIdentity(state) && state.creation->slot != slot) return false;
   if (state.created_slot == slot) return true;
@@ -69,11 +69,22 @@ bool AdoptNewSlot(Saves& state, int32_t slot) {
   state.first_save_started = false;
   state.blocked_pickup.reset();
   state.provisional_slot.reset();
+  state.provisional_pickups = 0;
   state.created_slot = slot;
   if (state.creation != nullptr && state.creation->phase != CreationPhase::kNone &&
       state.creation->slot != slot) {
     *state.creation = {.phase = CreationPhase::kAwaitingPreparation};
   }
+  return true;
+}
+
+bool AdoptNewSlot(Saves& state, int32_t slot) {
+  const auto unresolved = std::exchange(state.unresolved_pickups, 0);
+  if (!AdoptSlot(state, slot)) return false;
+  if (unresolved == 0) return true;
+  if (state.provisional_slot != slot) state.provisional_pickups = 0;
+  state.provisional_slot = slot;
+  state.provisional_pickups |= unresolved;
   return true;
 }
 
@@ -171,9 +182,10 @@ static bool ReadbackPending(const Saves& state) {
 
   state.first_snapshot_id = binding.save_id;
   auto& pending = PickupForBinding(state, binding.save_id);
-  if (state.unresolved_pickup || state.provisional_slot == slot) pending = true;
-  state.unresolved_pickup = false;
+  pending |= std::exchange(state.unresolved_pickups, 0);
+  if (state.provisional_slot == slot) pending |= state.provisional_pickups;
   state.provisional_slot.reset();
+  state.provisional_pickups = 0;
   state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};
   state.awaiting_initial_snapshot = false;
   state.initial_binding.reset();
@@ -195,7 +207,7 @@ static bool ReadbackPending(const Saves& state) {
 }
 
 Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state, int32_t prepared_slot,
-                                  std::string_view save_id) {
+                                  std::string_view save_id, GroundSet placements) {
   const auto field = cv::InFieldNow(game_thread);
   if (!field) return std::unexpected(field.error());
   if (!*field) return {};
@@ -209,7 +221,7 @@ Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state, int3
   const auto record = cv::ReadSaveRecord(game_thread);
   if (!record) return std::unexpected(record.error());
   // Keep session evidence by character while attachment verifies the carrier.
-  if (PreparedCarrier(*slot, save_id, *record)) PickupForBinding(state, save_id) = true;
+  if (PreparedCarrier(*slot, save_id, *record)) PickupForBinding(state, save_id) |= placements;
   return {};
 }
 
@@ -382,6 +394,7 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now) {
   const auto decoded = cv::DecodeSaveRecord(slot, *record);
   if (!decoded) {
     state.provisional_slot.reset();
+    state.provisional_pickups = 0;
     state.blocked_pickup.reset();
     return std::unexpected(decoded.error());
   }
@@ -390,6 +403,7 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now) {
   auto binding = archipelago::SaveBinding::Decode(**decoded);
   if (!binding || binding->save_id.empty()) {
     state.provisional_slot.reset();
+    state.provisional_pickups = 0;
     state.blocked_pickup.reset();
     return Fail("invalid or unsupported Archipelago binding");
   }
@@ -434,7 +448,6 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!AdoptNewSlot(state, slot)) {
     return RetryAttachment(state, Error{.message = "waiting for the prepared character slot"});
   }
-  if (std::exchange(state.unresolved_pickup, false)) state.provisional_slot = slot;
   if (state.initial_binding && state.created_slot == slot) {
     state.awaiting_initial_snapshot = true;
     return {};
@@ -446,6 +459,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!*existing) {
     if (state.awaiting_initial_snapshot) return {};
     state.provisional_slot.reset();
+    state.provisional_pickups = 0;
     state.pickup_eligible = false;
     return Fail(
         "character has no Archipelago binding. Create a new Offline character with the mod active");
@@ -462,7 +476,9 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   state.pickup_eligible =
       !binding.Bound() || BoundRoomMatches(RigChecks(state), binding.seed, binding.slot);
   const bool provisional = std::exchange(state.provisional_slot, std::nullopt) == slot;
-  pending = state.pickup_eligible && (pending || provisional);
+  const auto evidence = std::exchange(state.provisional_pickups, 0);
+  pending =
+      state.pickup_eligible ? static_cast<GroundSet>(pending | (provisional ? evidence : 0)) : 0;
 
   if (!SnapshotReady(state, slot, binding.save_id)) {
     state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};
@@ -503,6 +519,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     state.client = std::make_unique<archipelago::Client>(*state.client_config);
     state.room_regen.reset();
     state.room_compatible.reset();
+    state.room_extra_pickups.reset();
     state.failed_unbound_log.clear();
     state.first_attachment = true;
   }

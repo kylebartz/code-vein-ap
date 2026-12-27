@@ -4,6 +4,7 @@
 #include "ap/generated.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -22,12 +23,41 @@ namespace {
 
 namespace data = shared_data;
 
-// The placement key of Add4, the one pickup the runtime's check recovery follows
-// (research/checks-rcu.md); the catalog names the location by it.
-constexpr std::string_view kPickupKey = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4";
+// The ground placements by their catalog placement keys (research/checks-rcu.md). Only the
+// Coin's catalog entry names a feature, `extra_pickups` (data/catalog.json).
+struct Placement {
+  Ground placement;
+  std::string_view game_key;
+};
+constexpr std::array kPlacements{
+    Placement{.placement = Ground::kAdd4,
+              .game_key = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4"},
+    Placement{.placement = Ground::kUc4, .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_UC4"},
+    Placement{.placement = Ground::kCoin,
+              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12"},
+};
+static_assert(kPlacements.size() == kGround.size());
 
-constexpr auto kPickup = std::ranges::find(data::kLocations, kPickupKey, &data::Location::game_key);
-static_assert(kPickup != data::kLocations.end() && kPickup->kind == data::LocationKind::kGround);
+constexpr const data::Location& Find(Ground placement) {
+  const auto entry = std::ranges::find(kPlacements, placement, &Placement::placement);
+  return *std::ranges::find(data::kLocations, entry->game_key, &data::Location::game_key);
+}
+
+static_assert(std::ranges::all_of(kPlacements, [](const Placement& entry) {
+  const auto found = std::ranges::find(data::kLocations, entry.game_key, &data::Location::game_key);
+  return found != data::kLocations.end() && found->kind == data::LocationKind::kGround;
+}));
+
+// The placement whose catalog key is `level.actor`.
+std::optional<Ground> GroundPlacement(std::string_view level, std::string_view actor) {
+  const auto found = std::ranges::find_if(kPlacements, [&](const Placement& entry) {
+    return entry.game_key.size() == level.size() + 1 + actor.size() &&
+           entry.game_key.starts_with(level) && entry.game_key[level.size()] == '.' &&
+           entry.game_key.ends_with(actor);
+  });
+  if (found == kPlacements.end()) return std::nullopt;
+  return found->placement;
+}
 
 }  // namespace
 
@@ -37,11 +67,12 @@ std::optional<Delivery> GeneratedDelivery(int64_t item) {
   return Delivery{.asset = found->article, .count = found->count, .kind = GrantKind::kArticle};
 }
 
-int64_t GeneratedPickup() { return kPickup->id; }
-
-bool IsAdd4Pickup(const cv::PickupEvidence& pickup) {
-  return (pickup.gained || pickup.held) && pickup.level + "." + pickup.actor == kPickupKey;
+std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup) {
+  if (!pickup.gained && !pickup.held) return std::nullopt;
+  return GroundPlacement(pickup.level, pickup.actor);
 }
+
+int64_t GroundLocation(Ground placement) { return Find(placement).id; }
 
 bool SlotCompatible(std::string_view slot_data) {
   const auto data = nlohmann::json::parse(slot_data, nullptr, false);
@@ -61,6 +92,16 @@ bool SlotCompatible(std::string_view slot_data) {
     const auto feature = features->find(name);
     return feature != features->end() && feature->is_boolean();
   });
+}
+
+std::optional<bool> ExtraPickups(std::string_view slot_data) {
+  if (!SlotCompatible(slot_data)) return std::nullopt;
+  const auto data = nlohmann::json::parse(slot_data, nullptr, false);
+  const auto features = data.find("features");
+  if (features == data.end()) return std::nullopt;
+  const auto extra = features->find("extra_pickups");
+  if (extra == features->end() || !extra->is_boolean()) return std::nullopt;
+  return extra->get<bool>();
 }
 
 static bool RigRoom(std::string_view seed, int slot) {

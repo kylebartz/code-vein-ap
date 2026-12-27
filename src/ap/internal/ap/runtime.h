@@ -23,6 +23,7 @@
 
 #include "ap/config.h"
 #include "ap/delivery.h"
+#include "ap/generated.h"
 #include "base/error.h"
 #include "cv/events.h"
 #include "cv/save.h"
@@ -92,8 +93,17 @@ struct Saves {
   std::optional<std::string> first_snapshot_id;
   uint64_t first_save_attempt = 0;
   uint64_t save_attempt_sequence = 0;
-  std::map<std::string, bool> local_pickups;
-  bool* attached_pickup = nullptr;
+  // Ground evidence not yet given to Check(), by character and kind of room: in host state
+  // across a reload, here when the host has none. Lost when the game exits.
+  std::map<std::string, GroundSet> local_pickups;
+  GroundSet* attached_pickup = nullptr;
+  // Evidence taken in provisional_slot before the character's save ID was known.
+  GroundSet provisional_pickups = 0;
+  // Evidence taken while the slot lookup failed: given to the next adopted slot, dropped by a
+  // refused one.
+  GroundSet unresolved_pickups = 0;
+  // The attached character's placements the library has logged or the server checked.
+  GroundSet reported_pickups = 0;
   std::optional<PickupIdentity> blocked_pickup;
   // Host-owned retry identity for creation interrupted by a DLL reload.
   PendingCreation* creation = nullptr;
@@ -119,6 +129,10 @@ struct Saves {
   // deliveries in a generated room wait for a compatible room (ap/generated.h).
   bool slot_compatible = false;
   std::optional<bool> room_compatible;
+  // Whether the room enables the locker Coin, the same way; empty until compatible slot data is
+  // read, and the Coin's evidence waits rather than being reported or dropped.
+  std::optional<bool> extra_pickups;
+  std::optional<bool> room_extra_pickups;
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
@@ -127,9 +141,7 @@ struct Saves {
   bool log_validation_queued = false;
   // The character is unbound or bound to a room of the configured kind of checks.
   bool pickup_eligible = true;
-  bool unresolved_pickup = false;
   bool pickup_queued = false;
-  bool pickup_reported = false;
   bool departing = false;
   bool retiring_queued = false;
   bool polling_queued = false;
@@ -159,13 +171,16 @@ Saves& State();
 
 // Callers hold state.mutex for helpers that take Saves. The OnGameThread queue callbacks
 // take the mutex themselves before using the runtime state.
+// Whether `slot` can be the new character's; it takes the evidence taken while the slot was
+// unknown, or drops that evidence when refused.
 [[nodiscard]] bool AdoptNewSlot(Saves& state, int32_t slot);
 [[nodiscard]] Result<void> RequireAttachedField(ue::GameThread game_thread, int32_t slot);
 void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now);
 // An interrupted creation needs a title load before the runtime can attach.
 [[nodiscard]] bool NeedsTitleLoad(const Saves& state);
 [[nodiscard]] Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state,
-                                                int32_t prepared_slot, std::string_view save_id);
+                                                int32_t prepared_slot, std::string_view save_id,
+                                                GroundSet placements);
 ue::Step LoadOnGameThread(ue::GameThread game_thread);
 // WithBinding's operation for a caller that holds state.mutex. With a pending report it runs
 // only that report's repeat, despite the blocked snapshot the failed report left.
@@ -175,12 +190,13 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
 
 // Whether the config asks for the #19 rig's checks and items rather than a generated room's.
 [[nodiscard]] bool RigChecks(const Saves& state);
-// The location the Add4 pickup reports in the configured kind of room.
-[[nodiscard]] int64_t PickupLocation(const Saves& state);
-// Returns the pending pickup flag for this save ID and the configured kind of room, using host
+// The location `placement` reports in the configured kind of room, if it is a check there.
+[[nodiscard]] std::optional<int64_t> PickupLocation(const Saves& state, Ground placement);
+// Returns the pending placements for this save ID and the configured kind of room, using host
 // state across reload.
-bool& PickupForBinding(Saves& state, std::string_view save_id);
+GroundSet& PickupForBinding(Saves& state, std::string_view save_id);
 bool OwnsPickup(const Saves& state);
+// Whether a pending placement can be reported now: the Coin waits for its room's setting.
 bool HasUnreportedPickup(const Saves& state);
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound);
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
