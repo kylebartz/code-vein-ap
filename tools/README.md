@@ -86,6 +86,22 @@ port, use `serve --port 38281`.
     save and isolated check-log/cache directories. The seed name is fixed, so reusing the prior
     run's check log would submit its old checks to the fresh room.
 
+### Extended rooms
+
+For development only, `serve --fixture manual` and `serve --fixture auto` (and `smoke` with the
+same option) start the same seed with five more Script checks:
+
+| Location | Item | Stand-in in the mod's rig catalog |
+|---|---|---|
+| 591004, 591005 | 590003 | Regen Activation Factor |
+| 591006 | 590004 | Regen Extension Factor |
+| 591007, 591008 | 590005 | three Needles of Unity, a stack the game limits |
+
+`manual` sets Vein's slot data `auto_use_regen_factors` to 0 and `auto` to 1; the default
+`canonical` room is #19's, unchanged, with no slot data. Send the extra checks with `check`
+like the first two. Use a fresh disposable character per room: both rooms share the seed name.
+The rig catalog lives in `src/ap/include/ap/rig.h` and applies only with `checks=delivery-rig`.
+
 See [the wire evidence and limits](../research/ap-test-rig.md).
 
 ## Frida scripts

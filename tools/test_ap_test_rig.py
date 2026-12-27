@@ -4,6 +4,7 @@ import json
 import unittest
 
 from ap_test_rig import Client
+from ap_test_rig import room_contents
 
 
 class _Socket:
@@ -47,6 +48,43 @@ class ClientTest(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "InvalidSlot"):
             client.receive("Connected")
+
+
+class RoomTest(unittest.TestCase):
+    """Check the fixtures against the tables in tools/README.md."""
+
+    def test_canonical_room_is_the_fixed_19_room(self):
+        items, locations, placements, slot_data = room_contents("canonical")
+
+        self.assertEqual(items, {"Test Consumable": 590001, "Test Own Reward": 590002})
+        self.assertEqual(sorted(locations.values()), [591001, 591002, 591003])
+        self.assertEqual(
+            placements,
+            {1: {591001: (590002, 1, 0)}, 2: {591002: (590001, 1, 0), 591003: (590001, 1, 0)}},
+        )
+        self.assertEqual(slot_data, {})
+
+    def test_extended_rooms_add_the_factors_and_the_limited_stack(self):
+        for fixture, option in (("manual", 0), ("auto", 1)):
+            with self.subTest(fixture=fixture):
+                items, locations, placements, slot_data = room_contents(fixture)
+
+                self.assertEqual(slot_data, {"auto_use_regen_factors": option})
+                self.assertEqual(sorted(items.values()), list(range(590001, 590006)))
+                self.assertEqual(sorted(locations.values()), list(range(591001, 591009)))
+                self.assertEqual(placements[1], {591001: (590002, 1, 0)})
+                self.assertEqual(
+                    {location: entry[0] for location, entry in placements[2].items()},
+                    {
+                        591002: 590001,
+                        591003: 590001,
+                        591004: 590003,
+                        591005: 590003,
+                        591006: 590004,
+                        591007: 590005,
+                        591008: 590005,
+                    },
+                )
 
 
 if __name__ == "__main__":

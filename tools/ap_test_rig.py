@@ -24,12 +24,59 @@ _GAME = "Code Vein"
 _SLOTS = ("Vein", "Script")
 _STACK = 590001
 _OWN = 590002
+_ACTIVATION = 590003
+_EXTENSION = 590004
+_LIMITED = 590005
 _PICKUP = 591001
 _SENDS = (591002, 591003)
+# Script's further checks in the manual and auto rooms, in the order #18 sends them.
+_EXTENDED = {
+    591004: _ACTIVATION,
+    591005: _ACTIVATION,
+    591006: _EXTENSION,
+    591007: _LIMITED,
+    591008: _LIMITED,
+}
+# The room's `auto_use_regen_factors` option; canonical is #19's room with no slot data.
+_FIXTURES = {"canonical": None, "manual": 0, "auto": 1}
 _TIMEOUT = 20
 
 
-def _write_room(path, upstream):
+def _sends(fixture):
+    """Script's locations and the item each sends Vein."""
+    sends = dict.fromkeys(_SENDS, _STACK)
+    if fixture != "canonical":
+        sends.update(_EXTENDED)
+    return sends
+
+
+def room_contents(fixture):
+    """The data package, placements and slot data of a fixture, as plain data."""
+    items = {"Test Consumable": _STACK, "Test Own Reward": _OWN}
+    locations = {"Own Pickup": _PICKUP, "Send First": _SENDS[0], "Send Second": _SENDS[1]}
+    slot_data = {}
+    if fixture != "canonical":
+        items |= {
+            "Test Activation Factor": _ACTIVATION,
+            "Test Extension Factor": _EXTENSION,
+            "Test Limited Stack": _LIMITED,
+        }
+        locations |= {
+            "Send Activation": 591004,
+            "Send Activation Again": 591005,
+            "Send Extension": 591006,
+            "Send Limited": 591007,
+            "Send Limited Again": 591008,
+        }
+        slot_data = {"auto_use_regen_factors": _FIXTURES[fixture]}
+    placements = {
+        1: {_PICKUP: (_OWN, 1, 0)},
+        2: {location: (item, 1, 0) for location, item in _sends(fixture).items()},
+    }
+    return items, locations, placements, slot_data
+
+
+def _write_room(path, upstream, fixture):
     """Write format 3 multidata using upstream's NetworkSlot serialization."""
     sys.path.insert(0, str(upstream))
     try:
@@ -37,15 +84,12 @@ def _write_room(path, upstream):
     finally:
         sys.path.pop(0)
 
+    items, locations, placements, slot_data = room_contents(fixture)
     package = {
         "item_name_groups": {},
-        "item_name_to_id": {"Test Consumable": _STACK, "Test Own Reward": _OWN},
+        "item_name_to_id": items,
         "location_name_groups": {},
-        "location_name_to_id": {
-            "Own Pickup": _PICKUP,
-            "Send First": _SENDS[0],
-            "Send Second": _SENDS[1],
-        },
+        "location_name_to_id": locations,
     }
     package["checksum"] = hashlib.sha1(net.encode(package).encode("utf-8")).hexdigest()
     room = {
@@ -57,8 +101,8 @@ def _write_room(path, upstream):
             for slot, name in enumerate(_SLOTS, 1)
         },
         "connect_names": {name: (0, slot) for slot, name in enumerate(_SLOTS, 1)},
-        "locations": {1: {_PICKUP: (_OWN, 1, 0)}, 2: dict.fromkeys(_SENDS, (_STACK, 1, 0))},
-        "slot_data": {1: {}, 2: {}},
+        "locations": placements,
+        "slot_data": {1: slot_data, 2: {}},
         "er_hint_data": {},
         "precollected_items": {},
         "precollected_hints": {},
@@ -94,7 +138,7 @@ def _stop_server(process):
 
 
 @contextlib.contextmanager
-def _server(port):
+def _server(port, fixture):
     upstream = _ROOT / "upstream"
     if not (upstream / "MultiServer.py").is_file():
         raise RuntimeError(f"Install the pinned Archipelago checkout in {upstream}")
@@ -103,7 +147,8 @@ def _server(port):
     room = run / "delivery.archipelago"
     log_path = run / "server.log"
     print(f"Server transcript: {log_path}", flush=True)
-    _write_room(room, upstream)
+    print(f"Fixture: {fixture}", flush=True)
+    _write_room(room, upstream, fixture)
     (run / "host.yaml").write_text("server_options: {}\n", encoding="utf-8")
     args = [
         sys.executable,
@@ -223,8 +268,9 @@ def _receipts(client, index, expected):
     print(f"ReceivedItems index={index}: {actual}", flush=True)
 
 
-def _smoke(port):
+def _smoke(port, fixture):
     remote = [(_STACK, location, 2) for location in _SENDS]
+    extended = [] if fixture == "canonical" else [(i, l, 2) for l, i in _EXTENDED.items()]
     own = (_OWN, _PICKUP, 1)
     with _connect(port, 1) as (vein, vein_state), _connect(port, 2) as (bot, bot_state):
         vein.send("GetDataPackage", games=[_GAME])
@@ -240,6 +286,7 @@ def _smoke(port):
             own,
         )
         _expect("initial checked locations", vein_state["checked_locations"], [])
+        _expect("slot data", vein_state["slot_data"], room_contents(fixture)[3])
 
         for index, (location, receipt) in enumerate(zip(_SENDS, remote, strict=True)):
             _check(bot, bot_state, location)
@@ -250,10 +297,14 @@ def _smoke(port):
         _expect(
             "own check acknowledgement", vein.receive("RoomUpdate")["checked_locations"], [_PICKUP]
         )
+        # The extended rooms' sends follow the own pickup, at indices 3 onwards.
+        for index, receipt in enumerate(extended, 3):
+            _check(bot, bot_state, receipt[1])
+            _receipts(vein, index, [receipt])
 
     with _connect(port, 1) as (vein, state):
         _expect("reconnected checked locations", state["checked_locations"], [_PICKUP])
-        _receipts(vein, 0, [*remote, own])
+        _receipts(vein, 0, [*remote, own, *extended])
 
 
 def main():
@@ -271,7 +322,7 @@ def main():
     for name, help_text in (
         ("smoke", "start a fresh room and verify the full delivery sequence"),
         ("serve", "start a fresh room for #18; stop it with Ctrl-C"),
-        ("check", "send one of the second slot's two checks"),
+        ("check", "send one of the second slot's checks"),
     ):
         command = commands.add_parser(name, help=help_text)
         command.add_argument(
@@ -281,7 +332,15 @@ def main():
             help="loopback port (serve/smoke default: choose a free port)",
         )
         if name == "check":
-            command.add_argument("location", type=int, choices=_SENDS)
+            command.add_argument("location", type=int, choices=[*_SENDS, *_EXTENDED])
+        else:
+            command.add_argument(
+                "--fixture",
+                choices=_FIXTURES,
+                default="canonical",
+                help="canonical is #19's room; manual and auto add Regen factors and a limited "
+                "stack, with the room's Regen option off or on (development only)",
+            )
     args = parser.parse_args()
 
     if not 0 <= args.port <= 65535 or (args.command == "check" and args.port == 0):
@@ -292,10 +351,10 @@ def main():
             with _connect(args.port, 2) as (bot, state):
                 _check(bot, state, args.location)
         else:
-            with _server(args.port) as (port, process):
+            with _server(args.port, args.fixture) as (port, process):
                 print(f"Endpoint: ws://{_HOST}:{port}", flush=True)
                 if args.command == "smoke":
-                    _smoke(port)
+                    _smoke(port, args.fixture)
                 elif process.wait():
                     raise RuntimeError(f"MultiServer exited with status {process.returncode}")
     except KeyboardInterrupt:

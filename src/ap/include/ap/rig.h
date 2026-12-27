@@ -19,9 +19,11 @@ inline constexpr int kRigSlot = 1;
 inline constexpr int64_t kRigPickup = 591001;
 inline constexpr int64_t kRigConsumable = 590001;
 inline constexpr int64_t kRigOwnReward = 590002;
-// Reserved for the Regen factors. The fixed fixture places neither yet.
+// The Regen factors and a stack the game limits, which only the extended rooms place
+// (tools/README.md, "Extended rooms"); the fixed #19 room places none of them.
 inline constexpr int64_t kRigActivation = 590003;
 inline constexpr int64_t kRigExtension = 590004;
+inline constexpr int64_t kRigLimited = 590005;
 
 // The fixture's stand-in items (tools/README.md, "Drive delivery for #18"), as articles from the
 // census (research/checks-rcu.md): a stackable consumable, and an own-world reward that differs
@@ -51,6 +53,14 @@ inline constexpr int64_t kRigExtension = 590004;
         .asset = "CodeVein/Content/Items/Category/BuildUpPlayer/DA_Item_BuildUp_EnhancePlayer_1",
         .count = 1,
         .kind = GrantKind::kExtension};
+  }
+  // Needle of Unity: the census gives it `MaxInventoryNumber` 1 and `bSendableToStorage` false,
+  // so three copies ask for more than the game can hold (research/granting.md, "Limited stacks").
+  if (item == kRigLimited) {
+    return Delivery{
+        .asset = "CodeVein/Content/Items/Category/GameSystem/DA_Item_GameSystem_TeleportToHost",
+        .count = 3,
+        .kind = GrantKind::kArticle};
   }
   return std::nullopt;
 }
