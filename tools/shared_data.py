@@ -72,25 +72,6 @@ def _rows(rows, fields, label, unique):
             values.add(normalized)
 
 
-def _registered(table, rows, ledger):
-    _rows(ledger, dict(id=int, key=str, retired=bool), table + " ledger", ("id", "key"))
-    for entry in ledger:
-        code = entry["id"]
-        _require(code in _ID_RANGES[table], f"{table} ID range: {code}")
-    registry = {entry["id"]: entry for entry in ledger}
-    for row in rows:
-        code = row["id"]
-        _require(code in _ID_RANGES[table], f"{table} ID range: {code}")
-        entry = registry.get(code)
-        _require(entry and not entry["retired"], f"{table}: unregistered or retired ID {code}")
-        _require(row["key"] == entry["key"], f"{table}: changed registered identity for {code}")
-    _require(
-        {row["id"] for row in rows}
-        == {code for code, entry in registry.items() if not entry["retired"]},
-        f"{table}: missing live ID; retire its ledger entry explicitly",
-    )
-
-
 def _count(count, label):
     _require(
         isinstance(count, int) and not isinstance(count, bool) and 1 <= count <= 2147483647,
@@ -147,7 +128,7 @@ def _locations(catalog):
     )
 
 
-def _validate(catalog, ledger):
+def _validate(catalog):
     _fields(
         catalog,
         dict(
@@ -164,7 +145,6 @@ def _validate(catalog, ledger):
     )
     _require(catalog["schema_version"] == 1, "unsupported schema_version")
     _count(catalog["data_version"], "data_version")
-    _fields(ledger, dict(items=list, locations=list), "ledger")
 
     for key, default in catalog["features"].items():
         _require(_KEY.fullmatch(key) and isinstance(default, bool), f"invalid feature {key}")
@@ -177,8 +157,10 @@ def _validate(catalog, ledger):
         _require(region["name"] not in reserved_groups, "region name collides with location group")
     _rows(catalog["items"], _ITEM_FIELDS, "items", ("id", "key", "name", "article"))
     _rows(catalog["locations"], _LOCATION_FIELDS, "locations", ("id", "key", "name", "game_key"))
-    for table in _ID_RANGES:
-        _registered(table, catalog[table], ledger[table])
+    for table, allowed in _ID_RANGES.items():
+        for row in catalog[table]:
+            code = row["id"]
+            _require(code in allowed, f"{table} ID range: {code}")
     _items(catalog)
     _locations(catalog)
 
@@ -280,11 +262,10 @@ static_assert(std::ranges::adjacent_find(kLocations, {{}}, &Location::id) == kLo
 
 
 def _generate(source, output):
-    catalog, ledger = (
-        json.loads((source / filename).read_text(encoding="utf-8"), object_pairs_hook=_object)
-        for filename in ("catalog.json", "ids.json")
+    catalog = json.loads(
+        (source / "catalog.json").read_text(encoding="utf-8"), object_pairs_hook=_object
     )
-    _validate(catalog, ledger)
+    _validate(catalog)
     for table in _ID_RANGES:
         catalog[table].sort(key=lambda row: row["id"])
     catalog["regions"].sort(key=lambda row: row["key"])

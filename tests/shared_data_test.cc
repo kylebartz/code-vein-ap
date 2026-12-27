@@ -5,7 +5,8 @@
 
 namespace cvap::shared_data {
 
-// The reviewed ID ledger and research/checks-rcu.md identify two pickups of the same article.
+// The Underground preview catalog and research/checks-rcu.md identify two pickups of the same
+// article.
 static_assert(kLocations[0].id == 611000);
 static_assert(kLocations[0].game_key == "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4");
 static_assert(kLocations[0].kind == LocationKind::kGround);

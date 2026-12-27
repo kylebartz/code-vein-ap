@@ -792,7 +792,7 @@ The ground item and chest prompt takes text only, so previews need no article, t
 
 ## Shared data: one source of truth
 
-The reviewed [catalog and ID ledger](../data/README.md) hold explicit, append-only
+The reviewed [catalog](../data/README.md) defines stable
 Archipelago IDs, location game keys, vanilla rewards, article paths, regions, item groups and
 access rules. Generate the mod's tables, the apworld's packaged catalog and the tracker mappings
 from the same data version. Check IDs and references before generation and keep #19 fixture IDs

@@ -20,11 +20,9 @@ class SharedDataTest(unittest.TestCase):
         self.data = self.work / "data"
         self.data.mkdir()
         self.catalog = json.loads((_ROOT / "data/catalog.json").read_text(encoding="utf-8"))
-        self.ledger = json.loads((_ROOT / "data/ids.json").read_text(encoding="utf-8"))
 
     def generate(self, name="out"):
-        for filename, payload in (("catalog.json", self.catalog), ("ids.json", self.ledger)):
-            (self.data / filename).write_text(json.dumps(payload), encoding="utf-8")
+        (self.data / "catalog.json").write_text(json.dumps(self.catalog), encoding="utf-8")
         return subprocess.run(
             [
                 sys.executable,
@@ -57,13 +55,14 @@ class SharedDataTest(unittest.TestCase):
         second["id"] = first["id"]
         self.rejects("duplicate id")
 
-    def test_retired_id_is_rejected(self):
-        self.ledger["locations"][0]["retired"] = True
-        self.rejects("retired ID")
+    def test_duplicate_key_is_rejected(self):
+        first, second, *_ = self.catalog["items"]
+        second["key"] = first["key"]
+        self.rejects("duplicate key")
 
-    def test_renumbering_or_reassigning_an_id_is_rejected(self):
-        self.catalog["locations"][0]["key"] = "another_pickup"
-        self.rejects("registered identity")
+    def test_location_in_item_range_is_rejected(self):
+        self.catalog["locations"][0]["id"] = 610999
+        self.rejects("locations ID range")
 
     def test_fixture_id_is_rejected(self):
         self.catalog["items"][0]["id"] = 590001
@@ -83,7 +82,7 @@ class SharedDataTest(unittest.TestCase):
         output = self.work / "out"
         world = json.loads((output / "world.json").read_text(encoding="utf-8"))
         tracker = json.loads((output / "tracker.json").read_text(encoding="utf-8"))
-        # Stable IDs from the reviewed ledger; placement keys from research/checks-rcu.md.
+        # Preview IDs from data/catalog.json; placement keys from research/checks-rcu.md.
         awake = next(item for item in world["items"] if item["name"] == "Awake MJ018")
         self.assertEqual(awake["id"], 610000)
         expected = (

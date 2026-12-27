@@ -53,7 +53,6 @@ set_property(
     CMAKE_CONFIGURE_DEPENDS
       "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
       "${PROJECT_SOURCE_DIR}/data/catalog.json"
-      "${PROJECT_SOURCE_DIR}/data/ids.json"
 )
 execute_process(
   COMMAND

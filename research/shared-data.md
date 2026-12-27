@@ -13,9 +13,9 @@ Preview data assigns one check to each placement and one item ID to the shared a
 The first chest uses `St02_Underpass_GameBP.BP_ItemBox2_1139`, Oliver uses `Boss_St02`,
 and the optional coin uses `St02_Underpass_GameBP.FieldTrigger_Item_C11_12`.
 
-Offline tests drive the generator CLI, including reordered inputs, invalid IDs and
-references, and the two separate Awake representations. Preview access rules leave every
-active check reachable from the starting region. The [static story audit](story-order.md)
+Offline tests drive the generator CLI, including reordered inputs, duplicate keys,
+invalid IDs and references, and the two separate Awake representations. Preview access rules leave
+every active check reachable from the starting region. The [static story audit](story-order.md)
 records the area and the post-boss transition separately. The [packaged world](../apworld/README.md)
 was verified with Archipelago 0.6.7. The world framework reached every active check from an
 empty inventory in both option states. Sweeping the local Oliver event satisfied completion

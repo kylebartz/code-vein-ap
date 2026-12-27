@@ -1,6 +1,6 @@
 # Shared game data
 
-Run `task shared-data` from the repository root. It validates `catalog.json` and `ids.json` and
+Run `task shared-data` from the repository root. It validates `catalog.json` and
 writes three UTF-8 files with LF line endings into `build/shared-data/`. The generator requires
 Python 3.11+ and the standard library. Use `task shared-data -- --output <directory>` for a
 packaging build. Consume the artifacts only after the command succeeds.
@@ -17,7 +17,7 @@ suffixes for now.
 | Table or field | Meaning |
 |---|---|
 | `schema_version` | Shape and interpretation of the generated data. Consumers must support this version. |
-| `data_version` | Revision of the shared game data. Increase it for any semantic catalog or ledger change. |
+| `data_version` | Revision of the shared game data. Increase it for any semantic catalog change. |
 | `regions` | Region keys and canonical display names. Schema 1 previews Underground as the starting region. |
 | `groups` | Item group keys mapped to display names. |
 | `features` | Boolean option names mapped to defaults. |
@@ -40,15 +40,12 @@ Each location has `id`, `key`, `name`, `kind` (`ground`, `chest`, `boss`), `regi
     object is reachable once the region is reachable. Every location in the preview has an
     empty rule. The rules express preview logic for #77 and #78.
 
-## ID allocation and retirement
+## ID allocation
 
-`ids.json` registers the stable key behind each ID, including tombstones. Items use
-610000–610999 and locations use 611000–611999. The #19 fixture uses its own 590xxx and
-591xxx IDs. Allocate the next ID in the corresponding range and append the ledger entry.
-To retire an ID, remove its catalog row and set `retired` to true in the ledger. Keep its
-ID and key permanently. Review ledger changes against the previous revision to ensure
-the registry is append-only and tombstones remain retired. The generator rejects collisions,
-missing active rows, a row that uses a tombstone, and any disagreement with the registry.
+Assign IDs directly in `catalog.json`. Items use 610000–610999 and locations use
+611000–611999. The #19 fixture uses its own 590xxx and 591xxx IDs. Keep IDs stable when
+renaming or reordering entries. The generator checks ranges and rejects duplicate IDs and
+keys within each table. Review ID changes in the catalog diff.
 
 ## Consumer artifacts
 

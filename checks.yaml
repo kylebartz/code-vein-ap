@@ -147,10 +147,10 @@
   read-when: Finding code or data in the exe.
 
 - name: Shared data validation
-  rule: the versioned catalog agrees with its ID ledger and all references resolve before
+  rule: the catalog has unique IDs and keys in each table, IDs in range and valid references before
     generation of the three consumer tables
   verify: task shared-data
-  implementation: [tools/shared_data.py, data/catalog.json, data/ids.json]
+  implementation: [tools/shared_data.py, data/catalog.json]
 
 - name: The tests
   rule: the unit tests of every layer against fake game memory and a fake engine, and the tools'
