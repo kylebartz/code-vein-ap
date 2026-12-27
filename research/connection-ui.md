@@ -190,6 +190,40 @@ backup manifest at all 384 save-tree entries, including `SaveGames.cvap-backup` 
 `archipelago.cfg` remained absent. The game, Frida and tunnel were stopped and the desktop
 and lock released.
 
+## Single field edit box
+
+On 2026-12-27 UTC, a separate stock Steam 1.53.93354 Offline run used the same
+disposable Underground fixture and viewport construction as the empty-widget probe.
+After Continue reached the Mistle, one ProcessEvent observer found the
+`WDT_FieldMenu_C` owner through `OnMenuPieceSelect`, `OnActivate` and `OnOpen`.
+The Tick probe added exactly one `/Script/Extensions.AppEditableTextBox` to the new
+`VerticalBox` with `AddChildToVerticalBox`. Each trial created a fresh box. It left
+the stock menu active and made no input-mode changes. The operator advanced only after
+the preceding removal was verified.
+
+| Trial | Observation |
+|---|---|
+| Unfocused, no input | Both mounts and removals passed. `Widget:HasKeyboardFocus` stayed false for the box. Stock Escape still closed the field menu. |
+| Focus only, no input | On the reopened field menu, `Widget:SetKeyboardFocus` about 300 ms after mounting gave the box keyboard focus. Both boxes lost focus on removal. |
+| Single dummy key | After focus was observed, pressing `j` visibly put one `j` in the box. |
+| Navigation | Tab on the focused empty box produced no visible change. There was no second control and no post-Tab descendant focus sample. |
+| Read-only | `EditableTextBox:SetIsReadOnly(true)` before mounting still allowed keyboard focus. The same dummy key left the display blank. |
+| Masking | Setting the inherited `EditableTextBox.IsPassword` property before mounting made the same dummy key appear as one bullet. |
+
+All eight removals cleared `IsInViewport` and the box's sampled keyboard focus. The
+native menu's sampled selected piece, focused piece and keyboard-focus flag matched
+before and after each cycle. The last trial logged a successful masked-box removal
+at 130.3 s after attachment. Stock field Quit then returned to the title and normal
+title Quit exited with code 0. The probe logged no text argument and used no server.
+The read-only and masking results are visual. They do not establish controller
+navigation, storage behavior, or recovery after a focused box's owner closes.
+The earlier three-box termination remains unexplained.
+
+SSH and independent Windows-MCP reverified the original and backup manifests
+after restore, with all 384 save-tree entries and the deployment, `winmm.log` and
+`deployed.json` matching. `archipelago.cfg` was absent. The game and Frida were stopped,
+and the desktop, tunnel and lock released.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -306,8 +340,8 @@ first.
 | Field reconnect | Retain the same pawn and save attachment while demonstrating endpoint edit, locked slot and return to play. |
 | Form and teardown | Test dummy server, slot and masked password, invalid endpoint and error display, keyboard and controller navigation, cancel, title return and unload/reload. Verify restored originals and releases. |
 
-For a future isolated Offline run, reproduce the empty-widget result and check the focused
-descendant or selected row. Mount and remove one edit box before trying focus or text entry.
-Add one input operation per run only after teardown is repeatable. Record the last successful
-operation and gather the process exit status and game diagnostics if it terminates again.
-Test the remaining scenarios only after resolving any failure.
+For a future isolated Offline run, reproduce the single-box result and check the focused
+descendant or selected row. Test focus transfer between controls with keyboard and controller.
+Test a focused box during native menu closure before testing travel or hot reload. Record
+the last successful operation, process exit status and game diagnostics on any failure
+before proceeding.
