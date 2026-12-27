@@ -33,6 +33,7 @@ Oliver's completion event is separate from his reward check. This covers offline
 | Shop slot | wip | — | — | — | native purchase with trader and product row, quantity, price and stock type (#59) |
 | Murasame "found joins stock" | — | — | n/a | n/a | must follow received items, not taken locations |
 | Gift purchase | — | — | — | n/a | option, off |
+| Gift mastery | — | — | — | n/a | Optional, off by default. First mastery through proficiency or Awake materials (#15, #130) |
 | Area reached | — | n/a | — | n/a | option, off |
 | Mistle / Bloodspring | — | n/a | — | n/a | Option off. Independent [RCU checks](../research/checks-rcu.md) observed Mistle arrival flags and the separate Bloodspring's hold state |
 | Depths (all of the above) | — | — | — | n/a | |
