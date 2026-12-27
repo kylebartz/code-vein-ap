@@ -172,6 +172,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
     state.blocked_pickup.reset();
     ReconcilePickup(state, *offline, binding.Bound());
     state.client = std::move(offline);
+    state.room_regen.reset();
     return {};
   });
   if (!restored) {
@@ -262,7 +263,9 @@ static void Report(const Event& event) {
   }
 }
 
-static void ReportEvent(const Saves& state, const archipelago::Event& event) {
+static void ReportEvent(Saves& state, const archipelago::Event& event) {
+  if (const auto* connected = std::get_if<ev::Connected>(&event)) OnConnected(state, *connected);
+  if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
   if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
   ReportDiagnostic(event, state.event_diagnostic);
   std::visit([](const auto& value) { Report(value); }, event);
@@ -303,9 +306,14 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
 }
 
 void Detach(Saves& state, bool attached) {
+  const bool disconnect = attached && state.connection;
+  // The next character waits for its own connection's option, not this one's, even before the
+  // queued Disconnected event is handled.
+  if (disconnect) state.room_regen.reset();
+  ResetDelivery(state);
   state.client->UnloadSave();
   Retire(state, state.client->Poll());
-  if (attached && state.connection) RequestDisconnect(state, false);
+  if (disconnect) RequestDisconnect(state, false);
 }
 
 }  // namespace cvap::ap::runtime

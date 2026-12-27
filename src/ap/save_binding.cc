@@ -119,6 +119,7 @@ static void Unload(Saves& state, bool new_game) {
   state.pickup_reported = false;
   state.snapshot_blocked = false;
   state.deferred.reset();
+  ResetDelivery(state);
   state.new_game = new_game;
   state.new_game_saved = false;
   state.first_save_started = false;
@@ -196,6 +197,8 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
 
 namespace archipelago = gml::archipelago;
 using runtime::BackUp;
+using runtime::DeliverOnGameThread;
+using runtime::DeliveryPending;
 using runtime::HasUnreportedPickup;
 using runtime::LoadOnGameThread;
 using runtime::OnEvent;
@@ -226,6 +229,7 @@ Result<void> Start(const std::filesystem::path& saves) {
   config.check_log_dir = saves / "archipelago";
   state.client_config = std::move(config);
   state.client = std::make_unique<archipelago::Client>(*state.client_config);
+  state.room_regen.reset();
   entry::Run("reading Archipelago config", [&]() -> Result<void> {
     auto connection = ReadConnection(saves.parent_path() / "archipelago.cfg");
     if (!connection) return std::unexpected(connection.error());
@@ -264,6 +268,9 @@ void Stop() {
     state.log_validation.reset();
     state.confirmation_events.clear();
     state.retired_events.clear();
+    // The closing queue drops a waiting delivery job; a later start queues a new one.
+    runtime::ResetDelivery(state);
+    state.delivery_queued = false;
   });
   entry::Run("finishing character's Archipelago check", [&] {
     while (state.log_validation) ValidateLogStep(state);
@@ -328,6 +335,10 @@ void OnTick(ue::GameThread game_thread) {
       !state.log_blocked && !state.polling_queued) {
     state.polling_queued =
         ue::QueueOnGameThread("Archipelago events", &PollOnGameThread).has_value();
+  }
+  if (!state.delivery_queued && !state.log_validation && DeliveryPending(state)) {
+    state.delivery_queued =
+        ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||
       !cv::SaveHooksInstalled(game_thread)) {

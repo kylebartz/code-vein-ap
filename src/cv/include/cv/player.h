@@ -23,6 +23,9 @@ class Player {
   constexpr Player() = default;
   constexpr explicit operator bool() const { return static_cast<bool>(character_); }
   [[nodiscard]] constexpr ue::Object Character() const { return character_; }
+  // True for the prologue's character (BP_Player_Tutorial_C), whose inventory the game doesn't
+  // save: an item given to it was gone after a native save and Continue (research/granting.md).
+  [[nodiscard]] bool InPrologue() const;
 
  private:
   constexpr explicit Player(ue::Object character) : character_(character) {}

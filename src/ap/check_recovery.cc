@@ -81,11 +81,13 @@ bool HasUnreportedPickup(const Saves& state) {
   return {};
 }
 
-static void ReportPickup(archipelago::Client& client) {
+static archipelago::CheckResult ReportPickup(archipelago::Client& client) {
   const auto binding = client.Binding();
-  if (binding.Bound() && (binding.seed != kRigSeed || binding.slot != kRigSlot)) return;
+  if (binding.Bound() && (binding.seed != kRigSeed || binding.slot != kRigSlot)) {
+    return archipelago::CheckResult::kNoSave;
+  }
 
-  // The vanilla Awake MJ018 is distinct from the rig's Test Own Reward.
+  // The vanilla Awake MJ018 is distinct from the rig's Test Own Reward, which the library offers.
   const auto result = client.Check(kRigPickup);
   const auto& host = gml::mod::CurrentHost();
   switch (result) {
@@ -102,15 +104,24 @@ static void ReportPickup(archipelago::Client& client) {
       host.Error("Archipelago: check {} has no attached character", kRigPickup);
       break;
     case archipelago::CheckResult::kRetryGrantReport:
-      // Only an OwnItem::kAlreadyGiven report asks for this, and the rig delivers its own item.
-      host.Error("Archipelago: check {} unexpectedly requested a native grant report", kRigPickup);
+      // ReportActivePickup logs the first; the repeats each tick stay quiet.
       break;
   }
+  return result;
 }
 
 void ReportActivePickup(Saves& state) {
   if (!state.client || !HasUnreportedPickup(state)) return;
-  ReportPickup(*state.client);
+  // Deliveries and saves wait until the same report is recorded; the grant is never repeated.
+  if (ReportPickup(*state.client) == archipelago::CheckResult::kRetryGrantReport) {
+    if (!state.retry_grant_report) {
+      gml::mod::CurrentHost().Error("Archipelago: check {} is logged; repeating its grant report",
+                                    kRigPickup);
+    }
+    state.retry_grant_report = kRigPickup;
+    return;
+  }
+  state.retry_grant_report.reset();
   // Check can accept an offline check in memory while the library cannot write its log.
   // Keep the evidence until a fresh client reads it from the bound slot's log.
   state.pickup_reported = true;
@@ -118,7 +129,7 @@ void ReportActivePickup(Saves& state) {
 
 void ReportDepartingPickup(Saves& state) {
   if (!state.log_blocked && state.attached_pickup != nullptr && *state.attached_pickup) {
-    ReportPickup(*state.client);
+    (void)ReportPickup(*state.client);
   }
 }
 

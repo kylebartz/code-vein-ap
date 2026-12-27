@@ -1,0 +1,153 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "ap/fake_runtime.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+
+#include "gml/archipelago/items.h"
+#include "gml/mod.h"
+
+#include "ap/save_binding.h"
+#include "base/error.h"
+#include "cv/events.h"
+#include "cv/fake_game_thread.h"
+#include "cv/flow.h"
+#include "cv/grants.h"
+#include "cv/save.h"
+#include "cv/save_record.h"
+#include "ue/game_thread.h"
+
+namespace cvap {
+
+namespace fs = std::filesystem;
+using aptest::game;
+
+namespace cv {
+
+Result<SaveRecord> ReadSaveRecord(ue::GameThread /*game_thread*/) { return game->table; }
+Result<int32_t> CharacterSlot(ue::GameThread /*game_thread*/) {
+  if (!game->slot_known) return Fail("injected slot lookup failure");
+  return game->slot;
+}
+bool SaveHooksInstalled(ue::GameThread /*game_thread*/) { return true; }
+uint64_t TakePublishedSaveAttempt(ue::GameThread /*game_thread*/) {
+  return std::exchange(game->published_save_attempt, 0);
+}
+bool AtTitle(ue::GameThread /*game_thread*/) { return game->title; }
+bool InField(ue::GameThread /*game_thread*/) { return game->field; }
+Result<bool> InFieldNow(ue::GameThread game_thread) { return InField(game_thread); }
+Result<bool> IsOffline(ue::GameThread /*game_thread*/) {
+  if (!game->offline_known) return Fail("injected Offline lookup failure");
+  return game->offline;
+}
+Result<void> RequireOfflineField(ue::GameThread game_thread) {
+  if (!InField(game_thread) || !game->offline) return Fail("outside the Offline field");
+  return {};
+}
+Result<void> InvalidateSaveRecord(ue::GameThread /*game_thread*/) {
+  ++game->invalidations;
+  game->table[std::u16string(kSaveRecordLength)] = kInvalidatedSaveRecordLength;
+  return {};
+}
+Result<void> WriteSaveRecord(ue::GameThread game_thread, const SaveRecord& record) {
+  game->attempted_write = record;
+  if (game->fail_write) {
+    const auto invalidated = InvalidateSaveRecord(game_thread);
+    if (!invalidated) return invalidated;
+    return Fail("injected first carrier write failure");
+  }
+  game->table = record;
+  if (game->fail_readback) return Fail("injected failure reading back the committed carrier");
+  return {};
+}
+Result<bool> RequestCharacterSave(ue::GameThread game_thread, SaveRequest request) {
+  ++game->replayed_saves;
+  return ap::BeforeSave(game_thread, request).transform([](SavePreparation value) {
+    return value.run;
+  });
+}
+
+// Gives up to game->grant_limit of `count`; a failure or an unready game gives nothing.
+Result<GrantResult> Give(ue::GameThread /*game_thread*/, std::string_view asset, int32_t count,
+                         std::optional<int32_t> /*level*/) {
+  if (!game->grant_ready) return Fail("injected unready game");
+  ++game->grants;
+  if (game->during_grant) game->during_grant();
+  if (game->fail_grant) return Fail("injected grant failure");
+  const int64_t added = std::min<int64_t>(count, game->grant_limit.value_or(count));
+  game->inventory[std::string(asset)] += added;
+  return GrantResult{.added = added, .stored = 0, .already_owned = false, .notice = {}};
+}
+
+Result<GrantResult> EnsureRegeneration(ue::GameThread /*game_thread*/, std::string_view asset,
+                                       int32_t level) {
+  if (!game->grant_ready) return Fail("injected unready game");
+  ++game->grants;
+  // The two factor articles from the census (research/regen.md).
+  auto& current = asset.ends_with("_2") ? game->heal_level : game->usage_level;
+  if (current >= level) {
+    return GrantResult{.added = 0, .stored = 0, .already_owned = true, .notice = {}};
+  }
+  const int32_t added = level - std::exchange(current, level);
+  return GrantResult{.added = added, .stored = 0, .already_owned = false, .notice = {}};
+}
+
+Result<void> GrantReady(ue::GameThread /*game_thread*/) {
+  if (!game->grant_ready) return Fail("injected unready game");
+  return {};
+}
+
+}  // namespace cv
+
+namespace aptest {
+
+Game* game = nullptr;
+
+RuntimeFixture::RuntimeFixture()
+    : root(fs::temp_directory_path() /
+           ("cvap-runtime-" + gml::archipelago::SaveBinding::Create().save_id)) {
+  game = &fake_game;
+  auto host = prior_host.Raw();
+  host.ctx = &saved_state;
+  host.state = [](void* ctx, const char* name, std::size_t size) -> void* {
+    auto& bytes = (*static_cast<HostState*>(ctx))[name];
+    if (bytes.empty()) bytes.resize(size);
+    return bytes.size() == size ? bytes.data() : nullptr;
+  };
+  gml::mod::CurrentHost() = gml::mod::Host(host);
+}
+
+RuntimeFixture::~RuntimeFixture() {
+  test::Jobs().clear();
+  ap::Stop();
+  gml::mod::CurrentHost() = prior_host;
+  game = nullptr;
+  std::error_code ignored;
+  fs::remove_all(root, ignored);
+}
+
+void Tick() {
+  test::OnGameThread(&ap::OnTick);
+  test::RunJobs();
+}
+
+void Enter(ue::GameThread token, int32_t slot, cv::SaveRecord record) {
+  game->slot = slot;
+  game->table = std::move(record);
+  game->field = true;
+  game->title = false;
+  cv::Emit(token, {.data = cv::SaveLoaded{.via = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad",
+                                          .from_title = true}});
+}
+
+}  // namespace aptest
+}  // namespace cvap

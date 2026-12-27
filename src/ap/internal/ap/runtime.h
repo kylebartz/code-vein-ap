@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <list>
 #include <map>
 #include <memory>
@@ -21,6 +22,7 @@
 #include "gml/archipelago/client.h"
 
 #include "ap/config.h"
+#include "ap/delivery.h"
 #include "base/error.h"
 #include "cv/events.h"
 #include "cv/save.h"
@@ -61,6 +63,17 @@ struct PendingCreation {
   CreationPhase phase = CreationPhase::kNone;
 };
 
+// A delivery whose game effect (or hold) ran but whose report the library did not record. Only
+// the report is repeated, never the grant (archipelago/SPEC.md, "Own-world items at pickup").
+struct PendingReport {
+  archipelago::ItemBatch::Mode mode;
+  archipelago::Item item;
+  bool applied;
+  archipelago::HoldKind kind;
+  std::string_view reason;
+  std::size_t growth;
+};
+
 struct PickupIdentity {
   int32_t slot;
   std::string save_id;
@@ -94,6 +107,16 @@ struct Saves {
   std::optional<int32_t> slot;
   std::optional<int32_t> created_slot;
   std::optional<cv::SaveRequest> deferred;
+  std::optional<PendingReport> pending_report;
+  // A check whose Check() asked for the same report again (CheckResult::kRetryGrantReport).
+  std::optional<int64_t> retry_grant_report;
+  // The Regen option the character's deliveries follow; it outlives a disconnection.
+  RegenMode regen_mode = RegenMode::kUnknown;
+  // The client's current connection's Regen option, once the mod has handled its Connected
+  // event. A save unloaded and another loaded on the same connection get no second one.
+  std::optional<RegenMode> room_regen;
+  std::size_t catch_up_applied = 0;
+  uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
   bool connection_suppressed = false;
   bool log_blocked = false;
@@ -119,6 +142,12 @@ struct Saves {
   bool new_game_saved = false;
   bool first_save_started = false;
   bool at_title = false;
+  bool delivery_queued = false;
+  // Whether the last delivery step found the game ready: a change to ready is a safe point.
+  bool delivery_ready = false;
+  bool temporary_holds = false;
+  // The binding has no room for the next delivery; resumes on the next character load.
+  bool delivery_full = false;
 };
 
 Saves& State();
@@ -133,6 +162,11 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now);
 [[nodiscard]] Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state,
                                                 int32_t prepared_slot, std::string_view save_id);
 ue::Step LoadOnGameThread(ue::GameThread game_thread);
+// WithBinding's operation for a caller that holds state.mutex. With a pending report it runs
+// only that report's repeat, despite the blocked snapshot the failed report left.
+[[nodiscard]] Result<void> ApplyWithBinding(
+    ue::GameThread game_thread, Saves& state, std::size_t max_growth,
+    const std::function<Result<void>(archipelago::Client&)>& apply);
 
 // Returns the pending pickup flag for this save ID, using host state across reload.
 bool& PickupForBinding(Saves& state, std::string_view save_id);
@@ -163,6 +197,17 @@ void ConnectAttached(Saves& state);
 // Requires a live client. Releases its save and requests disconnect if it owned the attachment.
 void Detach(Saves& state, bool attached);
 ue::Step PollOnGameThread(ue::GameThread game_thread);
+
+// Whether deliveries or their repeated reports wait for the game thread.
+[[nodiscard]] bool DeliveryPending(Saves& state);
+// Applies one item, or repeats one report, per step while the game stays ready.
+ue::Step DeliverOnGameThread(ue::GameThread game_thread);
+// A new slot connection: the room's Regen option and a safe point for held items.
+void OnConnected(Saves& state, const ev::Connected& connected);
+// The connection closed: the next character waits for the next Connected event's option.
+void OnDisconnected(Saves& state);
+// Forgets the delivery state of the previous character.
+void ResetDelivery(Saves& state);
 
 }  // namespace cvap::ap::runtime
 

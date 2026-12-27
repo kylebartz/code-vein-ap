@@ -83,7 +83,19 @@ Each unused article survived in carried inventory despite the census value of
 `ArticleContext.bIgnoreSaving`. The experiment does not explain how the game saves or recreates
 the articles. Storage persistence for factors already in storage was outside this test.
 
+## Delivery
+
+Issue #76 follows the room's option, which arrives with the slot data: with it off or absent a
+factor is delivered as the article, as vanilla does; with it on, `ensure-regen`'s minimum level
+rises to one more than the factors received and picked up, and a factor past level 6 or 7 is held as
+unsupported. Until the option is known a factor is held and comes back on the next connection: the
+library doesn't cache slot data, so a session started Offline never learns it, and neither does a
+character loaded Offline after another one's connection closed. In a local probe the
+rig's room, which has no option, received the Activation Factor as a carried article; the probe's
+offline cold start held it with the Regen reason. The option-on path was covered only by the
+fake-server tests: the fixed rig sends no slot data.
+
 ## Open
 
-*   Identify the fields that preserve unused articles if #76 needs them.
+*   The rig has no factor placement or Regen option, so auto-use has no live delivery sample.
 *   Measure the effects of Regeneration passives on the effective values.

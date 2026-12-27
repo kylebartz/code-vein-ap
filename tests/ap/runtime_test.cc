@@ -15,8 +15,8 @@
 #include "gml/archipelago/check_log.h"
 #include "gml/archipelago/client.h"
 #include "gml/archipelago/items.h"
-#include "gml/mod.h"
 
+#include "ap/fake_runtime.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
 #include "base/error.h"
@@ -33,122 +33,10 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace archipelago = gml::archipelago;
-using HostState = std::map<std::string, std::vector<std::byte>>;
-
-struct Game {
-  cv::SaveRecord table;
-  cv::SaveRecord attempted_write;
-  int32_t slot = 2;
-  uint64_t published_save_attempt = 0;
-  int invalidations = 0;
-  int replayed_saves = 0;
-  bool field = false;
-  bool offline = true;
-  bool offline_known = true;
-  bool title = false;
-  bool fail_write = false;
-  bool fail_readback = false;
-  bool slot_known = true;
-};
-
-Game* game = nullptr;
-
-}  // namespace
-
-namespace cv {
-
-Result<SaveRecord> ReadSaveRecord(ue::GameThread /*game_thread*/) { return game->table; }
-Result<int32_t> CharacterSlot(ue::GameThread /*game_thread*/) {
-  if (!game->slot_known) return Fail("injected slot lookup failure");
-  return game->slot;
-}
-bool SaveHooksInstalled(ue::GameThread /*game_thread*/) { return true; }
-uint64_t TakePublishedSaveAttempt(ue::GameThread /*game_thread*/) {
-  return std::exchange(game->published_save_attempt, 0);
-}
-bool AtTitle(ue::GameThread /*game_thread*/) { return game->title; }
-bool InField(ue::GameThread /*game_thread*/) { return game->field; }
-Result<bool> InFieldNow(ue::GameThread game_thread) { return InField(game_thread); }
-Result<bool> IsOffline(ue::GameThread /*game_thread*/) {
-  if (!game->offline_known) return Fail("injected Offline lookup failure");
-  return game->offline;
-}
-Result<void> RequireOfflineField(ue::GameThread game_thread) {
-  if (!InField(game_thread) || !game->offline) return Fail("outside the Offline field");
-  return {};
-}
-Result<void> InvalidateSaveRecord(ue::GameThread /*game_thread*/) {
-  ++game->invalidations;
-  game->table[std::u16string(kSaveRecordLength)] = kInvalidatedSaveRecordLength;
-  return {};
-}
-Result<void> WriteSaveRecord(ue::GameThread game_thread, const SaveRecord& record) {
-  game->attempted_write = record;
-  if (game->fail_write) {
-    const auto invalidated = InvalidateSaveRecord(game_thread);
-    if (!invalidated) return invalidated;
-    return Fail("injected first carrier write failure");
-  }
-  game->table = record;
-  if (game->fail_readback) return Fail("injected failure reading back the committed carrier");
-  return {};
-}
-Result<bool> RequestCharacterSave(ue::GameThread game_thread, SaveRequest request) {
-  ++game->replayed_saves;
-  return ap::BeforeSave(game_thread, request).transform([](SavePreparation value) {
-    return value.run;
-  });
-}
-
-}  // namespace cv
-
-namespace {
-
-struct RuntimeFixture {
-  RuntimeFixture() {
-    game = &fake_game;
-    auto host = prior_host.Raw();
-    host.ctx = &saved_state;
-    host.state = [](void* ctx, const char* name, std::size_t size) -> void* {
-      auto& bytes = (*static_cast<HostState*>(ctx))[name];
-      if (bytes.empty()) bytes.resize(size);
-      return bytes.size() == size ? bytes.data() : nullptr;
-    };
-    gml::mod::CurrentHost() = gml::mod::Host(host);
-  }
-  RuntimeFixture(const RuntimeFixture&) = delete;
-  RuntimeFixture& operator=(const RuntimeFixture&) = delete;
-  RuntimeFixture(RuntimeFixture&&) = delete;
-  RuntimeFixture& operator=(RuntimeFixture&&) = delete;
-  ~RuntimeFixture() {
-    test::Jobs().clear();
-    ap::Stop();
-    gml::mod::CurrentHost() = prior_host;
-    game = nullptr;
-    std::error_code ignored;
-    fs::remove_all(root, ignored);
-  }
-
-  mutable Game fake_game;
-  const gml::mod::Host prior_host = gml::mod::CurrentHost();
-  HostState saved_state;
-  fs::path root =
-      fs::temp_directory_path() / ("cvap-runtime-" + archipelago::SaveBinding::Create().save_id);
-};
-
-void Tick() {
-  test::OnGameThread(&ap::OnTick);
-  test::RunJobs();
-}
-
-void Enter(ue::GameThread token, int32_t slot, cv::SaveRecord record) {
-  game->slot = slot;
-  game->table = std::move(record);
-  game->field = true;
-  game->title = false;
-  cv::Emit(token, {.data = cv::SaveLoaded{.via = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad",
-                                          .from_title = true}});
-}
+using aptest::Enter;
+using aptest::game;
+using aptest::RuntimeFixture;
+using aptest::Tick;
 
 }  // namespace
 

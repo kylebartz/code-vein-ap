@@ -82,6 +82,11 @@ if(TARGET gml::archipelago)
   target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
   target_sources(
     test_ap
-    PRIVATE cv/fake_game_thread.cc ap/binding_budget_test.cc ap/runtime_test.cc
+    PRIVATE
+      cv/fake_game_thread.cc
+      ap/fake_runtime.cc
+      ap/binding_budget_test.cc
+      ap/delivery_test.cc
+      ap/runtime_test.cc
   )
 endif()

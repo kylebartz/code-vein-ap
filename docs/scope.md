@@ -339,6 +339,8 @@ With `auto_use_regen_factors` enabled (off by default), apply the upgrade direct
 of granting the consumable. Raise each level to at least the number of factors of its kind
 received by this save. Repeating the same target leaves the level unchanged. In this mode
 the client holds receipts beyond the supported levels as unsupported with the cap reason (#76).
+The option arrives with the slot data. Until the slot has connected in the session, a factor
+is held as temporary and given at the next connection.
 
 ### How open can the world be
 
@@ -635,14 +637,17 @@ The contracts between them:
     received. Spending an item does not make its receipt pending again.
 *   **Own-world items** for the exact bound slot arrive at the first safe opportunity, even
     offline when the library has a verified item list and cached placement. Unknown placements
-    wait for the server. Hold unsafe or unsuccessful Found grants by location with a reason
-    (#98, #76). Two locations can award identical items. Each grants once, whether its server
-    receipt arrives before or after retry. Budget encoded binding growth before applying effects.
+    wait for the server. While the game is unsafe, nothing is pulled and nothing is held. The
+    prologue is unsafe: its character's inventory isn't saved. Hold a Found grant that fails or
+    adds nothing by location with a reason (#98, #76). Two locations can award identical items.
+    Each grants once, whether its server receipt arrives before or after retry. Budget encoded
+    binding growth before applying effects.
 *   **Stackable consumables** go through the native grant once per delivery, without a capacity
     check or a separate record of quantities owed. If the game accepts the grant but limits the
     quantity, log the requested and actual amounts, report the delivery as applied and accept
-    the vanilla loss. Never retry a partially delivered stack. Hold an unsafe or unsuccessful
-    grant with a reason. A zero increase alone does not prove the game accepted a grant.
+    the vanilla loss. Never retry a partially delivered stack. Hold an unsuccessful grant with a
+    reason. A zero increase alone does not prove the game accepted a grant. Temporary holds are
+    retried when the game returns to a safe state and on each new connection.
 *   **Hot reload** (AGENTS.md) creates the Archipelago client in `OnInit`. State that must
     survive a reload lives in `host.State<T>()` as plain data. The character's live progress
     table supplies its binding after a reload.

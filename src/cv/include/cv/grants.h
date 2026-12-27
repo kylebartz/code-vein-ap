@@ -27,6 +27,10 @@ inline constexpr int32_t kMaxGrantLevel = 10;
 inline constexpr int32_t kMaxActivationLevel = 6;
 inline constexpr int32_t kMaxExtensionLevel = 7;
 
+// Succeeds when a grant could run now: a live player in a settled, unfaded Offline field with no
+// cutscene, exclusive menu or dialog (research/granting.md, "Timing").
+[[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
+
 // Grants at a safe point in an Offline field. The game can accept fewer than requested.
 [[nodiscard]] Result<GrantResult> Give(ue::GameThread game_thread, std::string_view asset,
                                        int32_t count, std::optional<int32_t> level = std::nullopt);

@@ -127,6 +127,7 @@ GrantTypes& Types() {
       types.helper.dying.Call(game_thread, player->Character())) {
     return Fail("wait for a live player character");
   }
+  if (player->InPrologue()) return Fail("wait for the prologue to end: its inventory is not saved");
 
   const auto instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
@@ -205,6 +206,10 @@ bool IsUnique(ArticleKind kind) {
 }  // namespace
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
+
+Result<void> GrantReady(ue::GameThread game_thread) {
+  return GrantTarget(game_thread).transform([](ue::Object) {});
+}
 
 Result<GrantResult> Give(ue::GameThread game_thread, std::string_view asset, int32_t count,
                          std::optional<int32_t> level) {

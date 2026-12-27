@@ -1,0 +1,743 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "ap/delivery.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "doctest/doctest.h"
+#include "gml/archipelago/item_list_cache.h"
+#include "gml/archipelago/items.h"
+#include "gml/archipelago/location_cache.h"
+
+#include "ap/fake_runtime.h"
+#include "ap/rig.h"
+#include "ap/save_binding.h"
+#include "archipelago/tests/fake_server.h"
+#include "base/error.h"
+#include "cv/events.h"
+#include "cv/fake_game_thread.h"
+#include "cv/flow.h"
+#include "cv/grants.h"
+#include "cv/save.h"
+#include "cv/save_record.h"
+#include "support/fake_host.h"
+#include "ue/game_thread.h"
+
+namespace cvap {
+namespace {
+
+namespace fs = std::filesystem;
+namespace archipelago = gml::archipelago;
+using aptest::Enter;
+using aptest::game;
+using aptest::RuntimeFixture;
+using aptest::Tick;
+using Mode = archipelago::ItemBatch::Mode;
+
+constexpr std::string_view kConsumable =
+    "CodeVein/Content/Items/Category/Recovery/DA_Item_Expendables_Recovery_1";
+constexpr std::string_view kOwnReward =
+    "CodeVein/Content/Items/Category/BuildUpWeapon/DA_Item_BuildUp_EnhanceWeapon_1";
+constexpr std::string_view kActivation =
+    "CodeVein/Content/Items/Category/BuildUpPlayer/DA_Item_BuildUp_EnhancePlayer_2";
+// The bound covers any reason up to the longest one's length; '%' escapes to three bytes.
+const std::string kEscaped(ap::kMaxReasonBytes, '%');
+const std::array<std::string_view, 5> kReasons = {ap::kUnknownItemReason, ap::kNotGivenReason,
+                                                  ap::kRegenModeReason, ap::kRegenCapReason,
+                                                  kEscaped};
+
+// --- The growth bound, against the library's own encoding.
+
+archipelago::SaveBinding WideBinding() {
+  auto binding = archipelago::SaveBinding::Create();
+  binding.seed = "seed";
+  binding.slot = 2147483647;
+  binding.slot_name = "Vein";
+  return binding;
+}
+
+archipelago::Item WideItem(int64_t index) {
+  return {.index = index,
+          .item = 9223372036854775807,
+          .location = 9223372036854775807 - index,
+          .player = 2147483647,
+          .flags = 7};
+}
+
+std::size_t Size(const archipelago::ItemTracker& tracker) {
+  return tracker.Binding().Encode().size();
+}
+
+TEST_CASE("the growth bound covers every report of a Found item, first and later holds") {
+  for (const auto reason : kReasons) {
+    archipelago::ItemTracker tracker;
+    tracker.Load(WideBinding());
+    tracker.UseCachedList({});
+    for (int64_t n = 0; n < 2; ++n) {
+      const auto item = WideItem(n);
+      REQUIRE(tracker.Found(item.location, item.item, tracker.Binding().slot, item.flags));
+      const auto bound = ap::DeliveryGrowth(tracker.Binding(), Mode::kFound, item);
+      const auto before = Size(tracker);
+
+      auto found = tracker;
+      REQUIRE(found.MarkFound(item.location));
+      CHECK_LE(Size(found), before + bound);
+      REQUIRE(tracker.MarkFoundHeld(item.location, archipelago::HoldKind::kTemporary,
+                                    std::string(reason)));
+      CHECK_LE(Size(tracker), before + bound);
+    }
+
+    // A retry of a held location can replace its reason.
+    tracker.RetryHeld();
+    const auto batch = tracker.Take(1);
+    REQUIRE_EQ(batch.items.size(), 1);
+    const auto bound = ap::DeliveryGrowth(tracker.Binding(), Mode::kFound, batch.items.front());
+    const auto before = Size(tracker);
+    REQUIRE(tracker.MarkFoundHeld(batch.items.front().location, archipelago::HoldKind::kUnsupported,
+                                  std::string(reason)));
+    CHECK_LE(Size(tracker), before + bound);
+  }
+}
+
+TEST_CASE("the growth bound covers an indexed item applied or held, across a digit boundary") {
+  std::vector<archipelago::Item> items;
+  items.reserve(11);
+  for (int64_t index = 0; index < 11; ++index) items.push_back(WideItem(index));
+  for (const auto reason : kReasons) {
+    auto binding = WideBinding();
+    binding.applied_count = 9;
+    binding.fingerprint = archipelago::Fingerprint(std::span(items).first(9));
+    for (int64_t index = 0; index < 9; ++index) {
+      binding.held.push_back(
+          {.index = index, .kind = archipelago::HoldKind::kTemporary, .reason = "x"});
+    }
+    archipelago::ItemTracker tracker;
+    tracker.Load(binding);
+    tracker.OnConnected();
+    REQUIRE_EQ(tracker.OnReceived(0, items), archipelago::ItemLedger::Result::kApplied);
+    // Load made the nine held entries due: hold them again with the longer reason.
+    for (int64_t index = 0; index < 9; ++index) {
+      const auto batch = tracker.Take(1);
+      REQUIRE_EQ(batch.mode, Mode::kRetry);
+      const auto& item = batch.items.front();
+      const auto bound = ap::DeliveryGrowth(tracker.Binding(), batch.mode, item);
+      const auto before = Size(tracker);
+      REQUIRE(tracker.MarkHeld(item.index, archipelago::HoldKind::kTemporary, std::string(reason)));
+      CHECK_LE(Size(tracker), before + bound);
+    }
+
+    const auto batch = tracker.Take(1);
+    REQUIRE_EQ(batch.items.size(), 1);
+    REQUIRE_EQ(batch.items.front().index, 9);
+    const auto bound = ap::DeliveryGrowth(tracker.Binding(), batch.mode, batch.items.front());
+    const auto before = Size(tracker);
+    auto applied = tracker;
+    REQUIRE(applied.MarkApplied(9));
+    CHECK_LE(Size(applied), before + bound);
+    REQUIRE(tracker.MarkHeld(9, archipelago::HoldKind::kUnsupported, std::string(reason)));
+    CHECK_LE(Size(tracker), before + bound);
+  }
+}
+
+// --- Grant outcomes and the room's option (docs/scope.md).
+
+TEST_CASE("a grant counts as given only if the game added something or already had it") {
+  CHECK_EQ(ap::Classify(
+               3, cv::GrantResult{.added = 3, .stored = 0, .already_owned = false, .notice = {}}),
+           ap::Grant::kApplied);
+  CHECK_EQ(ap::Classify(
+               3, cv::GrantResult{.added = 1, .stored = 1, .already_owned = false, .notice = {}}),
+           ap::Grant::kPartial);
+  CHECK_EQ(ap::Classify(
+               3, cv::GrantResult{.added = 0, .stored = 0, .already_owned = false, .notice = {}}),
+           ap::Grant::kNotGiven);
+  CHECK_EQ(ap::Classify(
+               1, cv::GrantResult{.added = 0, .stored = 0, .already_owned = true, .notice = {}}),
+           ap::Grant::kApplied);
+  CHECK_EQ(ap::Classify(1, Fail("refused")), ap::Grant::kNotGiven);
+}
+
+TEST_CASE("the Regen option is manual unless the room turns it on") {
+  CHECK_EQ(ap::ParseRegenMode("{}"), ap::RegenMode::kManual);
+  CHECK_EQ(ap::ParseRegenMode(R"({"auto_use_regen_factors": 0})"), ap::RegenMode::kManual);
+  CHECK_EQ(ap::ParseRegenMode(R"({"auto_use_regen_factors": false})"), ap::RegenMode::kManual);
+  CHECK_EQ(ap::ParseRegenMode(R"({"auto_use_regen_factors": 1})"), ap::RegenMode::kAuto);
+  CHECK_EQ(ap::ParseRegenMode(R"({"auto_use_regen_factors": true})"), ap::RegenMode::kAuto);
+  CHECK_EQ(ap::ParseRegenMode(R"({"auto_use_regen_factors": "yes"})"), ap::RegenMode::kUnknown);
+  CHECK_EQ(ap::ParseRegenMode("not json"), ap::RegenMode::kUnknown);
+}
+
+// --- Delivery through the runtime, on the #19 fixture's IDs (tools/README.md).
+
+constexpr int32_t kSlot = 1;
+
+void RigRoom(fake::Room& room) {
+  room.seed = std::string(ap::kRigSeed);
+  room.game = "Code Vein";
+  room.slot_name = "Vein";
+  room.players = {{1, "Vein"}, {2, "Script"}};
+  room.games = {{1, "Code Vein"}, {2, "Code Vein"}};
+  room.locations[ap::kRigPickup] = {.item = ap::kRigOwnReward, .receiver = 1};
+}
+
+archipelago::Item Remote(int64_t index, int64_t location, int64_t item = ap::kRigConsumable) {
+  return {.index = index, .item = item, .location = location, .player = 2, .flags = 0};
+}
+
+cv::SaveRecord BoundCarrier() {
+  auto binding = archipelago::SaveBinding::Create();
+  binding.seed = std::string(ap::kRigSeed);
+  binding.slot = ap::kRigSlot;
+  binding.slot_name = "Vein";
+  auto record = cv::EncodeSaveRecord(kSlot, binding.Encode());
+  REQUIRE(record);
+  return *record;
+}
+
+std::optional<archipelago::SaveBinding> Decoded(const cv::SaveRecord& record) {
+  const auto encoded = cv::DecodeSaveRecord(kSlot, record);
+  if (!encoded || !encoded->has_value()) return std::nullopt;
+  return archipelago::SaveBinding::Decode(encoded->value());
+}
+
+std::optional<archipelago::SaveBinding> LiveBinding() { return Decoded(game->table); }
+
+// The live binding, which the test requires to decode.
+archipelago::SaveBinding Live() {
+  const auto binding = LiveBinding();
+  REQUIRE(binding.has_value());
+  return binding.value_or(archipelago::SaveBinding{});
+}
+
+int64_t Count(std::string_view asset) {
+  const auto found = game->inventory.find(asset);
+  return found == game->inventory.end() ? 0 : found->second;
+}
+
+// The saves folder with the rig's settings for `endpoint`.
+fs::path Install(const RuntimeFixture& fixture, const std::string& endpoint) {
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  std::ofstream config(fixture.root / "archipelago.cfg");
+  config << "server=" << endpoint << "\nslot=Vein\nchecks=delivery-rig\n";
+  REQUIRE(config.good());
+  return saves;
+}
+
+void EnterBound(const cv::SaveRecord& record) {
+  test::OnGameThread([&](ue::GameThread token) { Enter(token, kSlot, record); });
+}
+
+void TakeAdd4() {
+  test::OnGameThread([](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
+                                                .level = "St02_Underpass_GameBP",
+                                                .gained = true,
+                                                .held = false}});
+  });
+}
+
+bool Applied(int64_t count) {
+  return LiveBinding().value_or(archipelago::SaveBinding{}).applied_count == count;
+}
+
+// A native save of the live character: the guard writes the binding, then the "file" is kept.
+cv::SaveRecord Save() {
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    REQUIRE(cv::RequestCharacterSave(token, {.slot = -1, .async = false}).value_or(false));
+    saved = game->table;
+  });
+  return saved;
+}
+
+void Reload(const cv::SaveRecord& saved) {
+  test::OnGameThread([&](ue::GameThread token) {
+    game->field = false;
+    cv::Emit(token,
+             {.data = cv::SaveUnloaded{.via = "ToTitle_FromFieldAsHost_ViaQuitGameNormaly"}});
+    Tick();
+    Enter(token, kSlot, saved);
+  });
+}
+
+TEST_CASE("identical receipts at two indices both arrive and a reconnect replaces nothing") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002), Remote(1, 591003)};
+  });
+  test::Logged().clear();
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  CHECK_EQ(Count(kConsumable), 2);
+  CHECK_EQ(game->grants, 2);
+  // A backlog is given silently with one summary once its last item is in (SPEC Part 2).
+  const auto summaries = std::ranges::count(
+      test::Logged(), std::string("info: Archipelago: received 2 items while away"));
+  CHECK_EQ(summaries, 1);
+
+  // Spending one is the player's business: N, not the inventory, says what was received.
+  --game->inventory[std::string(kConsumable)];
+  // The client scouts once it has the new connection's Connected and its full item list.
+  const auto scouts = server.Count("LocationScouts");
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") > scouts;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Count(kConsumable), 1);
+  CHECK_EQ(game->grants, 2);
+  CHECK(Applied(2));
+}
+
+TEST_CASE("an older save replays only the deliveries it does not have") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002)};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  const auto older = Save();
+  const auto older_inventory = game->inventory;
+
+  server.Give({Remote(1, 591003)});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  CHECK_EQ(game->grants, 2);
+
+  // Reloading the older file restores its inventory with its binding.
+  game->inventory = older_inventory;
+  Reload(older);
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  CHECK_EQ(game->grants, 3);
+  CHECK_EQ(Count(kConsumable), 2);
+}
+
+TEST_CASE("an unsafe game waits, and a grant that fails or adds nothing is held and retried") {
+  bool fail = false;
+  SUBCASE("the game adds nothing") {}
+  SUBCASE("the game refuses the grant") { fail = true; }
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002)};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  game->grant_ready = false;
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(game->grants, 0);
+  const auto waiting = Live();
+  CHECK_EQ(waiting.applied_count, 0);
+  CHECK(waiting.held.empty());
+
+  game->grant_ready = true;
+  game->fail_grant = fail;
+  if (!fail) game->grant_limit = 0;
+  test::Logged().clear();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  const auto held = Live();
+  REQUIRE_EQ(held.held.size(), 1);
+  CHECK_EQ(held.held.front().reason, ap::kNotGivenReason);
+  // One hold is one log line, with the game's cause (docs/standards/errors.md).
+  const auto holds = std::ranges::count_if(test::Logged(), [](const std::string& line) {
+    return line.find("held") != std::string::npos;
+  });
+  CHECK_EQ(holds, 1);
+  // An expected deferral stays saveable.
+  const auto saved = Save();
+  CHECK(cv::DecodeSaveRecord(kSlot, saved).has_value());
+
+  // Leaving and returning to a safe state is the retry's safe point.
+  game->fail_grant = false;
+  game->grant_limit.reset();
+  // The check for it runs about once a second (60 ticks).
+  game->grant_ready = false;
+  for (int tick = 0; tick < 60; ++tick) Tick();
+  game->grant_ready = true;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kConsumable) == 1;
+  }));
+  const auto retried = Live();
+  CHECK(retried.held.empty());
+  CHECK_EQ(Count(kConsumable), 1);
+}
+
+TEST_CASE("an own-world item is given once offline from the cache and its receipt is absorbed") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  // The first connection caches the scout and the item list.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") > 0 &&
+           fs::exists(fixture.root / "SaveGames" / "archipelago" /
+                      archipelago::LocationCache::FileName(ap::kRigSeed, ap::kRigSlot));
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  server.Stop();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+
+  TakeAdd4();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kOwnReward) == 1;
+  }));
+  const auto found = Live();
+  CHECK(found.PickedUp(ap::kRigSlot, ap::kRigPickup));
+  CHECK_EQ(found.applied_count, 0);
+
+  // The matching receipt is applied silently and reaches the file with the next save.
+  server.Start();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    (void)Save();
+    return Applied(1);
+  }));
+  CHECK_FALSE(
+      LiveBinding().value_or(archipelago::SaveBinding{}).PickedUp(ap::kRigSlot, ap::kRigPickup));
+  CHECK_EQ(Count(kOwnReward), 1);
+  CHECK_EQ(game->grants, 1);
+}
+
+TEST_CASE("an own-world receipt that arrives before its grant is given once, as the server's") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  game->grant_ready = false;
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") > 0;
+  }));
+  TakeAdd4();
+  // The client has the server's receipt once its item list holds it.
+  const auto receipt = archipelago::ItemListCache::FormatEntry(
+      {.index = 0, .item = ap::kRigOwnReward, .location = ap::kRigPickup, .player = 1, .flags = 0});
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    std::ifstream cache(saves / "archipelago" /
+                        archipelago::ItemListCache::FileName(ap::kRigSeed, ap::kRigSlot));
+    const std::string text((std::istreambuf_iterator<char>(cache)), {});
+    return text.find(receipt) != std::string::npos;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(game->grants, 0);
+
+  game->grant_ready = true;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Count(kOwnReward), 1);
+  CHECK_EQ(game->grants, 1);
+}
+
+TEST_CASE("a pickup with an unknown placement waits for the server") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  const auto endpoint = server.Url();
+  server.Stop();
+  REQUIRE(ap::Start(Install(fixture, endpoint)));
+  EnterBound(BoundCarrier());
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  TakeAdd4();
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(game->grants, 0);
+
+  server.Start();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  CHECK_EQ(Count(kOwnReward), 1);
+  CHECK_EQ(game->grants, 1);
+}
+
+TEST_CASE(
+    "a grant that changes the character or mode refuses to store through the old attachment") {
+  // What the grant's game code changes after asking for a save.
+  std::function<void()> change;
+  SUBCASE("another active slot") {
+    change = [] { game->slot = kSlot + 1; };
+  }
+  SUBCASE("Offline mode left") {
+    change = [] { game->offline = false; };
+  }
+  SUBCASE("the active slot unresolved") {
+    change = [] { game->slot_known = false; };
+  }
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002)};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  const auto carrier = BoundCarrier();
+  EnterBound(carrier);
+  game->during_grant = [&] {
+    test::OnGameThread([](ue::GameThread token) {
+      CHECK_EQ(cv::RequestCharacterSave(token, {.slot = -1, .async = true}).value_or(true), false);
+    });
+    change();
+  };
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->grants == 1;
+  }));
+  game->during_grant = nullptr;
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK(cv::IsInvalidatedSaveRecord(game->table));
+  // The deferred save ran once, inside the grant, and was never replayed.
+  CHECK_EQ(game->replayed_saves, 1);
+  CHECK_EQ(game->grants, 1);
+  test::OnGameThread([](ue::GameThread token) {
+    CHECK_FALSE(ap::BeforeSave(token, {.slot = -1, .async = false}).has_value());
+  });
+}
+
+TEST_CASE("a save the grant asks for runs once afterwards with the item and its report") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002)};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  game->during_grant = [] {
+    test::OnGameThread([](ue::GameThread token) {
+      CHECK_FALSE(cv::RequestCharacterSave(token, {.slot = -1, .async = true}).value_or(true));
+    });
+  };
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  game->during_grant = nullptr;
+  // Once deferred inside the grant, once replayed with the pair in the record.
+  CHECK_EQ(game->replayed_saves, 2);
+  CHECK_EQ(Count(kConsumable), 1);
+}
+
+void RegenRoom(fake::Room& room) {
+  RigRoom(room);
+  room.locations[ap::kRigPickup] = {.item = ap::kRigActivation, .receiver = 1};
+}
+
+TEST_CASE("Regen factors are consumables unless the room uses them, up to the highest level") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  // Read on the fake server's thread.
+  std::atomic<bool> automatic = false;
+  server.SetHook([&](fake::Conn& conn, const fake::json& command) {
+    if (!automatic || command.value("cmd", "") != "Connect") return false;
+    const auto room = server.WithRoom([](const fake::Room& r) { return r; });
+    fake::json missing = fake::json::array();
+    for (const auto& [id, placement] : room.locations) missing.push_back(id);
+    fake::json reply =
+        fake::json::array({{{"cmd", "Connected"},
+                            {"team", 0},
+                            {"slot", 1},
+                            {"players", fake::json::array({{{"team", 0},
+                                                            {"slot", 1},
+                                                            {"alias", "Vein"},
+                                                            {"name", "Vein"},
+                                                            {"class", "NetworkPlayer"}}})},
+                            {"missing_locations", missing},
+                            {"checked_locations", fake::json::array()},
+                            {"slot_data", {{"auto_use_regen_factors", 1}}},
+                            {"slot_info",
+                             {{"1",
+                               {{"name", "Vein"},
+                                {"game", "Code Vein"},
+                                {"type", 1},
+                                {"group_members", fake::json::array()},
+                                {"class", "NetworkSlot"}}}}},
+                            {"hint_points", 0}}});
+    if (!room.items.empty()) reply.push_back(server.ReceivedItems(0));
+    conn.Send(reply);
+    return true;
+  });
+  std::vector<archipelago::Item> factors;
+  factors.reserve(7);
+  for (int64_t index = 0; index < 7; ++index) {
+    factors.push_back(Remote(index, 592000 + index, ap::kRigActivation));
+  }
+  server.WithRoom([&](fake::Room& room) {
+    RegenRoom(room);
+    room.items = {factors[0]};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  CHECK_EQ(Count(kActivation), 1);
+  CHECK_EQ(game->heal_level, 0);
+
+  // With the option on, each receipt raises the level to the count received, at least.
+  automatic = true;
+  server.WithRoom(
+      [&](fake::Room& room) { room.items = std::vector(factors.begin(), factors.end()); });
+  const auto connects = server.Count("Connect");
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > connects && Applied(7);
+  }));
+  CHECK_EQ(game->heal_level, cv::kMaxActivationLevel);
+  const auto capped = Live();
+  REQUIRE_EQ(capped.held.size(), 1);
+  CHECK_EQ(capped.held.front().index, 6);
+  CHECK_EQ(capped.held.front().kind, archipelago::HoldKind::kUnsupported);
+  CHECK_EQ(capped.held.front().reason, ap::kRegenCapReason);
+  CHECK_EQ(Count(kActivation), 1);
+}
+
+TEST_CASE("an own-world factor held offline for the Regen option keeps a saveable version 2") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RegenRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(BoundCarrier());
+  // The offline Found below needs the first connection's cached scout.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return fs::exists(saves / "archipelago" /
+                      archipelago::LocationCache::FileName(ap::kRigSeed, ap::kRigSlot));
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  server.Stop();
+  const auto saved = Save();
+
+  // A cold start offline has not seen the room's option.
+  test::OnGameThread([](ue::GameThread token) {
+    game->field = false;
+    cv::Emit(token, {.data = cv::SaveUnloaded{}});
+    Tick();
+  });
+  test::Jobs().clear();
+  ap::Stop();
+  REQUIRE(ap::Start(saves));
+  EnterBound(saved);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  TakeAdd4();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return LiveBinding().value_or(archipelago::SaveBinding{}).held_found.size() == 1;
+  }));
+  CHECK_EQ(game->grants, 0);
+  const auto held = Save();
+  const auto encoded = cv::DecodeSaveRecord(kSlot, held);
+  REQUIRE(encoded.has_value());
+  CHECK(encoded.value_or(std::nullopt).value_or("").starts_with("archipelago-save 2 "));
+  const auto binding = Decoded(held).value_or(archipelago::SaveBinding{});
+  REQUIRE_EQ(binding.held_found.size(), 1);
+  CHECK_EQ(binding.held_found.front().reason, ap::kRegenModeReason);
+
+  server.Start();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kActivation) == 1;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(game->grants, 1);
+}
+
+TEST_CASE("a character loaded offline after another one's room waits for its own option") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RegenRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(BoundCarrier());
+  // Character A's connection delivers the room's option and caches the scout for B's Found.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return fs::exists(saves / "archipelago" /
+                      archipelago::LocationCache::FileName(ap::kRigSeed, ap::kRigSlot));
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+
+  // To the title, which queues A's disconnect, then character B with the server gone, before
+  // the mod has handled the Disconnected event.
+  test::OnGameThread([](ue::GameThread token) {
+    game->field = false;
+    cv::Emit(token,
+             {.data = cv::SaveUnloaded{.via = "ToTitle_FromFieldAsHost_ViaQuitGameNormaly"}});
+  });
+  server.Stop();
+  EnterBound(BoundCarrier());
+  TakeAdd4();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return LiveBinding().value_or(archipelago::SaveBinding{}).held_found.size() == 1 ||
+           game->grants > 0;
+  }));
+  CHECK_EQ(game->grants, 0);
+  const auto held = Live();
+  REQUIRE_EQ(held.held_found.size(), 1);
+  CHECK_EQ(held.held_found.front().reason, ap::kRegenModeReason);
+
+  server.Start();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kActivation) == 1;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Count(kActivation), 1);
+  CHECK_EQ(game->grants, 1);
+}
+
+}  // namespace
+}  // namespace cvap

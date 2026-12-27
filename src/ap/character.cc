@@ -501,6 +501,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!*offline) return {};
   if (!state.client) {
     state.client = std::make_unique<archipelago::Client>(*state.client_config);
+    state.room_regen.reset();
     state.failed_unbound_log.clear();
     state.first_attachment = true;
   }
@@ -548,6 +549,9 @@ Result<cv::SavePreparation> BeforeSave(ue::GameThread game_thread, cv::SaveReque
     return Fail("character save blocked after a binding failure");
   }
   if (state.preparing) return cv::SavePreparation{.run = false};
+  if (state.retry_grant_report && !state.applying) {
+    return Fail("character save blocked until the game's grant is reported");
+  }
   if (!state.slot) {
     const auto capture = runtime::BeforeAttachment(game_thread, state, request);
     if (!capture) return std::unexpected(capture.error());
@@ -574,13 +578,26 @@ Result<cv::SavePreparation> BeforeSave(ue::GameThread game_thread, cv::SaveReque
   return cv::SavePreparation{};
 }
 
-Result<void> WithBinding(ue::GameThread game_thread, std::size_t max_growth,
-                         const std::function<Result<void>(gml::archipelago::Client&)>& apply) {
-  game_thread.Check();
-  Saves& state = State();
-  const std::scoped_lock lock(state.mutex);
-  if (!state.client || !state.slot || !cv::InField(game_thread) || state.snapshot_blocked ||
-      state.applying || state.preparing) {
+namespace runtime {
+
+// The callback may run game code. Anything it changed about the attachment refuses the store,
+// so the record is never written through the old identity.
+[[nodiscard]] static Result<void> RequireSameAttachment(ue::GameThread game_thread,
+                                                        const Saves& state,
+                                                        const archipelago::Client* client,
+                                                        int32_t slot, std::string_view save_id) {
+  if (state.client.get() != client || state.slot != slot || client->Binding().save_id != save_id) {
+    return Fail("the character attachment changed during the binding operation");
+  }
+  return RequireAttachedField(game_thread, slot);
+}
+
+Result<void> ApplyWithBinding(ue::GameThread game_thread, Saves& state, std::size_t max_growth,
+                              const std::function<Result<void>(archipelago::Client&)>& apply) {
+  // Only the repeat of a pending report may run while its failure blocks the snapshot.
+  const bool repeating = state.pending_report.has_value();
+  if (!state.client || !state.slot || !cv::InField(game_thread) ||
+      (state.snapshot_blocked && !repeating) || state.applying || state.preparing) {
     return Fail("no active character binding for the operation");
   }
 
@@ -588,8 +605,11 @@ Result<void> WithBinding(ue::GameThread game_thread, std::size_t max_growth,
   if (current_size > cv::kSaveRecordLimit || max_growth > cv::kSaveRecordLimit - current_size) {
     return Fail("the operation would exceed character binding capacity");
   }
-  const auto field = runtime::RequireAttachedField(game_thread, *state.slot);
+  const int32_t slot = *state.slot;
+  const auto field = RequireAttachedField(game_thread, slot);
   if (!field) return field;
+  const archipelago::Client* client = state.client.get();
+  const std::string save_id = client->Binding().save_id;
   {
     state.applying = true;
     state.snapshot_blocked = true;
@@ -598,10 +618,16 @@ Result<void> WithBinding(ue::GameThread game_thread, std::size_t max_growth,
     if (!invalidated) return invalidated;
     const Result<void> applied = apply(*state.client);
     if (!applied) return applied;
+    const auto same = RequireSameAttachment(game_thread, state, client, slot, save_id);
+    if (!same) {
+      // A save deferred for the old character must not run for another one.
+      state.deferred.reset();
+      return same;
+    }
 
     // Keep the live table current during the interval when the development host replaces
     // the DLL and its hooks. The file still changes only through a native save.
-    const auto written = runtime::Store(game_thread, state, *state.slot, state.client->Binding());
+    const auto written = Store(game_thread, state, slot, state.client->Binding());
     if (!written) return written;
     state.snapshot_blocked = false;
   }
@@ -611,6 +637,19 @@ Result<void> WithBinding(ue::GameThread game_thread, std::size_t max_growth,
   if (!replayed) return std::unexpected(replayed.error());
   if (!*replayed) return Fail("the character save was deferred again");
   return {};
+}
+
+}  // namespace runtime
+
+Result<void> WithBinding(ue::GameThread game_thread, std::size_t max_growth,
+                         const std::function<Result<void>(gml::archipelago::Client&)>& apply) {
+  game_thread.Check();
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  if (state.pending_report || state.retry_grant_report) {
+    return Fail("waiting to repeat an Archipelago report");
+  }
+  return runtime::ApplyWithBinding(game_thread, state, max_growth, apply);
 }
 
 }  // namespace cvap::ap

@@ -82,6 +82,17 @@ refused the grant while the old pawn still existed and before `PlayerDied` was e
 The fade continued to block grants after the replacement pawn appeared. The next grant
 succeeded once the new pawn was ready and the fade ended.
 
+In the prologue the player character is `BP_Player_Tutorial_C`. On a disposable mod-created
+Offline character (#76), three deliveries went to that pawn and its inventory read showed them.
+A native `AppSaveManager:Save` there and a cold Continue left none of them, while the
+character binding saved beside them recorded all three as applied. A checkpoint spawn to the
+Underground Entrance replaced the pawn with `BP_Player_C` and the prologue's copies were gone
+too. A dev grant to `BP_Player_C` survived the same spawn. The grant now waits while the
+player is the prologue's class. With that wait, the three deliveries stayed in the library
+through the prologue, went to `BP_Player_C` after the spawn and were still there after a
+native save and cold Continue. Whether the game's own end of the prologue keeps the
+prologue's inventory was not observed: the wait does not depend on it.
+
 ## Cost
 
 The base and reviewed builds were tested on fresh copies of the same Entrance save.
@@ -92,9 +103,11 @@ and 883.3 µs with the new checks. Neither replay added object-array walks.
 
 ## Open
 
-*   #76 will use the library's per-save receipt tracking and the
-    [native stack policy](../docs/scope.md#internal-structure-interfaces-to-build). The 200
-    stored copies were a full grant. We have no observed partial grant or measured storage cap.
+*   #76 gives received items through the library's per-save receipt tracking and the
+    [native stack policy](../docs/scope.md#internal-structure-interfaces-to-build)
+    ([save.md](save.md#delivery-budget)). The 200 stored copies were a full grant. We have no
+    observed partial grant or measured storage cap: a partial grant is logged and counted as
+    applied.
 *   The acquisition effects of DLC entitlements and special non-pool articles were outside
     the sample. Remnants consumed by a vanilla door or restoration may need the corresponding
     durable world state when replaying unique receipts.

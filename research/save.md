@@ -345,6 +345,36 @@ encoded line shrinks again as holds resolve. The 4,096-byte live round trip
 [above](#character-snapshot-integration) used version 1; #76 should repeat it with a held
 Found item before relying on version 2 in a native save.
 
+### Delivery budget
+
+Issue #76 delivers one item per binding operation. `DeliveryGrowth` in `src/ap/delivery_policy.cc`
+takes the largest growth of every report the item can end in, from `client.Binding()` before the
+effect: `MarkFound` adds one pickup and may lengthen the pickup count. A new held Found entry takes
+the specification's 56 bytes plus `max(1, 3 × kMaxReasonBytes)`, and the first one adds the 13-byte
+version 2 section. A retried location counts its new reason in full. A new indexed entry moves N on
+and may add a held entry with its index, kind and escaped reason. A held index retried counts its
+new reason. The portable tests in `tests/ap/delivery_test.cc` check the bound against the library's
+own `Encode()` after each report, with the widest IDs, an `applied` count crossing from 9 to 10, and
+a reason of `kMaxReasonBytes` percent signs. Shrinking any term in the bound fails them. If the
+bound would pass 4,096 bytes nothing runs, the item stays first in the library and deliveries stop
+until the character is loaded again.
+
+On Steam 1.53.93354, a local probe build (not committed) mapped the rig's own reward to a Regen
+Activation Factor. A cold Offline load knew no Regen option, so Add4's Found item was held with the
+Regen reason. The probe then added unscouted pickups until `Encode()` was exactly 4,096 bytes,
+starting `archipelago-save 2`. A native `AppSaveManager:Save` read back 4,096 bytes with 324 pickups
+from the live table. After a cold Continue the mod logged `restored slot 1 (4096 bytes)`. On
+connection the retry's bound did not fit, so deliveries stopped although clearing the hold would
+have shortened the binding. Such a character receives nothing more until a release that counts the
+shrink; the specification's Held Found budget leaves that to the mod. #76 keeps the conservative
+check before any effect; [#106](https://github.com/kylebartz/code-vein-ap/issues/106) tracks the
+retry at full capacity. The rig's characters stayed far from the limit: their bindings were 106 to
+124 bytes.
+
+The library offers no way to make `MarkFound`, `MarkHeld` or `MarkFoundHeld` fail, or to make
+`Check` answer `kRetryGrantReport`, so the repeated report and the retried grant report have no
+failing test. They are covered by reading the code only.
+
 ## Load menu labels
 
 Steam 1.53.93354, #93. Static evidence comes from the SDK dump and the native code. The live
@@ -432,10 +462,10 @@ Decide, but it needs a verified reason to fire; demonstrated here only with supp
 
 ## Open
 
-*   #76 should budget delivery batches together with the carrier commit, as in
-    [Held Found budget](#held-found-budget). The large capacity fixture used hundreds of
-    synchronous offline check writes in one dev command and does not measure the commit in
-    isolation.
+*   #76 delivers one item per carrier commit ([Delivery budget](#delivery-budget)). The longest
+    delivery step measured live was 933 µs. A held Found item retried at full capacity stops
+    deliveries, as measured above
+    ([#106](https://github.com/kylebartz/code-vein-ap/issues/106)).
 *   #18, using #19, should exercise two distinct saves and an older-save restore on the same
     slot. Test crash or interrupted-write boundaries, a non-idempotent item, held receipts and pickups.
     Compare both the binding and observable game effects on each load.

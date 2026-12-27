@@ -60,4 +60,10 @@ Result<Player> Player::Find(ue::GameThread game_thread) {
   return Player(character);
 }
 
+// The prologue's pawn class (research/granting.md, research/engine.md).
+bool Player::InPrologue() const {
+  // std-exception: game-types -- a Blueprint pawn class, identified by name and never bound.
+  return character_ && ue::ClassName(character_) == "BP_Player_Tutorial_C";
+}
+
 }  // namespace cvap::cv

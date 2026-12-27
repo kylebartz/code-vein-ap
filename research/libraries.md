@@ -259,8 +259,10 @@ array and as JSON embedded in the DLL and parsed at load with nlohmann/json 3.12
 | JSON + nlohmann | 341,504 B; 335,872 B | 2.1 s; 15.2 s |
 
 The generated table can't fail at run time and is checked by the compiler. Embedding JSON needs a
-byte array (MSVC refuses string literals over 64 KB). nlohmann/json is in the build only privately
-inside `gml::archipelago`, not on the mod's include path.
+byte array (MSVC refuses string literals over 64 KB). nlohmann/json comes only with
+`gml::archipelago`, privately; since #76 `ap/` also includes the same pinned headers, from the
+client's download, to read the room's options in `Connected.slot_data`, and the mod embeds no
+JSON.
 
 ## Open
 

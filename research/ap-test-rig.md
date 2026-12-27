@@ -166,3 +166,43 @@ On Steam, Add4's gain published evidence 34 ticks before the hold. The pickup jo
 journal-triggered build, then 19.8 µs at startup and 20.4 µs after reload. The live suites
 passed 15 of 16. The first-tick budget failure also occurred on the baseline build and is
 tracked in [#89](https://github.com/kylebartz/code-vein-ap/issues/89).
+
+## Game delivery
+
+Issue #76 maps the rig's items in `src/ap/include/ap/rig.h`: `590001` is a Regen Inducer and
+`590002` a Queen Iron, one unit each; `590003` and `590004`, reserved for factors, are not placed by
+the fixture.
+
+**Portable coverage.** The fake-server and unit tests in `tests/ap/delivery_test.cc` cover a
+game-limited partial stack (as `Classify`), a refused grant and a zero-add grant (each held and
+retried), manual and automatic Regen, and the cap. They run on every `task test`, not in the game.
+
+**On Steam.** On Steam 1.53.93354 a disposable copy of a mod-created Offline character bound to Vein
+on a fresh room. The two Script checks each gave one Inducer: the first arrived in a packet at index
+0, which the library labels catch-up, and the second as live. A hot reload between them gave nothing
+again. With the forward down, the older file (N = 0) loaded, the Esc menu was opened and the forward
+restored: nothing was given until the menu closed, then both Inducers, with one summary line. Taking
+Add4 offline gave one Queen Iron from the cached placement beside the vanilla article; on
+reconnection the receipt at index 2 was absorbed. After a native save and a cold Continue the
+inventory matched and nothing was given again.
+
+The prologue's character does not keep what it is given ([granting.md](granting.md#timing)), so
+deliveries wait there. With the wait, three items stayed in the library through the prologue and
+arrived once after a checkpoint spawn, and survived a native save and cold Continue. Idle and
+connected, tick work averaged 16.4 µs; while items waited it averaged 40.2 µs, and the longest
+delivery step was 933 µs, within the queue budget. The in-game suites passed 16 of 16.
+
+**Builds.** The first delivery ran on the branch before any live fix. A hot reload then added the
+catch-up summary, which covered the rest of the Steam paragraph and the prologue loss. The prologue
+wait was added next and covered its own check, the timing and the suites. A local probe build, never
+committed, mapped `590002` to a Regen Activation Factor. With the room's option absent it gave the
+factor as an article. It also ran the [4,096-byte hold](save.md#delivery-budget), and, by mistake,
+the hot reload while three items waited in the prologue. These changes came after the live run and
+were not run on Steam: file-local static functions for the release package check, server items
+waiting for the mod's `Connected` event, the room's Regen option scoped to the connection and
+cleared when a character leaves with it, one log line per hold and per repeated grant report, and
+the tests that go with them.
+
+**Deferred to [#18](https://github.com/kylebartz/code-vein-ap/issues/18).** The unchanged fixture
+places only single units and no factor. Manual and automatic Regen, a stack the game limits and a
+refused or zero-add grant need an extended fixture on Steam, and #18 runs them.

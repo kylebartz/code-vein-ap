@@ -21,7 +21,7 @@ sources, and the unit tests against them (`tests/`, below).
 | `build/` | build detection, byte signatures, the engine's entry points: the one place for anything that depends on the game's build | `base/`, `gml::mod` | every build |
 | `ue/` | the engine layer, game-agnostic: typed handles to objects, names, classes, reflection, the engine's containers, declarations of a game's types, calling a `UFunction` and hooking a native one, the game thread and its token, the type dump | `base/`, `gml::mod` | every build |
 | `cv/` | the game layer: Code Vein's systems, one module each, which owns its declarations of the game's types and its hooks and exposes typed handles ([standards/game-types.md](standards/game-types.md)) | `ue/`, `base/`, `gml::mod` | every build |
-| `ap/` | Archipelago config, connection, check reporting and character binding lifecycle | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago` | DLL and portable tests with the same pinned client |
+| `ap/` | Archipelago config, connection, check reporting, character binding lifecycle and item delivery | `cv/`, `ue/`, `base/`, `gml::mod`, `gml::archipelago`, and the client's pinned nlohmann/json headers to read slot data | DLL and portable tests with the same pinned client |
 | `dev/` | development diagnostics (the freeze watchdog, the exception log) and the development commands with their registry | `build/`, `cv/`, `ue/`, `base/`, `gml::mod`, dbghelp | development builds only (`task package` checks a release DLL holds no command) |
 | `code_vein_ap.cc` | the DLL: `OnInit` and `OnShutdown`, which only wire the layers together | everything above | every build |
 
@@ -54,6 +54,19 @@ resume preparation. An interrupted carrier write can be retried with the retaine
 ID. Once a snapshot was prepared, a reload discards the old attempt's publication evidence
 and AP requires a genuine title load to attach.
 The journal's completed pickup event can arrive later with final flag and animation observations.
+Received items reach the game through one queued job, one item per step, while the attached bound
+character is ready and `cv::GrantReady` finds a live player in a settled Offline field with no
+cutscene, fade, menu, dialog or prologue. Otherwise the items wait in the library and nothing is
+held. The server's items also wait until the mod has handled their connection's `Connected` event,
+which carries the room's options; those options belong to the connection and pass to the next
+character loaded on it. A character that leaves with its connection takes them along, before the
+queued disconnect is handled. Each step pulls one item, bounds the binding's growth for every possible
+report before any effect, and grants and reports it in one binding operation. An unknown item, a
+grant that adds nothing, a Regen receipt beyond the highest level or before the room's Regen option
+is known is held with a reason. A return from an unsafe state retries temporary holds, and a new
+connection retries every hold. A report the library fails to record is repeated without the grant
+while saves and other binding operations wait. A binding operation whose callback changed the active
+slot, the Offline field or the attachment stores nothing and drops its deferred save.
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
@@ -67,9 +80,11 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 |---|---|
 | `ap/config.cc` | parses the local connection settings without including setting text in errors |
 | `ap/save_binding.h`, `save_binding.cc` | coordinates save events, the game-thread queue and shutdown. Exposes character readiness after a verified binding attaches and its check log is validated |
-| `ap/character.cc` | creates and restores character bindings and prepares native snapshots. A native save requested inside a binding operation is deferred until the operation succeeds |
+| `ap/character.cc` | creates and restores character bindings and prepares native snapshots. A native save requested inside a binding operation is deferred until the operation succeeds and the attachment is unchanged |
 | `ap/connection.cc` | attaches and detaches the pinned client, manages connection requests and proposals, and drains diagnostics in bounded steps |
-| `ap/check_recovery.cc` | associates Add4 evidence with the save ID, validates the unbound check log and reports the rig pickup |
+| `ap/delivery.h`, `delivery_policy.cc` | what a received item becomes (an article, or a Regen level in auto mode), the room's Regen option from slot data, the held reasons, the worst-case binding growth of each report, and whether a grant counts as given |
+| `ap/delivery.cc` | the delivery job: readiness, one item per step through the binding operation, held reasons, repeated reports and the catch-up summary |
+| `ap/check_recovery.cc` | associates Add4 evidence with the save ID, validates the unbound check log and reports the rig pickup, repeating a report the library asks to repeat |
 | `ap/internal/ap/runtime.h` | shared runtime state guarded across native save entry and shutdown, holding one active client and its binding |
 | `cv/save.h`, `cv/save_record.h` | the typed character slot, native save guards, and versioned progress table carrier. The game declarations remain in `cv/progress.cc` |
 | `src/code_vein_ap.cc` (target `code-vein-ap`) | `GML_MOD(OnInit, OnShutdown)`: finds and checks the engine, gives `ue/` its globals, gives `cv/` the title label's text, starts the game thread with `cv/`'s first-tick and every-tick functions, and in dev builds the diagnostics, the commands and the journal; stops the journal and the diagnostics, removes the title label, then the game thread (which closes the queue and waits for running tick functions and queue steps), then `cv/` |
@@ -100,14 +115,14 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `cv/title.h`, `title.cc` (portable) | the title screen's passive `Archipelago <version> · Mod loaded` label: once per visit to the settled title, a queued step mounts a native text block on the background menu's canvas, styled like its version bar; `RemoveTitleLabel` takes it off on the game thread from `OnShutdown` ([research/connection-ui.md](../research/connection-ui.md#title-screen-label)) |
 | `cv/names.cc` | Converts strings to game names for article grants and shop tests through the shared declaration |
 | `cv/inventory.h`, `inventory.cc` | Resolves the census asset path and reads current carried and stored counts or ability acquisition. Equipment reads the live component rows. |
-| `cv/grants.h`, `grants.cc` | Applies article, Haze and Regeneration grants on the game thread in a settled Offline field. Unique grants query ownership before mutation. The game supplies pickup notices. |
+| `cv/grants.h`, `grants.cc` | Applies article, Haze and Regeneration grants on the game thread in a settled Offline field outside the prologue, whose character's inventory isn't saved, and says whether one could run now (`GrantReady`). Unique grants query ownership before mutation. The game supplies pickup notices. |
 | `cv/checkpoints.h`, `checkpoints.cc` (development only) | `Teleport` checks the requested checkpoint against the game singleton's definitions and sends the spawn request through the player's HUD component |
 | `cv/flag_copy.h`, `flag_copy.cc` (portable) | the flag journal's copy of the progress flag table, plain data: compares a hook's write in O(1) through its index, and the whole table in a pass of steps, a fixed number of slots each; the `FlagSet` and `FlagWritesUnchanged` events |
 | `cv/flag_journal.h`, `flag_journal.cc` (portable) | `cv::FlagJournal`, the flag journal's logic, plain data: the writes the observers record (`Record`, under a mutex, into a buffer reserved beforehand; dropped past `kMaxPending`), what each tick asks for (`OnTick`: the copy kept, dropped, retaken or compared after a flow change, a pass every 300 ticks in the world, the jobs to queue), the writes compared in steps (`CompareWrites`) and the pass (`PassStep`, which first compares the writes recorded so far, so that a change a hook saw keeps its setter); what it saw (`Seen`) |
 | `cv/flow.h`, `flow.cc` (portable) | the game's flow (`AppFlowManager.CurrentFlowState` and `ActiveTransition`), read once a tick (`WatchFlow`); `FlowWatch` (pure) turns the states into the `SaveLoaded`, `SaveUnloaded` and `NewGame` events and what the copy must do; grants and other development operations also check the game's Offline mode through a separate declaration group |
 | `cv/chests.h`, `chests.cc` (portable) | observes completed item chest openings, reads the hold state and contents, and joins opening-tick flags into `ChestOpened` ([research/chests.md](../research/chests.md)); the live suite checks the setter hook and the item chest's native spawn override |
 | `cv/pickups.h`, `pickups.cc` (portable) | ground items: the native item type, interaction and hold-state hooks, and correlation with gains and progress changes. The pickup’s actor, article and hold evidence go to `LocationTaken` from a queued job ([research/pickups.md](../research/pickups.md)). |
-| `cv/player.h`, `player.cc` (portable) | `cv::Player`, the player character (`HumanCommonBase`, through `GameplayStatics:GetPlayerCharacter`) |
+| `cv/player.h`, `player.cc` (portable) | `cv::Player`, the player character (`HumanCommonBase`, through `GameplayStatics:GetPlayerCharacter`), and whether it is the prologue's |
 | `cv/progress.h`, `progress.cc` (portable) | `cv::ProgressFlags`, the game instance's `GameProgressFlagTable`: its `BoolMap` and `ValMap` read in place; the flag journal: the hooks on `AppSaveManager:SetGameProgress` and `SetGameProgressInt`, whose observers record each write into the `cv::FlagJournal`, and the jobs that compare the writes (`progress: writes`) and pass over the table (`progress: pass`, every 5 s in the world and after a transition); `SeenFlagWrites`, and `RewriteFlag` for the `progress` suite; in dev builds `SetFlag` writes boolean or ordered story symbols and verifies them through the game's progress query and `ReloadProgress` dispatches the Blueprint overrides of scenario actors in the active world's levels |
 | `dev/diagnostics.h`, `diagnostics.cc` | the watchdog (stack and minidump when the game thread stalls) and the vectored exception handler |
 | `dev/registry.h`, `registry.cc` (portable) | the command registry: a `Command` declares its name, arguments (words or integers in a range), help line and whether it needs the game thread; `Dispatch` splits and checks the line, refuses a game-thread command before the first tick, and answers `help` |
@@ -168,8 +183,9 @@ hooks refused) and `FakeMemory`, a `memory::Source` that tests write game memory
 `tests/cv/fake_game_thread` fakes the game thread's queue (`QueueOnGameThread`, `TickCount`),
 which needs the engine's tick, so a test (the death and item hooks') runs the jobs a hook queued
 itself. `tests/cv/fake_table` lays out the progress flag table's two maps for the flag journal's
-tests. The in-game suites are in `dev/` above; their expected list is `tests/game/suites.txt`,
-checked by `tools/game_test.py`.
+tests. `tests/ap/fake_runtime` fakes the character table, slot, field and grants the `ap/` layer
+reads through `cv/`, for its tests against game-mod-libs' fake server. The in-game suites are in
+`dev/` above; their expected list is `tests/game/suites.txt`, checked by `tools/game_test.py`.
 
 ## Dependencies
 
