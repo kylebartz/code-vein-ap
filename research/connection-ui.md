@@ -185,44 +185,57 @@ the title made a new menu (`WDT_TitleBG_C_1`), and the next visit mounted the la
 the same tick as that removal runs after it and finds the watch stopped, so the removal stands. If
 the removal can't find the canvas because a lookup fails at unload (not because no title menu is
 open, and not because the declarations it needs failed at the first tick, which was logged then
-and mounted no label), it logs `title label: not removed: …` once. That line came after the
-live runs below: they are of the build with DLL SHA-256 `2eb49e9e…` (`3d52b27`), which removed
-the label on every unload.
+and mounted no label), it logs `title label: not removed: …` once. Runs 1 to 3 below came
+before that line; run 4 has it, and its unload logged no `not removed`.
 
-**Evidence** (live, 2026-12-26, Offline, a disposable copy of an Underground save, no
-`archipelago.cfg`):
+**Evidence** (live, 2026-12-26, Steam 1.53.93354, Offline, a disposable copy of an Underground
+save, no `archipelago.cfg`). Four runs, each with its own build:
 
-*   **Cold launch:** the first tick came 6.7 s after the tick hook went in, and the label was
-    up 31 s after the start, behind the auto-save notice. It showed at
-    `Press Any Key` and stayed through the Online/Offline choice and the title menu. The footer
-    read `Game Client Ver. 1.53.93354`, and the DLC list at the bottom right and the menu were
-    unobstructed. Log: `title label shown on
-    …App_GameInstance_C_0.WDT_TitleBG_C_0.WidgetTree_0.CanvasPanel_0 (replaced 0)`.
-*   **Input:** keyboard Down and Enter moved through the Online/Offline choice and the title
-    menu and opened Load. Loading the save reached the field without the label, and Quit Game
-    returned to the title.
-*   **Return to title:** one label on the new menu (`replaced 0`).
-*   **Reload:** each reload logged `title label removed` before the unload, then `shown … (replaced
-    0)` in the new generation, at the cold title and after a return.
-*   **Unload:** `title label removed`, and the footer was back to stock.
-*   **Suites:** `task game-test` passed 16 of 16 suites after the save loaded at the
-    Underground Entrance, once with the build that fixed the shutdown race and once with the
-    final build. In those two runs the first tick after the suites' reload took 43.6 and
-    47.7 ms, and the longest job step was the character save hooks' (3.1 and 3.8 ms). That job is
-    older than the label, and its step stays under the 10 ms step limit.
-*   **Cost** (final build against the base `640a15c`, swapped by hot reload at the settled
-    Offline title menu, two runs each):
+*   **Run 1, the first build (before review):**
+    *   **Cold launch:** the first tick came 6.7 s after the tick hook went in, and the label
+        was up 31 s after the start, behind the auto-save notice. It showed at `Press Any Key`
+        and stayed through the Online/Offline choice and the title menu. The footer read
+        `Game Client Ver. 1.53.93354`, and the DLC list at the bottom right and the menu were
+        unobstructed. Log: `title label shown on
+        …App_GameInstance_C_0.WDT_TitleBG_C_0.WidgetTree_0.CanvasPanel_0 (replaced 0)`.
+    *   **Input:** keyboard Down and Enter moved through the Online/Offline choice and the
+        title menu and opened Load. Loading the save reached the field without the label, and
+        Quit Game returned to the title.
+    *   **Return to title:** one label on the new menu (`replaced 0`).
+    *   **Reload:** each reload logged `title label removed` before the unload, then `shown …
+        (replaced 0)` in the new generation, at the cold title and after a return.
+    *   **Unload:** `title label removed`, and the footer was back to stock.
+*   **Run 2, the build with the shutdown race fix (DLL SHA-256 `c81e96a3…`):** the same cold
+    launch, reloads, unloads and single label after a return. `task game-test` passed 16 of 16
+    suites with the save loaded. The first tick after the suites' reload took 43.6 ms, and the
+    longest job step was the character save hooks' (3.1 ms).
+*   **Run 3, `3d52b27` (DLL `2eb49e9e…`):** `task game-test` passed 16 of 16 suites, with a
+    first tick after the reload of 47.7 ms and a longest job step of 3.8 ms (character save
+    hooks). The cost below is from this run.
+*   **Run 4, `a964b58` (DLL `35ef71d1cf4176923d8c60ab5b131a73e0307cebafc00ff64ba22825fc2b53e6`;
+    it changes only the removal at shutdown from `3d52b27`):** all 20 declaration groups
+    resolved. Cold title: the label shown, footer clear. A reload at the title menu showed it
+    once. An explicit unload logged `title label removed`, left the stock footer and logged no
+    `not removed` line. A load showed it again. The field had no label, and Quit Game left one
+    label on the new menu. `task game-test` exited nonzero, 15 of 16: the performance suite
+    failed with `the first tick took 52.7 ms, over its budget of 50.0 ms`, measured after the
+    suites' reload in the field. The longest job step was 4.1 ms (character save hooks). #89
+    tracks first ticks over budget, at startup and after a hot reload in the field, from before
+    this label. It is a known issue with the same symptom, not a proven cause of this overrun
+    and not proof that the label added nothing to it. No cold first tick was measured in this
+    run.
+*   **Cost** (run 3: `3d52b27` against the base `640a15c` (DLL `7c19cdb5…`), swapped by hot
+    reload at the settled Offline title menu, two runs each):
     *   Steady tick work, over 30 s after the reload's first tick: base 5.7 and 5.1 µs a tick,
         with the label 5.5 and 6.3 µs. The once-a-tick check is lost in the noise.
     *   First tick after the reload: base 41.4 and 40.7 ms, with the label 40.7 and 40.2 ms.
-        The cold launch's first tick was 52.7 ms with the label, an instance of the cold first
-        tick tracked in #89.
     *   The label's step: 190 µs on the cold menu, 180 µs after a reload and 186 µs on the menu
-        a return to the title made. A build with a timer around the queued job (not committed)
-        measured these. On the return, the queue's own timing in `perf` named it as the longest
-        step, at 190.7 µs (`title: label`). After a reload the character save hooks' step (3.8
-        to 3.9 ms in both builds, 4.5 ms at the cold launch) hides it from `perf`, which names
-        only the longest step.
+        a return to the title made. A build with a timer around the queued job measured these
+        (`3d52b27` plus one log line, not committed, DLL `643cb6ab…`). That build's cold launch
+        had a first tick of 52.7 ms, over the 50 ms budget (#89). On the return, the queue's
+        own timing in `perf` named the label's step as the longest, at 190.7 µs (`title:
+        label`). After a reload the character save hooks' step (3.8 to 3.9 ms in both builds,
+        4.5 ms at the cold launch) hides it from `perf`, which names only the longest step.
     *   The queue starts no new step once it has used 2 ms of a tick, and a job's step may take
         at most 10 ms (docs/standards/performance.md). The label's step is under a tenth of the
         first and under 2% of the second. The label added no object array walk.
@@ -237,7 +250,7 @@ Each load of the DLL keeps one reference to its label text, an `FText` from
 keyboard selection of `Offline`. Enter then chose Online. Move the cursor away from the menu
 first.
 
-**Status:** verified (live, as above).
+**Status:** verified (live, as above; run 4's `task game-test` was 15 of 16, see there).
 
 ## Open
 
