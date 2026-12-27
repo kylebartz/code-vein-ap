@@ -146,6 +146,50 @@ The original save tree and its separate backup matched the pre-run manifest at a
 entries after restore. The original loader hash also matched. Code Vein and Frida were
 stopped and the desktop, tunnel and lock were released.
 
+## Empty widget recovery probe
+
+On 2026-12-27 UTC, the stock Steam 1.53.93354 executable ran Offline with a disposable
+Underground save, Steam Cloud off and the loader disabled. This run isolated an empty
+viewport mount. The earlier edit-box termination remains unexplained.
+
+The local Frida probe used one `ProcessEvent` observer for native menu lifecycle and input
+callbacks and the existing [engine Tick](engine.md#game-thread-at-the-cold-title) for
+scheduled work on the same thread. It used a fixed set of SDK object indices and checked
+each object's reflected type, name and function owner before enabling the mounts. This
+avoided object-array iteration. The indices were probe inputs specific to this executable
+and session. They are unsuitable as production declarations.
+
+After observing a native menu event and waiting 1.6 s, the probe called
+`/Script/UMG.UserWidget:GetOwningPlayer` on that menu. It created an
+`/Script/Extensions.UIBase` through `WidgetBlueprintLibrary:Create`, with the native menu
+as world context and its controller as owning player. It put an empty
+`/Script/UMG.VerticalBox`, created via `GameplayStatics:SpawnObject`, in the new widget's
+`WidgetTree.RootWidget`. The native menu's widget tree was untouched. It called
+`UserWidget:AddToViewport`, checked `IsInViewport`, waited 0.75 s, called
+`Widget:RemoveFromParent` and checked that `IsInViewport` was false. It ran two cycles
+per surface. No input was sent while the probe was mounted. The probe made no focus writes.
+
+| Surface | Stock evidence | Empty mount and removal |
+|---|---|---|
+| Cold Offline title | `WDT_TitleMenu_C_0` emitted a direction input callback and `OnMenuPieceSelect`. | 2/2. The selected piece matched before and after both cycles. |
+| Load list | Title `OnClose` preceded `WDT_SaveDataLoad_C_0:OnSelectChildWidget` and `OnOpen`. Escape returned to the title with Load selected. | 2/2. Both `MenuBase` getters returned null. The stock row was still available. |
+| Field menu | Stock Continue reached the Mistle. The title and save list emitted `OnFinish` and `Destruct`. `WDT_FieldMenu_C_0` emitted `OnActivate` and `OnOpen`. Escape returned to play, and reopening created `WDT_FieldMenu_C_1`. | 2/2 on the first field menu. The selected piece matched before and after both cycles. |
+| Returned Offline title | Field Quit Game returned to Press Any Key. After Offline was visibly selected again, `WDT_TitleMenu_C_1:OnOpen` opened a fresh owner. Title Quit Game ended the process with exit code 0. | 2/2 on the new owner. The selected piece matched before and after both cycles. |
+
+`MenuBase:GetFocusedMenuPiece` was null and `Widget:HasKeyboardFocus` on the owner was
+false before and after every cycle. These samples show unchanged values during this
+empty-widget trial. They do not describe the focused descendant or prove that focus can be
+restored after moving it to a child. In particular, the Load list requires a row-specific
+focus check. The viewport test confirms removal from the viewport, with object collection
+and cleanup while the owner is closing or on hot reload still open. A trace check passed
+all eight cycles and failed when one recorded stable-focus result was changed to false.
+
+After normal quit, SSH and independent Windows-MCP checks matched the original and
+backup manifest at all 384 save-tree entries, including `SaveGames.cvap-backup` and
+`Config`. Deployment files, `winmm.log` and deployment metadata matched their backups.
+`archipelago.cfg` remained absent. The game, Frida and tunnel were stopped and the desktop
+and lock released.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -262,10 +306,8 @@ first.
 | Field reconnect | Retain the same pawn and save attachment while demonstrating endpoint edit, locked slot and return to play. |
 | Form and teardown | Test dummy server, slot and masked password, invalid endpoint and error display, keyboard and controller navigation, cancel, title return and unload/reload. Verify restored originals and releases. |
 
-For the next isolated Offline run, begin with passive menu lifetime, focus and process
-diagnostics. Observe open and close events on each candidate owner and avoid an object
-array scan during input. Mount and remove an empty probe on one surface with no input
-and check that the native menu and focus recover. Repeat after a return to title before
-adding fields. Add one input operation per run only after mount and teardown are repeatable.
-Record the last successful operation and gather the process exit status and game diagnostics
-if it terminates again. Test the remaining scenarios only after resolving that failure.
+For a future isolated Offline run, reproduce the empty-widget result and check the focused
+descendant or selected row. Mount and remove one edit box before trying focus or text entry.
+Add one input operation per run only after teardown is repeatable. Record the last successful
+operation and gather the process exit status and game diagnostics if it terminates again.
+Test the remaining scenarios only after resolving any failure.
