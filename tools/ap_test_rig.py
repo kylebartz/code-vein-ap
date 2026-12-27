@@ -137,18 +137,31 @@ def _stop_server(process):
             raise RuntimeError("MultiServer did not stop after /exit") from None
 
 
-@contextlib.contextmanager
-def _server(port, fixture):
+def upstream_checkout():
+    """The pinned Archipelago checkout the rig runs."""
     upstream = _ROOT / "upstream"
     if not (upstream / "MultiServer.py").is_file():
         raise RuntimeError(f"Install the pinned Archipelago checkout in {upstream}")
+    return upstream
 
+
+@contextlib.contextmanager
+def _server(port, fixture):
+    upstream = upstream_checkout()
     run = Path(tempfile.mkdtemp(prefix="run-", dir=_ROOT))
     room = run / "delivery.archipelago"
-    log_path = run / "server.log"
-    print(f"Server transcript: {log_path}", flush=True)
     print(f"Fixture: {fixture}", flush=True)
     _write_room(room, upstream, fixture)
+    with serve_room(port, room, run) as served:
+        yield served
+
+
+@contextlib.contextmanager
+def serve_room(port, room, run, options=()):
+    """Run MultiServer on `room` in the run folder `run`, with extra command-line `options`."""
+    upstream = upstream_checkout()
+    log_path = run / "server.log"
+    print(f"Server transcript: {log_path}", flush=True)
     (run / "host.yaml").write_text("server_options: {}\n", encoding="utf-8")
     args = [
         sys.executable,
@@ -163,6 +176,7 @@ def _server(port, fixture):
         str(port),
         "--disable_save",
         "--log_network",
+        *options,
     ]
     with log_path.open("w", encoding="utf-8") as log:
         with subprocess.Popen(
@@ -192,9 +206,9 @@ class Client:
         """Send a single command in an Archipelago packet array."""
         self._socket.send(json.dumps([{"cmd": cmd, **fields}]))
 
-    def receive(self, cmd):
+    def receive(self, cmd, timeout=_TIMEOUT):
         """Read through server notifications to the requested command."""
-        deadline = time.monotonic() + _TIMEOUT
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if not self._packets:
                 frame = self._socket.recv(timeout=max(0, deadline - time.monotonic()))
@@ -216,35 +230,45 @@ class Client:
 
 @contextlib.contextmanager
 def _connect(port, slot):
+    with connect_player(port, _SLOTS[slot - 1], _SEED, uuid=f"code-vein-delivery-{slot}") as (
+        client,
+        connected,
+    ):
+        _expect("slot", connected["slot"], slot)
+        yield client, connected
+
+
+@contextlib.contextmanager
+def connect_player(port, name, seed=None, tags=("AP",), uuid=""):
+    """Connect to a room on the loopback port as `name`; `seed`, if given, must be the room's."""
     connect = importlib.import_module("websockets.sync.client").connect
     websocket_error = importlib.import_module("websockets.exceptions").WebSocketException
     try:
         with connect(f"ws://{_HOST}:{port}", open_timeout=_TIMEOUT, close_timeout=2) as socket:
-            yield _handshake(socket, slot)
+            yield _handshake(socket, name, seed, tags, uuid)
     except websocket_error as error:
-        raise RuntimeError(f"WebSocket error for {_SLOTS[slot - 1]}: {error}") from error
+        raise RuntimeError(f"WebSocket error for {name}: {error}") from error
 
 
-def _handshake(socket, slot):
+def _handshake(socket, name, seed, tags, uuid):
     """Connect as a real player, with the same receipt stream as gml::archipelago::Client."""
     client = Client(socket)
     room = client.receive("RoomInfo")
-    _expect("seed", room["seed_name"], _SEED)
+    if seed is not None:
+        _expect("seed", room["seed_name"], seed)
     version = room["version"]
     _expect("server version", tuple(version[key] for key in ("major", "minor", "build")), _VERSION)
     client.send(
         "Connect",
-        name=_SLOTS[slot - 1],
+        name=name,
         game=_GAME,
         password=None,
-        uuid=f"code-vein-delivery-{slot}",
-        tags=["AP"],
+        uuid=uuid or f"code-vein-room-{name}",
+        tags=list(tags),
         items_handling=7,
         version={"major": 0, "minor": 6, "build": 8, "class": "Version"},
     )
-    connected = client.receive("Connected")
-    _expect("slot", connected["slot"], slot)
-    return client, connected
+    return client, client.receive("Connected")
 
 
 def _expect(label, actual, expected):
@@ -252,7 +276,7 @@ def _expect(label, actual, expected):
         raise RuntimeError(f"{label}: expected {expected!r}, got {actual!r}")
 
 
-def _check(client, connected, location):
+def check(client, connected, location):
     if location in connected["checked_locations"]:
         raise RuntimeError(f"Location {location} is already checked; start a fresh room to replay")
     client.send("LocationChecks", locations=[location])
@@ -293,7 +317,7 @@ def _smoke(port, fixture):
         _expect("slot data", vein_state["slot_data"], room_contents(fixture)[3])
 
         for index, (location, receipt) in enumerate(zip(_SENDS, remote, strict=True)):
-            _check(bot, bot_state, location)
+            check(bot, bot_state, location)
             _receipts(vein, index, [receipt])
         # Own-world pickup is driven by the receiving slot, as it will be in #18.
         vein.send("LocationChecks", locations=[_PICKUP])
@@ -303,7 +327,7 @@ def _smoke(port, fixture):
         )
         # The extended rooms' sends follow the own pickup, at indices 3 onwards.
         for index, receipt in enumerate(extended, 3):
-            _check(bot, bot_state, receipt[1])
+            check(bot, bot_state, receipt[1])
             _receipts(vein, index, [receipt])
 
     with _connect(port, 1) as (vein, state):
@@ -353,7 +377,7 @@ def main():
     try:
         if args.command == "check":
             with _connect(args.port, 2) as (bot, state):
-                _check(bot, state, args.location)
+                check(bot, state, args.location)
         else:
             with _server(args.port, args.fixture) as (port, process):
                 print(f"Endpoint: ws://{_HOST}:{port}", flush=True)

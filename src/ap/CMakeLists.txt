@@ -9,8 +9,14 @@ if(TARGET gml::archipelago)
       connection.cc
       delivery.cc
       delivery_policy.cc
+      generated.cc
   )
   target_include_directories(cvap_ap PRIVATE internal)
+  # The generated room's items, locations and slot data contract, from the shared catalog. The
+  # folder is outside the binary tree's src/, which .clang-tidy's HeaderFilterRegex would lint.
+  set(ap_generated_dir "${PROJECT_BINARY_DIR}/ap-generated")
+  cvap_generate_shared_data("${ap_generated_dir}/shared-data")
+  target_include_directories(cvap_ap PRIVATE "${ap_generated_dir}")
   # The slot data is JSON text; read it with the client's own pinned nlohmann/json headers.
   FetchContent_GetProperties(gml_archipelago_json SOURCE_DIR ap_json_source)
   target_include_directories(cvap_ap SYSTEM PRIVATE "${ap_json_source}/include")

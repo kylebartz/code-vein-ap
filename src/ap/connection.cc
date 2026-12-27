@@ -19,6 +19,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
@@ -173,6 +174,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
     ReconcilePickup(state, *offline, binding.Bound());
     state.client = std::move(offline);
     state.room_regen.reset();
+    state.room_compatible.reset();
     return {};
   });
   if (!restored) {
@@ -194,15 +196,40 @@ static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
       {.events = std::move(events), .reported = 0, .diagnostic = diagnostic});
 }
 
+// The library proposes a binding before the Connected event that carries the room's slot data,
+// in the same Poll (game-mod-libs archipelago/src/client.cc, the Connected handler).
+static bool ProposedRoomCompatible(const Saves& state) {
+  for (auto index = state.next_event; index < state.events.size(); ++index) {
+    if (const auto* connected = std::get_if<ev::Connected>(&state.events[index])) {
+      return SlotCompatible(connected->slot_data);
+    }
+  }
+  return false;
+}
+
 static void ProposeBinding(ue::GameThread game_thread, Saves& state,
                            const archipelago::event::BindProposed& proposal) {
-  // The rig IDs are valid only in Vein's slot in the fixed #19 fixture.
-  if (!RigBindingAllowed(state.connection && state.connection->delivery_rig,
-                         OwnsPickup(state) || state.client->Collected(kRigPickup), proposal.seed,
-                         proposal.slot)) {
+  // The rig IDs are valid only in Vein's slot in the fixed #19 fixture, the catalog's only in a
+  // generated room with the slot data this mod reads.
+  const bool rig = RigChecks(state);
+  const OwnedChecks owned{
+      .rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
+      .generated = (!rig && OwnsPickup(state)) || state.client->Collected(GeneratedPickup())};
+  if (!BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {
     if (state.client->AnswerBind(proposal.proposal_id, archipelago::BindDecision::kDecline)) {
       RequestDisconnect(state, true);
-      gml::mod::CurrentHost().Error("Archipelago: the delivery rig requires the Vein slot");
+      const auto& host = gml::mod::CurrentHost();
+      if (owned.generated && (rig || owned.rig)) {
+        host.Error(
+            "Archipelago: this character holds a generated room's check and cannot bind to the "
+            "delivery rig");
+      } else if (rig || owned.rig) {
+        host.Error("Archipelago: the delivery rig requires the Vein slot");
+      } else {
+        host.Error(
+            "Archipelago: this character cannot bind to this room. Check that the room "
+            "was generated for this mod version");
+      }
     }
     return;
   }
@@ -263,8 +290,25 @@ static void Report(const Event& event) {
   }
 }
 
+// A bound character stays offline in a generated room whose slot data it can't read, so it gets
+// no item it might misread. An unbound one was declined at its proposal.
+static void RefuseIncompatibleRoom(Saves& state) {
+  if (RigChecks(state) || state.room_compatible.value_or(true) ||
+      !state.client->Binding().Bound()) {
+    return;
+  }
+  gml::mod::CurrentHost().Error(
+      "Archipelago: the room's slot data does not match this mod version. Staying offline");
+  // Until the next character load, as for a disconnect that could not be queued.
+  state.connection_suppressed = true;
+  RequestDisconnect(state, true);
+}
+
 static void ReportEvent(Saves& state, const archipelago::Event& event) {
-  if (const auto* connected = std::get_if<ev::Connected>(&event)) OnConnected(state, *connected);
+  if (const auto* connected = std::get_if<ev::Connected>(&event)) {
+    OnConnected(state, *connected);
+    RefuseIncompatibleRoom(state);
+  }
   if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
   if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
   ReportDiagnostic(event, state.event_diagnostic);
@@ -309,7 +353,10 @@ void Detach(Saves& state, bool attached) {
   const bool disconnect = attached && state.connection;
   // The next character waits for its own connection's option, not this one's, even before the
   // queued Disconnected event is handled.
-  if (disconnect) state.room_regen.reset();
+  if (disconnect) {
+    state.room_regen.reset();
+    state.room_compatible.reset();
+  }
   ResetDelivery(state);
   state.client->UnloadSave();
   Retire(state, state.client->Poll());

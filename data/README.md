@@ -52,7 +52,10 @@ keys within each table. Review ID changes in the catalog diff.
 *   **Client mod** includes `shared_data.h`. The `cvap::shared_data` namespace exposes
     both versions and `constexpr` item and location tables sorted by ID for binary search.
     Location rows carry kind, game key and vanilla reward. Item rows carry article, grant
-    count and uniqueness. The runtime can match newly observed events by kind and key.
+    count and uniqueness. `kGoal` is the goal location's key and `kFeatures` the sorted
+    feature names, for checking slot data against the contract below. The `ap/` layer
+    generates the header at configure time. It gives receipts as their articles and reports
+    the Add4 placement by its game key in a generated room (#79).
 *   **Apworld (#77)** packages `world.json` as a resource. Give the starting region its active
     locations and create one item receipt in the pool per active location using its
     `vanilla_item`. This preview yields four checks and four items by default, five of each

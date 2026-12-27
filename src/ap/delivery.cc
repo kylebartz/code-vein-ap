@@ -17,6 +17,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "base/entry.h"
@@ -121,8 +122,7 @@ static Outcome ApplyRegen(ue::GameThread game_thread, const Saves& state,
 
 static Outcome Apply(ue::GameThread game_thread, const Saves& state,
                      const archipelago::Client& client, const archipelago::Item& item) {
-  const auto delivery =
-      state.connection && state.connection->delivery_rig ? RigDelivery(item.item) : std::nullopt;
+  const auto delivery = RigChecks(state) ? RigDelivery(item.item) : GeneratedDelivery(item.item);
   if (!delivery) return Hold(archipelago::HoldKind::kUnsupported, kUnknownItemReason);
   if (delivery->kind != GrantKind::kArticle && state.regen_mode != RegenMode::kManual) {
     return ApplyRegen(game_thread, state, client, *delivery, item);
@@ -259,6 +259,8 @@ ue::Step DeliverOnGameThread(ue::GameThread game_thread) {
     }
     // The library can list the server's items before the mod sees the room's options with them.
     if (batch.mode != Mode::kFound && !state.room_regen) return {};
+    // Nor does a generated room's item reach the game before slot data the mod can read.
+    if (!RigChecks(state) && !state.slot_compatible) return {};
     if (batch.mode != Mode::kCatchUp) SummarizeCatchUp(state);
     const auto delivered = Deliver(game_thread, state, batch.mode, batch.items.front());
     more = delivered.has_value() && batch.remaining != 0;
@@ -273,6 +275,8 @@ ue::Step DeliverOnGameThread(ue::GameThread game_thread) {
 void OnConnected(Saves& state, const ev::Connected& connected) {
   state.regen_mode = ParseRegenMode(connected.slot_data);
   state.room_regen = state.regen_mode;
+  state.room_compatible = SlotCompatible(connected.slot_data);
+  state.slot_compatible = *state.room_compatible;
   if (state.regen_mode == RegenMode::kUnknown) {
     gml::mod::CurrentHost().Error("Archipelago: could not read the room's Regen setting");
   }
@@ -280,13 +284,17 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   if (state.client) state.client->RetryHeld();
 }
 
-void OnDisconnected(Saves& state) { state.room_regen.reset(); }
+void OnDisconnected(Saves& state) {
+  state.room_regen.reset();
+  state.room_compatible.reset();
+}
 
 void ResetDelivery(Saves& state) {
   state.pending_report.reset();
   state.retry_grant_report.reset();
   // The next character on the same connection follows its room.
   state.regen_mode = state.room_regen.value_or(RegenMode::kUnknown);
+  state.slot_compatible = state.room_compatible.value_or(false);
   state.catch_up_applied = 0;
   state.delivery_ready = false;
   state.temporary_holds = false;

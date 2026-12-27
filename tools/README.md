@@ -7,6 +7,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 | Tool | Task | Does |
 |---|---|---|
+| `ap_generated_room.py` | `task ap-generated-room AP_PYTHON=<venv Python> -- generate\|serve\|check\|collect\|status` | generates #79's two-slot rooms from the packaged apworld, serves one and scripts Script ([below](#generated-rooms)) |
 | `ap_test_rig.py` | `task ap-test-rig AP_PYTHON=<venv Python> -- smoke\|serve\|check` | runs a local Archipelago MultiServer and scripts the second slot for M3 delivery ([below](#archipelago-delivery-rig)) |
 | `census/` (C#) | `task census-extract [GAME_DIR=<install or copy>]` (`task census-build` builds it) | reads the paks with CUE4Parse and writes `local/census/`: every placed actor that holds or gives something (ground items, chests, boss areas, Mistles: map, actor, class chain, position, properties), every article (asset, class, English name, properties) and every data table that names an article, as JSON lines, plus `manifest.json` (counts, failures). Decides nothing; below, "The census" |
 | `census.py` | `task census [-- --manual <file> --guide <tsv>]` | from the extract and the community's lists: placements per area and kind, each candidate key's collisions game-wide, and the community's locations matched to the placements per area by vanilla item; writes `local/census/report.md` and TSVs (placements, articles, collisions, mismatches) (`research/locations.md`) |
@@ -103,6 +104,31 @@ like the first two. Use a fresh disposable character per room: both rooms share 
 The rig catalog lives in `src/ap/include/ap/rig.h` and applies only with `checks=delivery-rig`.
 
 See [the wire evidence and limits](../research/ap-test-rig.md).
+
+### Generated rooms
+
+`tools/ap_generated_room.py` (`task ap-generated-room`) uses the same checkout and interpreter with
+the packaged apworld (`task -d apworld package`). It plays two players, Vein and Script, both Code
+Vein, in the rooms #79 uses:
+
+```sh
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- generate --room a --apworld build/apworld/codevein.apworld
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- serve --room a --apworld build/apworld/codevein.apworld --port 38281
+```
+
+`generate` copies the apworld into the checkout's `custom_worlds`, writes both player files and
+runs the pinned generator with the room's `--seed` (room `a`: defaults; room `b`: Vein's
+`extra_pickups`). It prints the seed name, every placement and whether the room still fits #79's
+scenarios: two identical receipts for Vein from Script, Add4 sending Script an item, and checks
+`!collect` can take from Vein. The same seed gives the same room, under
+`local/ap-test-rig/generated-*/`. `serve` does the same, then runs MultiServer on loopback with
+`!collect` allowed and `!release` off. Against a running room, `check <location>` sends one of
+Script's checks, `collect` has Script say `!collect` and prints the server's answer, and `status
+Vein|Script` prints a slot's checked and missing locations, slot data and receipts by index.
+
+The mod needs no `checks=` line for these rooms: a character binds to a room whose slot data it
+reads (data/README.md), and then gets the catalog's articles and reports Add4. See [the
+runs](../research/ap-test-rig.md#generated-rooms).
 
 ## Frida scripts
 

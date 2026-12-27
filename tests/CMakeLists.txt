@@ -33,7 +33,7 @@ endfunction()
 
 cvap_test(base SOURCES base/memory_test.cc base/entry_test.cc base/timing_test.cc)
 cvap_test(build SOURCES build/scan_test.cc)
-cvap_test(ap SOURCES ap/config_test.cc ap/rig_test.cc)
+cvap_test(ap SOURCES ap/config_test.cc)
 cvap_test(ue SOURCES ue/fake_engine.cc ue/ue_test.cc ue/containers_test.cc ue/declare_test.cc ue/hook_test.cc ue/task_queue_test.cc)
 cvap_test(
   cv
@@ -44,22 +44,8 @@ if(TARGET cvap::dev)
 endif()
 
 # Compile a consumer of the generated header, including in clang-tidy's configure-only build.
-find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
 set(shared_data_dir "${CMAKE_CURRENT_BINARY_DIR}/shared-data")
-set_property(
-  DIRECTORY
-  APPEND
-  PROPERTY
-    CMAKE_CONFIGURE_DEPENDS
-      "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
-      "${PROJECT_SOURCE_DIR}/data/catalog.json"
-)
-execute_process(
-  COMMAND
-    "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/shared_data.py" --output
-    "${shared_data_dir}"
-  COMMAND_ERROR_IS_FATAL ANY
-)
+cvap_generate_shared_data("${shared_data_dir}")
 add_library(cvap_shared_data_test OBJECT shared_data_test.cc)
 target_include_directories(cvap_shared_data_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(cvap_shared_data_test PRIVATE cvap_options)
@@ -86,6 +72,7 @@ if(TARGET gml::archipelago)
       ap/fake_runtime.cc
       ap/binding_budget_test.cc
       ap/delivery_test.cc
+      ap/generated_test.cc
       ap/runtime_test.cc
   )
 endif()

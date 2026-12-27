@@ -19,4 +19,8 @@ static_assert(kLocations[1].kind == LocationKind::kGround);
 static_assert(kLocations[1].vanilla_item == 610000);
 static_assert(kLocations[1].vanilla_count == 1);
 
+// data/README.md's preview slot data contract: Oliver is the goal and one feature is a setting.
+static_assert(kGoal == "oliver");
+static_assert(kFeatures.size() == 1 && kFeatures[0] == "extra_pickups");
+
 }  // namespace cvap::shared_data

@@ -35,10 +35,9 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
     `WINSDK_DIR` at its output.
 *   **Windows**: Visual Studio 2022 with the C++ workload (it includes CMake and Ninja), and
     [Task](https://taskfile.dev/installation/) (`winget install Task.Task`). Run commands from a
-    Visual Studio developer prompt. The default development build (`task build` and
-    `task deploy`), test builds and tools need Python 3.11 or newer
-    (`winget install Python.Python.3.13`). CMake runs the shared-data generator for
-    the header test only, so `BUILD_TESTING=OFF` builds can configure without Python.
+    Visual Studio developer prompt. Every build and the tools need Python 3.11 or newer
+    (`winget install Python.Python.3.13`): CMake runs the shared-data generator at configure
+    time for the mod's catalog header and its test.
 *   **To run the mod**: Code Vein on Steam, version 1.53.93354, on Windows.
 
 ### Commands
@@ -191,7 +190,14 @@ The optional `checks=delivery-rig` setting enables one stand-in check for the Ad
 MJ018 pickup in Ruined City Underground. An unbound character with this check must bind to
 Vein in the #19 fixture, even if the setting is later removed. Its library check log is in
 `SaveGames\archipelago`, and sends the check once the character connects to its slot.
-The preview seed's check mapping and item delivery are later milestones.
+
+Without `checks=`, a character binds only to a room generated from the apworld whose slot data
+this build reads: the versions, goal and settings in [data/README.md](data/README.md). It then gets
+the catalog's four items as their articles and reports the Add4 pickup as the catalog's location
+611000; the other Underground locations are not reported from the game yet. A room whose slot data
+doesn't match gives nothing and the mod stays offline. A rig character never binds to a generated
+room, or a generated one to the rig. [Generated rooms](tools/README.md#generated-rooms) can be made
+locally for testing.
 
 ### Hangs and crashes
 

@@ -208,6 +208,8 @@ def _header(catalog):
              {row["vanilla_item"]}, {row["vanilla_count"]}}},"""
         for row in catalog["locations"]
     )
+    goal = next(row for row in catalog["locations"] if row["id"] == catalog["goal_location"])
+    features = "\n".join(f'    "{name}",' for name in sorted(catalog["features"]))
     return f"""// Copyright 2026 Kyle Bartz
 // SPDX-License-Identifier: MIT
 
@@ -224,6 +226,12 @@ namespace cvap::shared_data {{
 
 inline constexpr std::int32_t kSchemaVersion = {catalog["schema_version"]};
 inline constexpr std::int32_t kDataVersion = {catalog["data_version"]};
+// The slot data's `goal`: the key of the goal location (data/README.md).
+inline constexpr std::string_view kGoal = "{goal["key"]}";
+// The boolean settings slot data must give explicitly, sorted.
+inline constexpr std::array<std::string_view, {len(catalog["features"])}> kFeatures{{{{
+{features}
+}}}};
 
 struct Item {{
   std::int32_t id;

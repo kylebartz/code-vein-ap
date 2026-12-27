@@ -102,7 +102,7 @@ static void Unload(Saves& state, bool new_game) {
   ScheduleRetirement(state);
   state.slot.reset();
   state.connection_suppressed = false;
-  state.rig_eligible = true;
+  state.pickup_eligible = true;
   state.blocked_pickup.reset();
   state.created_slot.reset();
   state.first_snapshot_id.reset();
@@ -230,6 +230,7 @@ Result<void> Start(const std::filesystem::path& saves) {
   state.client_config = std::move(config);
   state.client = std::make_unique<archipelago::Client>(*state.client_config);
   state.room_regen.reset();
+  state.room_compatible.reset();
   entry::Run("reading Archipelago config", [&]() -> Result<void> {
     auto connection = ReadConnection(saves.parent_path() / "archipelago.cfg");
     if (!connection) return std::unexpected(connection.error());

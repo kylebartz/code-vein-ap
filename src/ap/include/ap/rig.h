@@ -9,7 +9,6 @@
 #include <string_view>
 
 #include "ap/delivery.h"
-#include "cv/events.h"
 
 namespace cvap::ap {
 
@@ -62,21 +61,6 @@ inline constexpr int64_t kRigLimited = 590005;
         .asset = "CodeVein/Content/Items/Category/GameSystem/DA_Item_GameSystem_TeleportToHost",
         .count = 3,
         .kind = GrantKind::kArticle};
-  }
-  return std::nullopt;
-}
-
-// Keep logged rig checks in Vein even after the player disables reporting new ones.
-[[nodiscard]] inline bool RigBindingAllowed(bool rig_enabled, bool rig_check_logged,
-                                            std::string_view seed, int slot) {
-  return (!rig_enabled && !rig_check_logged) || (seed == kRigSeed && slot == kRigSlot);
-}
-
-[[nodiscard]] inline std::optional<int64_t> RigLocation(const cv::PickupEvidence& pickup) {
-  // The location identity was observed in the game (research/checks-rcu.md).
-  if (pickup.level == "St02_Underpass_GameBP" && pickup.actor == "BP_FieldTriggerItem_Add4" &&
-      (pickup.gained || pickup.held)) {
-    return kRigPickup;
   }
   return std::nullopt;
 }

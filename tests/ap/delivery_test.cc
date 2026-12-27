@@ -739,5 +739,255 @@ TEST_CASE("a character loaded offline after another one's room waits for its own
   CHECK_EQ(game->grants, 1);
 }
 
+// --- A generated room (data/README.md): the catalog's IDs and the apworld's slot data.
+
+constexpr std::string_view kGeneratedSeed = "77777777777777777777";
+constexpr int64_t kAdd4 = 611000;
+constexpr int64_t kHeavyAxeItem = 610001;
+// data/catalog.json's Heavy Axe article.
+constexpr std::string_view kHeavyAxe =
+    "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_B";
+// The apworld's slot data for the sample YAML (apworld/codevein/__init__.py).
+const fake::json kGeneratedSlotData = {{"slot_data_version", 1},
+                                       {"data_version", 1},
+                                       {"goal", "oliver"},
+                                       {"features", {{"extra_pickups", false}}}};
+
+void GeneratedRoom(fake::Room& room) {
+  RigRoom(room);
+  room.seed = std::string(kGeneratedSeed);
+  room.locations.clear();
+  // Add4's Heavy Axe goes to Script; Script's UC4 sent Vein a Heavy Axe.
+  room.locations[kAdd4] = {.item = kHeavyAxeItem, .receiver = 2};
+  room.locations[611001] = {.item = 610000, .receiver = 1};
+}
+
+// Answers Connect as the fake server does, with `slot_data` (read on the server's thread).
+void AnswerWithSlotData(fake::Server& server, const fake::json& slot_data) {
+  server.SetHook([&server, slot_data](fake::Conn& conn, const fake::json& command) {
+    if (command.value("cmd", "") != "Connect") return false;
+    const auto room = server.WithRoom([](const fake::Room& r) { return r; });
+    fake::json missing = fake::json::array();
+    for (const auto& [id, placement] : room.locations) {
+      if (!room.checked.contains(id)) missing.push_back(id);
+    }
+    fake::json reply =
+        fake::json::array({{{"cmd", "Connected"},
+                            {"team", 0},
+                            {"slot", 1},
+                            {"players", fake::json::array({{{"team", 0},
+                                                            {"slot", 1},
+                                                            {"alias", "Vein"},
+                                                            {"name", "Vein"},
+                                                            {"class", "NetworkPlayer"}}})},
+                            {"missing_locations", missing},
+                            {"checked_locations", fake::json(room.checked)},
+                            {"slot_data", slot_data},
+                            {"slot_info",
+                             {{"1",
+                               {{"name", "Vein"},
+                                {"game", "Code Vein"},
+                                {"type", 1},
+                                {"group_members", fake::json::array()},
+                                {"class", "NetworkSlot"}}}}},
+                            {"hint_points", 0}}});
+    if (!room.items.empty()) reply.push_back(server.ReceivedItems(0));
+    conn.Send(reply);
+    return true;
+  });
+}
+
+fs::path InstallGenerated(const RuntimeFixture& fixture, const std::string& endpoint) {
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  std::ofstream config(fixture.root / "archipelago.cfg");
+  config << "server=" << endpoint << "\nslot=Vein\n";
+  REQUIRE(config.good());
+  return saves;
+}
+
+cv::SaveRecord Carrier(std::string_view seed) {
+  auto binding = archipelago::SaveBinding::Create();
+  binding.seed = std::string(seed);
+  binding.slot = kSlot;
+  binding.slot_name = "Vein";
+  auto record = cv::EncodeSaveRecord(kSlot, binding.Encode());
+  REQUIRE(record);
+  return *record;
+}
+
+bool Sent(const fake::Server& server, int64_t location) {
+  return std::ranges::any_of(server.Commands("LocationChecks"), [&](const fake::json& command) {
+    return std::ranges::contains(command["locations"], fake::json(location));
+  });
+}
+
+TEST_CASE("a generated room gets Add4 as its catalog check and gives the catalog's articles") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) {
+    GeneratedRoom(room);
+    room.items = {Remote(0, 611001, kHeavyAxeItem), Remote(1, 611002, kHeavyAxeItem)};
+  });
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  // Two identical receipts at distinct indices are two axes.
+  CHECK_EQ(Count(kHeavyAxe), 2);
+
+  TakeAdd4();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Sent(server, kAdd4);
+  }));
+  CHECK_FALSE(Sent(server, ap::kRigPickup));
+  CHECK_EQ(game->grants, 2);
+}
+
+TEST_CASE("slot data the mod cannot read gives nothing and keeps the character offline") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  // The #18 rig's slot data: not the generated contract.
+  AnswerWithSlotData(server, {{"auto_use_regen_factors", 0}});
+  server.WithRoom([](fake::Room& room) {
+    GeneratedRoom(room);
+    room.items = {Remote(0, 611001, kHeavyAxeItem)};
+  });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0 && server.OpenConnections() == 0;
+  }));
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(server.Count("Connect"), 1);
+  CHECK_EQ(game->grants, 0);
+  CHECK(Applied(0));
+  CHECK(std::ranges::contains(test::Logged(),
+                              std::string("error: Archipelago: the room's slot data does not match "
+                                          "this mod version. Staying offline")));
+}
+
+TEST_CASE("the rig and a generated room never take each other's items or checks") {
+  SUBCASE("a rig character holds a catalog item") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.WithRoom([](fake::Room& room) {
+      RigRoom(room);
+      room.items = {Remote(0, 591002, kHeavyAxeItem)};
+    });
+    REQUIRE(ap::Start(Install(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Live().held.size() == 1;
+    }));
+    CHECK_EQ(Live().held.front().reason, ap::kUnknownItemReason);
+    CHECK_EQ(game->grants, 0);
+  }
+  SUBCASE("a generated character holds a rig item") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    AnswerWithSlotData(server, kGeneratedSlotData);
+    server.WithRoom([](fake::Room& room) {
+      GeneratedRoom(room);
+      room.items = {Remote(0, 611001, ap::kRigConsumable)};
+    });
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    EnterBound(Carrier(kGeneratedSeed));
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Live().held.size() == 1;
+    }));
+    CHECK_EQ(Live().held.front().reason, ap::kUnknownItemReason);
+    CHECK_EQ(game->grants, 0);
+  }
+  SUBCASE("a rig character without the rig setting reports no check") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.WithRoom(RigRoom);
+    test::Logged().clear();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("LocationScouts") > 0;
+    }));
+    TakeAdd4();
+    for (int tick = 0; tick < 40; ++tick) Tick();
+    CHECK_EQ(server.Count("LocationChecks"), 0);
+    // The mod reports nothing: the library would also drop an ID the room doesn't have.
+    CHECK_FALSE(std::ranges::any_of(test::Logged(), [](const std::string& line) {
+      return line.contains("check 611000") || line.contains("check 591001");
+    }));
+  }
+}
+
+TEST_CASE("an unbound character holding the generated check is told why the rig declines it") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  server.Stop();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+  REQUIRE(record);
+  EnterBound(*record);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  TakeAdd4();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  const auto saved = Save();
+
+  // The same character with the rig setting, in Vein's slot of the #19 room.
+  ap::Stop();
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << server.Url() << "\nslot=Vein\nchecks=delivery-rig\n";
+    REQUIRE(config.good());
+  }
+  test::Logged().clear();
+  server.Start();
+  REQUIRE(ap::Start(saves));
+  Reload(saved);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0 && server.OpenConnections() == 0;
+  }));
+  CHECK_FALSE(Live().Bound());
+  CHECK(std::ranges::contains(test::Logged(),
+                              std::string("error: Archipelago: this character holds a generated "
+                                          "room's check and cannot bind to the delivery rig")));
+}
+
+TEST_CASE("an unbound character binds only to a generated room whose slot data it reads") {
+  for (const bool compatible : {false, true}) {
+    CAPTURE(compatible);
+    const RuntimeFixture fixture;
+    fake::Server server;
+    AnswerWithSlotData(server,
+                       compatible ? kGeneratedSlotData : fake::json{{"auto_use_regen_factors", 0}});
+    server.WithRoom(GeneratedRoom);
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+    REQUIRE(record);
+    EnterBound(*record);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      (void)Save();
+      return server.Count("Connect") > 0 &&
+             (compatible ? Live().Bound() : server.OpenConnections() == 0);
+    }));
+    for (int tick = 0; tick < 20; ++tick) Tick();
+    (void)Save();
+    CHECK_EQ(Live().Bound(), compatible);
+    if (compatible) CHECK_EQ(Live().seed, kGeneratedSeed);
+  }
+}
+
 }  // namespace
 }  // namespace cvap

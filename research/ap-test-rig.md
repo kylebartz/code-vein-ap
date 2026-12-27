@@ -77,8 +77,9 @@ Use `Collected(location)` for world state. A confirmation listener alone misses 
 Server-only checks live in session memory and can be learned again on connection. Inspecting
 chat text or the item stream cannot identify every checked location in our world.
 
-This probe used two Python clients. The generated world and tracker comparison is in
-issue #79. Issue #95 covers in-game suppression and preserving independent story events.
+This probe used two Python clients. The generated world, the game and the tracker are in
+[Generated rooms](#generated-rooms). Issue #95 covers in-game suppression and preserving
+independent story events.
 
 ## Holding an own-world item
 
@@ -262,3 +263,63 @@ A successful partial grant (some but not all of the copies requested) is covered
 portable tests: spending the Needle to make room didn't work, because `ConsumeItem` returned true
 and left it carried, and the census has no other article that is both limited and kept out of
 storage ([granting.md](granting.md#limited-stacks)).
+
+## Generated rooms
+
+Issue #79 ran the packaged apworld, the PopTracker pack and the mod in two-slot multiworlds
+from `task ap-generated-room` ([tools/README.md](../tools/README.md#generated-rooms)), with
+Archipelago 0.6.8 at the rig's pin. Vein is the game; Script is a Python client. The same
+`--seed` always gave the same seed name and placements (each room was generated three times):
+
+| Room | Seed name | Vein's checks | Add4 (611000) gives | Script's checks for Vein | `!collect` can check |
+|---|---|---|---|---|---|
+| A (seed 79012) | 60093394692345760402 | 611000–611003 | 610002 to Script | 611000 → 610001; 611002, 611003 → 610000 | 611001, 611003 |
+| B (seed 79003, `extra_pickups`) | 30521352773226340354 | 611000–611004 | 610002 to Script | 611000, 611001 → 610000; 611003 → 610001 | 611001, 611003 |
+
+611000 is the Add4 pickup, 611001 UC4, 611002 the first chest, 611003 Oliver Collins and 611004 the
+coin between the lockers (the catalog's keys). Steam, on the development build of this change, with
+the disposable character from [Extended rooms](#extended-rooms) staged the same way (its
+`archipelago` folder deleted) and `archipelago.cfg` naming slot Vein:
+
+| Step | Result |
+|---|---|
+| Bind, room A | Unbound character, compatible slot data: "character bound to slot 1, 0 offline checks merged". |
+| Script checks 611002, then 611003 | Awake MJ018 0 → 1 → 2. The first came as index 0 at connection ("received 1 items while away"), the second live at index 1: two identical items at distinct indices. |
+| Add4 picked up in the game | `PickupEvidence BP_FieldTriggerItem_Add4`, then "sending check 611000" and "confirmed check 611000". Script's receipt 0 was 610002 from 611000, found by slot 1. |
+| Script says `!collect` | Vein checked [611000, 611001, 611003] on the server and 611002 stayed missing. Vein's receipts were still indices 0 and 1, the mod logged nothing and the inventory didn't change. The tracker cleared UC4 and Oliver, leaving the first chest (one check remaining). |
+| Forward dropped and restored | "disconnected", then "connected as slot 1". `Connected` listed the same checked and missing locations and resent indices 0 and 1; nothing was granted (Awake 3). The mod resent 611000 in `LocationChecks` (its log entry), and Script still had a single 610002 from it: a repeated check gave no second item. |
+| Bind, room B | The same character, staged again, bound afresh. Script's 611000 was index 0 on the server; it was given (Awake 0 → 1) once the character left the prologue (where items wait) for the Underground. |
+
+**Reload.** A second window ran the reviewed candidate (DLL SHA-256 `b1de52a3…86c2`, 5,051,392
+bytes) in a fresh room A, with the same character staged the same way. Before it, neither slot had
+a check or a receipt.
+
+| Step | Result |
+|---|---|
+| Forward dropped, Add4 picked up, mod reloaded, forward restored | "check 611000 queued for reconnect"; the reload restored the binding (128 bytes, the queued check with it); on reconnect "confirmed check 611000" after one `LocationChecks`. Script: one 610002. Awake 1: the vanilla award. |
+| Mod reloaded while connected, then Script checks 611002 | Reconnected and resent 611000; Script still had one 610002. The receipt (index 0) was given once: Awake 2, so the room's slot data was read again after the reload. |
+| `task game-test` in the field | 16 of 16 suites passed (it reloads the mod: 611000 was resent once more, with no second item). The queue's longest job step, 3.9 ms (the character save hooks), exceeded its 2 ms per-tick scheduling budget but stayed within the 10 ms step cap ([performance](../docs/standards/performance.md)). |
+
+At the end Vein had checked [611000] and had one receipt, and Script one: the server saw four
+`LocationChecks`, 611000 three times (reconnect, both reloads) and Script's 611002.
+
+**Tracker.** PopTracker 0.36.0 (the pack's map variant, connected to the room as Vein) showed room A
+before `!collect` with 2 Awake receipts, Add4 cleared, 3 checks remaining, extra pickups off and no
+locker marker. After `!collect` it showed 1 remaining. Room B showed 5 remaining with the locker
+marker and extra pickups on. The preview has no gates. The apworld's spoiler put every location in
+sphere 0 (only the goal event in sphere 1) in both rooms, and the tracker marked every active
+location reachable from both the empty inventory and the received ones: they agree.
+
+**Reported in the game versus elsewhere.** Only Add4 is reported from the game. Its placement is the
+catalog's ground key `St02_Underpass_GameBP.BP_FieldTriggerItem_Add4`, matched from the pickup
+evidence. Every other check in these runs came from Script, from `!collect` or from the tracker's
+view of the server. UC4, the first chest, Oliver Collins and the locker coin have no in-game report
+yet: those sources are left for M4's split (#20). The vanilla awards were separate from Archipelago:
+the C12 pickup on the way gave its Loss Shard (S) and reported nothing (not a catalog location), and
+Add4 still gave its own Awake MJ018 next to the check. That is why Awake reached 3 with two receipts:
+suppression is #95.
+
+Add4 is behind the Underground's first enemies. The run reached it from the Start Mistle by moving
+the player there with a one-off Frida `K2_SetActorLocation`: the census's X and Y matched the world,
+but the level's world Z was about 40,083 above the census value (the census Z killed the
+character).

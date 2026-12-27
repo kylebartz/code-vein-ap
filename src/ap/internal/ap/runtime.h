@@ -115,13 +115,18 @@ struct Saves {
   // The client's current connection's Regen option, once the mod has handled its Connected
   // event. A save unloaded and another loaded on the same connection get no second one.
   std::optional<RegenMode> room_regen;
+  // Whether the slot data follows the generated room's contract, the same way: the character's
+  // deliveries in a generated room wait for a compatible room (ap/generated.h).
+  bool slot_compatible = false;
+  std::optional<bool> room_compatible;
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
   bool connection_suppressed = false;
   bool log_blocked = false;
   bool log_validation_queued = false;
-  bool rig_eligible = true;
+  // The character is unbound or bound to a room of the configured kind of checks.
+  bool pickup_eligible = true;
   bool unresolved_pickup = false;
   bool pickup_queued = false;
   bool pickup_reported = false;
@@ -168,7 +173,12 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
     ue::GameThread game_thread, Saves& state, std::size_t max_growth,
     const std::function<Result<void>(archipelago::Client&)>& apply);
 
-// Returns the pending pickup flag for this save ID, using host state across reload.
+// Whether the config asks for the #19 rig's checks and items rather than a generated room's.
+[[nodiscard]] bool RigChecks(const Saves& state);
+// The location the Add4 pickup reports in the configured kind of room.
+[[nodiscard]] int64_t PickupLocation(const Saves& state);
+// Returns the pending pickup flag for this save ID and the configured kind of room, using host
+// state across reload.
 bool& PickupForBinding(Saves& state, std::string_view save_id);
 bool OwnsPickup(const Saves& state);
 bool HasUnreportedPickup(const Saves& state);

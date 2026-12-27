@@ -117,3 +117,24 @@ function(cvap_layer name)
   target_link_libraries(cvap_${name} PUBLIC ${arg_USES} PRIVATE cvap_options)
   target_compile_options(cvap_${name} PRIVATE ${cvap_mod_warnings})
 endfunction()
+
+# cvap_generate_shared_data(<directory>)
+#   Writes the shared game data's consumer artifacts (data/README.md) into <directory> at configure
+#   time, again whenever the catalog or the generator changes.
+function(cvap_generate_shared_data directory)
+  find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+  set_property(
+    DIRECTORY
+    APPEND
+    PROPERTY
+      CMAKE_CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
+        "${PROJECT_SOURCE_DIR}/data/catalog.json"
+  )
+  execute_process(
+    COMMAND
+      "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/shared_data.py" --output
+      "${directory}"
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+endfunction()

@@ -19,7 +19,7 @@
 #include "gml/archipelago/items.h"
 #include "gml/mod.h"
 
-#include "ap/rig.h"
+#include "ap/generated.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
 #include "base/entry.h"
@@ -446,7 +446,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!*existing) {
     if (state.awaiting_initial_snapshot) return {};
     state.provisional_slot.reset();
-    state.rig_eligible = false;
+    state.pickup_eligible = false;
     return Fail(
         "character has no Archipelago binding. Create a new Offline character with the mod active");
   }
@@ -459,10 +459,10 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     return {};
   }
   auto& pending = PickupForBinding(state, binding.save_id);
-  state.rig_eligible =
-      !binding.Bound() || RigBindingAllowed(true, false, binding.seed, binding.slot);
+  state.pickup_eligible =
+      !binding.Bound() || BoundRoomMatches(RigChecks(state), binding.seed, binding.slot);
   const bool provisional = std::exchange(state.provisional_slot, std::nullopt) == slot;
-  pending = state.rig_eligible && (pending || provisional);
+  pending = state.pickup_eligible && (pending || provisional);
 
   if (!SnapshotReady(state, slot, binding.save_id)) {
     state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};
@@ -475,7 +475,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   state.slot = slot;
   state.attached_pickup = &pending;
   state.attachment_error.reset();
-  if (state.rig_eligible && (first_attachment || !binding.Bound())) {
+  if (state.pickup_eligible && (first_attachment || !binding.Bound())) {
     ReconcilePickup(state, *state.client, binding.Bound());
   }
 
@@ -502,6 +502,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!state.client) {
     state.client = std::make_unique<archipelago::Client>(*state.client_config);
     state.room_regen.reset();
+    state.room_compatible.reset();
     state.failed_unbound_log.clear();
     state.first_attachment = true;
   }

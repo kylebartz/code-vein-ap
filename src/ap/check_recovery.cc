@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 #include <algorithm>
+#include <cstdint>
 #include <expected>
+#include <format>
 #include <mutex>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -13,6 +16,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "base/error.h"
@@ -23,8 +27,18 @@
 
 namespace cvap::ap::runtime {
 
+bool RigChecks(const Saves& state) { return state.connection && state.connection->delivery_rig; }
+
+int64_t PickupLocation(const Saves& state) {
+  return RigChecks(state) ? kRigPickup : GeneratedPickup();
+}
+
 bool& PickupForBinding(Saves& state, std::string_view save_id) {
-  const auto name = "cvap.rig-pickup.binding.v1." + archipelago::CheckLog::UnboundFileName(save_id);
+  // Each kind of room has its own evidence, so a pickup taken for one is never reported to the
+  // other after the config changes.
+  const std::string_view kind = RigChecks(state) ? "rig" : "generated";
+  const auto name = std::format("cvap.{}-pickup.binding.v1.{}", kind,
+                                archipelago::CheckLog::UnboundFileName(save_id));
   if (auto* pending = gml::mod::CurrentHost().State<bool>(name.c_str()); pending != nullptr) {
     return *pending;
   }
@@ -42,8 +56,8 @@ bool HasUnreportedPickup(const Saves& state) {
 
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
                                         const cv::PickupEvidence& pickup) {
-  if (state.snapshot_blocked || !state.rig_eligible || !state.connection ||
-      !state.connection->delivery_rig || !RigLocation(pickup)) {
+  if (state.snapshot_blocked || !state.pickup_eligible || !state.connection ||
+      !IsAdd4Pickup(pickup)) {
     return {};
   }
   if (NeedsTitleLoad(state)) {
@@ -81,27 +95,29 @@ bool HasUnreportedPickup(const Saves& state) {
   return {};
 }
 
-static archipelago::CheckResult ReportPickup(archipelago::Client& client) {
+static archipelago::CheckResult ReportPickup(const Saves& state, archipelago::Client& client) {
   const auto binding = client.Binding();
-  if (binding.Bound() && (binding.seed != kRigSeed || binding.slot != kRigSlot)) {
+  if (binding.Bound() && !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
     return archipelago::CheckResult::kNoSave;
   }
 
-  // The vanilla Awake MJ018 is distinct from the rig's Test Own Reward, which the library offers.
-  const auto result = client.Check(kRigPickup);
+  // The rig's Test Own Reward differs from the vanilla Awake MJ018. A generated room's own-world
+  // item at Add4 is given as well as the vanilla award until M4 suppresses it (docs/scope.md).
+  const auto location = PickupLocation(state);
+  const auto result = client.Check(location);
   const auto& host = gml::mod::CurrentHost();
   switch (result) {
     case archipelago::CheckResult::kSending:
-      host.Info("Archipelago: sending check {}", kRigPickup);
+      host.Info("Archipelago: sending check {}", location);
       break;
     case archipelago::CheckResult::kSavedOffline:
-      host.Info("Archipelago: check {} queued for reconnect", kRigPickup);
+      host.Info("Archipelago: check {} queued for reconnect", location);
       break;
     case archipelago::CheckResult::kSavedUnbound:
-      host.Info("Archipelago: check {} queued for this unbound character", kRigPickup);
+      host.Info("Archipelago: check {} queued for this unbound character", location);
       break;
     case archipelago::CheckResult::kNoSave:
-      host.Error("Archipelago: check {} has no attached character", kRigPickup);
+      host.Error("Archipelago: check {} has no attached character", location);
       break;
     case archipelago::CheckResult::kRetryGrantReport:
       // ReportActivePickup logs the first; the repeats each tick stay quiet.
@@ -113,12 +129,12 @@ static archipelago::CheckResult ReportPickup(archipelago::Client& client) {
 void ReportActivePickup(Saves& state) {
   if (!state.client || !HasUnreportedPickup(state)) return;
   // Deliveries and saves wait until the same report is recorded; the grant is never repeated.
-  if (ReportPickup(*state.client) == archipelago::CheckResult::kRetryGrantReport) {
+  if (ReportPickup(state, *state.client) == archipelago::CheckResult::kRetryGrantReport) {
     if (!state.retry_grant_report) {
       gml::mod::CurrentHost().Error("Archipelago: check {} is logged; repeating its grant report",
-                                    kRigPickup);
+                                    PickupLocation(state));
     }
-    state.retry_grant_report = kRigPickup;
+    state.retry_grant_report = PickupLocation(state);
     return;
   }
   state.retry_grant_report.reset();
@@ -129,7 +145,7 @@ void ReportActivePickup(Saves& state) {
 
 void ReportDepartingPickup(Saves& state) {
   if (!state.log_blocked && state.attached_pickup != nullptr && *state.attached_pickup) {
-    (void)ReportPickup(*state.client);
+    (void)ReportPickup(state, *state.client);
   }
 }
 
@@ -151,7 +167,7 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
   if (state.attached_pickup == nullptr) return;
-  state.pickup_reported = client.Collected(kRigPickup);
+  state.pickup_reported = client.Collected(PickupLocation(state));
   if (state.pickup_reported) {
     // An unbound check still needs the recovery copy while it is merged into the slot log.
     *state.attached_pickup = !bound;
