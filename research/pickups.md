@@ -167,6 +167,110 @@ location event, with the persistent hold write 34 ticks after its gain. The seco
 gave no flag change. Input, gain and hold observer means were 633 ns, 466 ns and 628 ns
 respectively, over six, three and seven calls. The queue's longest step was 114.9 µs.
 
+## Award boundary
+
+Steam 1.53.93354, Offline, 2026-12-27. Issue #110 traced where a ground pickup's award happens
+and whether that one award can be withheld while the interaction goes on. The fixture was a
+disposable copy of #9's fresh prologue save (`GameData_Slot0` SHA-256 `9440E768…`, no
+Archipelago binding), moved to the Underground Entrance Mistle with `teleport 1 0`. The mod was
+main at `f246f05`, observing only. A local Frida probe hooked `ProcessEvent` and logged the
+watched calls with their nesting. Every second it also read `CharacterHelper:GetItemCount`,
+`GetItemCountInStorage` and `AppSaveManager:CheckGameProgress("IAF_BuildUp_EnhanceBc_1")`.
+Add4 was the target and UC4, the same article, the control.
+
+**Status:** verified live for the boundary, the withheld award and the control. Partial for the
+notice and for persistence (below).
+
+### Where the award happens
+
+| ms (probe) | Call, nested as logged |
+|---:|---|
+| 16712 | `FieldTriggerBase:ProcessInputButtonEvent` on Add4, `InputType=0` (press): no gain inside |
+| 16862 | `ProcessInputButtonEvent` on Add4, `InputType=1` (`ReleaseDecide`) |
+| 16862 | inside it: `ItemComponent:RPCServer_GainItem` on the player's `Item`, Add4's article ×1 |
+| 16919 | inside the gain: `RPCClient_GainItem`, then `Multicast_AddArticleToInventory` |
+| 16920 | inside the multicast: `BP_FieldIndicatorUIComponent_C:NotifyItemGet` (the notice) |
+| 16922 | the release returns; `WDT_FieldTriggerMenu_C:OnClose` |
+| 17435 | `FieldTriggerBase:ProcessFinish`, then `OnDefeated` on Add4 |
+
+The game therefore gives the article, and requests its notice, synchronously inside the release
+call on the placed actor, on the game thread. The actor and its path are known at that point
+(see [Order and identity](#order-and-identity)). The `ProcessEvent` backtrace of the gain, innermost
+first, was the same at Add4 and UC4: `+0x84F6BD7 +0x630916E +0x5FB65D4 +0x6473180 +0x7463C5A
++0x5FF97A3 +0x4E3283 +0x6AF39DB`, a frame outside the image, then `+0x849D9F6`. `+0x6AF39DB` lies
+inside the item input override (RVA `0x6AF3270`). `+0x849D9F6` is the return address at `+0xF6`
+in its thunk, after the virtual call at `+0xF0` (slot `0x618`). The frames between them were not
+resolved to names.
+
+### The probe's withholding
+
+For the one `RPCServer_GainItem` call nested inside Add4's own `ProcessInputButtonEvent`, the probe
+wrote a null `ItemArticle` and `ItemCount` 0 into the call's parameters before the implementation
+ran. Every other gain was left as it was. This is a research mechanism, not a production hook.
+Its counts:
+
+| Read | Before (S0) | After Add4's finish (S1) |
+|---|---|---|
+| Awake MJ018 carried / stored (probe and host `inventory`) | 0 / 0 | 0 / 0 |
+| `IAF_BuildUp_EnhanceBc_1` (`CheckGameProgress`) | false | false |
+| Add4 `bGetItem` / `bHidden` | false / false | true / true |
+
+What still ran: the prompt closed, `ProcessFinish` and `OnDefeated` followed 573 ms after the
+release, and the item's sparkle went away (screenshot). The game requested `RPCClient_GainItem` and
+the multicast with the null article. The mod logged no `ItemGained` and no article flag. Its
+journal reported `LocationTaken` for Add4 from the hold write alone. That line has `gained=0`,
+`flags=""` and the persistent `State=true` (`hold_value=1 hold_persistent=1`). Its single tick is
+the evidence tick, so it does not show the gap from the release. `count=1` on that line is the
+placement's census count, not anything added.
+
+**Notice: partial.** `NotifyItemGet` still ran inside the multicast with `Item=null`, `Count=0`
+and `CallFunc_NotifyItemGet_Result=true`. A screenshot taken shortly after the press showed no
+notice. Screenshots were not continuous, so a short or empty notice is not ruled out.
+
+### Control, unrelated grant and saved state
+
+| Step | Result |
+|---|---|
+| UC4 after Add4, probe observing only | The same nesting and backtrace. `NotifyItemGet` had the article ×1. Carried 0 → 1 and the flag false → true. The journal logged `ItemGained` count 1, `FlagSet` in the gain's tick 15421 and a persistent hold at 15453 |
+| Development `give` of the same article afterwards | `added 1 of 1`, carried 1 → 2. The journal logged `ItemGained`, and the flag write was unchanged |
+| Native save (`AppSaveManager:Save`, slot 0) | `GameData_Slot0` was rewritten at 13:14:12 with Add4 and UC4 taken, the carried count at 2 and the flag set in memory |
+
+**Interrupted, not tested:** the return to the title, cold Continue and revisits of Add4 and UC4.
+After the save, an enemy near UC4 killed the player while the menu was open (`PlayerDied` at tick
+20169), and the respawn wrote two consumable flags. The run stopped there under its rule for
+unexpected state. Whether the saved hold and counts survive a cold Continue, and whether Add4
+stays gone on a revisit, belongs to #111.
+
+### Vanilla reference
+
+A first attempt took Add4 without withholding. A bug in the probe threw before arming: an
+assignment to Frida's read-only `this.depth`. Before the pickup, carried 0, stored 0 and the flag
+false. After it, carried 1, stored 0 and the flag true. The journal had `ItemGained` count 1 and
+`FlagSet IAF_BuildUp_EnhanceBc_1` in the gain's tick 13556, and the persistent hold at 13590,
+34 ticks later. That pickup was never saved: the slot's file hashes were unchanged afterwards. The
+retake used a freshly staged copy of the same fixture.
+
+Reads of the actor's `bGetItem` and `bHidden` changed at random from about 13 s after
+`ProcessFinish`, identically in the vanilla run. The actor had been destroyed and its memory
+reused. Those reads are not game state.
+
+### Recommended production hook (not implemented)
+
+A proposal for #111, only partly tested: arm a context in the existing
+`FieldTriggerItemBase:ProcessInputButtonEvent` detour while the original runs, for `ReleaseDecide`
+on a randomized placement. The existing `RPCServer_GainItem` implementation hook would then pass a
+null article and count 0 to the original for a gain inside that context. Of this, only the
+parameter rewrite is the tested path. Calling the original in place of skipping it keeps the
+client RPC and the multicast running as they did here. Whether the null `NotifyItemGet` shows
+anything still needs suppressing or proof, and so does the saved state after a cold Continue.
+Both are #111's.
+
+After the run the game was quit from its own menu, and the game and Frida processes were checked
+stopped. The parked original saves, the configuration, the deployment, `winmm.log` and
+`deployed.json` were then put back. All 183 backed-up files hashed equal to the manifest taken
+before the run, and no `.cfg` was present. The disposable saves from the run were kept aside.
+Logs, screenshots and the probe stay in the developer's ignored `local/`.
+
 ## Chest contents
 
 [Chests](chests.md) are a separate location kind. A chest can run the field-item interaction
@@ -178,5 +282,7 @@ as another location.
 
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
-*   Trace the serialized hold-state identity, and choose and verify the suppression and
-    mark-taken paths in M4. #9 owns the location table key decision.
+*   Trace the serialized hold-state identity. #9 owns the location table key decision.
+*   #111: whether the null `NotifyItemGet` shows anything, and whether a withheld pickup's
+    persistent hold and the inventory survive a cold Continue and a revisit
+    ([Award boundary](#award-boundary)).
