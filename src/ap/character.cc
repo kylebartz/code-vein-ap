@@ -79,7 +79,7 @@ static bool AdoptSlot(Saves& state, int32_t slot) {
 }
 
 bool AdoptNewSlot(Saves& state, int32_t slot) {
-  const auto unresolved = std::exchange(state.unresolved_pickups, 0);
+  const auto unresolved = std::exchange(state.unresolved_pickups, GroundSet{});
   if (!AdoptSlot(state, slot)) return false;
   if (unresolved == 0) return true;
   if (state.provisional_slot != slot) state.provisional_pickups = 0;
@@ -182,7 +182,7 @@ static bool ReadbackPending(const Saves& state) {
 
   state.first_snapshot_id = binding.save_id;
   auto& pending = PickupForBinding(state, binding.save_id);
-  pending |= std::exchange(state.unresolved_pickups, 0);
+  pending |= std::exchange(state.unresolved_pickups, GroundSet{});
   if (state.provisional_slot == slot) pending |= state.provisional_pickups;
   state.provisional_slot.reset();
   state.provisional_pickups = 0;
@@ -476,7 +476,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   state.pickup_eligible =
       !binding.Bound() || BoundRoomMatches(RigChecks(state), binding.seed, binding.slot);
   const bool provisional = std::exchange(state.provisional_slot, std::nullopt) == slot;
-  const auto evidence = std::exchange(state.provisional_pickups, 0);
+  const auto evidence = std::exchange(state.provisional_pickups, GroundSet{});
   pending =
       state.pickup_eligible ? static_cast<GroundSet>(pending | (provisional ? evidence : 0)) : 0;
 
