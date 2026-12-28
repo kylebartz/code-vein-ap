@@ -545,8 +545,9 @@ data. Show unknown access on incompatible data. Verify reconnect and seed change
 
 Draw each area's map from the game's own map-screen meshes, as its map screen shows it: floors,
 walls, overlapping levels, Mistles, doors and ladders, no third-party artwork (#129). A
-maintainer with the game renders a versioned, checksummed bundle; packaging takes only the
-bundle and fails without a valid one, so a distributed ZIP never ships placeholder art.
+maintainer with the game renders a versioned, checksummed bundle. A ZIP for anyone else is
+built with `--maps`, which takes only the bundle and fails on a missing or invalid one; without
+it the pack keeps placeholder art, for tests and development only.
 Redistributing the drawn maps is a planning assumption, recorded as such with their
 provenance, not a verified permission. Show only what is verified: no locks, directions or
 requirements without evidence. Calibrate markers against census coordinates and observed

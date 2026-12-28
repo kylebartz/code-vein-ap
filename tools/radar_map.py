@@ -683,16 +683,21 @@ def main(argv=None):
         parser.error("no build: give --build or write local/game/VERSION (task game-copy)")
     configs = args.config or sorted((ROOT / "poptracker/maps").glob("*.toml"))
     maps, versions = {}, []
-    for path in configs:
-        config, png, entry = build(args.census, path, args.catalog, args.build.strip())
-        maps[config["name"]] = (png, entry)
-        versions.append(config["name"] + "-" + str(config["version"]))
+    try:
+        for path in configs:
+            config, png, entry = build(args.census, path, args.catalog, args.build.strip())
+            maps[config["name"]] = (png, entry)
+            versions.append(config["name"] + "-" + str(config["version"]))
+        # Written only once every area is drawn: a failure leaves no partial output.
+        version = "+".join(versions)
+        bundle = args.output / f"code-vein-poptracker-maps-{version}.zip"
+        digest = write_bundle(bundle, version, maps)
         if args.preview:
-            args.output.mkdir(parents=True, exist_ok=True)
-            (args.output / (config["name"] + ".png")).write_bytes(png)
-    version = "+".join(versions)
-    bundle = args.output / f"code-vein-poptracker-maps-{version}.zip"
-    digest = write_bundle(bundle, version, maps)
+            for name, (png, _) in maps.items():
+                (args.output / (name + ".png")).write_bytes(png)
+    except (OSError, ValueError, KeyError, tomllib.TOMLDecodeError) as error:
+        # A KeyError shows the missing key quoted: a malformed area file.
+        parser.exit(1, f"radar_map.py: {error}\n")
     print(f"{bundle}\nsha256 {digest}")
     return 0
 

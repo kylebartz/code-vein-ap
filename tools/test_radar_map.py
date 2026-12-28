@@ -304,6 +304,42 @@ class BuildTest(unittest.TestCase):
             )
         self.assertFalse((self.directory / "out").exists())
 
+    def test_bad_input_ends_with_a_message_and_no_output(self):
+        census, config, catalog = area(self.directory)
+        mesh = config.read_text().replace('"SM_Radar_AssetLayout_Test"', '"Gone"')
+        cases = {
+            "the census has no radar mesh Gone": (census, mesh),
+            "No such file": (self.directory / "nowhere", config.read_text()),
+            "rotation 45": (census, config.read_text().replace("rotation = 0", "rotation = 45")),
+            "'region'": (census, config.read_text().replace('region = "test"\n', "")),
+            "Invalid value": (census, config.read_text() + "broken = [\n"),
+        }
+        for message, (folder, text) in cases.items():
+            with self.subTest(message):
+                config.write_text(text)
+                output = self.directory / "out"
+                errors = io.StringIO()
+                with mock.patch("sys.stderr", errors), self.assertRaises(SystemExit) as stop:
+                    radar_map.main(
+                        [
+                            "--census",
+                            str(folder),
+                            "--catalog",
+                            str(catalog),
+                            "--config",
+                            str(config),
+                            "--build",
+                            "Test 1.0",
+                            "--output",
+                            str(output),
+                        ]
+                    )
+                self.assertEqual(stop.exception.code, 1)
+                self.assertIn("radar_map.py: ", errors.getvalue())
+                self.assertIn(message, errors.getvalue())
+                self.assertNotIn("Traceback", errors.getvalue())
+                self.assertFalse(output.exists())
+
     def test_bundle_is_checksummed_and_repeatable(self):
         census, config, catalog = area(self.directory)
         output = self.directory / "out"
