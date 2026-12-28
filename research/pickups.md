@@ -278,9 +278,10 @@ unknown, with its notice shown once over the prompt in two of three runs (the fi
 unexplained; [Notice runs](#notice-runs)). In the [acceptance run](#acceptance-run) the refused
 Coin stayed untouched across a native save and a cold Continue, and an enabled Coin taken offline
 with cached settings gave its own `Found` Antique Coin once, reported once on the reconnect and
-gave nothing more after a hot reload, a native save and a cold Continue. Not verified live: a
-disabled Coin, UC4, the rig's Add4, a revisit, the `Found` reward's feedback, a cancelled pickup and
-a busy session (see [Gaps](#gaps-after-the-steam-run)).
+gave nothing more after a hot reload, a native save and a cold Continue. A
+[disabled Coin](#disabled-coin-run) stayed vanilla: the game's +1 with no check or item. Not verified
+live: the game's own notice for that pickup, UC4, the rig's Add4, a revisit, the `Found` reward's
+feedback, a cancelled pickup and a busy session (see [Gaps](#gaps-after-the-steam-run)).
 
 ### Design
 
@@ -545,9 +546,43 @@ neither loaded a save (no `SaveLoaded`) or changed the inventory.
     press; the window's real releases weren't timed. Real samples this small are reported, not
     judged: the 1 µs mean is judged on 1000 calls. Since the run the benchmark calls the hook's own
     conversions and write-back around the observers (still without the original), as the real
-    detour does; that version hasn't run in the game. Also measured during the suites: frames
-    worst 222.9 ms (2 over 50 ms), the queue's longest job step 3.7 ms (character save hooks, 1
-    over its budget), the load's first tick 47.5 ms.
+    detour does; it ran in the [disabled Coin run](#disabled-coin-run). Also measured during the
+    suites: frames worst 222.9 ms (2 over 50 ms), the queue's longest job step 3.7 ms (character
+    save hooks, 1 over its budget), the load's first tick 47.5 ms.
+
+Everything was put back and hash-checked (190 files, from the shell and the desktop session).
+
+### Disabled Coin run
+
+**Status:** one bounded window (H), 2026-12-28, Steam 1.53.93354, Offline at every title, the mod
+built from `b457b45` with game-mod-libs `5aa6765` (`code-vein-ap.dll` SHA-256 `14981B09…DADA65`).
+The press passed; the game's notice wasn't seen.
+
+*   **Fixture.** A copy of the unbound disposable character (save ID `91a31d3fc6f9d391`) that #109
+    and the first Steam run used, from a backup taken before that run started, hash-checked against
+    a second identical backup. Its own earlier backup was gone; this one is a current baseline, not
+    proof of its history.
+*   **Room.** Generated room A served fresh (seed `60093394692345760402`), `extra_pickups` false,
+    so the Coin has no location in it. Before any input: bound afresh to slot 1 with 0 offline checks
+    merged, no checked location and no item received, the session quiet.
+*   **Disabled Coin.** One `teleport 1 0` (the save starts in the prologue), one `goto coin`, the
+    trigger untouched, the generic `Pick Up` prompt, one E. The game's own award: one `ItemGained`,
+    the location taken with `gained=1` and a persistent hold, Antique Coin 0 and 0 → 1 and 0. No
+    withheld, refused or `Found` line and no check sent. The server logged nothing after the press;
+    over the whole room no `LocationChecks`, no item received or sent, and the checked set stayed
+    empty on both connects (the second was the suites' reload).
+*   **Notice not seen.** A screenshot about 2 s after the press showed a small framed icon and the
+    next one, about 15 s later, nothing. Whether the game's own pickup notice showed is unobserved;
+    there was no second press.
+*   **Real cost, before the suites.** The input hook's two real calls (the press and the release):
+    mean 7.6 µs, one of them 12.7 µs. Two calls are reported, not judged. The load's first tick was
+    55.1 ms and the queue's longest job step 9.3 ms (Archipelago events, 3 over its budget).
+*   **Benchmark and suites.** `task game-test` ran once, last: 16 of 16. The benchmark now goes
+    through the hook's conversions and write-back (1000 runs each): releases against randomized
+    rules, mean 391 ns, worst 1.7 µs; refusals with names compared in place, 420 ns and 900 ns;
+    with names found, 273 ns and 3.4 µs: each within the 1 µs mean. After the suites' reload: one
+    real input call, 2.9 µs; first tick 47.2 ms; the queue's longest step 3.5 ms (character save
+    hooks, 1 over). No cause is assumed for the real calls' cost.
 
 Everything was put back and hash-checked (190 files, from the shell and the desktop session).
 
@@ -561,8 +596,10 @@ area, and the window allowed no second placement.
     ([Notice runs](#notice-runs), [Acceptance run](#acceptance-run)); D's empty box is
     unexplained. Not seen: the `Found` reward's feedback on screen, and a pickup cancelled before
     its release.
-*   A disabled Coin staying vanilla (room A), UC4 (611001), a revisit of Add4, and the rig's Add4
-    control (591001; 611000 in a generated room).
+*   A disabled Coin stayed vanilla ([Disabled Coin run](#disabled-coin-run)); the game's own
+    notice for it was not seen.
+*   UC4 (611001), a revisit of Add4, and the rig's Add4 control (591001; 611000 in a generated
+    room).
 *   A busy session (#117's joint review): the guards hold a busy session's report until it is
     quiet, but the ground rules don't consult it, so a busy session can still take a replaced item
     and keep its evidence. The acceptance run had no busy session.
@@ -589,7 +626,7 @@ as another location.
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
 *   Trace the serialized hold-state identity. #9 owns the location table key decision.
-*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): a disabled Coin, UC4, the rig's Add4, a
-    revisit, the `Found` reward's feedback, a cancelled pickup, a busy session, and D's empty box
-    ([Notice runs](#notice-runs)). The refused release's benchmark is within the 1 µs mean; its
-    real calls were over it in two runs (2 calls each).
+*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the disabled Coin's notice, UC4, the
+    rig's Add4, a revisit, the `Found` reward's feedback, a cancelled pickup, a busy session, and
+    D's empty box ([Notice runs](#notice-runs)). The benchmarks are within the 1 µs mean; the real
+    input calls were over it in three runs (2 calls each).
