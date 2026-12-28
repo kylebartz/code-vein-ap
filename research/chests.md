@@ -173,10 +173,11 @@ Issue #113 looked for the one call in a vanilla opening that gives the contents,
 withhold it and leave the rest of the opening, including the contents path that writes the
 chest's `State`, as it is.
 
-**Status:** static only, from a disassembly of the Steam 1.53.93354 exe
-(`CodeVein-Win64-Shipping.exe` SHA-256 `8fa550fe…`) and the archived #91 and #112 logs. The
-mod's guard is covered by portable tests. Nothing here was run in the game (see
-[Live plan](#live-plan-113)).
+**Status:** verified live for `BP_ItemBox2_1139` (Steam 1.53.93354, [window 2](#window-2-2026-12-28-withheld-and-persisted)):
+the guard withheld the award, the opening kept its saved `State`, and a cold Continue kept the
+chest Opened with no award. The call path itself is from a disassembly of the Steam exe
+(`CodeVein-Win64-Shipping.exe` SHA-256 `8fa550fe…`) and the archived #91 and #112 logs, and the
+guard's cases are covered by portable tests.
 
 ### What the contents' release calls
 
@@ -347,13 +348,63 @@ branch's development build, no `archipelago.cfg`, no Frida except one 30 s memor
 Nothing about the award boundary was tested. A later window needs a way to the chest that
 avoids the pair: the plan now uses #134's `goto heavy-axe-chest` (see the route above).
 
+### Window 2 (2026-12-28): withheld and persisted
+
+Steam 1.53.93354 with this branch at `61fcfc0` (#134's `goto` included). Offline was seen on the
+title at each boot, with the cursor parked. Steam Cloud was off for the game. The fixture was a
+disposable copy of `issue9-fresh` (`GameData_Slot0` `9440E768…`). There was no
+`archipelago.cfg`. Frida was used only as a passive `ProcessEvent` observer and for memory-only
+reads.
+
+*   **Setup.** One `teleport 1 0` from the prologue reached the Entrance Mistle. `task game-test`
+    passed 16 of 16 there, with its reload. One `goto heavy-axe-chest` moved the player to
+    `(-18105.0, -8727.0, 38390.0)`, beside the chest, untouched before and after. The game showed
+    its generic Open prompt. After 8 s the player was still at full HP, with no enemy engaged. Then
+    `nearest` read the chest untouched, the Heavy Axe was 0 carried and 0 stored, and
+    `WAF_Hammer_B` was false. Only then was `replace-chest 1` sent.
+*   **The opening.** One press of the interact key. The observer saw the input release, then
+    Opening, then Opened. `OpenImmediate` and `SpawnContents` ran inside the Opened write. The
+    contents actor `BP_FieldTriggerItemWithin_C_0` was elected and finished. There was no
+    `NotifyItemGet`, `DisplayItemGet` or `RPCServer_GainItem`. The mod logged `chests: withheld
+    the game's award of BP_ItemBox2_1139`. The journal logged `ChestOpened … hold_name=State
+    hold_value=1 contents=1 article_0=DA_WeaponArticle_Hammer_B … withheld=1`. Continuous capture
+    (40 frames, 16 s) shows the animation and the open lid, with no item notice. Afterwards the
+    Heavy Axe was 0 and 0, `WAF_Hammer_B` was false, `nearest` read the chest opened, and the
+    item hook had seen no gains.
+*   **Cost, before any reload.** The guard's one real call took 200 ns. The chest hooks took at
+    most 4.9 µs. The queue's longest step was the `ChestOpened` job, at 202.9 µs, within budget.
+*   **The way back to a save.** The one allowed return, `teleport 1 0`, was a checkpoint spawn.
+    The mod saw no new load: the same first tick and no `SaveLoaded`. The game set
+    `IAF_GameSystem_Other_5` and `IAF_Expendables_Recovery_2`, and the player was a new pawn
+    (`BP_Player_C_1`). The chest was still Opened in memory, and the Heavy Axe was still 0, 0 and
+    false. Resting at the Mistle ran one native `SaveASync`. "Save and Return to Title Screen" ran
+    another. The game was then quit from the title.
+*   **Cold Continue.** After a fresh start, Offline and Continue, the game restored the chest
+    through `Server_SetChestState(2)`, which ran `OpenImmediate` and `SpawnContents`. It called
+    `CloseImmediate` on the other five Underground chests. This differs from #112's withheld
+    `SpawnContents` run, where the chest came back Wait with no `SpawnContents`. Here a memory
+    read found `BP_ItemBox2_1139` `ChestState=2` (Opened) and no spawned-contents actor. The Heavy
+    Axe was still 0 and 0, `WAF_Hammer_B` false, and there was no gain. The player wasn't moved.
+*   **Stopped there.** The plan had expected no `SpawnContents` at load. Since it ran, the window
+    took the mismatch as its stop, and the development `give` control was skipped. A second
+    chest was deferred.
+*   **After.** Quit from the game's menus, then a restore under the lock. All 190 backed-up files
+    matched the manifest from `bt exec`, and again from the desktop session. The aside copy matched
+    too. The lock, the forward and the desktop were released.
+
+**Observed:** the guard keeps the vanilla opening and its saved `State`, and withholds only the
+award, its flag and its notice. The loaded chest stays Opened. Its load-time `SpawnContents`
+left no contents actor and paid nothing, even with the guard disarmed by the load. **Untested:**
+the mod's own grant while a chest is named, and a second chest's vanilla opening in the same
+window.
+
 ## Open
 
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
 *   The exact serialized hold identity remains M4 work.
 *   The call that writes the chest's hold `State` in a vanilla opening.
-*   Whether the [award guard](#award-call) keeps the saved open state, the notice and the flag, live
-    (#113).
+*   Whether a loaded, opened chest's `SpawnContents` can ever leave a contents actor to take
+    (window 2 found none), and the mod's own grant while a chest is named, live.
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
