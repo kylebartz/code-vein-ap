@@ -13,6 +13,9 @@
 #include "gml/mod.h"
 
 #include "base/error.h"
+#ifdef CVAP_DEV
+#include "cv/approach.h"
+#endif
 #include "cv/flow.h"
 #include "ue/declare.h"
 
@@ -41,6 +44,13 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& WorldDeclarations();
+[[nodiscard]] ue::Declarations& PositioningDeclarations();
+// pickups.cc, chests.cc: what `nearest` and `goto` say of a ground item or a chest, read with
+// the module's declarations; absent for any other object or while they aren't resolved.
+[[nodiscard]] std::optional<PlacementState> PickupPlacement(ue::GameThread game_thread,
+                                                            ue::Object actor);
+[[nodiscard]] std::optional<PlacementState> ChestPlacement(ue::GameThread game_thread,
+                                                           ue::Object actor);
 #endif
 
 // title.cc: the title label's declarations, and its part of each tick: O(1), queues an attempt

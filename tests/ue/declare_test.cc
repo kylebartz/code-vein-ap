@@ -878,6 +878,61 @@ TEST_CASE("text and struct values pass through ProcessEvent as the game's bytes"
   });
 }
 
+namespace {
+
+// FVector as Actor:K2_GetActorLocation returns it and SceneComponent:RelativeLocation holds it
+// (UE 4.18: three floats, 12 bytes).
+struct Location {
+  static constexpr std::string_view kName = "Vector";
+  float x = 0;
+  float y = 0;
+  float z = 0;
+};
+
+constexpr std::array<float, 3> kGameLocation = {-15898.5F, -3923.0F, 38304.25F};
+
+}  // namespace
+
+TEST_CASE("a plain struct is read as a return value and as a field, as the game's bytes") {
+  FunctionEngine e;
+  const Address structure = e.fake.PropertyClass("StructProperty");
+  const Address vector = e.fake.MakeStruct("Vector", 12);
+  const Address get = e.fake.AddFunction(e.helper, "K2_GetActorLocation", kNative, 12, 0, 0);
+  const Address returned = e.fake.AddProperty(get, "ReturnValue", structure, 0, 12, kReturnParm);
+  e.memory.Write(returned + FakeEngine::kPropertyInner, vector);
+  const Address field = e.fake.AddProperty(e.helper, "RelativeLocation", structure, 0x28, 12);
+  e.memory.Write(field + FakeEngine::kPropertyInner, vector);
+  e.SetProcessEvent(e.instance, [](Address /*object*/, Address /*function*/, void* params) {
+    std::memcpy(params, kGameLocation.data(), sizeof(kGameLocation));
+  });
+
+  ue::Declarations group("locations");
+  struct Locations : ue::Bind {
+    explicit Locations(ue::Declarations& g) : Bind(g, "CharacterHelper") {}
+    ue::MemberFunction<Location()> get{*this, "K2_GetActorLocation", {}};
+    ue::Field<Location> relative{*this, "RelativeLocation"};
+  } locations(group);
+  REQUIRE(Resolve(group).empty());
+
+  // A holder of the bound class, laid out as reflection says (the field at 0x28).
+  const Address holder = e.memory.Allocate(0x40);
+  const Address held = holder + 0x28;
+  e.memory.Write(held, 1.5F);
+  e.memory.Write(held + 4, -2.5F);
+  e.memory.Write(held + 8, 3.25F);
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    const Location got = locations.get.Call(game_thread, ue::Object(e.instance));
+    CHECK_EQ(got.x, kGameLocation[0]);
+    CHECK_EQ(got.y, kGameLocation[1]);
+    CHECK_EQ(got.z, kGameLocation[2]);
+  });
+  const Location read = locations.relative.Read(ue::Object(holder));
+  CHECK_EQ(read.x, 1.5F);
+  CHECK_EQ(read.y, -2.5F);
+  CHECK_EQ(read.z, 3.25F);
+}
+
 TEST_CASE("a plain struct of another size than the game's fails") {
   const ValueEngine e;
   ue::Declarations group("values");

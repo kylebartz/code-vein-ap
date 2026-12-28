@@ -23,6 +23,9 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#ifdef CVAP_DEV
+#include "cv/approach.h"
+#endif
 #include "cv/events.h"
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
@@ -529,6 +532,16 @@ std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor
   if (!component) return std::nullopt;
   return types.hold.get_bool_data.Call(game_thread, component, name);
 }
+
+#ifdef CVAP_DEV
+std::optional<PlacementState> PickupPlacement(ue::GameThread game_thread, ue::Object actor) {
+  const auto& types = Types();
+  if (!types.group.Ready() || !types.item.Is(actor)) return std::nullopt;
+  const std::u16string name = types.item.hold_state_flag_name.Read(actor).Wide();
+  return GroundPlacementState(ReadTriggerHold(game_thread, actor, name),
+                              types.item.get_item.Read(actor));
+}
+#endif
 
 PickupHooks SeenPickupHooks() { return {.input = InputHook::Target(), .hold = HoldHook::Target()}; }
 

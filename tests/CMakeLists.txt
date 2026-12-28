@@ -39,6 +39,9 @@ cvap_test(
   cv
   SOURCES ue/fake_engine.cc cv/fake_table.cc cv/fake_game_thread.cc cv/bosses_test.cc cv/death_test.cc cv/items_test.cc cv/pickups_test.cc cv/events_test.cc cv/flag_copy_test.cc cv/flag_journal_test.cc cv/flow_test.cc cv/save_record_test.cc cv/title_test.cc
 )
+if(CODE_VEIN_AP_DEV)
+  target_sources(test_cv PRIVATE cv/approach_test.cc)
+endif()
 if(TARGET cvap::dev)
   cvap_test(dev SOURCES dev/journal_test.cc dev/registry_test.cc)
 endif()

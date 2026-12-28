@@ -19,6 +19,9 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#ifdef CVAP_DEV
+#include "cv/approach.h"
+#endif
 #include "cv/events.h"
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
@@ -155,6 +158,17 @@ static ChestOpened DescribeChest(ue::GameThread game_thread, ue::Object actor) {
           .contents = {},
           .flags = {}};
 }
+
+#ifdef CVAP_DEV
+std::optional<PlacementState> ChestPlacement(ue::GameThread game_thread, ue::Object actor) {
+  const auto& types = Types();
+  if (!types.group.Ready() || !types.chest.Is(actor)) return std::nullopt;
+  const std::u16string name = types.chest.hold_name.Read(actor).Wide();
+  const ChestState state = types.chest.state.Read(actor);
+  return ChestPlacementState(ReadTriggerHold(game_thread, actor, name),
+                             state == ChestState::kOpening, state == ChestState::kOpened);
+}
+#endif
 
 static ChestContent DescribeContent(ue::StructRef<ChestTypes::DropItemInfo> row) {
   const auto& drop = Types().drop;

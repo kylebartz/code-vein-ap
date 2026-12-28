@@ -427,7 +427,8 @@ struct Reflected<StructRef<D>> {
 
 // A struct the mod fills in itself, passed by value: plain data with the game's layout, named
 // by kName (`struct AnchorData { ...; static constexpr std::string_view kName = "AnchorData"; }`).
-// Resolve checks that the game's struct of that name is exactly as big.
+// Resolve checks that the game's struct of that name is exactly as big. It is also read as a
+// return value or a field, a copy of the game's bytes (Actor:K2_GetActorLocation's FVector).
 template <typename T>
 concept PlainStruct = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> && requires {
   { T::kName } -> std::convertible_to<std::string_view>;
@@ -446,6 +447,14 @@ struct Reflected<T> {
   using Argument = T;
   static void Encode(std::span<std::byte> to, const T& value, const Shape& /*shape*/) {
     std::memcpy(to.data(), &value, sizeof(T));
+  }
+  static T Decode(std::span<const std::byte> from, const Shape& /*shape*/) {
+    T value;
+    std::memcpy(&value, from.first(sizeof(T)).data(), sizeof(T));
+    return value;
+  }
+  static T Read(memory::Address at, const Shape& shape) {
+    return Decode(memory::View(at, sizeof(T)), shape);
   }
 };
 template <typename D>

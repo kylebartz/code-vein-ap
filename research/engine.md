@@ -896,6 +896,50 @@ changes above were made through `ProcessEvent` and the table's setter; #7 measur
 world entered from character creation, travel between areas, and whether `TempBoolMap` is ever
 used (the temp byte stayed 0).
 
+## Positions and approach points
+
+The development commands `position`, `nearest` and `goto` (#134) read and set the player's
+location through `Actor:K2_GetActorLocation`, `K2_GetActorRotation` and `K2_SetActorLocation`
+(`bSweep` false, `bTeleport` true). This section collects the evidence they rest on. Nothing in it
+has been checked with the mod's own commands yet.
+
+*   **The live world isn't the census's.** On Steam 1.53.93354, earlier Frida snapshots (#75,
+    2026-12-25) read the 38 Ruined City Underground placements at their census x and y, but 40,000
+    units higher. The census has the Coin `FieldTrigger_Item_C11_12` at
+    `(-15898.6, -3923.0, -1695.6)` and the live game had it at `(-15898.6, -3923.0, 38304.4)`. The
+    first chest `BP_ItemBox2_1139` was at z −1,713 in the census and 38,287 live, and Oliver's
+    `BP_BossArea_St02` at 780.2 and 40,780.2. So an approach point is an offset from its anchor
+    actor's location as the loaded world has it, never an absolute coordinate. The temporary #103
+    fixture took absolute coordinates and `K2_TeleportTo`, and it did not reach the Coin.
+*   **Moves that worked.** #9, #69, #75 and the boss study moved the player with
+    `K2_SetActorLocation` and no sweep. The #75 route stood the player 87 units above each ground
+    item it took. #69's chest probe stood the player at `(+99, 0, +103)` from the first chest.
+    These are `goto`'s candidate offsets for `coin` and `heavy-axe-chest`. Oliver's arena trigger
+    was 640 units west of the arena's location, and the player fought him further west still, so
+    no offset outside the mist wall is known. `oliver-outside` has none.
+*   **Not every point is verified.** No point is verified in the game, so `goto` refuses all three.
+    A refusal reports the anchor's live location and the player's offset from it, so a point can
+    be calibrated by walking there normally. A point becomes verified once a disposable Offline
+    window has reached it with its target unchanged and normal input afterwards. Until then, any
+    calibration is done with a local, uncommitted change to the table. `goto` uses
+    `cv::GrantReady`'s guards: a live player in a settled, unfaded Offline field, with no cutscene,
+    menu or dialog. It finds the anchor by its placement key in one walk of the object array,
+    moves once and reads the location back within 50 units. It never interacts with the target,
+    spawns at a checkpoint or writes a flag.
+*   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
+    `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
+    The state is "unavailable" when the actor has no hold component or the declarations aren't
+    resolved, which says nothing about the check. `HoldStateComponent:GetBooldata` gives false
+    for a record never written, so such a record reads as untouched.
+*   **Player protection is held.** `CharacterHelper:IsInvincible` and
+    `OnAnimNotifyStateInvincible(Begin/End)` exist (Dumper-7 SDK), but it is not known whether
+    Begin and End count, nest or clear a dodge's or a cutscene's own invincibility. `IsInvincible`
+    can't tell whose state it is. Until that is known, `godmode` isn't built. An HP refill
+    (`CharacterHelper:SetHealth`) would only be a refill, and it would be named as one.
+
+**Status:** partial (the coordinate offset and the moves come from Frida runs; the mod's
+commands haven't run in the game).
+
 ## Boot path
 
 From the logo screen to the world with no input, by `ProcessEvent` calls on the game thread

@@ -142,6 +142,9 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 | `reload-progress` | Ask the loaded scenario progress loaders to reapply the current story state. |
 | `teleport <FieldID> <PointIndex>` | Request a spawn at the given checkpoint. The arguments are the game's zero-based checkpoint indices. |
 | `kill` | Start the current player character's death sequence. |
+| `position` | Report the player character, its world, location and facing. |
+| `nearest <radius>` | List up to 10 ground items and chests within the radius (cm): distance, placement key, location and state (untouched, taken, opening, opened, or state unavailable). Walks the object array once. |
+| `goto <point>` | Move the player once to a verified approach point (`coin`, `heavy-axe-chest`, `oliver-outside`) beside its anchor in the loaded field. It needs a settled Offline field with no menu or cutscene, and reports the target's state before and after. No point is verified yet; a refusal reports the anchor's location and the player's offset from it. |
 
 For startup, `task frida SCRIPT=boot` selects Offline and invokes Continue. Detach Frida after
 the save loads and before reloading the mod. See [the flag-write experiments](research/progress-flags.md)

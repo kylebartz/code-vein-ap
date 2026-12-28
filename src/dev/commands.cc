@@ -7,12 +7,14 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <format>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "gml/mod.h"
 
@@ -20,6 +22,7 @@
 #include "base/error.h"
 #include "base/timing.h"
 #include "build/build.h"
+#include "cv/approach.h"
 #include "cv/checkpoints.h"
 #include "cv/cv.h"
 #include "cv/death.h"
@@ -29,6 +32,7 @@
 #include "cv/inventory.h"
 #include "cv/items.h"
 #include "cv/player.h"
+#include "cv/positioning.h"
 #include "cv/progress.h"
 #include "dev/game_tests.h"
 #include "dev/registry.h"
@@ -266,6 +270,55 @@ template <typename T, typename Work>
   return {};
 }
 
+static std::string FormatVector(cv::Vector v) {
+  return std::format("({:.1f}, {:.1f}, {:.1f})", v.x, v.y, v.z);
+}
+
+static std::string_view DescribeTarget(const std::optional<cv::PlacementState>& state) {
+  return state ? cv::Describe(*state) : "not a placement";
+}
+
+[[nodiscard]] static Result<void> ShowPosition(const Call& call) {
+  const auto position = RunCommand<cv::PlayerPosition>(&cv::ReadPlayerPosition);
+  if (!position) return std::unexpected(position.error());
+  call.Reply().Print("{} in {}: location {}, yaw {:.1f}\n", position->character, position->world,
+                     FormatVector(position->location), position->rotation.yaw);
+  return {};
+}
+
+// At most this many placements, so the reply stays short.
+static constexpr std::size_t kNearestLimit = 10;
+
+[[nodiscard]] static Result<void> ShowNearest(const Call& call) {
+  const auto radius = static_cast<float>(call.Arguments().Integer(0));
+  const auto nearby = RunCommand<std::vector<cv::Placement>>([&](ue::GameThread game_thread) {
+    return cv::NearbyPlacements(game_thread, radius, kNearestLimit);
+  });
+  if (!nearby) return std::unexpected(nearby.error());
+  if (nearby->empty()) call.Reply().Print("no ground item or chest within {:.0f}\n", radius);
+  for (const cv::Placement& placement : *nearby) {
+    call.Reply().Print("{:7.0f} {} {} at {}: {}\n", placement.distance,
+                       placement.kind == cv::PlacementKind::kChest ? "chest " : "ground",
+                       placement.key, FormatVector(placement.location),
+                       cv::Describe(placement.state));
+  }
+  return {};
+}
+
+[[nodiscard]] static Result<void> Goto(const Call& call) {
+  const Result<const cv::ApproachPoint*> point = cv::FindApproachPoint(call.Arguments().Word(0));
+  if (!point) return std::unexpected(point.error());
+  const auto moved = RunCommand<cv::ApproachResult>(
+      [&](ue::GameThread game_thread) { return cv::Approach(game_thread, **point); });
+  if (!moved) return std::unexpected(moved.error());
+  call.Reply().Print(
+      "{}: moved from {} to {} (asked {}); anchor {} at {}; target {} before, {} after\n",
+      (*point)->name, FormatVector(moved->before), FormatVector(moved->after),
+      FormatVector(moved->destination), moved->anchor, FormatVector(moved->anchor_location),
+      DescribeTarget(moved->target_before), DescribeTarget(moved->target_after));
+  return {};
+}
+
 [[nodiscard]] static Result<void> Kill(const Call& call) {
   const Result<void> killed = RunCommand<void>(&cv::KillPlayer);
   if (!killed) return killed;
@@ -350,6 +403,11 @@ static constexpr std::array kTeleportArguments = {Argument{.name = "FieldID",
                                                            .min = 0,
                                                            .max = std::numeric_limits<int>::max()}};
 
+// From 1 m to 200 m, in the engine's units (centimetres).
+static constexpr std::array kNearestArguments = {
+    Argument{.name = "radius", .kind = Argument::Kind::kInteger, .min = 100, .max = 20000}};
+static constexpr std::array kGotoArguments = {Argument{.name = "point"}};
+
 static constexpr std::array kCommands = {
     Command{.name = "give",
             .arguments = kGiveArguments,
@@ -391,6 +449,23 @@ static constexpr std::array kCommands = {
             .help = "requests a spawn at a checkpoint",
             .needs_game_thread = true,
             .run = &Teleport},
+    Command{.name = "position",
+            .arguments = {},
+            .help = "the player's world, location and facing (Offline field)",
+            .needs_game_thread = true,
+            .run = &ShowPosition},
+    Command{.name = "nearest",
+            .arguments = kNearestArguments,
+            .help = "the ground items and chests within <radius> cm: key, distance and state "
+                    "(one object walk)",
+            .needs_game_thread = true,
+            .run = &ShowNearest},
+    Command{.name = "goto",
+            .arguments = kGotoArguments,
+            .help = "moves the player once to a verified approach point (coin, heavy-axe-chest, "
+                    "oliver-outside) at a safe Offline moment",
+            .needs_game_thread = true,
+            .run = &Goto},
     Command{.name = "kill",
             .arguments = {},
             .help = "starts the player character's death sequence",

@@ -44,6 +44,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &WorldDeclarations(),
+      &PositioningDeclarations(),
 #endif
   };
   return kGroups;
