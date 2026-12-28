@@ -982,8 +982,9 @@ and protection open).
 ## Network mode and sessions
 
 What the mod reads to keep Archipelago's effects to a solo Offline game (#117, docs/scope.md,
-"Multiplayer"). From the Dumper-7 SDK of Steam 1.53.93354 (`Extensions`); **status: third-party
-(SDK), not checked in the live game.**
+"Multiplayer"). From the Dumper-7 SDK of Steam 1.53.93354 (`Extensions`); **status: partial**:
+the four readings checked in the live game in Offline only (below, "Live, 2026-12-28"); Online,
+rescue and co-op values not observed.
 
 *   **Network mode**: `AppOnlineWrapper:BPIsOnlineMode(WorldContextObject)`, static, `bool`. The
     mod's `online` group (`cv/flow.cc`, `cv::IsOffline`), which the grants, the character binding
@@ -1044,13 +1045,45 @@ return once; a departure finished at shutdown is logged once even if the game ti
 stop. Each was shown red by removing the guard it covers. The in-game `declarations` suite fails
 if the `session` group doesn't resolve.
 
-Open (#117): the session queries' values in the live game (cold title, Continue, return to title,
-reload, reconnect, all Offline); whether `IsOnlineMultiplay` and `GetOnlineOtherPlayerNum` read
-false and 0 in Offline, as assumed; their cost (`RequireQuietSession` makes four `ProcessEvent`
-calls, from queued jobs only: the pickup job and the delivery step each tick while one is pending,
-and readiness), quiet and busy, with `perf`; forcing Offline at the title with the cursor
-overriding keyboard selection; refusing rescue signals and joining with a notice before the action
-(with #99's menus); a session that changes during a grant or a pickup's interaction (with #111).
+**Live, 2026-12-28** (Babylon, Steam 1.53.93354, Offline, dev build of a80f4cd; one window on #109's
+room B, seed 79003, with #111's bound clone; evidence in the window's local notes). Kept apart:
+
+*   **Real quiet readings.** Twelve `session` readings, each `online false`, `Idle (0)`, multiplay
+    false, 0 other players, verdict quiet: at Press Any Key before the Online/Offline choice, at
+    the cold title after choosing Offline, in the field after Continue, at the title after Quit to
+    Title (before and after choosing Offline again), in the field after a second Continue, after a
+    hot reload, and around each step below. So `IsOnlineMultiplay` and `GetOnlineOtherPlayerNum`
+    read false and 0 in Offline, as assumed. The `session` group resolved at every load (22 groups,
+    0 errors) and `game-test` passed 16 of 16 suites. Idle and quiet, the mod makes no session
+    reads: two 60 s windows of 3618 frames each listed none, tick work 16.0 and 15.7 us mean, no
+    queue overrun.
+*   **Synthetic refusal** (`session-refuse 1`, the real reading still quiet). One press on the
+    Antique Coin (`goto coin`, untouched at 87 cm, the plain Pick Up prompt): the game gave its
+    Coin and the mod kept the pickup evidence (`PickupEvidence`) and reported nothing (no
+    `LocationChecks` for 611004 reached the server). Script then checked 611001: the server
+    delivered 610000 to Vein and the mod granted nothing and recorded no hold. Over that refused
+    interval (5815 frames, the work pending for only part of it): 9712 session reads, 1.67 a frame
+    on average, mean 6.8 us, worst 57.5 us; 33 of them over 20 us, which is `flow.cc`'s threshold
+    for a slow read, not a budget; tick work 31.9 us mean; no queue step over its budget. Immediate
+    retries are kept for now.
+*   **Silent refusal.** A refused report or delivery writes no log line and shows the player
+    nothing; it is only visible as the absence of a report.
+*   **Mixed startup after the reload.** A hot reload with the override still on sent nothing before
+    the new DLL's load line. The new DLL (override off) reattached and, within its first ticks,
+    sent and confirmed 611004 once, granted the AP Coin (2 Coins: the game's and the AP one) and
+    the held 610000 once; the server sent one item for 611004. The first `perf` after the load
+    (193 frames, 15 session reads, 2 grants, 3 steps over budget, the longest 4.1 ms in the
+    character save hooks, as in `game-test`'s own reload) mixes the load, the reattachment and both
+    releases, so no isolated cost of a quiet release was measured.
+*   **Setup, not #117 evidence.** The room was fresh, so the clone's first connection resent its
+    611000 as Archipelago's clients do and the server sent 610002 to Script once; later resends
+    paid nothing.
+
+Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
+forcing Offline at the title, which the window chose by hand with the cursor parked aside;
+refusing rescue signals and joining with a notice before the action (with #99's menus), and a
+notice for a held check; with #111, a session that changes during a grant or a pickup's
+interaction.
 
 ## Boot path
 
