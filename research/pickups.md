@@ -407,8 +407,8 @@ character attached, randomized rules were in place, and each release copied the 
 level's names into new strings to compare them. The performance suite didn't see it: its 1000
 input calls were idle cancels, which return before any rule is read, and they diluted the hook's
 mean to 23 ns. Tick work was 25554 ticks, mean 18.5 µs. The worst was 56.1 ms, which is the
-load's first tick (51.5 ms). The queue's worst tick was 4.5 ms. Three of its steps, the character
-save hooks, were over their budget.
+load's first tick (51.5 ms, over its 50 ms budget; #89). The queue's worst tick was 4.5 ms.
+Three of its steps, the character save hooks, were over their budget.
 
 **Since the run** (not yet measured in the game): a release compares the engine's names in place
 (`ue::NameIs`: the name pool's entry, its number as the `_<n>` suffix, and the level's name),
@@ -576,7 +576,8 @@ The press passed; the game's notice wasn't seen.
     there was no second press.
 *   **Real cost, before the suites.** The input hook's two real calls (the press and the release):
     mean 7.6 µs, one of them 12.7 µs. Two calls are reported, not judged. The load's first tick was
-    55.1 ms and the queue's longest job step 9.3 ms (Archipelago events, 3 over its budget).
+    55.1 ms, over its 50 ms budget (#89), and the queue's longest job step 9.3 ms (Archipelago
+    events, 3 over its budget).
 *   **Benchmark and suites.** `task game-test` ran once, last: 16 of 16. The benchmark now goes
     through the hook's conversions and write-back (1000 runs each): releases against randomized
     rules, mean 391 ns, worst 1.7 µs; refusals with names compared in place, 420 ns and 900 ns;
@@ -600,6 +601,9 @@ area, and the window allowed no second placement.
     notice for it was not seen.
 *   UC4 (611001), a revisit of Add4, and the rig's Add4 control (591001; 611000 in a generated
     room).
+*   The cold load's first tick over its 50 ms budget in two runs: 51.5 ms in the
+    [Steam run](#steam-run) and 55.1 ms in the [disabled Coin run](#disabled-coin-run). It is
+    #89's, with no cause assumed.
 *   A busy session (#117's joint review): the guards hold a busy session's report until it is
     quiet, but the ground rules don't consult it, so a busy session can still take a replaced item
     and keep its evidence. The acceptance run had no busy session.
