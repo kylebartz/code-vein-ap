@@ -12,17 +12,53 @@ Static analysis of the Steam executable and the reflected declarations in the Du
 
 *   `/Script/Extensions.BossAreaBase:MulticastGainRewards` is a multicast RPC with no arguments.
     The thunk tail-jumps through the arena's vtable at byte offset `0x5F0`
-    ([engine.md](engine.md#hooking-a-member-function)). The common implementation at RVA
-    `0x6A0B170` compares `CurrentPhase` with the last phase before calling the main reward
-    helper at RVA `0x6AB1A0` (a jump stub).
+    ([engine.md](engine.md#hooking-a-member-function)) to a jump stub (RVA `0x6B1CB0`) and the
+    common implementation at RVA `0x6A0B170`, described below.
 *   `/Script/Extensions.BossAreaBase:IsLastPhase` returns the comparison directly. Its
     implementation at RVA `0x6979770` reads `CurrentPhase` (enum at `+0x388`) and compares it
-    with the result of the same helper the multicast uses. The names in `EBossAreaPhase` are
-    `PrePhase1` (0), `Phase1` (1), `PrePhase2` (2) and `Phase2` (3).
+    with the result of the last-phase helper at RVA `0x6AD140`, which the multicast also calls.
+    The names in `EBossAreaPhase` are `PrePhase1` (0), `Phase1` (1), `PrePhase2` (2) and
+    `Phase2` (3).
 *   `BossAreaRewards` and `BossAreaRewardsToGuest` use the reflected struct `BossAreaReward`
     (`0x40` bytes); `CooperativePlayRewardToHost` and `CooperativePlayRewardToGuest` use
     `BossAreaCooperativePlayReward` (`0x10` bytes). The configured lists include entries the
     original call can skip, such as a one-time reward that has already been given.
+
+The common implementation, found from the vtable slot above, in call order (`llvm-objdump` of
+the Steam 1.53.93354 exe; the addresses are RVAs on that build, and the order and the field
+offsets are how to find them on another):
+
+1.  The first call gets the world; the second (RVA `0x4F4630`) checks it, and the function
+    returns at once when the check is true.
+2.  The third call is the last-phase helper (RVA `0x6AD140`), compared with `+0x388`. At the
+    last phase, or with `bGetAchievementAtPhase1End` (`+0x5BA`), the function calls the
+    achievement helper (RVA `0x9CFA20`, passing `bIsAragami` at `+0x4A9`) and then a helper at
+    RVA `0x6AACE0` (a jump stub to `0x696BCD0`).
+3.  It calls the last-phase helper again; only at the last phase does it call RVA `0x6AB1A0`
+    (a jump stub to `0x696C4B0`). That helper reads only the co-op lists: it sets the byte at
+    `+0x5B8` and passes `CooperativePlayRewardToHost` (`+0x578`) when the arena's net role is
+    authority, else `CooperativePlayRewardToGuest` (`+0x588`), behind a check at RVA
+    `0x828C80`.
+4.  It ends with a tail jump to RVA `0x6AAD50` (a jump stub to `0x696BED0`). That helper checks
+    the last phase (or `+0x5BA`) again and walks `BossAreaRewards` (`+0x598`, a `TArray` whose
+    count is at `+0x5A0`), with `BossAreaRewardsToGuest` (`+0x5A8`) beside it.
+
+```text
+146a0b1c4: call 0x1406ad140        ; last-phase helper
+146a0b1c9: cmp  %al, 0x388(%rbx)   ; CurrentPhase
+146a0b1d4: call 0x1406ab1a0        ; co-op lists, last phase only
+146a0b1e1: jmp  0x1406aad50        ; tail helper
+14696c055: lea  0x5a8(%r15), %rdx  ; in the tail helper: BossAreaRewardsToGuest
+14696c05c: lea  0x598(%r15), %rcx  ; BossAreaRewards
+14696c068: mov  0x598(%r15), %rdi  ; its data
+14696c06f: movslq 0x5a0(%r15), %r12 ; its count
+```
+
+Both helpers run inside the one multicast call, so the host list's count is the narrowest place
+to withhold one arena's host reward without skipping the call or the co-op and guest paths.
+Oliver's single host row (`DA_WeaponArticle_Hammer_A_Col2`, count 1) has
+`GainOnlyOnce = false` with an empty `SymbolForGainOnlyOnce` and `ArticlesForGainOnlyOnce` in
+the census: the table alone does not say whether an owner receives a second Sledgehammer.
 
 The census has at most six entries across an arena's four lists. The observer keeps each
 call's tick, object slot, address and phase in a fixed, game-thread-local buffer. A job processes
@@ -87,7 +123,59 @@ save and game process measured 8.3 and 7.8 µs mean mod tick work on #69, then 8
 8.2 µs after deploying #70. Frida was detached for all four samples. Mean frame time was
 16.7 ms throughout, and neither build walked the object array during the samples.
 
+## Oliver: lost fight and the boss checkpoint (#114)
+
+Steam 1.53.93354, 2026-12-27, Offline, a disposable copy of the Underground Entrance baseline
+(the one #70 used), the deployed development build. A Frida probe recorded the reward call,
+`BossAreaBase` functions and progress writes without changing anything. Before the fight the
+`inventory` command reported no Juggernaut Sledgehammer carried or stored.
+
+The development command `teleport 1 3` asks for a spawn at `St02_Underpass_GameBP.BP_CheckPoint_Boss`.
+It put the player straight into Oliver's intro, with no walk through the mist wall. The only
+flag it changed was `DecideBuddy` (0 to 1). When the intro ended, the arena called
+`OnPolyFinished`, `MulticastOnEnemySpawned`, `OnPlayerSpawned` and `MulticastStartBossBattle`,
+and the scenario rewrote `e01700` with its unchanged value.
+
+The player then stood idle and lost. Each death called the arena's
+`OnAbortByPleyerCharacterDeath` about 5 s before the respawn. The mod journaled `PlayerDied`,
+and the respawn rewrote 60 boss defeat symbols with their unchanged values (`FlagWritesUnchanged
+count=60`). There was no reward call, no `Boss_St02` write, no `WAF_Hammer_A_Col2` write and no
+`MulticastFinishBossBattle`. The Sledgehammer count stayed zero. A lost fight leaves the
+reward and defeat evidence untouched, and `OnAbortByPleyerCharacterDeath` marks it.
+
+```text
+journal FlagSet tick=7992 name=DecideBuddy map=BoolMap old=0 new=1 setter=SetGameProgress
+probe t=24809 call BossAreaBase:MulticastStartBossBattle on BP_BossArea_St02
+probe t=69614 call BossAreaBase:OnAbortByPleyerCharacterDeath on BP_BossArea_St02
+journal FlagWritesUnchanged tick=13592 count=60 setter=SetGameProgress
+probe t=74535 call BossAreaBase:OnStartPhase1BySkipPrePhase1 on BP_BossArea_St02
+probe t=74596 call BossAreaBase:MulticastStartBossBattle on BP_BossArea_St02
+```
+
+Journal ticks are the mod's; probe times are milliseconds since the probe attached. The probe's
+six `OnAbortByPleyerCharacterDeath` calls came with no `reward-enter` event.
+
+**The boss checkpoint is a confound.** Every respawn after the spawn request returned the player
+to Oliver's arena, not to the last Mistle. The first respawn restarted the battle through
+`OnStartPhase1BySkipPrePhase1` and `MulticastStartBossBattle`. Later respawns called the arena's
+`OnPlayerSpawned` while Oliver kept attacking. The probe recorded six deaths in 5.3 minutes
+with no input sent. Oliver's hits closed the pause menu before its exit could be chosen, so the
+window ended by closing the game window while no save was in progress. Presumably the spawn
+request made `BP_CheckPoint_Boss` the respawn point. Don't use `teleport 1 3`, or any spawn at a
+boss checkpoint, to reach a boss. Start from a save at an ordinary Mistle and walk in, so that a
+death returns the player to that Mistle.
+
+The withheld victory, the scripted Berserker Core, the cold Continue and the already-owned
+control did not run. They need a later window.
+
 ## Open
+
+*   Can Oliver's single host row be withheld for one reward call, with Haze, `Boss_St02`, the
+    `e01803` finish, the Berserker Core and travel unchanged (#114)? Not yet run. The probe sets
+    the host list's count to zero only for `BP_BossArea_St02`'s last-phase call with exactly one
+    `DA_WeaponArticle_Hammer_A_Col2` row, and restores it on return.
+*   Does an unsuppressed victory give a second Sledgehammer to a player who already owns one
+    (#114)? The census row has `GainOnlyOnce = false`, which suggests it does.
 
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
