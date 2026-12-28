@@ -1347,9 +1347,11 @@ TEST_CASE("a pickup in a busy session reports nothing until the session is quiet
     Tick();
     return Sent(server, ap::kRigPickup);
   }));
-  // The rig's own-world reward for the check arrives once.
+  // The rig's own-world reward for the check arrives once. Given first from the cache, its receipt
+  // is absorbed silently and reaches the binding with the next save, as in the offline case above.
   REQUIRE(fake::WaitUntil([] {
     Tick();
+    (void)Save();
     return Applied(1);
   }));
   CHECK_EQ(Count(kOwnReward), 1);
