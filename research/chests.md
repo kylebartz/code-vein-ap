@@ -322,6 +322,29 @@ article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is re
 
 If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.
 
+### Window 1 (2026-12-28): stopped on a death before the chest
+
+Steam 1.53.93354, Offline (seen on the title, cursor parked), Steam Cloud off for the game
+(`cloudenabled "0"`), a disposable copy of `issue9-fresh` (`GameData_Slot0` `9440E768…`), this
+branch's development build, no `archipelago.cfg`, no Frida except one 30 s memory-only read.
+
+*   **Step 1 passed.** `task game-test`: 16 of 16 suites, the award guard at `0x1404E3110`. Its
+    1000 idle calls (a null target and article) averaged 19 ns, worst 300 ns, and the game ran
+    on: the idle-call safety holds live.
+*   **Before the route**, at the Entrance Mistle: `BP_ItemBox2_1139` one instance, `ChestState=0`
+    (Wait); Heavy Axe 0 carried, 0 stored; `WAF_Hammer_B` false.
+*   **Route.** `teleport 1 0`, then on foot. The walkthrough's single Lost was a back-attack kill
+    near a fire, left of the first rock pile. The pair came next; with the starting pipe, two at
+    once took the character from 845 to 235 in one exchange, and the next exchange killed it.
+    It respawned at the Mistle. The window stopped there, as the stop rules require: no retry,
+    the chest not reached or opened, `replace-chest` never sent.
+*   **After**, at the Mistle: Heavy Axe 0 and 0, `WAF_Hammer_B` false. Quit from the game's menu.
+    All 190 backed-up files hashed equal to the manifest, from `bt exec` and again from the
+    desktop session. The lock, the tunnel and the desktop were released.
+
+Nothing about the award boundary was tested. A later window needs a way to the chest that
+survives the pair: more than the starting weapon and level, or a fixture already past them.
+
 ## Open
 
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
