@@ -260,8 +260,10 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
     return called;
   }
   CVAP_REQUIRE("items counted from the idle calls", gains, cv::SeenGains().gains);
-  const auto input = cv::CallPickupInputIdle(game_thread, static_cast<int>(kJudgedCalls));
-  if (!input) return input;
+  // The release path, not the cancel path that returns at once: idle cancels would hide real
+  // releases' cost in the input hook's mean.
+  const auto release = cv::CallPickupReleaseIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!release) return release;
   const auto hold = cv::CallPickupHoldIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!hold) return hold;
   const auto chest = cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));

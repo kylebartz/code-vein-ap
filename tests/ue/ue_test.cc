@@ -17,6 +17,7 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "support/fake_memory.h"
+#include "ue/containers.h"
 #include "ue/fake_engine.h"
 #include "ue/game_thread.h"
 #include "ue/task_queue.h"
@@ -67,6 +68,32 @@ TEST_CASE("names come from the pool, with the number as a suffix") {
            "e\xE2\x82\xAC");  // UTF-8 by hand
   CHECK(ue::Name(100000).empty());
   CHECK(ue::Name(-1).empty());
+}
+
+TEST_CASE("a name is compared in place as Name prints it, suffix included") {
+  Engine e;
+  const int item = e.fake.Name("FieldTrigger_Item_C11");
+  const int wide = e.fake.WideName(u"Grüße€");
+  const int wide_ascii = e.fake.WideName(u"Add4");
+  using ue::FName;
+
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 0}, "FieldTrigger_Item_C11"), true);
+  // Number 13 prints as _12, as the engine names FieldTrigger_Item_C11_12.
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 13}, "FieldTrigger_Item_C11_12"), true);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 13}, "FieldTrigger_Item_C11_2"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 13}, "FieldTrigger_Item_C1112"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 0}, "FieldTrigger_Item_C11_12"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 0}, "FieldTrigger_Item_C1"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 0}, "FieldTrigger_Item_C111"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = item, .number = 0}, "fieldTrigger_Item_C11"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = wide_ascii, .number = 0}, "Add4"), true);
+  CHECK_EQ(ue::NameIs(FName{.index = wide_ascii, .number = 0}, "Add"), false);
+  CHECK_EQ(ue::NameIs(FName{.index = wide, .number = 0}, ue::Name(wide)), true);
+  CHECK_EQ(ue::NameIs(FName{.index = wide, .number = 0}, "Gr"), false);
+
+  // A name the pool doesn't have can't be compared.
+  CHECK_FALSE(ue::NameIs(FName{.index = 100000, .number = 0}, "None").has_value());
+  CHECK_FALSE(ue::NameIs(FName{.index = -1, .number = 0}, "None").has_value());
 }
 
 TEST_CASE("an empty name pool or object array means the engine hasn't started") {

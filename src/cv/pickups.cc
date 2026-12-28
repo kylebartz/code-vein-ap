@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -24,6 +25,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #ifdef CVAP_DEV
 #include "cv/approach.h"
 #endif
@@ -123,12 +125,28 @@ struct Input {
 thread_local Input input;
 std::atomic<bool> enabled{false};
 
-// The AP layer's rules for this tick (SetGroundRules), used on the game thread only.
+// Everything from here to ClearRules is used on the game thread only: the input and gain hooks
+// check the thread before they touch it, and the tick and the refusal job run there.
+
+// The AP layer's rules for this tick (SetGroundRules).
 struct Rules {
   std::array<GroundRule, kMaxGroundRules> entries;
   std::size_t size = 0;
 };
 Rules rules;
+
+// A rule's text (actor or level, static storage, so known by its address) and the engine's name
+// it was found to be since the last load. The pool never removes or changes a name, so once a
+// text is found, a name that isn't this one isn't the text either: later releases compare two
+// integers.
+struct FoundName {
+  std::string_view text;
+  ue::FName name;
+};
+std::array<FoundName, 2 * kMaxGroundRules> found_names;
+
+// CallPickupReleaseIdle's observer time, judged as a hook's (docs/standards/performance.md).
+timing::Timing release_time{std::chrono::microseconds(10)};
 
 // A release of a kReplace placement while the game runs it: the gain it makes for the
 // placement's own article and count, to the inputting character, is the one withheld.
@@ -170,6 +188,7 @@ std::array<std::optional<Notice>, kMaxGroundRules> notices;
 
 void ClearRules() {
   rules.size = 0;
+  found_names = {};
   release = {};
   refusal = {};
   withheld = {};
@@ -416,6 +435,29 @@ ue::Step Finish(ue::GameThread game_thread) {
   return ue::Step::kDone;
 }
 
+// Whether `name` is `text`: by the name found for it before, else compared in place and kept
+// once found. Nothing if the name can't be read.
+std::optional<bool> Is(ue::FName name, std::string_view text) {
+  const auto same_text = [&](const FoundName& found) {
+    return found.text.data() == text.data() && found.text.size() == text.size();
+  };
+  if (const auto known = std::ranges::find_if(found_names, same_text); known != found_names.end()) {
+    return known->name == name;
+  }
+  const std::optional<bool> is = ue::NameIs(name, text);
+  if (is == true) {
+    const auto free = std::ranges::find_if(
+        found_names, [](const FoundName& found) { return found.text.data() == nullptr; });
+    if (free != found_names.end()) *free = {.text = text, .name = name};
+  }
+  return is;
+}
+
+// A pickup whose names can't be read while some placement is randomized: it might be one, so it
+// is refused, with no notice (no reason names it).
+constexpr GroundRule kUnreadable{
+    .level = {}, .actor = {}, .award = GroundAward::kRefuse, .reason = {}};
+
 // The rule for `actor`, compared by name only on a release while some rule isn't vanilla.
 const GroundRule* RuleFor(ue::Object actor) {
   const auto listed = std::span(rules.entries).first(rules.size);
@@ -423,11 +465,16 @@ const GroundRule* RuleFor(ue::Object actor) {
           listed, [](const GroundRule& rule) { return rule.award == GroundAward::kVanilla; })) {
     return nullptr;
   }
-  const std::string name = ue::ObjectName(actor);
-  const std::string level = ue::ObjectName(ue::Outer(ue::Outer(actor)));  // level -> world
-  const auto found = std::ranges::find_if(
-      listed, [&](const GroundRule& rule) { return rule.actor == name && rule.level == level; });
-  return found == listed.end() ? nullptr : &*found;
+  const ue::FName name = ue::NameOf(actor);
+  const ue::FName level = ue::NameOf(ue::Outer(ue::Outer(actor)));  // level -> world
+  bool unreadable = false;
+  for (const GroundRule& rule : listed) {
+    const std::optional<bool> in_level = Is(level, rule.level);
+    const std::optional<bool> is_actor = in_level == true ? Is(name, rule.actor) : in_level;
+    if (is_actor == true) return &rule;
+    unreadable = unreadable || !is_actor.has_value();
+  }
+  return unreadable ? &kUnreadable : nullptr;
 }
 
 // Before the original: a refused placement's release becomes the game's cancel, and a replaced
@@ -579,6 +626,9 @@ Result<void> InstallPickupHooks(const gml::mod::Host& host) {
   if (!hold_hook) return std::unexpected(hold_hook.error());
   CurrentPickups() = std::make_unique<Pickups>();
   Subscribe(&ObserveFlags);
+  timing::Register(
+      "hook FieldTriggerItemBase:ProcessInputButtonEvent, releases against randomized rules",
+      &release_time);
   enabled = true;
   host.Info("pickups: hooked input at {:016X}, hold-state bool writes at {:016X}", *input_hook,
             *hold_hook);
@@ -675,6 +725,50 @@ Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls) {
   const auto after = InputHook::ObserverTime().Peek().count;
   if (after < before || std::cmp_less(after - before, calls)) {
     return Fail("the pickup input observer did not see every idle call");
+  }
+  return {};
+}
+
+Result<void> CallPickupReleaseIdle(ue::GameThread game_thread, int calls) {
+  game_thread.Check();
+  const auto& types = Types();
+  if (const Result<void> ready = types.group.Ready(); !ready) return ready;
+  const ue::Object item = types.item.DefaultObject();
+  if (!item) return Fail("the field item class has no default object");
+
+  // A randomized room's three placements, in the item's own level and named as it is but for one
+  // more character: the level is found once, and each actor is read to its end and isn't it.
+  // Kept for the process and written once, as the rules' texts must be.
+  static auto& texts = *new std::array<std::string, 4>;
+  if (texts[0].empty()) {
+    const std::string name = ue::ObjectName(item);
+    texts = {ue::ObjectName(ue::Outer(ue::Outer(item))), name + "0", name + "1", name + "2"};
+  }
+  const Rules kept = rules;
+  const auto randomized = [](std::string_view actor) {
+    return GroundRule{
+        .level = texts[0], .actor = actor, .award = GroundAward::kReplace, .reason = {}};
+  };
+  rules.entries = {randomized(texts[1]), randomized(texts[2]), randomized(texts[3]), {}};
+  rules.size = 3;
+  const Input before = input;
+  for (int i = 0; i < calls; ++i) {
+    // The observer the input hook runs, without the game's original: a real release would pick
+    // the item up.
+    const timing::Scope scope(release_time);
+    FieldTriggerInputType type = FieldTriggerInputType::kReleaseDecide;
+    const ue::Object actor = item;
+    ue::Object character = item;
+    bool bound = false;
+    RecordInput(actor, type, character, bound);
+    EndInput(actor, type, character, bound);
+  }
+  rules = kept;
+  input = before;
+  if (release.actor != 0 || refused.actor != 0) {
+    release = {};
+    refused = {};
+    return Fail("a benchmark release matched or was refused");
   }
   return {};
 }

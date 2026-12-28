@@ -109,7 +109,8 @@ struct PickupTarget {
   bool hold_expected = false;
 };
 // Whether the gain is the one an armed kReplace release makes for its own article and count to
-// its inputting character (cv/pickups.h, GroundAward); true once per release.
+// its inputting character (cv/pickups.h, GroundAward); true once per release. On the game thread
+// only: the gain hook calls it after its own thread check.
 [[nodiscard]] bool WithholdPickupGain(ue::Object component, ue::Object article, int32_t count);
 [[nodiscard]] PickupTarget MatchPickupGain(ue::Object component, ue::Object article, int32_t count,
                                            uint64_t tick);

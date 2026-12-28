@@ -3,6 +3,7 @@
 
 #include "ue/ue.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "ue/containers.h"
 #include "ue/game_thread.h"
 
 namespace cvap::ue {
@@ -124,11 +126,16 @@ bool Started() {
   return NamesArray() != 0 && g.guobjectarray != 0 && Read<int>(g.guobjectarray + kObjNum) > 0;
 }
 
-std::string Name(int32_t index, int32_t number) {
+// The name pool's entry for `index`, or 0.
+static Address NameEntry(int32_t index) {
   const Address names = NamesArray();
-  if (names == 0 || index < 0 || index >= Read<int>(names + kNamesNumElements)) return {};
+  if (names == 0 || index < 0 || index >= Read<int>(names + kNamesNumElements)) return 0;
   const auto chunk = Read<Address>(names + Scaled(index / kNamesPerChunk, 8));
-  const Address entry = chunk != 0 ? Read<Address>(chunk + Scaled(index % kNamesPerChunk, 8)) : 0;
+  return chunk != 0 ? Read<Address>(chunk + Scaled(index % kNamesPerChunk, 8)) : 0;
+}
+
+std::string Name(int32_t index, int32_t number) {
+  const Address entry = NameEntry(index);
   if (entry == 0) return {};
 
   std::string out = (Read<int32_t>(entry) & 1) != 0
@@ -145,6 +152,46 @@ Object Outer(Object object) {
 
 Class ClassOf(Object object) {
   return object ? ReadHandle<Class>(object.Address() + kObjectClass) : Class();
+}
+
+FName NameOf(Object object) {
+  if (!object) return {};
+  return {.index = Read<int32_t>(object.Address() + kObjectName),
+          .number = Read<int32_t>(object.Address() + kObjectName + 4)};
+}
+
+// The entry's text against `base`, one character at a time: a difference, or the entry's NUL
+// against a character of `base`, ends the read there.
+template <typename Char>
+static bool EntryTextIs(Address chars, std::string_view base) {
+  for (std::size_t i = 0; i < base.size(); ++i) {
+    if (Read<Char>(chars + (i * sizeof(Char))) !=
+        static_cast<Char>(static_cast<unsigned char>(base[i]))) {
+      return false;
+    }
+  }
+  return Read<Char>(chars + (base.size() * sizeof(Char))) == Char{0};
+}
+
+std::optional<bool> NameIs(FName name, std::string_view text) {
+  const Address entry = NameEntry(name.index);
+  if (entry == 0) return std::nullopt;
+  std::string_view base = text;
+  if (name.number > 0) {
+    const std::string suffix = std::to_string(name.number - 1);  // short: no allocation
+    if (base.size() <= suffix.size() || !base.ends_with(suffix) ||
+        base[base.size() - suffix.size() - 1] != '_') {
+      return false;
+    }
+    base.remove_suffix(suffix.size() + 1);
+  }
+  const bool wide = (Read<int32_t>(entry) & 1) != 0;
+  const auto non_ascii = [](char c) { return (static_cast<unsigned char>(c) & 0x80U) != 0; };
+  if (wide && std::ranges::any_of(base, non_ascii)) {
+    return Name(name.index, name.number) == text;  // UTF-8 against UTF-16: convert
+  }
+  return wide ? EntryTextIs<char16_t>(entry + kNameEntryText, base)
+              : EntryTextIs<char>(entry + kNameEntryText, base);
 }
 
 std::string ObjectName(Object object) {

@@ -78,6 +78,10 @@ struct PickupHooks {
 
 // Calls the item class's cancel path on its default object, which returns Update immediately.
 [[nodiscard]] Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls);
+// Runs the input hook's observer, without the game's original, for releases of the item class's
+// default object against three randomized placements that each compare to its name's end: a
+// vanilla pickup's release in a randomized field. Timed as its own hook.
+[[nodiscard]] Result<void> CallPickupReleaseIdle(ue::GameThread game_thread, int calls);
 // Calls the setter on its ownerless default object, for which the native guard returns early.
 [[nodiscard]] Result<void> CallPickupHoldIdle(ue::GameThread game_thread, int calls);
 
