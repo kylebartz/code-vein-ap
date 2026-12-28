@@ -957,9 +957,9 @@ with no AP configuration.
     (a `BlockingVolume` slab with its `BP_BossWall` and `BP_MistWall`) stands at
     `(-17473, -10381, 860)`. The map's radar mesh (a picture, not collision) continues the floor
     west of that wall as a narrow ramp down, and #114's unverified route comes up from the west.
-    So `oliver-outside` is anchored on that wall (the arena actor is 2.7 km away, over the offset
-    cap), at about `(-500, +40, ?)`. Its z is unknown: the wall's centre isn't the floor, and the
-    radar isn't collision. It keeps no offset.
+    So `oliver-outside` is anchored on that wall (the arena actor is about 2,700 game units away,
+    over the 1,000-unit offset cap), at about `(-500, +40, ?)`. Its z is unknown: the wall's
+    centre isn't the floor, and the radar isn't collision. It keeps no offset.
 *   **The arena guard.** `oliver-outside` also names its arena, which `goto` must leave as found;
     the Coin and the chest name none. The anchor and the arena are found by placement key in the
     same single walk, which runs to its end so that a key naming none or two actors is refused.
@@ -970,10 +970,12 @@ with no AP configuration.
     padding in the SDK, with no getter: the guard can't see it.
 *   **Calibrating `oliver-outside` (planned, not run).** In a disposable Offline window, before
     the fight: walk (not `goto`) from the west onto the ramp, about 500 outside the west wall.
-    Read `position` there and again after 10 seconds standing still, each time with the arena's
-    state. The character's location is its capsule's centre, so the standing reading gives the
-    height with the pawn's clearance, independently of the wall. The second reading shows a late
-    activation. That offset is committed as verified only once `goto` reaches it with the arena
+    There, run `goto oliver-outside`: with no offset it refuses without moving, and the refusal
+    gives the wall's location, the player's offset from it and the arena's reading (`position`
+    alone doesn't read the arena). Run it again after 10 seconds standing still: the second
+    reading shows a late activation. The character's location is its capsule's centre, so the
+    standing offset includes the pawn's clearance above the floor, independently of the wall's
+    height. That offset is committed as verified only once `goto` reaches it with the arena
     unchanged right after and 10 seconds after.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.

@@ -39,8 +39,8 @@ static constexpr std::array kPoints = {
                   .status = PointStatus::kVerified,
                   .evidence = "#69 chest probe position",
                   .arena = {}},
-    // The west approach, on the ramp outside the west wall: the arena actor is 2.7 km from it,
-    // past kMaxApproachOffset, so the wall is the anchor.
+    // The west approach, on the ramp outside the west wall: the arena actor is ~2,700 units from
+    // it, past kMaxApproachOffset, so the wall is the anchor.
     ApproachPoint{.name = "oliver-outside",
                   .anchor = "St02_Underpass_Enemy.BossWall_Block01_2",
                   .target = std::nullopt,
