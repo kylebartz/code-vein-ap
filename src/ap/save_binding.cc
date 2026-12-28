@@ -200,13 +200,13 @@ namespace archipelago = gml::archipelago;
 using runtime::BackUp;
 using runtime::DeliverOnGameThread;
 using runtime::DeliveryPending;
+using runtime::FinishDeparture;
 using runtime::HasUnreportedPickup;
 using runtime::LoadOnGameThread;
 using runtime::OnEvent;
 using runtime::PollOnGameThread;
 using runtime::ReadConnection;
 using runtime::ReportActivePickup;
-using runtime::ReportDepartingPickup;
 using runtime::ReportDiagnostics;
 using runtime::ResumeAttachment;
 using runtime::Saves;
@@ -249,10 +249,9 @@ static void FinishOnGameThread(ue::GameThread game_thread) {
   const std::scoped_lock lock(state.mutex);
   if (!state.client) return;
   while (state.log_validation) ValidateLogStep(state);
-  if (!cv::RequireQuietSession(game_thread)) return;
   if (state.departing) {
-    ReportDepartingPickup(state);
-  } else {
+    FinishDeparture(game_thread, state);
+  } else if (cv::RequireQuietSession(game_thread)) {
     ReportActivePickup(state);
   }
 }

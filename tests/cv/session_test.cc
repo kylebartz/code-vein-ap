@@ -1,0 +1,235 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// The real session guard (cv/flow.h) against the fake engine: the game's flow, its online wrapper
+// and its session manager laid out as the Dumper-7 SDK has them (research/engine.md, "Network mode
+// and sessions"), their static queries answered by a fake ProcessEvent.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "doctest/doctest.h"
+
+#include "base/error.h"
+#include "base/memory.h"
+#include "cv/cv.h"
+#include "cv/fake_game_thread.h"
+#include "cv/flow.h"
+#include "support/fake_host.h"
+#include "support/fake_memory.h"
+#include "ue/fake_engine.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap {
+namespace {
+
+using memory::Address;
+using test::FakeEngine;
+
+constexpr uint64_t kParm = 0x80;
+constexpr uint64_t kReturnParm = 0x480;
+constexpr uint32_t kNative = 0x400;
+constexpr uint32_t kNativeStatic = 0x400 | 0x2000;
+
+// What the game's queries answer, and the functions they are.
+struct Answers {
+  bool online = false;
+  uint8_t rescue = 0;  // ERescueSignalState::Idle
+  bool multiplay = false;
+  int32_t other_players = 0;
+  Address is_online = 0, get_rescue = 0, multiplay_function = 0, other_players_function = 0;
+};
+Answers answers;
+
+// The static queries' parameters: WorldContextObject at 0, the return at 8 (Dumper-7 SDK).
+void SessionEvent(Address /*object*/, Address function, void* params) {
+  const std::span bytes(static_cast<std::byte*>(params), 12);
+  if (function == answers.is_online) bytes[8] = std::byte{answers.online};
+  if (function == answers.multiplay_function) bytes[8] = std::byte{answers.multiplay};
+  if (function == answers.get_rescue) bytes[8] = std::byte{answers.rescue};
+  if (function == answers.other_players_function) {
+    std::memcpy(bytes.subspan(8).data(), &answers.other_players, sizeof(int32_t));
+  }
+}
+
+Result<Address> NoImplementation(std::string_view /*name*/, Address /*thunk*/, Address /*vtable*/) {
+  return Fail("no pattern");
+}
+
+struct SessionEngine {
+  test::FakeMemory memory;
+  FakeEngine fake{memory};
+  Address thunk = memory.Allocate(16);
+  Address vtable = memory.Allocate(std::size_t{0x40} * 8);
+  Address object_type = fake.PropertyClass("ObjectProperty");
+  Address bool_type = fake.PropertyClass("BoolProperty");
+  Address int_type = fake.PropertyClass("IntProperty");
+  Address byte_type = fake.PropertyClass("ByteProperty");
+  Address flow_object = 0;
+  int field_name = fake.Name("FieldAsHost");
+  int title_name = fake.Name("Title");
+
+  // With `session_manager` false the game has no AppSessionManager: its group can't resolve.
+  explicit SessionEngine(bool session_manager = true) {
+    answers = {};
+    memory.Write<uint8_t>(thunk, 0xC3);
+    AddFlow();
+    AddOnlineWrapper(session_manager);
+    ue::Globals globals = fake.Globals();
+    globals.find_implementation = &NoImplementation;
+    ue::SetGlobals(globals);
+    test::UseFakeHost();
+    test::AcceptHooks();
+    test::SetTick(100);
+    test::OnGameThread([](ue::GameThread game_thread) { REQUIRE(cv::OnFirstTick(game_thread)); });
+    SetFlow(field_name);
+  }
+
+  SessionEngine(const SessionEngine&) = delete;
+  SessionEngine& operator=(const SessionEngine&) = delete;
+  SessionEngine(SessionEngine&&) = delete;
+  SessionEngine& operator=(SessionEngine&&) = delete;
+
+  ~SessionEngine() {
+    test::SetEngine({});
+    test::SetTick(0);
+    cv::Stop();
+  }
+
+  void SetFlow(int state) { memory.Write(flow_object + 0x28, state); }
+
+  void AddFlow() {
+    const Address engine = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
+    const Address instance = fake.MakeClass("AppGameInstance", fake.ObjectClass(), 0x38);
+    const Address flow = fake.MakeClass("AppFlowManager", fake.ObjectClass(), 0x38);
+    const Address transition = fake.MakeClass("AppFlowTransition", fake.ObjectClass(), 0x28);
+    const Address get_event =
+        fake.AddFunction(transition, "GetTransitionEvent", kNative, 1, 0, thunk);
+    fake.AddProperty(get_event, "ReturnValue", fake.PropertyClass("NameProperty"), 0, 8,
+                     kReturnParm);
+    fake.AddProperty(engine, "GameInstance", object_type, 0x28, 8);
+    fake.AddProperty(instance, "FlowManager", object_type, 0x28, 8);
+    fake.AddProperty(flow, "CurrentFlowState", fake.PropertyClass("NameProperty"), 0x28, 8);
+    fake.AddProperty(flow, "ActiveTransition", object_type, 0x30, 8);
+    const Address engine_object = fake.AddObject("Engine", engine);
+    flow_object = fake.AddObject("Flow", flow);
+    const Address game = fake.AddObject("Game", instance);
+    memory.Write(engine_object + 0x28, game);
+    memory.Write(game + 0x28, flow_object);
+    test::SetEngine(ue::Object(engine_object));
+  }
+
+  // A static query of `owner` taking WorldContextObject and returning `type` (`size` bytes).
+  Address AddQuery(Address owner, std::string_view name, Address type, int32_t size) {
+    const auto parms = static_cast<uint16_t>(8 + size);
+    const Address function = fake.AddFunction(owner, name, kNativeStatic, parms, 8, thunk);
+    fake.AddProperty(function, "WorldContextObject", object_type, 0, 8, kParm);
+    const Address result = fake.AddProperty(function, "ReturnValue", type, 8, size, kReturnParm);
+    if (type == bool_type) memory.Write<uint8_t>(result + FakeEngine::kBoolFieldMask, 0xFF);
+    return function;
+  }
+
+  void AddOnlineWrapper(bool session_manager) {
+    const Address wrapper = fake.MakeClass("AppOnlineWrapper", fake.ObjectClass(), 0xDC0);
+    answers.is_online = AddQuery(wrapper, "BPIsOnlineMode", bool_type, 1);
+    answers.multiplay_function = AddQuery(wrapper, "IsOnlineMultiplay", bool_type, 1);
+    answers.other_players_function = AddQuery(wrapper, "GetOnlineOtherPlayerNum", int_type, 4);
+    SetProcessEvent(
+        fake.AddObject("Default__AppOnlineWrapper", wrapper, 0, FakeEngine::kRfClassDefaultObject));
+    if (!session_manager) return;
+
+    // ERescueSignalState's names and values (Dumper-7 SDK, Extensions).
+    constexpr std::array<std::pair<std::string_view, int64_t>, 6> kStates = {{
+        {"ERescueSignalState::Idle", 0},
+        {"ERescueSignalState::SendingRescueSignal", 1},
+        {"ERescueSignalState::ReceivingRescueSignal", 2},
+        {"ERescueSignalState::CooperativeMode", 3},
+        {"ERescueSignalState::EndOfCooperativeMode", 4},
+        {"ERescueSignalState::ERescueSignalState_MAX", 5},
+    }};
+    const Address states = fake.MakeEnum("ERescueSignalState", kStates);
+    const Address manager = fake.MakeClass("AppSessionManager", wrapper, 0xE30);
+    const Address get_rescue =
+        fake.AddFunction(manager, "GetRescueSignalState", kNativeStatic, 9, 8, thunk);
+    fake.AddProperty(get_rescue, "WorldContextObject", object_type, 0, 8, kParm);
+    const Address result = fake.AddProperty(get_rescue, "ReturnValue",
+                                            fake.PropertyClass("EnumProperty"), 8, 1, kReturnParm);
+    const Address underlying = fake.AddInnerProperty(result, "UnderlyingType", byte_type, 0, 1);
+    memory.Write(result + FakeEngine::kPropertyInner, underlying);
+    memory.Write(result + FakeEngine::kEnumPropertyEnum, states);
+    answers.get_rescue = get_rescue;
+    SetProcessEvent(fake.AddObject("Default__AppSessionManager", manager, 0,
+                                   FakeEngine::kRfClassDefaultObject));
+  }
+
+  // Gives `on` the vtable whose ProcessEvent slot (0x3F, research/engine.md) answers the queries.
+  void SetProcessEvent(Address on) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
+    memory.Write(vtable + (Address{0x3F} * 8), reinterpret_cast<Address>(&SessionEvent));
+    memory.Write(on, vtable);
+  }
+};
+
+bool Quiet() {
+  bool quiet = false;
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    quiet = cv::RequireQuietSession(game_thread).has_value();
+  });
+  return quiet;
+}
+
+bool FieldReady() {
+  bool ready = false;
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    ready = cv::RequireOfflineField(game_thread).has_value();
+  });
+  return ready;
+}
+
+}  // namespace
+
+TEST_CASE("an Offline host field with an idle session and no other player is ready") {
+  const SessionEngine engine;
+  CHECK(Quiet());
+  CHECK(FieldReady());
+}
+
+TEST_CASE("the game's Online mode, rescue, co-op or another player stops the field's readiness") {
+  const SessionEngine engine;
+  SUBCASE("Online mode") { answers.online = true; }
+  SUBCASE("sending a rescue signal") { answers.rescue = 1; }
+  SUBCASE("receiving rescue signals") { answers.rescue = 2; }
+  SUBCASE("co-op") { answers.rescue = 3; }
+  SUBCASE("co-op ending") { answers.rescue = 4; }
+  SUBCASE("a rescue state past the game's enum") { answers.rescue = 5; }
+  SUBCASE("multiplay") { answers.multiplay = true; }
+  SUBCASE("another player") { answers.other_players = 1; }
+  CHECK_FALSE(Quiet());
+  CHECK_FALSE(FieldReady());
+}
+
+TEST_CASE("a quiet session is no field outside the host's world") {
+  SessionEngine engine;
+  engine.SetFlow(engine.title_name);
+  CHECK(Quiet());
+  CHECK_FALSE(FieldReady());
+}
+
+TEST_CASE("session queries that didn't resolve stop readiness, and leave the mode query alone") {
+  const SessionEngine engine(false);
+  CHECK_FALSE(Quiet());
+  CHECK_FALSE(FieldReady());
+  test::OnGameThread([](ue::GameThread game_thread) {
+    const auto offline = cv::IsOffline(game_thread);
+    REQUIRE(offline);
+    CHECK(*offline);
+  });
+}
+
+}  // namespace cvap

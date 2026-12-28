@@ -1541,5 +1541,36 @@ TEST_CASE("a session that turns unsafe after a quiet pickup, before the stop, re
   ReportsOnlyOnReturn(server, carrier);
 }
 
+TEST_CASE(
+    "a departure finished at shutdown is reported once, even if a tick runs before the stop") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  // Taken, then the character leaves for the title before any pickup job runs.
+  TakeAdd4();
+  test::OnGameThread([](ue::GameThread token) {
+    game->field = false;
+    game->title = true;
+    cv::Emit(token,
+             {.data = cv::SaveUnloaded{.via = "ToTitle_FromFieldAsHost_ViaQuitGameNormaly"}});
+  });
+  test::Jobs().clear();
+  test::Logged().clear();
+  test::SetTick(1);
+  ap::FinishChecks();
+  test::SetTick(0);
+  // The game thread ticks on until the stop closes its queue.
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  test::Jobs().clear();
+  ap::Stop();
+  CHECK_EQ(CheckLines(ap::kRigPickup), 1);
+}
+
 }  // namespace
 }  // namespace cvap

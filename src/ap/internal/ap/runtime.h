@@ -207,6 +207,9 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
 void ReportActivePickup(Saves& state);
 // Reports through the departing character's live client before that attachment is released.
 void ReportDepartingPickup(Saves& state);
+// Ends a departing character's attachment: its pending check is reported if the session reads
+// quiet now, and kept in the host otherwise. On the game thread, after its log validation.
+void FinishDeparture(ue::GameThread game_thread, Saves& state);
 ue::Step SendPickupOnGameThread(ue::GameThread game_thread);
 // Requires an engaged log_validation. Clears it after draining the last batch.
 void ValidateLogStep(Saves& state);

@@ -1021,6 +1021,10 @@ The Archipelago socket is the library's own and stays connected.
 
 **Evidence** (portable only, `task test`, 2026-12-28): `tests/cv/flow_test.cc` classifies each
 state from the SDK's enum, an unknown value, Online, multiplay and another player;
+`tests/cv/session_test.cc` lays the flow, `AppOnlineWrapper` and `AppSessionManager` out on the
+fake engine and answers their queries through a fake `ProcessEvent`: the real
+`RequireQuietSession` and `RequireOfflineField` accept only the quiet host field, refuse every
+other state, and refuse while the session group is unresolved, which leaves `IsOffline` working;
 `tests/ap/delivery_test.cc` holds a delivery and a rig pickup report while the session is busy,
 with no hold and no reconnect, and resumes both once quiet; `tests/ap/runtime_test.cc` keeps a
 new character's early pickup and an attached one's through a busy session and logs both once
@@ -1028,15 +1032,17 @@ quiet; with a busy or unreadable session, a return to the title and a stop and s
 nothing, another save reports nothing once connected, and the character's return reports once; a
 stop in a quiet session still logs its pending check once; a session that turns unsafe after a
 quiet pickup and before the stop, with no pickup job between, reports nothing and its character's
-return once. Each was shown red by removing the guard it covers. The in-game `declarations` suite fails
+return once; a departure finished at shutdown is logged once even if the game ticks before the
+stop. Each was shown red by removing the guard it covers. The in-game `declarations` suite fails
 if the `session` group doesn't resolve.
 
 Open (#117): the session queries' values in the live game (cold title, Continue, return to title,
 reload, reconnect, all Offline); whether `IsOnlineMultiplay` and `GetOnlineOtherPlayerNum` read
-false and 0 in Offline, as assumed; their cost per call (one `ProcessEvent` each, from queued jobs
-only); forcing Offline at the title with the cursor overriding keyboard selection; refusing
-rescue signals and joining with a notice before the action (with #99's menus); a session that
-changes during a grant or a pickup's interaction (with #111).
+false and 0 in Offline, as assumed; their cost (`RequireQuietSession` makes four `ProcessEvent`
+calls, from queued jobs only: the pickup job and the delivery step each tick while one is pending,
+and readiness), quiet and busy, with `perf`; forcing Offline at the title with the cursor
+overriding keyboard selection; refusing rescue signals and joining with a notice before the action
+(with #99's menus); a session that changes during a grant or a pickup's interaction (with #111).
 
 ## Boot path
 

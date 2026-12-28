@@ -204,20 +204,22 @@ void ReportDepartingPickup(Saves& state) {
   }
 }
 
+void FinishDeparture(ue::GameThread game_thread, Saves& state) {
+  // A busy session detaches without the report: the evidence stays in the host, by character,
+  // for that character's next attachment.
+  if (cv::RequireQuietSession(game_thread)) ReportDepartingPickup(state);
+  state.attached_pickup = nullptr;
+  state.departing = false;
+  Detach(state, true);
+}
+
 ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
   state.pickup_queued = false;
-  const bool quiet = cv::RequireQuietSession(game_thread).has_value();
   if (state.departing) {
-    if (state.log_validation) return ue::Step::kDone;
-    // A busy session detaches without the report: the evidence stays in the host, by character,
-    // for that character's next attachment.
-    if (quiet) ReportDepartingPickup(state);
-    state.attached_pickup = nullptr;
-    state.departing = false;
-    Detach(state, true);
-  } else if (cv::InField(game_thread) && quiet) {
+    if (!state.log_validation) FinishDeparture(game_thread, state);
+  } else if (cv::InField(game_thread) && cv::RequireQuietSession(game_thread)) {
     // Retried every tick while the evidence is unreported.
     ReportActivePickup(state);
   }
