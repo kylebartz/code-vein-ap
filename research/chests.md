@@ -314,3 +314,6 @@ If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP lay
 *   Whether the [award guard](#award-call) keeps the saved open state, the notice and the flag, live
     (#113).
 *   The five unidentified direct callers of the award body.
+*   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
+    10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
+    (follow-up).

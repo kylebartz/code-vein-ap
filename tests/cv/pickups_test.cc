@@ -850,7 +850,7 @@ TEST_CASE("the replaced chest's own spawned award is withheld once, inside its o
   Tick(105);
   CHECK(OnlyOpening().award_withheld);
 
-  // The chest's next opening (a fresh load re-arms it) and a later identical award: native.
+  // A later identical award, outside the opening, is given.
   Received().clear();
   Awarded().clear();
   CallAward(e.player, e.chest_article);
