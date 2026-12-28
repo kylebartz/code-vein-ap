@@ -41,7 +41,7 @@ constexpr const char* kSlotData =
         "features": {"extra_pickups": false}})";
 
 cv::PickupEvidence Pickup(const char* actor) {
-  return {.actor = actor, .level = "St02_Underpass_GameBP", .gained = true, .held = false};
+  return {.actor = actor, .level = "St02_Underpass_GameBP", .held = true, .persistent = true};
 }
 
 }  // namespace
@@ -71,12 +71,16 @@ TEST_CASE("each ground placement reports its own catalog check, matched by its a
   CHECK_EQ(GroundPickup(Pickup("BP_FieldTriggerItem_Add4")), Ground::kAdd4);
   CHECK_EQ(GroundPickup(Pickup("FieldTrigger_Item_UC4")), Ground::kUc4);
   CHECK_EQ(GroundPickup(Pickup("FieldTrigger_Item_C11_12")), Ground::kCoin);
-  auto held = Pickup("FieldTrigger_Item_UC4");
-  held.gained = false;
-  held.held = true;
-  CHECK_EQ(GroundPickup(held), Ground::kUc4);
-  held.held = false;
-  CHECK_FALSE(GroundPickup(held).has_value());
+  // Only the saved hold write proves a pickup: a gain, or a hold that isn't persisted, doesn't
+  // (research/pickups.md, "Award boundary").
+  auto gained = Pickup("FieldTrigger_Item_UC4");
+  gained.gained = true;
+  gained.held = false;
+  gained.persistent = false;
+  CHECK_FALSE(GroundPickup(gained).has_value());
+  auto unsaved = Pickup("FieldTrigger_Item_UC4");
+  unsaved.persistent = false;
+  CHECK_FALSE(GroundPickup(unsaved).has_value());
   // The Loss Shard (S) on the way to Add4 is no catalog location (#79).
   CHECK_FALSE(GroundPickup(Pickup("FieldTrigger_Item_C12")).has_value());
   // The catalog's chest is no ground placement, and the key is split only at its level.
@@ -87,6 +91,10 @@ TEST_CASE("each ground placement reports its own catalog check, matched by its a
   auto other_level = Pickup("BP_FieldTriggerItem_Add4");
   other_level.level = "St03_GameBP";
   CHECK_FALSE(GroundPickup(other_level).has_value());
+
+  const auto [level, actor] = GroundActorOf(Ground::kCoin);
+  CHECK_EQ(level, "St02_Underpass_GameBP");
+  CHECK_EQ(actor, "FieldTrigger_Item_C11_12");
 }
 
 TEST_CASE("only compatible slot data says whether the Coin is a check") {

@@ -116,9 +116,16 @@ static void EmitGain(ue::GameThread game_thread, uint64_t tick, Kept component, 
 }
 
 // The hook's observer, on the game thread: records and queues, nothing more
-// (docs/standards/performance.md). The performance suite's calls have no article.
-static void RecordGain(ue::Object component, ue::Object article, int32_t count) {
+// (docs/standards/performance.md). The performance suite's calls have no article. A replaced
+// ground award reaches the game with no article and count 0, as #110's probe gave it
+// (research/pickups.md, "Award boundary"), and is no gain.
+static void RecordGain(ue::Object& component, ue::Object& article, int32_t& count) {
   if (!article || !ue::IsGameThread()) return;
+  if (WithholdPickupGain(component, article, count)) {
+    article = ue::Object();
+    count = 0;
+    return;
+  }
   ++gains;
   if (recorded.size == recorded.entries.size()) {
     ++recorded.dropped;
@@ -173,7 +180,7 @@ bool ItemGainsPending(ue::GameThread game_thread) {
 }
 
 using ItemHook =
-    ue::NativeHook<decltype(ItemTypes::ItemComponent::rpc_server_gain_item), &RecordGain>;
+    ue::RewritingNativeHook<decltype(ItemTypes::ItemComponent::rpc_server_gain_item), &RecordGain>;
 
 ue::Declarations& ItemDeclarations() { return Types().group; }
 

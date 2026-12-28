@@ -213,6 +213,22 @@ using UnboundHook = ue::NativeHook<decltype(Natives::Save::unbound), &ObserveNot
 using ItemHook = ue::NativeHook<decltype(Natives::ItemComponent::rpc_server_gain_item),
                                 &ObserveRpcServerGainItem>;
 
+// A replacement that withholds one article, and fails for count 7 after changing its copy.
+bool withheld_done = false;
+Result<void> WithholdArticle(ue::Object /*component*/, ue::Object& article, int32_t& count) {
+  if (article != ue::Object(0x3000)) return {};
+  const int32_t asked = count;
+  article = ue::Object();
+  count = 0;
+  if (asked == 7) return Fail("refused");
+  return {};
+}
+void WithheldDone(ue::Object /*component*/, ue::Object article, int32_t /*count*/) {
+  withheld_done = article == ue::Object(0x3000);
+}
+using WithholdHook = ue::RewritingNativeHook<decltype(Natives::ItemComponent::rpc_server_gain_item),
+                                             &WithholdArticle, &WithheldDone>;
+
 ue::FName observed_product;
 bool observed_success = false;
 void ObservePurchase(ue::Object /*component*/, ue::FName product, ue::Out<bool> succeeded) {
@@ -301,6 +317,37 @@ TEST_CASE("a member function's hook is on its class's implementation and gets th
   CHECK_EQ(gained.component, 0x2000);
   CHECK_EQ(gained.article, 0x3000);
   CHECK_EQ(gained.count, 3);
+}
+
+TEST_CASE(
+    "a rewriting hook gives the original its observer's arguments, or the game's on failure") {
+  const NativeEngine e;
+  Natives natives;
+  natives.Resolve();
+  test::AcceptHooks();
+  const Result<Address> target =
+      WithholdHook::Install(gml::mod::CurrentHost(), natives.component.rpc_server_gain_item);
+  REQUIRE(target);
+  const auto gain = DetourOf<WithholdHook::Fn>(*target);
+
+  gain(memory::Pointer(0x2000), memory::Pointer(0x3000), 1);
+  CHECK_EQ(gained.component, 0x2000);
+  CHECK_EQ(gained.article, 0);
+  CHECK_EQ(gained.count, 0);
+  // The completion observer sees what the game passed, not the replacement.
+  CHECK(withheld_done);
+
+  gain(memory::Pointer(0x2000), memory::Pointer(0x4000), 2);
+  CHECK_EQ(gained.article, 0x4000);
+  CHECK_EQ(gained.count, 2);
+
+  // A failed observer's partial change never reaches the game.
+  test::Logged().clear();
+  gain(memory::Pointer(0x2000), memory::Pointer(0x3000), 7);
+  CHECK_EQ(gained.article, 0x3000);
+  CHECK_EQ(gained.count, 7);
+  CHECK_EQ(test::Logged(), std::vector<std::string>{"error: hook: refused"});
+  WithholdHook::Forget();
 }
 
 TEST_CASE("a native completion observer reads the updated out value and the product name") {

@@ -3,6 +3,7 @@
 
 #include "cv/pickups.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -40,6 +41,7 @@ enum class FieldTriggerInputType : uint8_t {
   kPressDecide = 0,
   kReleaseDecide = 1,
   kPressCancel = 2,
+  kReleaseCancel = 3,
   kForce = 4
 };
 enum class FieldTriggerBindingState : uint8_t { kUpdate = 0 };
@@ -49,10 +51,11 @@ template <>
 struct cvap::ue::GameEnum<cvap::cv::FieldTriggerInputType> {
   using E = cvap::cv::FieldTriggerInputType;
   static constexpr std::string_view kName = "EFieldTriggerInputType";
-  static constexpr std::array<EnumValueName<E>, 4> kValues = {{
+  static constexpr std::array<EnumValueName<E>, 5> kValues = {{
       {E::kPressDecide, "PressDecide"},
       {E::kReleaseDecide, "ReleaseDecide"},
       {E::kPressCancel, "PressCancel"},
+      {E::kReleaseCancel, "ReleaseCancel"},
       {E::kForce, "Force"},
   }};
 };
@@ -116,6 +119,59 @@ struct Input {
 };
 thread_local Input input;
 std::atomic<bool> enabled{false};
+
+// The AP layer's rules for this tick (SetGroundRules), used on the game thread only.
+struct Rules {
+  std::array<GroundRule, kMaxGroundRules> entries;
+  std::size_t size = 0;
+};
+Rules rules;
+
+// A release of a kReplace placement while the game runs it: the gain it makes for the
+// placement's own article and count, to the inputting character, is the one withheld.
+struct Release {
+  memory::Address actor = 0;
+  ue::Object character;
+  ue::Object article;
+  int32_t count = 0;
+  bool withheld = false;
+};
+Release release;
+
+// The last refused pickup's reason, shown by a queued job once the popup is accepted.
+struct BlockNotice {
+  std::u16string_view reason;
+  uint64_t tick = 0;
+  bool queued = false;
+};
+BlockNotice block;
+
+// What the hooks changed since the last tick, for the host's log: an actor's name is read there.
+struct Changed {
+  int slot = 0;
+  memory::Address actor = 0;
+  uint64_t tick = 0;
+};
+Changed withheld;
+Changed refused;
+
+// The popup is refused while a prompt is open (research/pickup-ui.md); try for up to 5 s at 60 Hz.
+constexpr uint64_t kNoticeTicks = 300;
+
+// One game text per reason, made once per load of the DLL (ue::FText keeps its reference).
+struct Notice {
+  std::u16string_view reason;
+  ue::FText text;
+};
+std::array<std::optional<Notice>, kMaxGroundRules> notices;
+
+void ClearRules() {
+  rules.size = 0;
+  release = {};
+  block = {};
+  withheld = {};
+  refused = {};
+}
 
 struct HoldWrite {
   uint64_t tick = 0;
@@ -210,6 +266,7 @@ ue::Step Retire(ue::GameThread /*game_thread*/) {
 }
 
 void ResetPickups(uint64_t tick, bool in_save) {
+  ClearRules();
   // Flow events run before the queue. Switch to empty state in constant time and retire
   // the previous saves in budgeted steps.
   auto next = std::make_unique<Pickups>();
@@ -321,7 +378,8 @@ void EmitPickupEvidence(ue::GameThread game_thread, Pending& pending) {
                      .data = PickupEvidence{.actor = location.actor,
                                             .level = location.level,
                                             .gained = location.gained,
-                                            .held = location.hold_value.value_or(false)}});
+                                            .held = location.hold_value.value_or(false),
+                                            .persistent = location.hold_persistent}});
 }
 
 ue::Step Finish(ue::GameThread game_thread) {
@@ -355,13 +413,38 @@ ue::Step Finish(ue::GameThread game_thread) {
   return ue::Step::kDone;
 }
 
-void RecordInput(ue::Object actor, FieldTriggerInputType input_type, ue::Object character,
-                 bool /*bound_trigger*/) {
+// The rule for `actor`, compared by name only on a release while some rule isn't vanilla.
+const GroundRule* RuleFor(ue::Object actor) {
+  const auto listed = std::span(rules.entries).first(rules.size);
+  if (std::ranges::all_of(
+          listed, [](const GroundRule& rule) { return rule.award == GroundAward::kVanilla; })) {
+    return nullptr;
+  }
+  const std::string name = ue::ObjectName(actor);
+  const std::string level = ue::ObjectName(ue::Outer(ue::Outer(actor)));  // level -> world
+  const auto found = std::ranges::find_if(
+      listed, [&](const GroundRule& rule) { return rule.actor == name && rule.level == level; });
+  return found == listed.end() ? nullptr : &*found;
+}
+
+// Before the original: a refused placement's release becomes the game's cancel, and a replaced
+// one arms the withheld gain for the duration of this call.
+void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object& character,
+                 bool& /*bound_trigger*/) {
   if (!enabled || !character || !ue::IsGameThread() ||
       (input_type != FieldTriggerInputType::kReleaseDecide &&
        input_type != FieldTriggerInputType::kForce)) {
     return;
   }
+  const GroundRule* rule = RuleFor(actor);
+  const GroundAward award = rule == nullptr ? GroundAward::kVanilla : rule->award;
+  if (award == GroundAward::kBlock) {
+    input_type = FieldTriggerInputType::kReleaseCancel;
+    block = {.reason = rule->reason, .tick = ue::TickCount(), .queued = block.queued};
+    refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = block.tick};
+    return;
+  }
+
   const auto& item = Types().item;
   input = {.tick = ue::TickCount(),
            .target = {.slot = ue::ObjectIndex(actor),
@@ -370,6 +453,19 @@ void RecordInput(ue::Object actor, FieldTriggerInputType input_type, ue::Object 
            .character = character,
            .article = item.item_article.Read(actor),
            .count = item.item_count.Read(actor)};
+  // Without a hold write nothing would prove the pickup, so the award stays the game's.
+  if (award == GroundAward::kReplace && input.target.hold_expected) {
+    release = {.actor = actor.Address(),
+               .character = character,
+               .article = input.article,
+               .count = input.count};
+  }
+}
+
+// After the original: the release's withheld gain ends with it.
+void EndInput(ue::Object actor, FieldTriggerInputType /*input_type*/, ue::Object /*character*/,
+              bool /*bound_trigger*/) {
+  if (release.actor != 0 && release.actor == actor.Address()) release = {};
 }
 
 }  // namespace
@@ -466,8 +562,8 @@ static void QueueHolds() {
 }
 
 using InputHook =
-    ue::NativeHook<decltype(PickupTypes::FieldTriggerItemBase::process_input_button_event),
-                   &RecordInput>;
+    ue::RewritingNativeHook<decltype(PickupTypes::FieldTriggerItemBase::process_input_button_event),
+                            &RecordInput, &EndInput>;
 using HoldHook =
     ue::NativeHook<decltype(PickupTypes::HoldStateComponent::set_bool_data), &RecordHold>;
 
@@ -488,10 +584,30 @@ Result<void> InstallPickupHooks(const gml::mod::Host& host) {
 
 void ForgetPickupHooks() {
   enabled = false;
+  ClearRules();
   Unsubscribe(&ObserveFlags);
   CurrentPickups().reset();  // StopGameThread closed the queue and waited for its running step.
   InputHook::Forget();
   HoldHook::Forget();
+}
+
+void SetGroundRules(ue::GameThread game_thread, std::span<const GroundRule> rules_now) {
+  game_thread.Check();
+  const auto kept = rules_now.first(std::min(rules_now.size(), rules.entries.size()));
+  std::ranges::copy(kept, rules.entries.begin());
+  rules.size = kept.size();
+}
+
+bool WithholdPickupGain(ue::Object component, ue::Object article, int32_t count) {
+  if (release.actor == 0 || release.withheld || !article || article != release.article ||
+      count != release.count || ue::Outer(component) != release.character) {
+    return false;
+  }
+  release.withheld = true;
+  withheld = {.slot = ue::ObjectIndex(ue::Object(release.actor)),
+              .actor = release.actor,
+              .tick = ue::TickCount()};
+  return true;
 }
 
 PickupTarget MatchPickupGain(ue::Object component, ue::Object article, int32_t count,
@@ -585,8 +701,52 @@ static void RememberUnmatchedInput(ue::GameThread game_thread, const Input& rece
   }
 }
 
+static Result<ue::FText> NoticeText(ue::GameThread game_thread, std::u16string_view reason) {
+  for (auto& notice : notices) {
+    if (notice && notice->reason == reason) return notice->text;
+  }
+  const auto free = std::ranges::find_if(notices, [](const auto& notice) { return !notice; });
+  if (free == notices.end()) return Fail("pickups: too many refusal reasons");
+  const auto text = StringToText(game_thread, reason);
+  if (!text) return std::unexpected(text.error());
+  *free = Notice{.reason = reason, .text = *text};
+  return *text;
+}
+
+// Shows the refusal once the popup accepts it, or gives up after kNoticeTicks.
+static ue::Step ShowBlockNotice(ue::GameThread game_thread) {
+  block.queued = false;
+  if (block.reason.empty()) return ue::Step::kDone;
+  const auto text = NoticeText(game_thread, block.reason);
+  const Result<bool> shown =
+      text ? ShowFieldPopup(game_thread, *text) : std::unexpected(text.error());
+  if (!shown) {
+    gml::mod::CurrentHost().Error("pickups: the refusal notice failed: {}", shown.error().message);
+  } else if (!*shown && ue::TickCount() - block.tick < kNoticeTicks) {
+    return ue::Step::kDone;  // the next tick queues it again
+  } else if (!*shown) {
+    gml::mod::CurrentHost().Error("pickups: the field popup refused the refusal notice");
+  }
+  block = {};
+  return ue::Step::kDone;
+}
+
+static void LogChanged(ue::GameThread game_thread, Changed& changed, const char* what) {
+  if (changed.actor == 0) return;
+  const ue::Object actor = ue::StillAt(game_thread, changed.slot, ue::Object(changed.actor));
+  gml::mod::CurrentHost().Info("pickups: {} {} at tick {}", what,
+                               actor ? ue::ObjectName(actor) : std::string("a removed trigger"),
+                               changed.tick);
+  changed = {};
+}
+
 void OnPickupTick(ue::GameThread game_thread) {
   if (!enabled) return;
+  LogChanged(game_thread, withheld, "withheld the game's award of");
+  LogChanged(game_thread, refused, "refused the pickup of");
+  if (!block.reason.empty() && !block.queued) {
+    block.queued = ue::QueueOnGameThread("pickups: refusal notice", &ShowBlockNotice).has_value();
+  }
   const Input recent = std::exchange(input, Input{});
   Pickups& observations = Observations();
   if (!observations.in_save && !InField(game_thread)) {

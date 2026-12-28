@@ -93,6 +93,9 @@ struct GrantTypes {
         : Bind(g, "FieldIndicatorUIComponentIF") {}
     ue::MemberFunction<bool(ue::Object, int32_t, ArmamentDegenerationBuildType, int32_t)> notify{
         *this, "NotifyItemGet", {"Item", "Count", "DegenerationType", "Grind"}};
+    // research/native-ui.md, "Popup message".
+    ue::MemberFunction<bool(ue::FText, float, bool)> popup{
+        *this, "ShowPopupMessage", {"Message", "Duration", "bPlaySound"}};
   } indicator_interface{group};
 
   struct UIHelper : ue::Bind {
@@ -206,6 +209,18 @@ bool IsUnique(ArticleKind kind) {
 }  // namespace
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
+
+Result<bool> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
+  const GrantTypes& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  const Result<Player> player = Player::Find(game_thread);
+  if (!player) return std::unexpected(player.error());
+  if (!*player) return false;
+  const auto indicator = PickupIndicator(game_thread, player->Character());
+  if (!indicator) return std::unexpected(indicator.error());
+  // The 3 s the native popup test used (research/native-ui.md, "Popup message").
+  return types.indicator_interface.popup.CallOnReceiver(game_thread, *indicator, text, 3.0F, true);
+}
 
 Result<void> GrantReady(ue::GameThread game_thread) {
   return GrantTarget(game_thread).transform([](ue::Object) {});
