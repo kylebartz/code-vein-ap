@@ -299,8 +299,9 @@ error and makes no check; the award stays withheld.
 
 The development `replace-chest` (1 replace, 2 refuse, 0 clear) applies only while the AP layer
 gives the chest no rule, so only without a config. It stays for the live checks below, which have
-no AP room. It retires with #113, once a live window has checked the input hook's body, a refused
-release and the dev `give` control while the chest is named.
+no AP room. Window 4 checked the input hook's body, a refused release and the dev `give` control
+while the chest is named; the override stays until #111 is merged and the AP layer's own controls
+(a generated room) have run, and is removed with #113 after them.
 
 ### Live plan (#113)
 
@@ -449,9 +450,9 @@ error and hooked the item chest's input at `0x146A1D6D0`.
 *   **`task game-test`: 15 of 16.** The chests suite passed, so the input hook is at RVA
     `0x6A1D6D0` live. The performance suite failed on the first tick: 52.9 ms against its 50 ms
     budget (after the suite's reload: 501445 objects; types 25.2 ms, members 2.3 ms, hooks 25.0
-    ms). Earlier windows measured 49.9 and 49.2 ms on other builds. This is one observed overrun,
-    with no cause shown; the budget stays. The suite stops at that check, before its idle calls,
-    so it measured nothing of the chest input's cost (its timing had no calls).
+    ms). Earlier windows measured 49.9 and 49.2 ms on other builds. No cause is shown; the budget
+    stays. The suite stops at that check, before its idle calls, so it measured nothing of the
+    chest input's cost (its timing had no calls).
 *   **Stopped there**, as the plan stops at anything unexpected: no `goto`, refusal or `give`.
 *   **After.** Quit from the field menu and the title (Offline seen). A restore under the lock: all
     190 files matched the manifest, the aside copy matched, and an independent hash from caprica
@@ -461,6 +462,39 @@ The performance suite now also times the input observer itself, without the game
 1000 releases of the item chest's default object, accepted by a replacing rule that names it,
 each comparing its names in place (`CallChestInputIdle`), with the rule, the found names and the
 hook's state put back afterwards.
+
+### Window 4 (2026-12-28): the refusal and the give
+
+Steam 1.53.93354 with this branch at `91fc7c8`, set up as window 3: Offline seen at each title
+with the cursor parked, Steam Cloud off, a disposable `issue9-fresh`, no `archipelago.cfg` (so no
+AP room: nothing here exercises the AP layer), no Frida. The deployed DLL matched the build's hash;
+22 declaration groups resolved with no error; the input hook was at `0x146A1D6D0`.
+
+*   **Setup.** One `teleport 1 0` reached the Entrance Mistle at full health, the field settled.
+    One `goto heavy-axe-chest` stood the player beside the chest, untouched before and after, with
+    the game's generic Open prompt; one chest in `nearest`, untouched; Heavy Axe 0 carried and 0
+    stored; `WAF_Hammer_B` false; no enemy engaged.
+*   **Refusal (`replace-chest 2`, one interact).** The field popup showed the rule's reason, the
+    lid stayed shut, and the mod logged `chests: refused the opening of BP_ItemBox2_1139`. Five
+    seconds later the chest was still untouched, the Heavy Axe 0 and 0, `WAF_Hammer_B` false, no
+    gain; there was no `ChestOpened`, flag write or withheld award, and neither the state hook nor
+    the award guard was called. The input observer's real calls, before any reload: 2 (the press
+    and the release), mean 1.7 µs, worst 2.5 µs. That interval had one frame over 50 ms (54.3 ms).
+*   **Give (`replace-chest 1`, one development `give` of the Heavy Axe).** One added, with the
+    game's own `Heavy Axe x 1` notice: 1 carried, 0 stored, `WAF_Hammer_B` true (written by the
+    grant). The award guard let its one call through (100 ns). The chest stayed untouched. Then
+    `replace-chest 0`.
+*   **`task game-test`, last and once: 15 of 16.** The chests suite passed. The performance suite
+    failed on the first tick after its reload: 51.6 ms against 50 ms (497419 objects; types 24.6
+    ms, members 2.4 ms, hooks 24.3 ms). Windows 3 and 4 are two separate overruns; no cause is
+    shown and the budget stays. The suite stops before its idle calls, so the 1000-call chest input
+    benchmark gave no result; the 1.7 µs above, over two calls, is the only measured cost.
+*   **After.** Quit from the field menu and the title (Offline seen). A restore under the lock: all
+    190 files matched the manifest, the aside copy matched, and an independent hash from caprica
+    matched. Steam Cloud stayed off; the lock and the forward were released.
+
+No chest was opened in window 4. The AP layer's chest check (a generated room) is not yet run
+live.
 
 **Observed (window 2):** the guard keeps the vanilla opening and its saved `State`, and withholds
 only the award, its flag and its notice. The loaded chest stays Opened. The game restores it by a direct
@@ -486,10 +520,11 @@ The development `give` control while a chest is named is still outstanding live.
 *   The exact serialized hold identity remains M4 work.
 *   The call that writes the chest's hold `State` in a vanilla opening.
 *   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
-    beyond window 2's one sample from the Mistle. Also the mod's own grant while a chest is named,
-    live (the development `give` control, still pending).
-*   The chest input hook live: whether a refused release leaves the chest in Wait with its prompt,
-    and the hook's cost (window 3 confirmed its address).
+    beyond window 2's one sample from the Mistle.
+*   The chest input observer's cost over many calls: the performance suite's 1000-call benchmark
+    hasn't run live, since the suite stopped at the first tick in windows 3 and 4. Window 4 measured
+    two real calls.
+*   The AP layer's chest check live, with a generated room (after #111).
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
