@@ -17,8 +17,9 @@ thousand.
     from the class). Nothing on the game thread walks the object array (`ForEachObject`,
     `FindClass`, `FindFunction`, `FindInstance`, `FindEngineObject`) except resolving the
     declarations at the first tick (one walk), the tick-hook waiter, the engine suites and dev
-    commands that list objects. The `performance` suite
-    counts the walks (`ue::ObjectWalks`) while finding the player and the flags, and fails on any.
+    commands that list objects (`nearest`, and `goto`'s search for its anchor: one walk each).
+    The `performance` suite counts the walks (`ue::ObjectWalks`) while finding the player and the
+    flags, and fails on any.
 *   **Find again rather than keep.** Since finding is O(1), a module finds its object again on each
     game-thread call: that always gives the current one (a death replaces the player character,
     game-types.md). `ue::StillAt` is for an object that can't be found again from a root, such as a

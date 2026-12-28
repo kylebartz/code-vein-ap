@@ -16,6 +16,14 @@ Two tiers (the README, "Tests", says how to run them):
     per build. CI can't run them: run them before pushing a change to the engine, build or
     game-thread code.
 
+**Assisted tests** use the development commands to reach a feature's setup faster on a
+disposable Offline save. These include `goto`, the grants and the checkpoint `teleport`. They
+prove how the feature behaves, never the route to it. An end-to-end playthrough uses normal
+movement and combat only. A routine death during setup may be retried from the verified
+baseline within the agreed window. Stop and report a crash, an unexpected save or reward
+change, or an unexplained respawn. Only `goto`'s verified points move the player
+(research/engine.md, "Positions and approach points").
+
 A sanitizer finding is fixed like a failed expectation, never suppressed to get to green.
 The tests use doctest (`TEST_CASE`, `CHECK`, `REQUIRE`): a failed `CHECK` prints its values and
 carries on, a failed `REQUIRE` ends the test, for what the rest of it reads (an optional's value,
