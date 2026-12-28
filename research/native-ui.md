@@ -179,16 +179,13 @@ data: an unknown recipient is "another player".
 **Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every
 function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none failing). Not run.
 
-*   **The row.** The composed feed of [the live window](#the-live-window), one `HorizontalBox` per
-    row holding an `Image` and a `TextBlock` styled from `WDT_Message_C.T_Message`.
-*   **Placeholder.** `Image:SetColorAndOpacity` tints the `Image`'s default brush, which has no
-    resource. That is a layout placeholder only, not the Archipelago icon, and whether this build
-    draws a brush with no resource as a tinted box is unverified.
+*   **The row.** The composed feed of [the live window](#the-live-window), one `TextBlock` per row
+    styled from `WDT_Message_C.T_Message`; an `Image` beside it once an icon exists.
 *   **A texture of the mod's own.** Every reflected brush setter takes a `Texture2D`
     (`Image:SetBrushFromTexture`, `WidgetBlueprintLibrary:MakeBrushFromTexture`,
     `SetBrushResourceToTexture`) or a `Texture2DDynamic` (`Image:SetBrushFromTextureDynamic`, whose
-    only reflected source is `AsyncTaskDownloadImage:DownloadImage`, an HTTP download). This build
-    reflects no call that makes either from pixels: `KismetRenderingLibrary` has no
+    only reflected source is `AsyncTaskDownloadImage:DownloadImage`, an HTTP download). The dump
+    lists no reflected call that makes either from pixels: `KismetRenderingLibrary` has no
     `ImportFileAsTexture2D` or `ImportBufferAsTexture2D`, and `Texture2D` reflects only
     `Blueprint_GetSizeX` and `Blueprint_GetSizeY`.
 *   **A render target.** `TextureRenderTarget2D` derives from `TextureRenderTarget` and `Texture`,
@@ -206,10 +203,23 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
     (131 calls, for example `WDT_PageAttachAdvance_C` and the shop menu), so a Code Vein
     recipient's item could show its own article's icon on the same row.
 
-A recognizable Archipelago icon therefore needs a `Texture2D` the game does not have: either made
-natively at run time (`UTexture2D::CreateTransient` and its mip data, none of it reflected, so new
-signatures in `build/`) or cooked into a pak, which [the scope](../docs/scope.md#native-assets-run-time-first-pak-where-needed)
-allows only where run time can't. That choice is open, together with the art.
+*   **A native upload.** Static, from the strings of the Steam 1.53.93354 executable, without
+    disassembly. The engine's ImageWrapper module and its PNG decoder (libpng) are linked in,
+    reachable only through the module manager and its interface, not reflection. The executable
+    has the warning text of `UTexture2DDynamic::Create` and of
+    `UTexture2D::UpdateTextureRegions`, but no `CreateTransient` text and no
+    `ImportFileAsTexture2D` or `ImportBufferAsTexture2D`. The one place the engine fills a
+    `Texture2DDynamic` with pixels is inside `AsyncTaskDownloadImage`'s HTTP handler, as a render
+    command that locks the texture; `UpdateTextureRegions` needs a `Texture2D` whose platform data
+    already exists. Strings and the SDK cannot prove that a function is absent or that an
+    implementation is unique.
+
+No simple supported upload path was identified in the inspected build: each candidate needs
+render-thread code that writes a texture resource, or platform data built by hand. That
+investigation is parked. Until the icon's source is decided (a pak, as
+[the scope](../docs/scope.md#native-assets-run-time-first-pak-where-needed) allows where run time
+can't, or a later native path), the row is text only, and a Code Vein recipient's item may show
+its article's own icon.
 
 ## What the HUD work should do
 
@@ -236,6 +246,8 @@ allows only where run time can't. That choice is open, together with the art.
     a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
 *   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
 *   Controller input on the dialog and the field menu with the feed up.
-*   The outbound row on screen: the placeholder box, placement clear of the field menu, two rows
-    at once, removal at the title and at unload (#107).
-*   The source of the Archipelago icon's `Texture2D`: native creation or a pak (#107).
+*   The outbound row on screen as text: same-game, foreign, long and missing names after a real
+    pickup's native notice, placement clear of the field menu, removal at the title and at unload
+    (#107).
+*   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
+    identified in the inspected build; a pak or a later native path (#107).
