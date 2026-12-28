@@ -254,22 +254,161 @@ Reads of the actor's `bGetItem` and `bHidden` changed at random from about 13 s 
 `ProcessFinish`, identically in the vanilla run. The actor had been destroyed and its memory
 reused. Those reads are not game state.
 
-### Recommended production hook (not implemented)
-
-A proposal for #111, only partly tested: arm a context in the existing
-`FieldTriggerItemBase:ProcessInputButtonEvent` detour while the original runs, for `ReleaseDecide`
-on a randomized placement. The existing `RPCServer_GainItem` implementation hook would then pass a
-null article and count 0 to the original for a gain inside that context. Of this, only the
-parameter rewrite is the tested path. Calling the original in place of skipping it keeps the
-client RPC and the multicast running as they did here. Whether the null `NotifyItemGet` shows
-anything still needs suppressing or proof, and so does the saved state after a cold Continue.
-Both are #111's.
-
 After the run the game was quit from its own menu, and the game and Frida processes were checked
 stopped. The parked original saves, the configuration, the deployment, `winmm.log` and
 `deployed.json` were then put back. All 183 backed-up files hashed equal to the manifest taken
 before the run, and no `.cfg` was present. The disposable saves from the run were kept aside.
 Logs, screenshots and the probe stay in the developer's ignored `local/`.
+
+### Production hook
+
+Issue #111 built the proposal: see [Ground replacement](#ground-replacement). Calling the original
+with the null article, rather than skipping it, keeps the client RPC and the multicast running as
+they did here.
+
+## Ground replacement
+
+Issue #111 replaces the award of Add4, UC4 and the locker Coin (when the room enables
+`extra_pickups`) at the release found in [Award boundary](#award-boundary).
+
+**Status:** verified live for an outbound Add4 replaced offline on an unbound character, its
+report once after a hot reload and a reconnect, a native save and a cold Continue, and an
+unrelated vanilla pickup. Not verified live: a refusal and its notice, the Coin, UC4, a local
+`Found` reward, a revisit and the rig (see [Gaps](#gaps-after-the-steam-run)).
+
+### Design
+
+Each tick the AP layer publishes one rule per placement: keep the vanilla award, replace it, or
+refuse the pickup with a reason. A save load, an unload, a new game and a reload clear the rules.
+The existing `FieldTriggerItemBase:ProcessInputButtonEvent` detour reads the rule for the actor it
+was called on, and only for `ReleaseDecide`:
+
+*   **Replace:** while the original runs, the one `RPCServer_GainItem` nested in it gets a null
+    article and count 0, the probe's tested rewrite. The finish, the hide and the persistent hold
+    still run. The check is reported from the persistent hold, as before.
+*   **Refuse:** the input becomes `ReleaseCancel`, and a queued job shows the reason in the field
+    popup (`ShowPopupMessage`, 3 s), retried for up to 300 ticks while the popup refuses it.
+*   **Vanilla:** the arguments are left as they are.
+
+The rule for a placement, in order:
+
+| Condition | Award |
+|---|---|
+| No `archipelago.cfg` | vanilla |
+| No character attached: the load read the save and found no binding | vanilla |
+| No character attached for any other reason (failed, delayed or blocked attachment, Online) | refused: can't record |
+| The character belongs to another kind of room | refused: other room |
+| The room has no check at this placement (the rig's UC4 and Coin, a disabled Coin) | vanilla |
+| Coin while the room's `extra_pickups` is unknown | refused: settings unknown |
+| The check log can't be read or validated, a snapshot is blocked, or a report waits | refused: can't record |
+| Otherwise | replaced |
+
+A refusal names no item. Online with the config, no character attaches, so all three placements
+are refused. `Force` input passes through the detour unchanged. This was not verified live.
+
+**Not covered by a portable test:** the refusal while the unbound check log can't be read. The
+fakes have no way to make that log unreadable, so only the rule's code covers it.
+
+### Steam run
+
+Steam 1.53.93354, Offline, 2026-12-27. The DLL was the cross development build of `7e0c200`
+(`code-vein-ap.dll` SHA-256 `19D0C7AA…6EAE7C`), and its hash was checked on the deployed copy.
+At load, 20 declaration groups resolved with 0 errors, `ReleaseCancel` among them. The room was
+the [generated room](ap-test-rig.md#generated-rooms) B (`extra_pickups` true), slot Vein. In this
+room Add4 (611000) holds Script's Juggernaut Sledgehammer. The save was a disposable copy of an
+unbound Underground Entrance fixture, moved there with `teleport 1 0`. A passive `ProcessEvent`
+observer logged the watched calls. It made no game calls.
+
+**Route, and what was assisted.** From the Mistle the start area is closed on foot. The
+one-sided push door `BP_SingleDoor_Push_Parent_St02_01_9` fired `OnDefeated` but never opened.
+It did the same with the mod unloaded, which rules out the active hook only. Add4, UC4 and the
+Coin are all behind it. The only access to the placements was therefore assisted: a one-shot
+Frida script, run on the game thread from the engine tick, found exactly one
+`BP_FieldTriggerItem_Add4` and one player. It called `K2_SetActorLocation` once, moving the player
+from (-17949, -5166, 38368) to Add4's point (-14328, -3373, 38370). It then detached. It pressed
+no keys and changed no story or door state. The approach and the interaction after it were
+ordinary input.
+
+**Unrelated control.** C12's Loss Shard (S), taken disconnected after a cold start: `InputType` 0,
+then 1. One gain of `ReplaceExp_1` ×1 and one `NotifyItemGet` with the item followed, and the
+notice "Loss Shard (S) x1" showed. Then `ProcessFinish` and `OnDefeated` ran. The journal had
+`LocationTaken` and no check.
+
+**Add4, replaced offline.** It was taken disconnected, before the forward to the room was up:
+
+| Tick (observer) | Call |
+|---:|---|
+| 5829 | `ProcessInputButtonEvent` on Add4, `InputType=0` |
+| 5995 | `ProcessInputButtonEvent`, `InputType=1`, and inside it `RPCServer_GainItem` `EnhanceBc_1` ×1 |
+| 5995 | inside it `RPCClient_GainItem` with `ItemArticle=null`, `ItemCount=0`, then the multicast |
+| 5997 | `NotifyItemGet` with `Item=null`, `Count=0`, returning true |
+| 5999 | the release returns; the menu closes |
+| 6565 | `ProcessFinish`, then `OnDefeated` on Add4 |
+
+The pickup animation played. Screenshots during and after it showed no notice. The mod logged
+`pickups: withheld the game's award of BP_FieldTriggerItem_Add4`, then `PickupEvidence` and
+`LocationTaken` (`gained=0`, persistent hold) 34 ticks later. Next came `Archipelago: check
+611000 queued for this unbound character`. The Awake MJ018 count was 0 carried and 0 stored,
+before and after.
+
+**Unbound, then bound.** The character on this save was unbound. A connection earlier in the
+window had bound it, but no native save followed, so the save on disk still held the unbound
+snapshot (`restored slot 1 (106 bytes)`). The check therefore went to the unbound log, not to the
+bound offline queue (#109 covered that path). In order:
+
+1.  A death saved the character, unbound, with the check pending.
+2.  `bt mod reload`, with the check pending: the binding restored (106 bytes).
+3.  The forward came up: `character bound to slot 1, 1 offline checks merged`, then `confirmed
+    check 611000`.
+4.  A rest at the Mistle saved the bound character (the snapshot is now 128 bytes).
+5.  `task game-test` passed 16 of 16 suites, including its reload.
+6.  An in-game quit, then a cold start, Offline and Continue: `restored slot 1 (128 bytes)` and
+    `connected as slot 1`. Awake MJ018 was still 0 and 0.
+
+The server's transcript counts the first `LocationChecks [611000]` and the item separately from
+the resends. That first check, after the merge, made the server's only `ItemSend` in the whole
+transcript ("Vein sent Juggernaut Sledgehammer to Script") and its `RoomUpdate` with 611000. Two
+later connections, the reload suite's and the cold Continue's, each sent `LocationChecks
+[611000]` again. Their `Connected` already listed 611000 as checked, and neither made an
+`ItemSend`.
+
+**Cost**, from `task host -- perf` after the death. Observer counts and means are shown separately
+from the worst call, against the 10 µs budget:
+
+| Hook | Calls | Mean | Worst |
+|---|---:|---:|---:|
+| `FieldTriggerItemBase:ProcessInputButtonEvent` | 4 | 1.9 µs | 3.9 µs |
+| `ItemComponent:RPCServer_GainItem` | 2 | 350 ns | 400 ns |
+| `HoldStateComponent:SetBooldata` | 8 | 737 ns | 1.0 µs |
+| `AppSaveManager:SetGameProgress` | 256 | 216 ns | 3.1 µs |
+| `AIDataManager:OnPlayerDeath` | 1 | 4.8 µs | 4.8 µs |
+
+The four inputs and two gains are C12's and Add4's. Tick work was 25554 ticks, mean 18.5 µs. The
+worst was 56.1 ms, which is the load's first tick (51.5 ms). The queue's worst tick was 4.5 ms.
+Three of its steps, the character save hooks, were over their budget. The game test's own
+1000-call samples stayed at most 4.6 µs per hook.
+
+### Gaps after the Steam run
+
+Each of these was planned and not run. The character died walking from Add4 toward the Coin and
+respawned in the closed start area, and the window allowed no second placement.
+
+*   The Coin while `extra_pickups` is unknown: the refusal, the popup's text and visibility, and
+    the `ReleaseCancel` (walking away is not proof of it). Also whether the Coin stays across an
+    attempt, an exit and a cold Continue, and that it reports once when the settings resolve.
+*   The Coin replaced with Vein's own item: the local `Found` reward and its feedback, separate
+    from the withheld original.
+*   A disabled Coin staying vanilla (room A), UC4, a revisit of Add4, and the rig's Add4 control.
+*   A real inbound delivery and a `give`'s feedback with replacement active.
+
+`NotifyItemGet` with null ×0 showed nothing on the screenshots taken. They were not continuous,
+as in #110.
+
+After the run the game was quit from its own menu and the title, and the game and Frida processes
+were checked stopped. The parked saves, configuration, deployment, `winmm.log` and
+`deployed.json` were put back: all 190 files hashed equal to the manifest taken before the run,
+as did the copy set aside, and no `.cfg` was left. Logs, screenshots and the scripts stay in the
+developer's ignored `local/`.
 
 ## Chest contents
 
@@ -283,6 +422,5 @@ as another location.
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
 *   Trace the serialized hold-state identity. #9 owns the location table key decision.
-*   #111: whether the null `NotifyItemGet` shows anything, and whether a withheld pickup's
-    persistent hold and the inventory survive a cold Continue and a revisit
-    ([Award boundary](#award-boundary)).
+*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the refusal and its notice, the
+    Coin, UC4, a local `Found` reward, a revisit and the rig.
