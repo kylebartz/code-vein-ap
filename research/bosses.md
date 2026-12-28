@@ -255,10 +255,21 @@ Retries: in the [lost fight above](#oliver-lost-fight-and-the-boss-checkpoint-11
 run never crossed a wall. Whether a death from an on-foot entry resets the walls and
 `bIsActiveBossArea` for the next entry is open.
 
-Where: the census gives `BP_BossArea_St02` at (-15260, -10180, 780) in its level's coordinates,
-and `BP_CheckPoint_Boss` at (-15630, -9950, 730). No note records the live world frame. The
-census does not read the walls' own transforms (their `BP_MistWall` children are attached),
-so the live window has to record the arena's and walls' world positions.
+Where, kept apart by evidence:
+
+*   **Verified live (#134, 653167e).** At Mistle 2, `goto oliver-outside`'s refusal read the
+    west wall `BossWall_Block01_2` at (-17473.0, -10381.0, 40860.0): its level position plus
+    40,000 in z, the frame the arena actor also has. The arena read inactive, undefeated, phase
+    0, and the same after a death in the corridor and the respawn at Mistle 2. That death came
+    before any wall, so it says nothing about a reset after an entry.
+*   **Static only.** #134's dump of the cooked level gives the east and north walls, and
+    `AreaActivate` at (-15900, -10050, 800) with a 1550 × 1650 × 600 box. On these numbers the
+    west wall stands at the trigger's west edge at full scale and about 490 outside it at 0.7,
+    so a player at the wall would fail the hit body's overlap test unless the live scale or
+    origin differ.
+*   **Not seen.** Whether the approach activates the arena, and the ramp west of the wall:
+    #134's walk was stopped by a Lost in the corridor north of Mistle 2, so no one has stood
+    outside the wall yet.
 
 ## Open
 
