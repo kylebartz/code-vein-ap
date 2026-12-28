@@ -20,22 +20,22 @@
 
 namespace cvap::cv {
 
-// The first approach points (#134). None is verified yet: each waits for a calibration in a
-// disposable Offline window (research/engine.md, "Positions and approach points").
+// The first approach points (#134): coin and heavy-axe-chest verified in the game on Steam,
+// oliver-outside refused, with no offset (research/engine.md, "Positions and approach points").
 static constexpr std::array kPoints = {
     ApproachPoint{.name = "coin",
                   .anchor = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
                   .target = PlacementKind::kGround,
                   // #75's route stood the player 87 units above each ground item it took.
                   .offset = Vector{.x = 0, .y = 0, .z = 87},
-                  .status = PointStatus::kUnverified,
+                  .status = PointStatus::kVerified,
                   .evidence = "#75 route: ground items at +87 z"},
     ApproachPoint{.name = "heavy-axe-chest",
                   .anchor = "St02_Underpass_GameBP.BP_ItemBox2_1139",
                   .target = PlacementKind::kChest,
                   // #69's chest probe stood the player here, beside the closed chest.
                   .offset = Vector{.x = 99, .y = 0, .z = 103},
-                  .status = PointStatus::kUnverified,
+                  .status = PointStatus::kVerified,
                   .evidence = "#69 chest probe position"},
     ApproachPoint{.name = "oliver-outside",
                   .anchor = "St02_Underpass_Enemy.BP_BossArea_St02",

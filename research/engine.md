@@ -900,48 +900,84 @@ used (the temp byte stayed 0).
 
 The development commands `position`, `nearest` and `goto` (#134) read and set the player's
 location through `Actor:K2_GetActorLocation`, `K2_GetActorRotation` and `K2_SetActorLocation`
-(`bSweep` false, `bTeleport` true). This section collects the evidence they rest on. Nothing in it
-has been checked with the mod's own commands yet.
+(`bSweep` false, `bTeleport` true). This section collects the evidence they rest on, including the
+first in-game window (Steam 1.53.93354, 2026-12-28): a disposable copy of the #9 fresh save, Offline,
+with no AP configuration.
 
-*   **The live world isn't the census's.** On Steam 1.53.93354, earlier Frida snapshots (#75,
-    2026-12-25) read the 38 Ruined City Underground placements at their census x and y, but 40,000
-    units higher. The census has the Coin `FieldTrigger_Item_C11_12` at
-    `(-15898.6, -3923.0, -1695.6)` and the live game had it at `(-15898.6, -3923.0, 38304.4)`. The
-    first chest `BP_ItemBox2_1139` was at z −1,713 in the census and 38,287 live, and Oliver's
-    `BP_BossArea_St02` at 780.2 and 40,780.2. So an approach point is an offset from its anchor
-    actor's location as the loaded world has it, never an absolute coordinate. The temporary #103
-    fixture took absolute coordinates and `K2_TeleportTo`, and it did not reach the Coin.
-*   **Moves that worked.** #9, #69, #75 and the boss study moved the player with
+*   **The live world isn't the census's.** Earlier Frida snapshots (#75, 2026-12-25) read the 38
+    Ruined City Underground placements at their census x and y, but 40,000 units higher. The census
+    has the Coin `FieldTrigger_Item_C11_12` at `(-15898.6, -3923.0, -1695.6)` and the live game had
+    it at `(-15898.6, -3923.0, 38304.4)`. The first chest `BP_ItemBox2_1139` was at z −1,713 in the
+    census and 38,287 live, and Oliver's `BP_BossArea_St02` at 780.2 and 40,780.2. The mod's own
+    `nearest` and `goto` read the same anchors in the window: the Coin at
+    `(-15898.6, -3923.0, 38304.4)`, the chest at `(-18204.0, -8727.0, 38287.0)` and Oliver's area
+    at `(-15260.0, -10180.0, 40780.2)`. So an approach point is an offset from its anchor actor's
+    location as the loaded world has it, never an absolute coordinate. The temporary #103 fixture
+    took absolute coordinates and `K2_TeleportTo`, and it did not reach the Coin.
+*   **Where the points come from.** #9, #69, #75 and the boss study moved the player with
     `K2_SetActorLocation` and no sweep. The #75 route stood the player 87 units above each ground
-    item it took. #69's chest probe stood the player at `(+99, 0, +103)` from the first chest.
-    These are `goto`'s candidate offsets for `coin` and `heavy-axe-chest`. Oliver's arena trigger
-    was 640 units west of the arena's location, and the player fought him further west still, so
-    no offset outside the mist wall is known. `oliver-outside` has none.
-*   **Not every point is verified.** No point is verified in the game, so `goto` refuses all three.
-    A refusal reports the anchor's live location and the player's offset from it, so a point can
-    be calibrated by walking there normally. A point becomes verified once a disposable Offline
-    window has reached it with its target unchanged and normal input afterwards. Until then, any
-    calibration is done with a local, uncommitted change to the table. `goto` uses
-    `cv::GrantReady`'s guards: a live player in a settled, unfaded Offline field, with no cutscene,
-    menu or dialog. It finds the anchor by its placement key in one walk of the object array,
-    moves once and reads the location back within 50 units. Before the move, the Coin's and the
-    chest's state must be readable as that kind (taken or opened is fine, for a revisit). After
-    it, the state must read the same. Otherwise `goto` fails with both locations and both
-    readings, and it neither retries nor moves the player back. It never interacts with the
-    target, spawns at a checkpoint or writes a flag.
+    item it took, and #69's chest probe stood the player at `(+99, 0, +103)` from the first chest.
+    These are the offsets of `coin` and `heavy-axe-chest`. Oliver's arena trigger was 640 units
+    west of the arena's location, and the player fought him further west still, so no offset
+    outside the mist wall is known. #119 is studying the arena's entry: that an overlap with
+    `BossArea_ActivateVolume_2` activates it before the wall is reached is a hypothesis (no write
+    to `bIsActiveBossArea` has been traced), and its coordinates are in the level's frame, with no
+    verified world point. `oliver-outside` has no offset and stays refused.
+*   **`coin` and `heavy-axe-chest` are verified.** The fresh save loads in the prologue's dream
+    area (`BP_Player_Tutorial_C_0`), where `nearest` finds nothing and `goto` refuses ("wait for the
+    prologue to end"). At the title, every command refuses ("load an offline save first"). One
+    checkpoint spawn, the development `teleport 1 0` (Underground Entrance Mistle, as #113 used it),
+    reached the field as `BP_Player_C_0`. With the build at 112ea27, the three points were refused
+    as unverified or without an offset, and each refusal found and located its anchor. With the two
+    points marked verified (a local change, the same as this commit's):
+    *   `goto coin` moved the player once to `(-15898.6, -3923.0, 38391.4)`, the destination it
+        asked for, with the Coin untouched before and after. It was still there 3 seconds later,
+        with the game's generic Pick Up prompt and no walk needed. One press of the interact key
+        then took the Coin the vanilla way (no AP configuration): Antique Coin ×1, and the mod's
+        journal logged the pickup, the item, its flag and `LocationTaken` with a persistent hold.
+        That is the game's own pickup after the move, not something `goto` did.
+    *   `goto heavy-axe-chest` moved the player once to `(-18105.0, -8727.0, 38390.0)`, again the
+        destination asked for, with the chest untouched before and after. The game showed its
+        generic Open prompt. The chest was not opened, and it still read untouched after
+        `task game-test`.
+*   **The guards.** `goto` uses `cv::GrantReady`'s guards: a live player in a settled, unfaded
+    Offline field, with no cutscene, menu or dialog. It finds the anchor by its placement key in one
+    walk of the object array, moves once and reads the location back within 50 units. Before the
+    move, the Coin's and the chest's state must be readable as that kind (taken or opened is fine,
+    for a revisit). After it, the state must read the same. Otherwise `goto` fails with both
+    locations and both readings, and it neither retries nor moves the player back. It never
+    interacts with the target, spawns at a checkpoint or writes a flag. Any other point is
+    calibrated with a local, uncommitted change to the table, in a disposable Offline window, and
+    committed only once it has been reached with its target unchanged.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't
     resolved, which says nothing about the check. `HoldStateComponent:GetBooldata` gives false
     for a record never written, so such a record reads as untouched.
+*   **A taken ground item's actor is gone.** After the Coin was taken, `nearest` no longer listed
+    `FieldTrigger_Item_C11_12`: the game removes the actor on pickup. A later `goto coin` in that
+    field would therefore fail with "is not loaded here". A missing anchor is unavailable, like a
+    missing hold component: it is not proof that the item was collected, since an unloaded level
+    or a wrong key reads the same. The revisit case only holds for a target whose actor stays,
+    such as an opened chest.
+*   **Cost.** The title's first tick, cold, took 53.3 ms: over the 50 ms first-tick target. The
+    reloads' first ticks stayed under it: 41.2 ms (prologue), and 45.7 and 47.0 ms in the
+    Underground. No tick carried queue work over. The one step over the 2 ms per-tick scheduling
+    threshold was the character-save hook installation at each load (4.6 ms at the title, 3.7 and
+    3.9 ms on the reloads), inside the 10 ms step cap. Between loads, the worst ticks (35.7 to
+    49.5 ms) were the dev commands' own object walks (`nearest` and `goto`'s anchor search), and
+    during `task game-test` (212.7 ms) the engine suites' walks: both allowed by the performance
+    standard.
+*   **The in-game suites.** In the prologue, `task game-test` passed 15 of 16: the bosses suite
+    skipped, with no arena loaded. Standing at the chest in the Underground, it passed 16 of 16.
 *   **Player protection is held.** `CharacterHelper:IsInvincible` and
     `OnAnimNotifyStateInvincible(Begin/End)` exist (Dumper-7 SDK), but it is not known whether
     Begin and End count, nest or clear a dodge's or a cutscene's own invincibility. `IsInvincible`
     can't tell whose state it is. Until that is known, `godmode` isn't built. An HP refill
     (`CharacterHelper:SetHealth`) would only be a refill, and it would be named as one.
 
-**Status:** partial (the coordinate offset and the moves come from Frida runs; the mod's
-commands haven't run in the game).
+**Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
+and protection open).
 
 ## Boot path
 
