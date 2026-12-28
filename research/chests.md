@@ -289,6 +289,15 @@ development command, `replace-chest 1`, sent after Continue (a save load clears 
 temporary: its exception names #113, so `task structure` fails once #113 closes. Cap the window at
 one opening per fixture copy and stop at any unexpected state.
 
+**Route: missing.** Every run that reached this chest so far (#91, #112) moved the player with a
+position write. The census places it about 44 m from `BP_CheckPoint_Start`, the Entrance Mistle
+that `teleport 1 0` spawns at, at the same height, but no on-foot route is recorded, and #112 saw
+an enemy on it. The window needs a recorded route, or a fixture saved beside the chest, first.
+
+**Idle-call safety (static).** The performance suite's idle calls pass a null target and article.
+Unarmed, the guard returns true without reading either. The body's first instructions test the
+article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is read or written.
+
 1.  `task game-test`: the chests suite checks the award guard at RVA `0x4E3110`.
 2.  Passive `ProcessEvent` observer (no calls into the game): open the chest. Expect the
     animation, the lid open, no `Heavy Axe` notice (continuous capture over 3 s), Heavy Axe 0
