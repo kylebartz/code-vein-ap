@@ -37,6 +37,7 @@
 #include "base/win32.h"
 #endif
 #include "ap/runtime.h"
+#include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/flow.h"
 #include "cv/pickups.h"
@@ -157,6 +158,9 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
   } else if (const auto* pickup = std::get_if<cv::PickupEvidence>(&event.data)) {
     entry::Run("identifying character for Archipelago pickup",
                [&] { return RecordPickup(game_thread, state, *pickup); });
+  } else if (const auto* opened = std::get_if<cv::ChestOpened>(&event.data)) {
+    entry::Run("recording Archipelago chest check",
+               [&] { return RecordChest(game_thread, state, *opened); });
   }
 }
 
@@ -337,7 +341,10 @@ void OnTick(ue::GameThread game_thread) {
   const bool title = cv::AtTitle(game_thread);
   const bool field = !title && cv::InField(game_thread);
   // A pickup outside a settled field, or after one, never uses the last field's rules.
-  if (!field) cv::SetGroundRules(game_thread, {});
+  if (!field) {
+    cv::SetGroundRules(game_thread, {});
+    cv::SetChestRule(game_thread, std::nullopt);
+  }
   if (!title && !field) return;
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);

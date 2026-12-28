@@ -21,11 +21,22 @@ namespace cvap::ap {
 // The shared item's article and grant count; every preview item is a plain article.
 [[nodiscard]] std::optional<Delivery> GeneratedDelivery(int64_t item);
 
-// The catalog's ground placements the mod reports from pickup evidence (data/catalog.json): the
-// two Awake MJ018 actors, which give the same article and flag, and the locker Coin, a check only
-// where the room's `extra_pickups` setting enables it.
-enum class Ground : uint8_t { kAdd4 = 1U << 0U, kUc4 = 1U << 1U, kCoin = 1U << 2U };
+// The catalog's placements the mod reports (data/catalog.json): the ground placements, from
+// pickup evidence, which are the two Awake MJ018 actors, giving the same article and flag, and the
+// locker Coin, a check only where the room's `extra_pickups` setting enables it; and the first
+// Heavy Axe chest, from its opening. The chest shares the ground placements' set and paths, only
+// its evidence and its rule's hook differ (cv/chests.h).
+enum class Ground : uint8_t {
+  kAdd4 = 1U << 0U,
+  kUc4 = 1U << 1U,
+  kCoin = 1U << 2U,
+  kFirstChest = 1U << 3U
+};
+// The ground placements, whose rules the pickup input applies (cv/pickups.h).
 inline constexpr std::array kGround{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
+// Every placement, in catalog order: the order they are reported in.
+inline constexpr std::array kReported{Ground::kAdd4, Ground::kUc4, Ground::kFirstChest,
+                                      Ground::kCoin};
 
 // A set of Ground placements as bits: plain data the host keeps across a reload.
 using GroundSet = uint8_t;
@@ -38,6 +49,11 @@ using GroundSet = uint8_t;
 // catalog's placement key (`Level.Actor`), never by the item or flag it gives. A gain or a hold
 // write that isn't the saved one proves no pickup: a replaced award has no gain (cv/pickups.h).
 [[nodiscard]] std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup);
+
+// The chest placement an opening is of, matched by its catalog key as GroundPickup matches, and
+// only from the evidence the replaced award leaves: the game's award withheld and the chest's
+// persistent hold true afterwards (research/chests.md, window 2). No ground placement matches.
+[[nodiscard]] std::optional<Ground> OpenedChest(const cv::ChestOpened& opened);
 
 // The level and actor of `placement`'s catalog key, with static storage.
 struct GroundActor {

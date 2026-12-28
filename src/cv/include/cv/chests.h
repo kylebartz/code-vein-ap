@@ -5,36 +5,42 @@
 #define SRC_CV_INCLUDE_CV_CHESTS_H_
 
 #include <optional>
-#include <string_view>
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "cv/pickups.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
 
-// A chest placement whose award the AP layer replaces, by its actor and level as ChestOpened names
-// them. The strings have static storage: the chest's state hook compares against them.
-struct ReplacedChest {
-  std::string_view level;
-  std::string_view actor;
-};
+// On the game thread: the rule for the one chest placement the AP layer tracks, by its catalog key
+// as ChestOpened names it, or none. It applies at the chest's own input, since its release commits
+// the opening (research/chests.md, "Opening and cancellation"): kRefuse makes the release the
+// game's cancel and shows the reason; kReplace accepts a release from Wait, and that opening's
+// one award its spawned contents make for its own contents row is withheld, while the opening, the
+// spawned actor's completion and the chest's hold stay native (research/chests.md, "Award call").
+// An accepted opening keeps its rule if the rule changes before it opens. A save load, an unload, a
+// new game and a reload clear the rule and any accepted opening, so a stale character's chest is
+// vanilla. Without the input hook (cv.cc logs why) the rule changes nothing.
+void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now);
 
-// On the game thread: the chest whose award is withheld, or none. Only its next player opening
-// (Opening -> Opened) is affected, and in it only the one award its spawned contents make for its
-// own contents row; the opening, the spawned actor's completion and the chest's hold stay native
-// (research/chests.md, "Award call"). A save load, an unload, a new game and a reload clear it, so
-// a stale character's chest is vanilla.
-void SetReplacedChest(ue::GameThread game_thread, std::optional<ReplacedChest> chest);
+#ifdef CVAP_DEV
+// A development command's rule for the chest, which applies only while the AP layer gives none, so
+// never in configured play; cleared as SetChestRule's is.
+void SetDevelopmentChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now);
+#endif
 
 struct ChestFunctions {
   memory::Address set_state = 0;
   memory::Address spawn_contents = 0;
   // The guard on CharacterHelper:GetItemOrWeaponOrJinkaku's implementation, or 0 if not installed.
   memory::Address award = 0;
+  // The hook on the item chest's input override, or 0 if not installed.
+  memory::Address input = 0;
 };
 
-// The installed state hook, the resolved native ItemChestBase spawn override and the award guard.
+// The installed state hook, the resolved native ItemChestBase spawn override, the award guard and
+// the input hook.
 [[nodiscard]] Result<ChestFunctions> ResolvedChestFunctions(ue::GameThread game_thread);
 
 // Exercises the hook with Wait on the class default object, which already holds Wait.

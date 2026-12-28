@@ -1668,5 +1668,222 @@ TEST_CASE("a character bound to another kind of room is refused the ground place
   CHECK_FALSE(Reason(kAdd4Actor).empty());
 }
 
+// --- The first Heavy Axe chest (data/catalog.json, first_chest): one check from its opening.
+
+constexpr int64_t kFirstChest = 611002;
+constexpr std::string_view kChestActor = "BP_ItemBox2_1139";
+
+void ChestRoom(fake::Room& room, int receiver) {
+  GeneratedRoom(room);
+  room.locations[kFirstChest] = {.item = kHeavyAxeItem, .receiver = receiver};
+}
+
+// The ChestOpened cv/ emits for a player's opening (research/chests.md, window 2).
+void OpenChest(bool withheld = true, std::optional<bool> hold = true,
+               std::string_view actor = kChestActor) {
+  test::OnGameThread([&](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::ChestOpened{.actor = std::string(actor),
+                                             .level = "St02_Underpass_GameBP",
+                                             .package = "/Game/Maps/St02_Underpass_GameBP",
+                                             .hold_name = "State",
+                                             .hold_value = hold,
+                                             .contents = {},
+                                             .flags = {},
+                                             .award_withheld = withheld}});
+  });
+}
+
+// The chest's award the AP layer gave cv/ on the last tick; none without a rule.
+std::optional<cv::GroundAward> ChestAward() {
+  if (!game->chest_rule) return std::nullopt;
+  CHECK_EQ(game->chest_rule->level, "St02_Underpass_GameBP");
+  CHECK_EQ(game->chest_rule->actor, kChestActor);
+  return game->chest_rule->award;
+}
+
+std::ptrdiff_t SentChecks(int64_t location) {
+  const auto line = std::format("info: Archipelago: sending check {}", location);
+  return std::ranges::count(test::Logged(), line);
+}
+
+TEST_CASE("the first chest is one check, only from its withheld award and persistent hold") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { ChestRoom(room, 2); });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  Tick();
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+  // The ground input never applies the chest's rule.
+  CHECK_FALSE(std::ranges::contains(game->ground_rules, kChestActor, &cv::GroundRule::actor));
+
+  // A vanilla opening, a withheld award without its hold, another chest, and ground evidence
+  // with the chest's key: none is the check.
+  OpenChest(false, true);
+  OpenChest(true, false);
+  OpenChest(true, std::nullopt);
+  OpenChest(true, true, "BP_ItemBox_638");
+  Take("BP_ItemBox2_1139");
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_FALSE(LoggedCheck(kFirstChest));
+  CHECK(Checked(server).empty());
+  CHECK(std::ranges::contains(
+      test::Logged(), std::string("error: recording Archipelago chest check: the withheld award "
+                                  "of BP_ItemBox2_1139 left no persistent hold, so no check")));
+
+  // The opening, then the same evidence again: one check, sent once, no grant for Script's item.
+  OpenChest();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kFirstChest);
+  }));
+  OpenChest();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(Checked(server), std::set<int64_t>{kFirstChest});
+  CHECK_EQ(SentChecks(kFirstChest), 1);
+  CHECK_EQ(game->grants, 0);
+}
+
+TEST_CASE("an own-world item in the first chest is given once, as the opening's") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { ChestRoom(room, 1); });
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  OpenChest();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kHeavyAxe) == 1;
+  }));
+  // The server's receipt of the same item is absorbed, with no second grant.
+  for (int tick = 0; tick < 60; ++tick) {
+    Tick();
+    (void)Save();
+  }
+  CHECK(Checked(server).contains(kFirstChest));
+  CHECK_EQ(Count(kHeavyAxe), 1);
+  CHECK_EQ(game->grants, 1);
+}
+
+TEST_CASE("a chest opened offline is logged, survives a reload and is sent on reconnect") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { ChestRoom(room, 2); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  // A disconnect changes nothing the chest's rule depends on.
+  Tick();
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+  OpenChest();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611002 queued for reconnect"));
+  }));
+
+  HotReload(saves);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kFirstChest);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  // The library replays its log; the mod reports nothing again.
+  CHECK_EQ(Checked(server), std::set<int64_t>{kFirstChest});
+  CHECK_EQ(SentChecks(kFirstChest), 0);
+}
+
+TEST_CASE("the rig's chest stays vanilla while the attachment is unknown and once bound") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  server.Stop();
+  test::Logged().clear();
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  // Not Offline: the attempt attaches nothing, which refuses the rig's own check.
+  game->offline = false;
+  EnterBound(BoundCarrier());
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
+  CHECK_EQ(ChestAward(), cv::GroundAward::kVanilla);
+
+  game->offline = true;
+  server.Start();
+  Reload(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") > 0;
+  }));
+  Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(ChestAward(), cv::GroundAward::kVanilla);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_FALSE(LoggedCheck(kFirstChest));
+}
+
+TEST_CASE(
+    "the first chest is refused while its check can't be recorded, and left alone without "
+    "a config") {
+  {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.Stop();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    game->offline = false;
+    EnterBound(Carrier(kGeneratedSeed));
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_EQ(ChestAward(), cv::GroundAward::kRefuse);
+    CHECK_FALSE(game->chest_rule.value_or(cv::GroundRule{}).reason.empty());
+
+    // The rig's character under a generated-room config.
+    game->offline = true;
+    Reload(BoundCarrier());
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_EQ(ChestAward(), cv::GroundAward::kRefuse);
+
+    // Outside the field there is no rule.
+    game->field = false;
+    Tick();
+    CHECK_FALSE(game->chest_rule);
+  }
+
+  const RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  REQUIRE(ap::Start(saves));  // no archipelago.cfg
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_FALSE(game->chest_rule);
+  // A development rule's withheld award is no check and no error.
+  test::Logged().clear();
+  OpenChest();
+  Tick();
+  CHECK(test::Logged().empty());
+}
+
 }  // namespace
 }  // namespace cvap

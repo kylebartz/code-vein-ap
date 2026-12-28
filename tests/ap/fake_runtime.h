@@ -53,6 +53,8 @@ struct Game {
   std::function<void()> during_grant;
   // The ground rules the AP layer gave cv/ last.
   std::vector<cv::GroundRule> ground_rules;
+  // The chest's rule the AP layer gave cv/ last.
+  std::optional<cv::GroundRule> chest_rule;
 };
 
 extern Game* game;

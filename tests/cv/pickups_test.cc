@@ -82,6 +82,23 @@ void Gain(void* /*component*/, void* article, int32_t count) {
   Natives().gains.emplace_back(memory::AddressOf(article), count);
 }
 
+// The item chest's input override: what it was given, as Input records a ground item's.
+std::vector<uint8_t>& ChestInputs() {
+  static std::vector<uint8_t> inputs;
+  return inputs;
+}
+FieldTriggerBindingState ChestInput(void* /*actor*/, FieldTriggerInputType input,
+                                    void* /*character*/, bool /*bound*/) {
+  ChestInputs().push_back(static_cast<uint8_t>(input));
+  return FieldTriggerBindingState{0};
+}
+// Which body the chest's input override resolves to: its own, the pickup input's, or none.
+enum class ChestInputBody : uint8_t { kOwn, kPickup, kMissing };
+ChestInputBody& ChestInputResolves() {
+  static ChestInputBody body = ChestInputBody::kOwn;
+  return body;
+}
+
 // What the game does inside the setter's original for this test: its spawned contents and award.
 std::function<void(cv::ChestState)>& DuringSetter() {
   static std::function<void(cv::ChestState)> during;
@@ -115,10 +132,27 @@ Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address
   if (name == "HoldStateComponent:SetBooldata") return std::bit_cast<Address>(&Hold);
   if (name == "ItemComponent:RPCServer_GainItem") return std::bit_cast<Address>(&Gain);
   if (name == "ChestBase:Server_SetChestState") return std::bit_cast<Address>(&ChestRpc);
+  if (name == "ItemChestBase:ProcessInputButtonEvent") {
+    switch (ChestInputResolves()) {
+      case ChestInputBody::kOwn:
+        return std::bit_cast<Address>(&ChestInput);
+      case ChestInputBody::kPickup:
+        return std::bit_cast<Address>(&Input);
+      case ChestInputBody::kMissing:
+        return Fail("no pattern");
+    }
+  }
   if (name == "CharacterHelper:GetItemOrWeaponOrJinkaku") {
     return std::bit_cast<Address>(&AwardImplementation);
   }
   return Fail("no pattern");
+}
+
+template <typename Fn>
+bool Hooked(Fn original) {
+  return std::ranges::any_of(test::Hooks(), [&](const auto& hook) {
+    return memory::AddressOf(hook.target) == std::bit_cast<Address>(original);
+  });
 }
 
 template <typename Fn>
@@ -160,6 +194,7 @@ struct PickupEngine {
   Address engine_object = 0;
   Address flow_object = 0;
   Address chest = 0;
+  Address other_chest = 0;
   Address builds = 0;
   Address chest_article = 0;
   int field_name = 0;
@@ -167,6 +202,7 @@ struct PickupEngine {
 
   PickupEngine() {
     Natives() = {};
+    ChestInputs().clear();
     memory.Write<uint8_t>(thunk, 0xC3);
     for (const auto cls : {item_class, hold_class, component_class}) {
       fake.AddObject("Default", cls, 0, FakeEngine::kRfClassDefaultObject);
@@ -209,6 +245,7 @@ struct PickupEngine {
     test::RunJobs();
     test::SetEngine({});
     cv::Stop();
+    ChestInputResolves() = ChestInputBody::kOwn;
   }
 
   void SetFlow(int state) {
@@ -248,6 +285,7 @@ struct PickupEngine {
     const Address base = fake.MakeClass("ChestBase", trigger_class, 0x48);
     const Address item = fake.MakeClass("ItemChestBase", base, 0x58);
     fake.AddObject("Default__ChestBase", base, 0, FakeEngine::kRfClassDefaultObject);
+    fake.AddObject("Default__ItemChestBase", item, 0, FakeEngine::kRfClassDefaultObject);
     const Address states = fake.MakeEnum("EFieldTriggerChestState", kStates);
     EnumProperty(base, "ChestState", 0x30, states, 0);
     fake.AddProperty(base, "HoldStateFlagName", string_type, 0x38, 16);
@@ -266,14 +304,21 @@ struct PickupEngine {
                                               fake.PropertyClass("StructProperty"), 0, 16);
     memory.Write(contents + FakeEngine::kPropertyInner, row);
     memory.Write(row + FakeEngine::kPropertyInner, drop);
-    chest = fake.AddObject("BP_ItemBox_638", item, level);
-    SetString(chest + 0x38, u"State");
-    const Address data = memory.Allocate(16);
     chest_article = fake.AddObject("DA_WeaponArticle_LargeSword_A", article_class);
+    chest = AddItemChest(item, "BP_ItemBox_638");
+    other_chest = AddItemChest(item, "BP_ItemBox3_1607");
+  }
+
+  // An item chest in Wait with one row of the chest's article.
+  Address AddItemChest(Address item_chest_class, std::string_view name) {
+    const Address actor = fake.AddObject(name, item_chest_class, level);
+    SetString(actor + 0x38, u"State");
+    const Address data = memory.Allocate(16);
     memory.Write(data, chest_article);
     memory.Write(data + 8, int32_t{1});
-    memory.Write(chest + 0x48, data);
-    memory.Write(chest + 0x50, int32_t{1});
+    memory.Write(actor + 0x48, data);
+    memory.Write(actor + 0x50, int32_t{1});
+    return actor;
   }
 
   // The grants group (src/cv/grants.cc), so the award guard can install. Only the award is called.
@@ -362,10 +407,11 @@ struct PickupEngine {
              {{"CallerMenuName", fake.PropertyClass("NameProperty")}}, bool_type, kNative);
   }
 
-  void SetChestState(uint8_t state) {
+  void SetChestState(uint8_t state, Address actor = 0) {
+    if (actor == 0) actor = chest;
     const auto detour = Detour(&ChestRpc);
-    detour(memory::Pointer(chest), cv::ChestState{state});
-    memory.Write(chest + 0x30, state);
+    detour(memory::Pointer(actor), cv::ChestState{state});
+    memory.Write(actor + 0x30, state);
   }
 
   void AddTriggerProperties() {
@@ -468,15 +514,28 @@ struct PickupEngine {
     memory.Write(contents + 0x54, int32_t{1});
     return contents;
   }
-  // Wait -> Opening -> Opened at `tick`, with `during` run inside the Opened call.
-  void Open(uint64_t tick, std::function<void()> during) {
-    SetChestState(0);
-    SetChestState(1);
+  // The player's release of a chest's prompt (ReleaseDecide), or another input, through its hook.
+  void ReleaseChest(Address actor = 0,
+                    FieldTriggerInputType input = FieldTriggerInputType{1}) const {
+    const auto detour = Detour(&ChestInput);
+    detour(memory::Pointer(actor == 0 ? chest : actor), input, memory::Pointer(player), false);
+  }
+  // A player's opening as the game makes it (research/chests.md, window 2): the release in Wait,
+  // then Wait -> Opening -> Opened at `tick`, with `during` run inside the Opened call. Without the
+  // input hook the release isn't seen.
+  void Open(uint64_t tick, std::function<void()> during, Address actor = 0) {
+    SetChestState(0, actor);
+    if (Hooked(&ChestInput)) ReleaseChest(actor);
+    OpenReleased(tick, std::move(during), actor);
+  }
+  // The rest of an opening whose release came before.
+  void OpenReleased(uint64_t tick, std::function<void()> during, Address actor = 0) {
+    SetChestState(1, actor);
     test::SetTick(tick);
     DuringSetter() = [during = std::move(during)](cv::ChestState state) {
       if (state == cv::ChestState{2}) during();
     };
-    SetChestState(2);
+    SetChestState(2, actor);
     DuringSetter() = nullptr;
   }
   void Give(Address actor) {
@@ -500,9 +559,8 @@ void CallAward(Address target, Address award_article, int32_t count = 1, int32_t
   detour(memory::Pointer(target), memory::Pointer(award_article), count,
          cv::ArmamentDegenerationBuildType{0}, grind);
 }
-void Replace(std::optional<cv::ReplacedChest> replaced) {
-  test::OnGameThread(
-      [&](ue::GameThread game_thread) { cv::SetReplacedChest(game_thread, replaced); });
+void Replace(std::optional<cv::GroundRule> rule) {
+  test::OnGameThread([&](ue::GameThread game_thread) { cv::SetChestRule(game_thread, rule); });
 }
 
 std::vector<cv::Event>& Received() {
@@ -820,8 +878,10 @@ TEST_CASE("a save unload drops an opening whose job carried over to the next sav
   CHECK(Received().empty());
 }
 
-constexpr cv::ReplacedChest kFirstChest{.level = "St02_Underpass_GameBP",
-                                        .actor = "BP_ItemBox_638"};
+constexpr cv::GroundRule kFirstChest{.level = "St02_Underpass_GameBP",
+                                     .actor = "BP_ItemBox_638",
+                                     .award = cv::GroundAward::kReplace,
+                                     .reason = {}};
 constexpr auto kForce = FieldTriggerInputType{4};
 
 const cv::ChestOpened& OnlyOpening() {
@@ -881,7 +941,10 @@ TEST_CASE("a chest award is withheld only for its own contents, target, article 
     CHECK_FALSE(OnlyOpening().award_withheld);
   }
   SUBCASE("another chest is replaced") {
-    Replace(cv::ReplacedChest{.level = "St02_Underpass_GameBP", .actor = "BP_ItemBox2_1139"});
+    Replace(cv::GroundRule{.level = "St02_Underpass_GameBP",
+                           .actor = "BP_ItemBox2_1139",
+                           .award = cv::GroundAward::kReplace,
+                           .reason = {}});
     CHECK_EQ(opening(110, own_award), 1);
   }
   SUBCASE("a ground item of the same weapon is released before the award") {
@@ -952,9 +1015,11 @@ TEST_CASE("a chest award is withheld only for its own contents, target, article 
     CHECK_EQ(Awarded().size(), 1);
   }
   SUBCASE("a restored chest goes from Wait to Opened") {
+    // Even after an accepted release: only Opening -> Opened is an opening.
     Replace(kFirstChest);
     Awarded().clear();
     e.SetChestState(0);
+    e.ReleaseChest();
     DuringSetter() = [&](cv::ChestState /*state*/) { own_award(); };
     e.SetChestState(2);
     DuringSetter() = nullptr;
@@ -963,10 +1028,12 @@ TEST_CASE("a chest award is withheld only for its own contents, target, article 
   SUBCASE("a restored chest with nothing released arms nothing and emits nothing") {
     // #113's cold Continue: the game set the opened chest straight from Wait to Opened, running
     // SpawnContents inside, and nothing was released (research/chests.md, window 2).
+    // Even after an accepted release: only Opening -> Opened is an opening.
     Replace(kFirstChest);
     Awarded().clear();
     Received().clear();
     e.SetChestState(0);
+    e.ReleaseChest();
     test::SetTick(140);
     e.SetChestState(2);
 
@@ -1000,6 +1067,192 @@ TEST_CASE("a save load forgets the replaced chest") {
     CallAward(e.player, e.chest_article);
   });
   CHECK_EQ(Awarded().size(), 1);
+}
+
+constexpr cv::GroundRule kRefuseFirstChest{.level = "St02_Underpass_GameBP",
+                                           .actor = "BP_ItemBox_638",
+                                           .award = cv::GroundAward::kRefuse,
+                                           .reason = u"unavailable"};
+
+bool LoggedLine(std::string_view prefix) {
+  return std::ranges::any_of(test::Logged(),
+                             [&](const std::string& line) { return line.starts_with(prefix); });
+}
+
+TEST_CASE("a refused chest's release becomes the game's cancel and its reason is shown once") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  Replace(kRefuseFirstChest);
+  test::Logged().clear();
+  test::SetTick(110);
+  e.ReleaseChest();
+  e.ReleaseChest(0, kForce);
+  // The press, and the player's own cancels, are the game's.
+  e.ReleaseChest(0, FieldTriggerInputType{0});
+  e.ReleaseChest(0, FieldTriggerInputType{2});
+  e.ReleaseChest(0, FieldTriggerInputType{3});
+  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{3, 3, 0, 2, 3});
+  for (uint64_t tick = 111; tick < 200; ++tick) Tick(tick);
+  // The fake's popup fails, which is logged: the notice was tried once (research/native-ui.md).
+  CHECK_EQ(
+      std::ranges::count_if(test::Logged(),
+                            [](const std::string& line) {
+                              return line.starts_with("error: pickups: the refusal notice failed");
+                            }),
+      1);
+  CHECK(LoggedLine("info: chests: refused the opening of BP_ItemBox_638 at tick 110"));
+  CHECK(Received().empty());
+}
+
+TEST_CASE("only the ruled item chest's release is the rule's, though the body may be shared") {
+  PickupEngine e;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  Replace(kRefuseFirstChest);
+  // Another chest, a ground item reaching a shared base body, and a release without a character.
+  e.ReleaseChest(e.other_chest);
+  e.ReleaseChest(e.trigger);
+  const auto detour = Detour(&ChestInput);
+  detour(memory::Pointer(e.chest), FieldTriggerInputType{1}, nullptr, false);
+  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{1, 1, 1});
+
+  // A rule that isn't a refusal never changes the input.
+  for (const auto award : {cv::GroundAward::kVanilla, cv::GroundAward::kReplace}) {
+    ChestInputs().clear();
+    Replace(cv::GroundRule{.level = kFirstChest.level,
+                           .actor = kFirstChest.actor,
+                           .award = award,
+                           .reason = u"unavailable"});
+    e.ReleaseChest();
+    CHECK_EQ(ChestInputs(), std::vector<uint8_t>{1});
+  }
+}
+
+TEST_CASE("an accepted opening keeps the rule of its release when the rule changes before it") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  const Address contents = e.AddContents();
+  const auto own_award = [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+  };
+  // The release, then the rule as it is by Opening, then the opening (research/chests.md: about
+  // 77 ticks from release to Opened).
+  const auto opening = [&](std::optional<cv::GroundRule> at_release,
+                           std::optional<cv::GroundRule> at_opening) {
+    Awarded().clear();
+    Received().clear();
+    Replace(at_release);
+    e.SetChestState(0);
+    e.ReleaseChest();
+    Tick(110);
+    Replace(at_opening);
+    e.OpenReleased(150, own_award);
+    Tick(151);
+    Tick(152);
+    return Awarded().size();
+  };
+  constexpr cv::GroundRule kVanillaFirstChest{.level = kFirstChest.level,
+                                              .actor = kFirstChest.actor,
+                                              .award = cv::GroundAward::kVanilla,
+                                              .reason = {}};
+
+  SUBCASE("replaced at the release, then refused, vanilla or none") {
+    for (const auto& later : {std::optional{kRefuseFirstChest}, std::optional{kVanillaFirstChest},
+                              std::optional<cv::GroundRule>{}}) {
+      CHECK_EQ(opening(kFirstChest, later), 0);
+      CHECK(OnlyOpening().award_withheld);
+    }
+  }
+  SUBCASE("vanilla or none at the release, then replaced") {
+    for (const auto& first : {std::optional{kVanillaFirstChest}, std::optional<cv::GroundRule>{}}) {
+      CHECK_EQ(opening(first, kFirstChest), 1);
+      CHECK_FALSE(OnlyOpening().award_withheld);
+    }
+  }
+  SUBCASE("another chest opened meanwhile is not the accepted one") {
+    Replace(kFirstChest);
+    e.SetChestState(0);
+    e.ReleaseChest();
+    Awarded().clear();
+    Received().clear();
+    e.Open(120, own_award, e.other_chest);
+    Tick(121);
+    Tick(122);
+    CHECK_EQ(Awarded().size(), 1);
+    CHECK_FALSE(OnlyOpening().award_withheld);
+
+    // The accepted chest's own opening still withholds its award, once.
+    Awarded().clear();
+    Received().clear();
+    e.OpenReleased(130, own_award);
+    Tick(131);
+    Tick(132);
+    CHECK(Awarded().empty());
+    CHECK(OnlyOpening().award_withheld);
+  }
+  SUBCASE("a save load forgets an accepted release") {
+    Replace(kFirstChest);
+    e.SetChestState(0);
+    e.ReleaseChest();
+    test::OnGameThread([](ue::GameThread game_thread) {
+      cv::Emit(game_thread, {.tick = 101, .data = cv::SaveLoaded{.via = {}}});
+    });
+    Replace(kFirstChest);
+    Awarded().clear();
+    e.OpenReleased(140, own_award);
+    CHECK_EQ(Awarded().size(), 1);
+  }
+}
+
+TEST_CASE("a development rule applies only while the AP layer gives the chest none") {
+  PickupEngine e;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  test::OnGameThread([](ue::GameThread game_thread) {
+    cv::SetDevelopmentChestRule(game_thread, kRefuseFirstChest);
+  });
+  e.ReleaseChest();
+  Replace(cv::GroundRule{.level = kFirstChest.level,
+                         .actor = kFirstChest.actor,
+                         .award = cv::GroundAward::kVanilla,
+                         .reason = {}});
+  e.ReleaseChest();
+  Replace(std::nullopt);
+  e.ReleaseChest();
+  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{3, 1, 3});
+}
+
+TEST_CASE("a chest input body that is missing or another hook's leaves every chest vanilla") {
+  for (const auto body : {ChestInputBody::kMissing, ChestInputBody::kPickup}) {
+    CAPTURE(static_cast<int>(body));
+    ChestInputResolves() = body;
+    test::Logged().clear();
+    PickupEngine e;
+    const Journal journal;
+    CHECK(LoggedLine("error: chests: no input hook, so no chest is refused or replaced: "));
+    CHECK_FALSE(Hooked(&ChestInput));
+    CHECK(Hooked(&AwardImplementation));
+
+    // The guard is installed, yet a replaced chest's opening keeps its award, as a vanilla one.
+    e.SetFlow(e.field_name);
+    Tick(101);
+    Replace(kFirstChest);
+    const Address contents = e.AddContents();
+    Awarded().clear();
+    e.Open(110, [&] {
+      e.Press(contents, kForce);
+      CallAward(e.player, e.chest_article);
+    });
+    Tick(111);
+    Tick(112);
+    CHECK_EQ(Awarded().size(), 1);
+    CHECK_FALSE(OnlyOpening().award_withheld);
+  }
 }
 
 }  // namespace

@@ -208,13 +208,14 @@ own call by order and by values, as described next.
 
 ### The guard
 
-The AP layer names one chest with `cv::SetReplacedChest`, giving its level and actor as
-`ChestOpened` has them. For now nothing calls it in the running mod, so every chest stays vanilla
-(below). The steps run on the game thread, each requiring the one before it in the same tick:
+The AP layer gives one chest a rule with `cv::SetChestRule`, its level and actor as `ChestOpened`
+has them. A replaced rule takes effect at the chest's own input (below, "Wiring"), and the
+opening it accepted arms the guard. The steps run on the game thread, each requiring the one
+before it in the same tick:
 
 | Step | Hook | Condition | Otherwise |
 |---|---|---|---|
-| Arm | `Server_SetChestState` (existing observer, before the original) | Opening → Opened on the named item chest, with exactly one `SpawnItemInfos` row with an article; its article, count and `Grind` are kept | any other opening disarms; the restore path (Wait → Opened) never arms |
+| Arm | `Server_SetChestState` (existing observer, before the original) | Opening → Opened on the item chest whose release the rule accepted, with exactly one `SpawnItemInfos` row with an article; its article, count and `Grind` are kept | any other opening disarms; the restore path (Wait → Opened) never arms |
 | Contents | item input (existing observer) | the first `ReleaseDecide` or `Force` after arming is a `BP_FieldTriggerItemWithin_C` with the row's article and count, by a character | any other item release disarms |
 | Withhold | `GetItemOrWeaponOrJinkaku` guard (new) | the first award after that release, to that character, with the row's article, count and `Grind`; not a grant by the mod itself | the first award consumes the arming either way |
 
@@ -272,15 +273,31 @@ Accepting an award with no contents release before it stayed green. The target c
 refuses it, since the character is known only after the release. The mod's own grants passing the
 guard is covered by the code only: the fixture can't run a grant.
 
-### Not done here
+### Wiring
 
-Wiring is left to the AP layer, which is shared with #111's ground framework, not yet merged
-(`GroundRuleFor`, `PublishGroundRules` and the placement set in `ap/check_recovery.cc`). That
-covers when to name the chest (attached character, its room has the chest check, the evidence
-can be recorded), refusing the chest while that is unknown, and reporting the one chest check from
-a `ChestOpened` with `award_withheld` and a true persistent `State`. A refusal has to happen at the
-chest's own input, before Opening, since the release commits the opening
-([above](#opening-and-cancellation)).
+The AP layer reports the first Heavy Axe chest (`first_chest`, 611002) on #111's framework. It
+shares the ground placements' set of pending placements, their reports, reconnect replay and host
+state across a reload. The chest's evidence is a `ChestOpened` with `award_withheld` and a true
+`State`; ground evidence with the chest's key matches nothing. In the rig, where the chest is no
+check, its rule is vanilla before anything about the attachment is asked.
+
+The rule applies at the chest's own input, since the release commits the opening
+([above](#opening-and-cancellation)). The mod hooks `ItemChestBase`'s entry for
+`ProcessInputButtonEvent` at the slot of `pickup_input` (`chest_input` in `signatures.inc`). The
+sampled chest's input reached the native event. On Steam the entry at `0x618` of `ItemChestBase`'s
+vtable (`0x2D1E6C0`, the one `SpawnContents` is read from, [engine.md](engine.md#hooking-a-member-function))
+resolves to `0x6A1D6D0`, by `task sigscan` on the exe, not yet read live; it is not the pickup
+input's `0x6AF3270`. It may be a body other triggers share, so the observer takes
+only the ruled item chest, compared by name as the pickup input compares its names. A refused
+release becomes `ReleaseCancel`, with the pickups' refusal notice. A replaced release from Wait is
+accepted, and its opening keeps that rule though the rule changes in the 77 ticks before Opened.
+If the body can't be resolved, or another hook already owns it, the hook is not installed and the
+mod logs why. Then no release is accepted, nothing is armed, and every chest stays vanilla.
+
+The development `replace-chest` (1 replace, 2 refuse, 0 clear) applies only while the AP layer
+gives the chest no rule, so only without a config. It stays for the live checks below, which have
+no AP room. It retires with #113, once a live window has checked the input hook's body, a refused
+release and the dev `give` control while the chest is named.
 
 ### Live plan (#113)
 
@@ -430,6 +447,8 @@ The development `give` control while a chest is named is still outstanding live.
 *   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
     beyond window 2's one sample from the Mistle. Also the mod's own grant while a chest is named,
     live (the development `give` control, still pending).
+*   The chest input hook live: the in-game suite's check of `0x6A1D6D0`, whether a refused release
+    leaves the chest in Wait with its prompt, and the hook's cost.
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes

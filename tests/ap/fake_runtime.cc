@@ -19,6 +19,7 @@
 
 #include "ap/save_binding.h"
 #include "base/error.h"
+#include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
@@ -117,6 +118,10 @@ Result<GrantResult> EnsureRegeneration(ue::GameThread /*game_thread*/, std::stri
 
 void SetGroundRules(ue::GameThread /*game_thread*/, std::span<const GroundRule> rules) {
   game->ground_rules.assign(rules.begin(), rules.end());
+}
+
+void SetChestRule(ue::GameThread /*game_thread*/, std::optional<GroundRule> rule) {
+  game->chest_rule = rule;
 }
 
 Result<void> GrantReady(ue::GameThread /*game_thread*/) {

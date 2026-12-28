@@ -219,6 +219,7 @@ class SigscanTest(unittest.TestCase):
                 "get_memory_residue_name",
                 "multicast_gain_rewards",
                 "pickup_input",
+                "chest_input",
                 "set_hold_bool",
                 "set_chest_state",
                 "spawn_chest_contents",

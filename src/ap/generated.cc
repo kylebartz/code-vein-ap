@@ -23,35 +23,51 @@ namespace {
 
 namespace data = shared_data;
 
-// The ground placements by their catalog placement keys (research/checks-rcu.md). Only the
+// The placements by their catalog placement keys and kinds (research/checks-rcu.md). Only the
 // Coin's catalog entry names a feature, `extra_pickups` (data/catalog.json).
 struct Placement {
   Ground placement;
   std::string_view game_key;
+  data::LocationKind kind;
 };
 constexpr std::array kPlacements{
     Placement{.placement = Ground::kAdd4,
-              .game_key = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4"},
-    Placement{.placement = Ground::kUc4, .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_UC4"},
+              .game_key = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4",
+              .kind = data::LocationKind::kGround},
+    Placement{.placement = Ground::kUc4,
+              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_UC4",
+              .kind = data::LocationKind::kGround},
+    Placement{.placement = Ground::kFirstChest,
+              .game_key = "St02_Underpass_GameBP.BP_ItemBox2_1139",
+              .kind = data::LocationKind::kChest},
     Placement{.placement = Ground::kCoin,
-              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12"},
+              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
+              .kind = data::LocationKind::kGround},
 };
-static_assert(kPlacements.size() == kGround.size());
+static_assert(kPlacements.size() == kReported.size());
+// The ground placements are the ground entries, and only they.
+static_assert(std::ranges::all_of(kReported, [](Ground placement) {
+  const auto entry = std::ranges::find(kPlacements, placement, &Placement::placement);
+  return entry != kPlacements.end() &&
+         (entry->kind == data::LocationKind::kGround) == std::ranges::contains(kGround, placement);
+}));
 
 constexpr const data::Location& Find(Ground placement) {
   const auto entry = std::ranges::find(kPlacements, placement, &Placement::placement);
   return *std::ranges::find(data::kLocations, entry->game_key, &data::Location::game_key);
 }
 
+// Each kind as the catalog has it.
 static_assert(std::ranges::all_of(kPlacements, [](const Placement& entry) {
   const auto found = std::ranges::find(data::kLocations, entry.game_key, &data::Location::game_key);
-  return found != data::kLocations.end() && found->kind == data::LocationKind::kGround;
+  return found != data::kLocations.end() && found->kind == entry.kind;
 }));
 
-// The placement whose catalog key is `level.actor`.
-std::optional<Ground> GroundPlacement(std::string_view level, std::string_view actor) {
+// The placement of `kind` whose catalog key is `level.actor`.
+std::optional<Ground> PlacementOf(data::LocationKind kind, std::string_view level,
+                                  std::string_view actor) {
   const auto found = std::ranges::find_if(kPlacements, [&](const Placement& entry) {
-    return entry.game_key.size() == level.size() + 1 + actor.size() &&
+    return entry.kind == kind && entry.game_key.size() == level.size() + 1 + actor.size() &&
            entry.game_key.starts_with(level) && entry.game_key[level.size()] == '.' &&
            entry.game_key.ends_with(actor);
   });
@@ -69,7 +85,12 @@ std::optional<Delivery> GeneratedDelivery(int64_t item) {
 
 std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup) {
   if (!pickup.held || !pickup.persistent) return std::nullopt;
-  return GroundPlacement(pickup.level, pickup.actor);
+  return PlacementOf(data::LocationKind::kGround, pickup.level, pickup.actor);
+}
+
+std::optional<Ground> OpenedChest(const cv::ChestOpened& opened) {
+  if (!opened.award_withheld || opened.hold_value != true) return std::nullopt;
+  return PlacementOf(data::LocationKind::kChest, opened.level, opened.actor);
 }
 
 GroundActor GroundActorOf(Ground placement) {

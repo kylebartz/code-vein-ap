@@ -215,7 +215,7 @@ static void ProposeBinding(ue::GameThread game_thread, Saves& state,
   const bool rig = RigChecks(state);
   const OwnedChecks owned{.rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
                           .generated = (!rig && OwnsPickup(state)) ||
-                                       std::ranges::any_of(kGround, [&](Ground placement) {
+                                       std::ranges::any_of(kReported, [&](Ground placement) {
                                          return state.client->Collected(GroundLocation(placement));
                                        })};
   if (!BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {

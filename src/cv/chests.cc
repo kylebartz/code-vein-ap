@@ -3,10 +3,12 @@
 
 #include "cv/chests.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,9 +25,11 @@
 #include "cv/approach.h"
 #endif
 #include "cv/events.h"
+#include "cv/field_trigger.h"
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
 #include "cv/modules.h"
+#include "cv/pickups.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -84,6 +88,27 @@ static ChestTypes& Types() {
   return types;
 }
 
+// The item chest's input, its own group: without it no chest can be refused before it opens, so
+// none is replaced, while the openings are still observed (research/chests.md, "Opening and
+// cancellation"). The Blueprint chests don't override the native event: the sampled chest's input
+// reached FieldTriggerBase:ProcessInputButtonEvent.
+struct ChestInputTypes {
+  ue::Declarations group{"chest input"};
+
+  struct ItemChestBase : ue::Bind {
+    explicit ItemChestBase(ue::Declarations& g) : Bind(g, "ItemChestBase") {}
+    ue::MemberFunction<FieldTriggerBindingState(FieldTriggerInputType input_type,
+                                                ue::Object inputter, bool bound_trigger)>
+        process_input_button_event{
+            *this, "ProcessInputButtonEvent", {"InputType", "Inputter", "bBoundTrigger"}};
+  } item_chest{group};
+};
+
+static ChestInputTypes& InputTypes() {
+  static auto& types = *new ChestInputTypes;
+  return types;
+}
+
 // A candidate is recorded before the native setter changes the state. Only Opening -> Opened
 // represents play; restoring a saved chest takes Wait -> Opened (research/chests.md).
 struct ChestOpening {
@@ -134,19 +159,79 @@ struct ArmedAward {
 };
 static constinit thread_local ArmedAward armed;
 
-// Set by the AP layer on the game thread; read by the state hook on it.
-static constinit std::optional<ReplacedChest> replaced;
+// Set by the AP layer on the game thread; read by the input hook on it.
+static constinit std::optional<GroundRule> rule;
+#ifdef CVAP_DEV
+// A development command's, which applies only while the AP layer gives none: the AP layer gives
+// one on every field tick in configured play, before any queued command runs.
+static constinit std::optional<GroundRule> development_rule;
+#endif
 
-static bool IsReplaced(ue::Object actor) {
-  if (!replaced) return false;
-  const ue::Object world = ue::Outer(ue::Outer(actor));
-  return ue::ObjectName(actor) == replaced->actor && ue::ObjectName(world) == replaced->level;
+static const std::optional<GroundRule>& CurrentRule() {
+#ifdef CVAP_DEV
+  if (!rule) return development_rule;
+#endif
+  return rule;
 }
 
-// Arms only for the replaced chest with exactly one contents row with an article.
+// The ruled chest's release that its rule replaced. The release commits the opening, which
+// follows tens of ticks later (research/chests.md, "Opening and cancellation"), so the opening
+// keeps the rule its release had: a rule changed meanwhile neither gives the game's award of an
+// accepted opening nor withholds one released under another rule. The game thread's state.
+struct AcceptedOpening {
+  memory::Address actor = 0;
+  int slot = 0;
+};
+static constinit thread_local AcceptedOpening accepted;
+
+// The last refused opening, for the tick's log.
+struct RefusedOpening {
+  memory::Address actor = 0;
+  int slot = 0;
+  uint64_t tick = 0;
+};
+static constinit thread_local RefusedOpening refused;
+
+// Whether `actor` is the rule's chest, by the pickup input's name comparison (no copy, within its
+// observer budget: docs/standards/performance.md); nothing if a name can't be read.
+static std::optional<bool> IsRuled(ue::Object actor, const GroundRule& chest) {
+  const std::optional<bool> in_level =
+      IsPlacementName(ue::NameOf(ue::Outer(ue::Outer(actor))), chest.level);  // level -> world
+  if (in_level != true) return in_level;
+  return IsPlacementName(ue::NameOf(actor), chest.actor);
+}
+
+// Before the original: the ruled chest's release becomes the game's cancel if it is refused, and
+// is accepted from Wait if it is replaced. The override may be the one every trigger shares, so
+// only the ruled item chest is the rule's.
+static void RecordChestInput(ue::Object actor, FieldTriggerInputType& input_type,
+                             ue::Object& character, bool& /*bound_trigger*/) {
+  if (!ue::IsGameThread()) return;  // the rule is the game thread's
+  const std::optional<GroundRule>& chest = CurrentRule();
+  if (!chest || !character ||
+      (input_type != FieldTriggerInputType::kReleaseDecide &&
+       input_type != FieldTriggerInputType::kForce) ||
+      !Types().item_chest.Is(actor) || IsRuled(actor, *chest) != true) {
+    return;
+  }
+  if (chest->award == GroundAward::kRefuse) {
+    input_type = FieldTriggerInputType::kReleaseCancel;
+    NoteRefusal(chest->reason);
+    accepted = {};
+    refused = {.actor = actor.Address(), .slot = ue::ObjectIndex(actor), .tick = ue::TickCount()};
+    return;
+  }
+  const bool replaced =
+      chest->award == GroundAward::kReplace && Types().chest.state.Read(actor) == ChestState::kWait;
+  accepted = replaced ? AcceptedOpening{.actor = actor.Address(), .slot = ue::ObjectIndex(actor)}
+                      : AcceptedOpening{};
+}
+
+// Arms only for the accepted chest with exactly one contents row with an article.
 static void ArmAward(ue::Object actor, uint64_t tick) {
   armed = {};
-  if (!IsReplaced(actor)) return;
+  if (accepted.actor != actor.Address() || accepted.slot != ue::ObjectIndex(actor)) return;
+  accepted = {};
   const auto contents = Types().item_chest.contents.Read(actor);
   if (contents.Num() != 1) return;
   const auto& drop = Types().drop;
@@ -213,14 +298,23 @@ bool AllowAward(ue::Object target, ue::Object article, int32_t count, int32_t gr
   return false;
 }
 
-void SetReplacedChest(ue::GameThread game_thread, std::optional<ReplacedChest> chest) {
+void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now) {
   game_thread.Check();
-  replaced = chest;
-  armed = {};
+  rule = rule_now;
 }
+
+#ifdef CVAP_DEV
+void SetDevelopmentChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now) {
+  game_thread.Check();
+  development_rule = rule_now;
+}
+#endif
 
 using ChestStateHook =
     ue::NativeHook<decltype(ChestTypes::ChestBase::server_set_state), &RecordOpening>;
+using ChestInputHook =
+    ue::RewritingNativeHook<decltype(ChestInputTypes::ItemChestBase::process_input_button_event),
+                            &RecordChestInput>;
 
 static void ObserveChestFlags(ue::GameThread /*game_thread*/, const Event& event) {
   ChestObservations& observations = Observations();
@@ -229,7 +323,12 @@ static void ObserveChestFlags(ue::GameThread /*game_thread*/, const Event& event
       std::holds_alternative<NewGame>(event.data)) {
     ++observations.save;
     recorded.size = 0;
-    replaced.reset();
+    rule.reset();
+#ifdef CVAP_DEV
+    development_rule.reset();
+#endif
+    accepted = {};
+    refused = {};
     armed = {};
     return;
   }
@@ -320,12 +419,18 @@ struct ReadChestBatch {
 };
 
 ue::Declarations& ChestDeclarations() { return Types().group; }
+ue::Declarations& ChestInputDeclarations() { return InputTypes().group; }
 
 Result<void> InstallChestHooks(const gml::mod::Host& host) {
   recorded.size = 0;
   dropped_openings = 0;
   armed = {};
-  replaced.reset();
+  rule.reset();
+#ifdef CVAP_DEV
+  development_rule.reset();
+#endif
+  accepted = {};
+  refused = {};
   const auto hooked = ChestStateHook::Install(host, Types().chest.server_set_state);
   if (!hooked) return std::unexpected(hooked.error());
   Subscribe(&ObserveChestFlags);
@@ -333,9 +438,37 @@ Result<void> InstallChestHooks(const gml::mod::Host& host) {
   return {};
 }
 
+Result<void> InstallChestInputHook(const gml::mod::Host& host) {
+  const auto& declaration = InputTypes().item_chest.process_input_button_event;
+  const auto target = declaration.Implementation();
+  if (!target) return std::unexpected(target.error());
+  // A body another hook owns would run both observers on every call to it, the pickup input's on
+  // an object that isn't an item, so it is never hooked twice.
+  const PickupHooks pickups = SeenPickupHooks();
+  const std::array owned{pickups.input, pickups.hold, ChestStateHook::Target(), AwardGuardTarget()};
+  if (std::ranges::contains(owned, *target)) {
+    return Fail(std::format("{}'s implementation at {:016X} is already hooked",
+                            declaration.FullName(), *target));
+  }
+  const auto hooked = ChestInputHook::Install(host, declaration);
+  if (!hooked) return std::unexpected(hooked.error());
+  host.Info("chests: hooked the item chest's input at {:016X}", *hooked);
+  return {};
+}
+
+static void LogRefused(ue::GameThread game_thread) {
+  if (refused.actor == 0) return;
+  const RefusedOpening opening = std::exchange(refused, {});
+  const ue::Object actor = ue::StillAt(game_thread, opening.slot, ue::Object(opening.actor));
+  gml::mod::CurrentHost().Info("chests: refused the opening of {} at tick {}",
+                               actor ? ue::ObjectName(actor) : std::string("a removed chest"),
+                               opening.tick);
+}
+
 void OnChestTick(ue::GameThread game_thread) {
   game_thread.Check();
   if (ChestStateHook::Target() == 0) return;
+  LogRefused(game_thread);
   ChestObservations& observations = Observations();
   // The armed steps all run inside the opening's setter call, so none outlives its tick.
   if (std::exchange(armed, {}).stage != ArmedAward::Stage::kNone) {
@@ -360,6 +493,7 @@ void ForgetChestHooks() {
   Unsubscribe(&ObserveChestFlags);
   Observations() = {};  // The queue was closed and its jobs have stopped.
   ChestStateHook::Forget();
+  ChestInputHook::Forget();
 }
 
 Result<ChestFunctions> ResolvedChestFunctions(ue::GameThread game_thread) {
@@ -367,8 +501,10 @@ Result<ChestFunctions> ResolvedChestFunctions(ue::GameThread game_thread) {
   if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
   const auto spawn = Types().item_chest.spawn_contents.Implementation();
   if (!spawn) return std::unexpected(spawn.error());
-  return ChestFunctions{
-      .set_state = ChestStateHook::Target(), .spawn_contents = *spawn, .award = AwardGuardTarget()};
+  return ChestFunctions{.set_state = ChestStateHook::Target(),
+                        .spawn_contents = *spawn,
+                        .award = AwardGuardTarget(),
+                        .input = ChestInputHook::Target()};
 }
 
 Result<void> CallChestStateIdle(ue::GameThread game_thread, int calls) {

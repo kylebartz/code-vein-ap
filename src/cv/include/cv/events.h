@@ -95,7 +95,7 @@ struct ChestOpened {
   std::optional<bool> hold_value;
   std::vector<ChestContent> contents;
   std::vector<FlagSet> flags;
-  // The game's award of the contents was withheld (SetReplacedChest).
+  // The game's award of the contents was withheld (SetChestRule, kReplace).
   bool award_withheld = false;
 };
 

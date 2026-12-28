@@ -22,6 +22,7 @@
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "base/error.h"
+#include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/flow.h"
 #include "cv/pickups.h"
@@ -110,19 +111,32 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   return rule(cv::GroundAward::kReplace);
 }
 
+std::optional<cv::GroundRule> ChestRuleFor(const Saves& state) {
+  if (!state.connection) return std::nullopt;
+  // Where the chest is no check, as in the rig, it is vanilla whatever the attachment is doing.
+  if (!PickupLocation(state, Ground::kFirstChest)) {
+    const auto [level, actor] = GroundActorOf(Ground::kFirstChest);
+    return cv::GroundRule{
+        .level = level, .actor = actor, .award = cv::GroundAward::kVanilla, .reason = {}};
+  }
+  return GroundRuleFor(state, Ground::kFirstChest);
+}
+
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
   std::array<cv::GroundRule, kGround.size()> rules;
   std::ranges::transform(kGround, rules.begin(),
                          [&](Ground placement) { return GroundRuleFor(state, placement); });
   cv::SetGroundRules(game_thread, rules);
+  cv::SetChestRule(game_thread, ChestRuleFor(state));
 }
 
-[[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
-                                        const cv::PickupEvidence& pickup) {
+// Keeps `placement`'s evidence for the character it is of, as GroundRuleFor's replacement
+// expected.
+[[nodiscard]] static Result<void> RecordPlacement(ue::GameThread game_thread, Saves& state,
+                                                  Ground placement) {
   if (state.snapshot_blocked || !state.pickup_eligible || !state.connection) return {};
-  const auto placement = GroundPickup(pickup);
-  if (!placement || !PickupLocation(state, *placement)) return {};
-  const auto bit = Bit(*placement);
+  if (!PickupLocation(state, placement)) return {};
+  const auto bit = Bit(placement);
   if (NeedsTitleLoad(state)) {
     const auto& creation = *state.creation;
     if (creation.phase != CreationPhase::kPrepared) return {};
@@ -164,6 +178,23 @@ void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
   return {};
 }
 
+Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
+                          const cv::PickupEvidence& pickup) {
+  const auto placement = GroundPickup(pickup);
+  if (!placement) return {};
+  return RecordPlacement(game_thread, state, *placement);
+}
+
+Result<void> RecordChest(ue::GameThread game_thread, Saves& state, const cv::ChestOpened& opened) {
+  if (!opened.award_withheld) return {};
+  const auto placement = OpenedChest(opened);
+  if (!placement) {
+    return Fail(
+        std::format("the withheld award of {} left no persistent hold, so no check", opened.actor));
+  }
+  return RecordPlacement(game_thread, state, *placement);
+}
+
 static void LogCheck(archipelago::CheckResult result, int64_t location) {
   const auto& host = gml::mod::CurrentHost();
   switch (result) {
@@ -200,7 +231,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
   }
 
   Reported reported;
-  for (const auto placement : kGround) {
+  for (const auto placement : kReported) {
     const auto bit = Bit(placement);
     if ((placements & bit) == 0) continue;
     if (placement == Ground::kCoin && !state.extra_pickups.value_or(false)) {
@@ -280,7 +311,7 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
   if (state.attached_pickup == nullptr) return;
   state.reported_pickups = 0;
-  for (const auto placement : kGround) {
+  for (const auto placement : kReported) {
     const auto location = PickupLocation(state, placement);
     if (location && client.Collected(*location)) state.reported_pickups |= Bit(placement);
   }

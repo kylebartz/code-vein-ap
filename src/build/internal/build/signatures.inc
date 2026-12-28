@@ -89,6 +89,16 @@ CVAP_THUNK(pickup_input, "Steam 1.53.93354", 0x849D900)
 CVAP_VTABLE(pickup_input, "Steam 1.53.93354", 0x2D1D970)
 CVAP_EXPECT(pickup_input, "Steam 1.53.93354", 0x6AF3270)
 
+// The item chest's entry for the same event, read at the same slot of ItemChestBase's vtable: the
+// sampled chest's input reached the native event (research/chests.md, "Opening and cancellation").
+// The vtable is the one SpawnContents' entry is read from (research/engine.md, "Hooking a member
+// function"); its entry at 0x618 was resolved by sigscan on the Steam exe, not yet read live. It is
+// not the pickup input's body; it may be one other triggers share.
+CVAP_IMPLEMENTATION(chest_input, "ItemChestBase:ProcessInputButtonEvent", "48 89 7B 20 48 8B 06 FF 90 ?? ?? ?? ??", 7, kVtable, 0x107)
+CVAP_THUNK(chest_input, "Steam 1.53.93354", 0x849D900)
+CVAP_VTABLE(chest_input, "Steam 1.53.93354", 0x2D1E6C0)
+CVAP_EXPECT(chest_input, "Steam 1.53.93354", 0x6A1D6D0)
+
 // HoldStateComponent:SetBooldata: the thunk calls the member directly after marshalling the
 // persistent bool into r9b. Native pickup code calls this implementation directly too.
 CVAP_IMPLEMENTATION(set_hold_bool, "HoldStateComponent:SetBooldata", "48 89 7B 20 41 0F 95 D1 E8 ?? ?? ?? ??", 9, kRip32, 0x110)

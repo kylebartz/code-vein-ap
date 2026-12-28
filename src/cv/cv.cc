@@ -25,6 +25,7 @@ std::span<ue::Declarations* const> Declarations() {
   static const std::array kGroups = {
       &BossDeclarations(),
       &ChestDeclarations(),
+      &ChestInputDeclarations(),
       &DeathDeclarations(),
       &FlowDeclarations(),
       &OnlineDeclarations(),
@@ -82,6 +83,14 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   if (installed && ChestDeclarations().Ready() && PickupDeclarations().Ready() &&
       GrantDeclarations().Ready()) {
     installed = InstallAwardGuard(host);
+    // A missing or shared input body leaves every chest vanilla, not half replaced; the other
+    // modules' hooks still go on, so it is logged here rather than failing the first tick.
+    if (installed && ChestInputDeclarations().Ready()) {
+      if (const auto input = InstallChestInputHook(host); !input) {
+        host.Error("chests: no input hook, so no chest is refused or replaced: {}",
+                   input.error().message);
+      }
+    }
   }
   if (installed && BossDeclarations().Ready()) installed = InstallBossHooks(host);
   if (installed && RestorationDeclarations().Ready() && ItemDeclarations().Ready()) {

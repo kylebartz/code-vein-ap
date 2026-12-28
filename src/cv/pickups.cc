@@ -31,6 +31,7 @@
 #include "cv/approach.h"
 #endif
 #include "cv/events.h"
+#include "cv/field_trigger.h"
 #include "cv/flag_copy.h"
 #include "cv/flow.h"
 #include "cv/modules.h"
@@ -39,39 +40,6 @@
 #include "ue/game_thread.h"
 #include "ue/hook.h"
 #include "ue/ue.h"
-
-namespace cvap::cv {
-
-// The two enums of FieldTriggerBase:ProcessInputButtonEvent (research/pickups.md).
-enum class FieldTriggerInputType : uint8_t {
-  kPressDecide = 0,
-  kReleaseDecide = 1,
-  kPressCancel = 2,
-  kReleaseCancel = 3,
-  kForce = 4
-};
-enum class FieldTriggerBindingState : uint8_t { kUpdate = 0 };
-}  // namespace cvap::cv
-
-template <>
-struct cvap::ue::GameEnum<cvap::cv::FieldTriggerInputType> {
-  using E = cvap::cv::FieldTriggerInputType;
-  static constexpr std::string_view kName = "EFieldTriggerInputType";
-  static constexpr std::array<EnumValueName<E>, 5> kValues = {{
-      {E::kPressDecide, "PressDecide"},
-      {E::kReleaseDecide, "ReleaseDecide"},
-      {E::kPressCancel, "PressCancel"},
-      {E::kReleaseCancel, "ReleaseCancel"},
-      {E::kForce, "Force"},
-  }};
-};
-
-template <>
-struct cvap::ue::GameEnum<cvap::cv::FieldTriggerBindingState> {
-  using E = cvap::cv::FieldTriggerBindingState;
-  static constexpr std::string_view kName = "EFieldTriggerBindingState";
-  static constexpr std::array<EnumValueName<E>, 1> kValues = {{{E::kUpdate, "Update"}}};
-};
 
 namespace cvap::cv {
 namespace {
@@ -144,7 +112,7 @@ struct FoundName {
   std::string_view text;
   ue::FName name;
 };
-std::array<FoundName, 2 * kMaxGroundRules> found_names;
+std::array<FoundName, 2 * (kMaxGroundRules + 1)> found_names;  // and the chest's (chests.cc)
 
 // CallPickupReleaseIdle's observer times, judged as a hook's (docs/standards/performance.md): a
 // release no rule matches, and one the last rule refuses, its names compared in place as on the
@@ -491,7 +459,7 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
   const GroundAward award = rule == nullptr ? GroundAward::kVanilla : rule->award;
   if (award == GroundAward::kRefuse) {
     input_type = FieldTriggerInputType::kReleaseCancel;
-    refusal = {.reason = rule->reason, .queued = refusal.queued};
+    NoteRefusal(rule->reason);
     refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = ue::TickCount()};
     return;
   }
@@ -872,6 +840,14 @@ static Result<ue::FText> NoticeText(ue::GameThread game_thread, std::u16string_v
   if (!text) return std::unexpected(text.error());
   *free = Notice{.reason = reason, .text = *text};
   return *text;
+}
+
+std::optional<bool> IsPlacementName(ue::FName name, std::string_view text) {
+  return Is(name, text);
+}
+
+void NoteRefusal(std::u16string_view reason) {
+  refusal = {.reason = reason, .queued = refusal.queued};
 }
 
 // Shows the refusal once, while the prompt is still up: the popup gives no answer to retry on

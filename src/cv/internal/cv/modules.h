@@ -27,6 +27,7 @@ namespace cvap::cv {
 // declarations.
 [[nodiscard]] ue::Declarations& BossDeclarations();
 [[nodiscard]] ue::Declarations& ChestDeclarations();
+[[nodiscard]] ue::Declarations& ChestInputDeclarations();
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
 [[nodiscard]] ue::Declarations& OnlineDeclarations();
@@ -116,6 +117,9 @@ void NoteChestContentsInput(ue::Object actor, ue::Object character, bool chest_c
 [[nodiscard]] Result<void> InstallAwardGuard(const gml::mod::Host& host);
 void ForgetAwardGuard();
 [[nodiscard]] memory::Address AwardGuardTarget();
+// The hook on the item chest's input override, which applies the chest's rule (cv/chests.h); after
+// the award guard and the pickup hooks, whose bodies it refuses to hook again.
+[[nodiscard]] Result<void> InstallChestInputHook(const gml::mod::Host& host);
 
 // pickups.cc: input supplies an actor candidate. The item hook supplies evidence of a gain.
 [[nodiscard]] Result<void> InstallPickupHooks(const gml::mod::Host& host);
@@ -136,6 +140,13 @@ void CollectPickupGain(ue::GameThread game_thread, uint64_t tick, PickupTarget t
 void OnItemTick(ue::GameThread game_thread);
 [[nodiscard]] bool ItemGainsPending(ue::GameThread game_thread);
 void OnPickupTick(ue::GameThread game_thread);
+// A refused input's reason, which the next pickup tick shows once in the field popup; an empty
+// reason shows nothing. On the game thread, from an input hook.
+void NoteRefusal(std::u16string_view reason);
+// Whether `name` is a rule's `text`, as the pickup input compares it: by the name found for it
+// before, else in place; nothing if it can't be read. `text` has static storage. On the game
+// thread; a save load forgets the names found.
+[[nodiscard]] std::optional<bool> IsPlacementName(ue::FName name, std::string_view text);
 // Read a trigger's hold state through its component, absent when the component isn't available.
 [[nodiscard]] std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,
                                                   std::u16string_view name);

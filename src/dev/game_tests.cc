@@ -485,14 +485,15 @@ static Outcome Pickups(const Call& /*call*/) {
   });
 }
 
-// The state RPC, the item chest override and the award guard, checked against the live build
-// (research/chests.md).
+// The state RPC, the item chest override, the award guard and the chest input, checked against
+// the live build (research/chests.md).
 static Outcome Chests(const Call& /*call*/) {
   return OnGameThread([](ue::GameThread game_thread) -> Outcome {
     const auto functions = cv::ResolvedChestFunctions(game_thread);
     if (!functions) return std::unexpected(functions.error());
     if (functions->set_state == 0) return Fail("the chest state hook is missing");
     if (functions->award == 0) return Fail("the award guard is missing");
+    if (functions->input == 0) return Fail("the chest input hook is missing");
     const build::Build* build = build::Detect();
     if (build != nullptr && std::string_view(build->name) == "Steam 1.53.93354") {
       const memory::Address image = memory::AddressOf(GetModuleHandleW(nullptr));
@@ -501,6 +502,8 @@ static Outcome Chests(const Call& /*call*/) {
       CVAP_REQUIRE("item chest spawn override RVA", memory::Address{0x6B0D960},
                    functions->spawn_contents - image);
       CVAP_REQUIRE("award implementation RVA", memory::Address{0x4E3110}, functions->award - image);
+      CVAP_REQUIRE("chest input implementation RVA", memory::Address{0x6A1D6D0},
+                   functions->input - image);
     }
     const auto called = cv::CallChestStateIdle(game_thread, 1);
     if (!called) return std::unexpected(called.error());

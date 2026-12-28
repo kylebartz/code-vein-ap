@@ -206,11 +206,20 @@ bool HasUnreportedPickup(const Saves& state);
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound);
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
                                         const cv::PickupEvidence& pickup);
+// The chest's evidence, kept as RecordPickup keeps a ground placement's: one withheld award with
+// its persistent hold true (OpenedChest). A withheld award without it is an error: the character
+// got neither the item nor the check.
+[[nodiscard]] Result<void> RecordChest(ue::GameThread game_thread, Saves& state,
+                                       const cv::ChestOpened& opened);
 // What `placement`'s pickup gives now (cv::GroundAward): replaced only when RecordPickup will keep
 // its evidence for a check of the attached character's room, refused while that can't be known
 // or recorded, and vanilla outside Archipelago play or where it is no check.
 [[nodiscard]] cv::GroundRule GroundRuleFor(const Saves& state, Ground placement);
-// Gives cv/ this tick's rules for the ground placements.
+// The chest's rule as GroundRuleFor gives it, except vanilla wherever it is no check, before the
+// attachment is asked; none without a config, which leaves the chest to the game (or to a
+// development command).
+[[nodiscard]] std::optional<cv::GroundRule> ChestRuleFor(const Saves& state);
+// Gives cv/ this tick's rules for the ground placements and the chest.
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state);
 void ReportActivePickup(Saves& state);
 // Reports through the departing character's live client before that attachment is released.
