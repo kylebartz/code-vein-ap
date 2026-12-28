@@ -8,6 +8,6 @@
   "target_poptracker_version": "0.36.0",
   "variants": {
     "map": {"display_name": "Underground Map", "flags": ["ap"]},
-    "items": {"display_name": "Items Only", "flags": ["ap"]}
+    "checks": {"display_name": "Checks Only", "flags": ["ap"]}
   }
 }

@@ -1,15 +1,21 @@
 local catalog = require("catalog")
-local items, locations, locationsById = {}, {}, {}
-for _, item in ipairs(catalog.items) do
-	items[item.id] = item.key
-end
+
+-- Only items that a location's rule counts are tracked; other receipts never change access.
+local accessItems, locations, locationsById = {}, {}, {}
 for _, location in ipairs(catalog.locations) do
 	locations[location.key] = location
 	locationsById[location.id] = location
 end
+for _, item in ipairs(catalog.items) do
+	for _, location in ipairs(catalog.locations) do
+		if location.requires[tostring(item.id)] then
+			accessItems[item.id] = item.key
+		end
+	end
+end
 
 local room = 0
-local seen, checked, present = {}, {}, {}
+local seen, present = {}, {}
 
 local function slotCompatible()
 	return Tracker:ProviderCountForCode("slot_valid") > 0
@@ -24,6 +30,7 @@ function IsVisible(key)
 	return not slotCompatible() or not feature or Tracker:ProviderCountForCode(feature) > 0
 end
 
+-- Reachability only: whether a check is cleared never enters it.
 function Access(key)
 	if not slotCompatible() then
 		return AccessibilityLevel.Inspect
@@ -35,12 +42,13 @@ function Access(key)
 	end
 
 	for id, count in pairs(location.requires) do
-		if not items[tonumber(id)] or type(count) ~= "number" or count < 1 or count % 1 ~= 0 then
+		local counted = type(count) == "number" and count >= 1 and count % 1 == 0
+		if not accessItems[tonumber(id)] or not counted then
 			return AccessibilityLevel.Inspect
 		end
 	end
 	for id, count in pairs(location.requires) do
-		if Tracker:ProviderCountForCode(items[tonumber(id)]) < count then
+		if Tracker:ProviderCountForCode(accessItems[tonumber(id)]) < count then
 			return AccessibilityLevel.None
 		end
 	end
@@ -55,6 +63,58 @@ compatibility.ProvidesCodeFunc = function(self, code)
 end
 compatibility:Set("room_state", 0)
 
+-- Each check is one row: the map popup hosts it and the panel lists it. The row holds the
+-- completion; a cleared row shows DONE and any other the reachability that Access gives.
+local rows = {}
+local refresh
+local function setCleared(row, cleared)
+	if row:Get("cleared") ~= cleared then
+		row:Set("cleared", cleared)
+	end
+end
+
+local function manualClick(row, cleared)
+	if room == 0 and IsVisible(row:Get("key")) then
+		setCleared(row, cleared)
+	end
+end
+
+for _, location in ipairs(catalog.locations) do
+	local row = ScriptHost:CreateLuaItem()
+	local code = "check_" .. location.key
+	row.Name = location.title
+	row.PotentialCodes = { code }
+	row.CanProvideCodeFunc = function(_, candidate)
+		return candidate == code
+	end
+	-- A hosted item that provides its code lets PopTracker grey out a cleared marker.
+	row.ProvidesCodeFunc = function(self, candidate)
+		return candidate == code and self:Get("cleared") and 1 or 0
+	end
+	row.OnLeftClickFunc = function(self)
+		manualClick(self, true)
+	end
+	row.OnRightClickFunc = function(self)
+		manualClick(self, false)
+	end
+	row.SaveFunc = function(self)
+		return { cleared = self:Get("cleared") }
+	end
+	row.LoadFunc = function(self, data)
+		if room == 0 and type(data) == "table" then
+			setCleared(self, data.cleared == true)
+		end
+	end
+	row:SetOverlayAlign("left")
+	row:SetOverlayFontSize(13)
+	row:Set("key", location.key)
+	row:Set("cleared", false)
+	row.PropertyChangedFunc = function()
+		refresh()
+	end
+	rows[location.key] = row
+end
+
 Tracker:AddItems("data/items.json")
 if Tracker.ActiveVariantUID == "map" then
 	Tracker:AddMaps("route.json")
@@ -62,28 +122,36 @@ end
 Tracker:AddLocations("data/locations.json")
 Tracker:AddLayouts(Tracker.ActiveVariantUID .. "/layout.json")
 
-local accessLabel = {
-	[AccessibilityLevel.Normal] = "OPEN",
-	[AccessibilityLevel.None] = "LOCK",
-	[AccessibilityLevel.Inspect] = "?",
+-- Text and a shape (images/check_*.png) carry every state, not only the colour.
+local states = {
+	[AccessibilityLevel.Normal] = { "OPEN", "open", "reachable" },
+	[AccessibilityLevel.None] = { "LOCKED", "blocked", "blocked" },
+	[AccessibilityLevel.Inspect] = { "UNKNOWN", "unknown", "unknown" },
 }
 
-local function refresh()
+local function show(row, label, image)
+	row.Icon = ImageReference:FromPackRelativePath("images/check_" .. image .. ".png")
+	row:SetOverlay(label)
+end
+
+refresh = function()
 	if Tracker.BulkUpdate then
 		return
 	end
 
-	local remaining, unknown = 0, 0
-	for key, location in pairs(locations) do
-		local count = object(location.section).AvailableChestCount
-		local label = count == 0 and "DONE" or accessLabel[Access(key)]
-		object("access_" .. key):SetOverlay(label)
-		if IsVisible(key) then
-			if room > 0 and not present[location.id] then
-				unknown = unknown + 1
-			else
-				remaining = remaining + count
-			end
+	local active, cleared = 0, 0
+	local remaining = { reachable = 0, blocked = 0, unknown = 0 }
+	for key, row in pairs(rows) do
+		if not IsVisible(key) then
+			show(row, "", "inactive")
+		elseif row:Get("cleared") then
+			active, cleared = active + 1, cleared + 1
+			show(row, "DONE   " .. row.Name, "cleared")
+		else
+			local state = states[Access(key)]
+			active = active + 1
+			remaining[state[3]] = remaining[state[3]] + 1
+			show(row, state[1] .. "   " .. row.Name, state[2])
 		end
 	end
 
@@ -92,9 +160,14 @@ local function refresh()
 		status:SetOverlay("Incompatible slot data · availability unknown")
 		return
 	end
-	local source = room > 0 and "Room snapshot" or "Manual tracking"
-	local suffix = unknown > 0 and (" · " .. unknown .. " unknown") or ""
-	status:SetOverlay(source .. "   ·   " .. remaining .. " checks remaining" .. suffix)
+	local source = room > 0 and "Room" or "Manual"
+	local parts = { source .. " · " .. cleared .. "/" .. active .. " cleared" }
+	for _, state in ipairs({ "reachable", "blocked", "unknown" }) do
+		if remaining[state] > 0 or state == "reachable" then
+			parts[#parts + 1] = remaining[state] .. " " .. state
+		end
+	end
+	status:SetOverlay(table.concat(parts, " · "))
 end
 
 local function validSlot(slot)
@@ -118,7 +191,8 @@ end
 local function clear(slot)
 	room = room + 1
 	local slotValid = validSlot(slot)
-	seen, checked, present = {}, {}, {}
+	local checked = {}
+	seen, present = {}, {}
 	if slotValid then
 		for _, id in ipairs(Archipelago.CheckedLocations) do
 			checked[id] = true
@@ -136,20 +210,20 @@ local function clear(slot)
 		setting.IgnoreUserInput = true
 		setting.Active = slotValid and slot.features[feature]
 	end
-	for _, code in pairs(items) do
+	for _, code in pairs(accessItems) do
 		local item = object(code)
 		item.IgnoreUserInput = true
 		item.AcquiredCount = 0
 	end
-	for _, location in pairs(locations) do
-		object(location.section).AvailableChestCount = checked[location.id] and 0 or 1
+	for id, location in pairs(locationsById) do
+		setCleared(rows[location.key], checked[id] == true)
 	end
 	Tracker.BulkUpdate = false
 	refresh()
 end
 
 local function receive(index, id)
-	local code = items[id]
+	local code = accessItems[id]
 	if not slotCompatible() or seen[index] then
 		return
 	end
@@ -163,30 +237,17 @@ end
 local function check(id)
 	local location = locationsById[id]
 	if slotCompatible() and location and present[id] then
-		checked[id] = true
-		object(location.section).AvailableChestCount = 0
+		setCleared(rows[location.key], true)
 	end
 end
 
-ScriptHost:AddWatchForCode("Manual feature", "extra_pickups", refresh)
-for _, code in pairs(items) do
-	ScriptHost:AddWatchForCode(code .. " access", code, refresh)
+for feature in pairs(catalog.features) do
+	ScriptHost:AddWatchForCode("Feature " .. feature, feature, refresh)
 end
-ScriptHost:AddOnLocationSectionChangedHandler("Remaining checks", function(section)
-	if room > 0 then
-		for id, location in pairs(locationsById) do
-			if location.section == "@" .. section.FullID then
-				local remaining = checked[id] and 0 or 1
-				if section.AvailableChestCount ~= remaining then
-					section.AvailableChestCount = remaining
-				end
-				break
-			end
-		end
-	end
-	refresh()
-end)
+for _, code in pairs(accessItems) do
+	ScriptHost:AddWatchForCode("Requirement " .. code, code, refresh)
+end
 Archipelago:AddClearHandler("Room snapshot", clear)
-Archipelago:AddItemHandler("Item receipts", receive)
+Archipelago:AddItemHandler("Access receipts", receive)
 Archipelago:AddLocationHandler("Checked locations", check)
 refresh()

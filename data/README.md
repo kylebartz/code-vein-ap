@@ -70,8 +70,9 @@ keys within each table. Review ID changes in the catalog diff.
 *   **PopTracker (#78)** packages `tracker.json` and uses the stable row keys for tracker
     codes and the numeric IDs for server mappings. Region, flags, feature and rule fields
     match the world projection. The tracker gets no vanilla associations or seed placements.
-    Count distinct item receipt indices, including repeated item IDs. Use the same feature and
-    rule evaluation for manual tracking, and take checked state from the room on connect.
+    Count only items that some location's `requires` names, by distinct receipt index,
+    including repeated item IDs. Use the same feature and rule evaluation for manual tracking,
+    and take checked state from the room on connect.
 
 ## Preview slot data contract for #77 and #78
 

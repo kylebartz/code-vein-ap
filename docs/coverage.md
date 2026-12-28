@@ -107,9 +107,12 @@ seen live. Randomized local and outbound feedback still needs verification (#127
 
 ## PopTracker
 
-The [Underground preview pack](../poptracker/README.md) tracks the four receipt types and
-four default checks, plus the optional locker check. Both variants support manual item tallies
-and direct Archipelago tracking. The map adds check markers and landmarks. The optional
-check follows the world setting, and mismatched slot data shows unknown availability.
-[Pack verification](../research/poptracker.md) used the packaged ZIP and a loopback room.
-The check-focused layout (#128) and calibrated markers (#129) are planned.
+The [Underground preview pack](../poptracker/README.md) tracks the four default checks and
+the optional locker check, with access requirements and no reward tallies. A cleared check
+shows DONE; any other shows its reachability. Each state has a word, a shape and a colour, and
+clearing never changes reachability. Both variants support
+manual marking and direct Archipelago tracking. The optional check follows the world
+setting, and mismatched slot data shows unknown availability. The preview has no item gates,
+so no receipt is counted.
+[Pack verification](../research/poptracker.md#check-state-128) used the packaged ZIP and a
+loopback room. Calibrated markers (#129) are planned.
