@@ -41,6 +41,7 @@ enum class ArmamentDegenerationBuildType : uint8_t {
 };
 
 // What a ground placement's pickup gives (docs/scope.md, "Reward disclosure and acquisition").
+// The rule applies to the placement's release (ReleaseDecide) and to a forced finish (Force).
 enum class GroundAward : uint8_t {
   // The game's own article, notice and flags.
   kVanilla,
@@ -50,7 +51,7 @@ enum class GroundAward : uint8_t {
   kReplace,
   // The release becomes the game's cancel, so the placement stays where it is, and the field
   // popup shows `reason`.
-  kBlock,
+  kRefuse,
 };
 
 // A placement by its catalog key, `level` and `actor` as LocationTaken names them. The strings

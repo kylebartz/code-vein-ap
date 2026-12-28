@@ -1155,7 +1155,7 @@ TEST_CASE("an unknown Coin setting holds only the Coin, in the host, until its o
   for (int tick = 0; tick < 20; ++tick) Tick();
   // An unknown setting refuses the Coin before the game can take it, and says why; the Awake
   // placements are checks in any generated room.
-  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kRefuse);
   CHECK(Reason(kCoinActor).contains(u"settings"));
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
@@ -1296,7 +1296,7 @@ TEST_CASE("slot data the mod cannot read never resolves the Coin") {
   for (int tick = 0; tick < 40; ++tick) Tick();
   CHECK_FALSE(LoggedCheck(kCoin));
   CHECK_FALSE(Checked(server).contains(kCoin));
-  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kRefuse);
   CHECK_FALSE(std::ranges::contains(
       test::Logged(),
       std::string("info: Archipelago: the locker Coin is not a check in this room")));
@@ -1651,8 +1651,8 @@ TEST_CASE("an attempt that attached nothing refuses the ground placements") {
   game->offline = false;
   EnterBound(Carrier(kGeneratedSeed));
   for (int tick = 0; tick < 5; ++tick) Tick();
-  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kBlock);
-  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kRefuse);
 }
 
 TEST_CASE("a character bound to another kind of room is refused the ground placements") {
@@ -1663,8 +1663,8 @@ TEST_CASE("a character bound to another kind of room is refused the ground place
   // The rig's character under a generated-room config can record nothing.
   EnterBound(BoundCarrier());
   for (int tick = 0; tick < 5; ++tick) Tick();
-  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kBlock);
-  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kRefuse);
   CHECK_FALSE(Reason(kAdd4Actor).empty());
 }
 

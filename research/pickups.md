@@ -281,7 +281,7 @@ unrelated vanilla pickup. Not verified live: a refusal and its notice, the Coin,
 Each tick the AP layer publishes one rule per placement: keep the vanilla award, replace it, or
 refuse the pickup with a reason. A save load, an unload, a new game and a reload clear the rules.
 The existing `FieldTriggerItemBase:ProcessInputButtonEvent` detour reads the rule for the actor it
-was called on, and only for `ReleaseDecide`:
+was called on, for `ReleaseDecide` and `Force`:
 
 *   **Replace:** while the original runs, the one `RPCServer_GainItem` nested in it gets a null
     article and count 0, the probe's tested rewrite. The finish, the hide and the persistent hold
@@ -304,10 +304,13 @@ The rule for a placement, in order:
 | Otherwise | replaced |
 
 A refusal names no item. Online with the config, no character attaches, so all three placements
-are refused. `Force` input passes through the detour unchanged. This was not verified live.
+are refused. `Force` input gets the same rule as a release, so a forced finish can't give a replaced
+award. Whether the game sends `Force` to a ground item, and whether it awards there, was not seen
+live. The portable test assumes it awards as a release does.
 
-**Not covered by a portable test:** the refusal while the unbound check log can't be read. The
-fakes have no way to make that log unreadable, so only the rule's code covers it.
+**Not covered by a portable test:** the refusal while the unbound check log can't be read, and
+the refusal's popup. The fakes have no way to make that log unreadable and have no field HUD, so
+only the code covers them.
 
 ### Steam run
 
