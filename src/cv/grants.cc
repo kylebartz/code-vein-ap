@@ -15,6 +15,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "cv/article.h"
 #include "cv/flow.h"
 #include "cv/instance.h"
@@ -263,6 +264,24 @@ Result<void> InstallAwardGuard(const gml::mod::Host& host) {
 void ForgetAwardGuard() { AwardGuard::Forget(); }
 
 memory::Address AwardGuardTarget() { return AwardGuard::Target(); }
+
+const timing::Timing& AwardGuardTime() { return AwardGuard::ObserverTime(); }
+
+Result<void> CallAwardGuardIdle(ue::GameThread game_thread, int calls) {
+  const GrantTypes& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return ready;
+  if (AwardGuard::Target() == 0) return Fail("the award guard isn't installed");
+  const auto before = AwardGuard::ObserverTime().Peek().count;
+  for (int i = 0; i < calls; ++i) {
+    types.helper.grant.Call(game_thread, ue::Object(), ue::Object(), 0,
+                            ArmamentDegenerationBuildType::kNone, 0);
+  }
+  const auto after = AwardGuard::ObserverTime().Peek().count;
+  if (after < before || std::cmp_less(after - before, calls)) {
+    return Fail("the award guard did not see every idle call");
+  }
+  return {};
+}
 
 Result<void> GrantReady(ue::GameThread game_thread) {
   return GrantTarget(game_thread).transform([](ue::Object) {});

@@ -136,7 +136,8 @@ class Hook<Ret (*)(Args...), Observe, After, Guarded, AfterGuard> {
         return {};
       });
       // std-exception: entry-points -- a character snapshot must wait for the binding to
-      // be prepared, or the game's effects could be saved with stale receipt state.
+      // be prepared, or the game's effects could be saved with stale receipt state; and one
+      // replaced chest's award is withheld by a guard that can't fail (cv/grants.cc).
       if (prepared && enter) {
         original_(args...);
         if constexpr (AfterGuard != nullptr) {

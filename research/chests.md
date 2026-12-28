@@ -253,9 +253,23 @@ guard without asking `chests.cc`.
 *   a restored chest (Wait → Opened) is not armed;
 *   a save load forgets the named chest.
 
-Each test was seen to fail once: when the guard always allowed the award, and when a foreign
-release did not disarm. The mod's own grants passing the guard is covered by the code only: the
-fixture can't run a grant.
+Each case was seen to fail against a breakage of the code it covers, then restored:
+
+| Breakage | Case that failed |
+|---|---|
+| the guard always allows | own award withheld once |
+| a foreign release doesn't disarm | same-weapon ground item first |
+| no target check | another character |
+| no article, count or `Grind` check | each of the three row mismatches |
+| no spawned-class check | a placed item's release |
+| no Opening check (restore path arms) | the restored chest, and the existing chest observer test |
+| no actor name check | another chest named |
+| the named chest kept across a save load | the save load |
+| no end-of-tick clear | the "made no award" log |
+
+Accepting an award with no contents release before it stayed green. The target check alone
+refuses it, since the character is known only after the release. The mod's own grants passing the
+guard is covered by the code only: the fixture can't run a grant.
 
 ### Not done here
 
@@ -284,7 +298,10 @@ fixture copy and stop at any unexpected state.
     must be Opened (not Wait), Heavy Axe still 0 and 0, and no `SpawnContents` at load.
 5.  Controls in the same window: a `give` of the Heavy Axe while the chest is named (given,
     with its notice), and another chest's opening (vanilla).
-6.  `task host -- perf`: the guard's and the input observer's means against their budgets.
+6.  `task game-test`'s performance suite: the guard's mean over its idle calls (a null article,
+    for which the native body returns at once) against the 1 µs hook budget. The guard is timed
+    as a guard, with a 2 ms slow threshold, so the suite judges it by name. Then `task host --
+    perf` for the input observer's real calls.
 7.  Restore and hash-check everything as #112 did.
 
 If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.

@@ -36,6 +36,7 @@
 #include "cv/flag_copy.h"
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
+#include "cv/grants.h"
 #include "cv/items.h"
 #include "cv/pickups.h"
 #include "cv/player.h"
@@ -268,6 +269,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!hold) return hold;
   const auto chest = cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!chest) return chest;
+  const auto award = cv::CallAwardGuardIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!award) return award;
   const auto restoration =
       cv::CallRestorationLookupIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!restoration) return restoration;
@@ -324,6 +327,13 @@ static Outcome Performance(const Call& /*call*/) {
                                 timing::Describe(s, named.timing->Slow()),
                                 timing::Describe(kHookBudget)));
       }
+    }
+    // The award guard is a guarded hook, timed as a guard, but it runs on every award.
+    const timing::Summary award = cv::AwardGuardTime().Peek();
+    if (award.Mean() > kHookBudget) {
+      return Fail(std::format("the award guard's observer: {}, over its mean budget of {}",
+                              timing::Describe(award, cv::AwardGuardTime().Slow()),
+                              timing::Describe(kHookBudget)));
     }
     if (judged == 0) {
       return Fail(

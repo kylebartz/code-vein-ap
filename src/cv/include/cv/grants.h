@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "base/error.h"
+#include "base/timing.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
@@ -41,6 +42,13 @@ inline constexpr int32_t kMaxExtensionLevel = 7;
 
 // Requires a safe Offline field. Returns the observed increase in the Haze balance.
 [[nodiscard]] Result<int32_t> GiveHaze(ue::GameThread game_thread, int32_t amount);
+
+// Calls GetItemOrWeaponOrJinkaku with a null article, for which the native body returns at once
+// (research/chests.md, "Award call"), so its guard's observer has calls to judge.
+[[nodiscard]] Result<void> CallAwardGuardIdle(ue::GameThread game_thread, int calls);
+// The award guard's observer time. It runs on every award in the game, so the performance suite
+// judges it against the hook budget, not a save guard's (docs/standards/performance.md).
+[[nodiscard]] const timing::Timing& AwardGuardTime();
 
 }  // namespace cvap::cv
 
