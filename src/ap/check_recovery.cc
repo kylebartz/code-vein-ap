@@ -76,13 +76,14 @@ constexpr std::u16string_view kNotRecordable =
 constexpr std::u16string_view kOtherRoom =
     u"Archipelago: this character belongs to another kind of room. The item stays here.";
 
-// The award while no character is attached: refused while one may still attach, vanilla for a
-// character found to have no binding, or not loaded Offline.
+// The award while no character is attached: vanilla only for a character whose save the load
+// read and found without a binding (Load leaves it ineligible and unattached). An attempt alone
+// proves nothing: a failed, delayed or blocked attachment, or one not tried Offline, is refused.
 static cv::GroundAward UnattachedAward(const Saves& state) {
-  const bool undecided = !state.attempted || state.attachment_delayed ||
-                         state.awaiting_initial_snapshot || state.blocked_pickup ||
-                         state.new_game || NeedsTitleLoad(state);
-  return undecided ? cv::GroundAward::kBlock : cv::GroundAward::kVanilla;
+  const bool no_binding = state.attempted && !state.pickup_eligible && !state.attachment_delayed &&
+                          !state.blocked_pickup && !state.awaiting_initial_snapshot &&
+                          !NeedsTitleLoad(state);
+  return no_binding ? cv::GroundAward::kVanilla : cv::GroundAward::kBlock;
 }
 
 cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
