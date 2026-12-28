@@ -293,6 +293,12 @@ static Outcome Performance(const Call& /*call*/) {
     CVAP_REQUIRE("walks of the object array while finding the player and the flags", walks,
                  ue::ObjectWalks());
 
+    // The hooks are called before any verdict, so a failing verdict still leaves their timings for
+    // `perf`.
+    if (const Result<void> called = CallRareHooks(game_thread); !called) {
+      return std::unexpected(called.error());
+    }
+
     const std::optional<std::chrono::nanoseconds> first_tick = ue::FirstTickDuration();
     if (!first_tick) return Fail("no first tick recorded, though the engine has ticked");
     if (*first_tick > kFirstTickBudget) {
@@ -307,9 +313,6 @@ static Outcome Performance(const Call& /*call*/) {
                               timing::Describe(kLongStep)));
     }
 
-    if (const Result<void> called = CallRareHooks(game_thread); !called) {
-      return std::unexpected(called.error());
-    }
     int judged = 0;
     for (const timing::Named& named : timing::Registered()) {
       if (!named.name.starts_with("hook ")) continue;
