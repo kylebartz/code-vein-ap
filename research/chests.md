@@ -292,7 +292,13 @@ one opening per fixture copy and stop at any unexpected state.
 **Route: missing.** Every run that reached this chest so far (#91, #112) moved the player with a
 position write. The census places it about 44 m from `BP_CheckPoint_Start`, the Entrance Mistle
 that `teleport 1 0` spawns at, at the same height, but no on-foot route is recorded, and #112 saw
-an enemy on it. The window needs a recorded route, or a fixture saved beside the chest, first.
+an enemy on it. Approved route (one attempt, normal movement and ordinary combat, no health
+assist, no position write, no boss checkpoint): `teleport 1 0`, then on foot as
+[Gamepressure's walkthrough](https://www.gamepressure.com/code-vein/ruined-city-underground-part-1/z0ca7e)
+has it: straight from the Mistle past one Lost, then a pair of enemies, one beside a Lost Shard
+(S), then a little further to the chest, with an enemy hidden on its left that is beaten first.
+Before opening, with no fight running: the chest Wait, Heavy Axe 0 carried and 0 stored,
+`WAF_Hammer_B` false. A death, a blocked route or any mismatch ends the window without a retry.
 
 **Idle-call safety (static).** The performance suite's idle calls pass a null target and article.
 Unarmed, the guard returns true without reading either. The body's first instructions test the
