@@ -300,8 +300,8 @@ error and makes no check; the award stays withheld.
 The development `replace-chest` (1 replace, 2 refuse, 0 clear) applies only while the AP layer
 gives the chest no rule, so only without a config. It stays for the live checks below, which have
 no AP room. Window 4 checked the input hook's body, a refused release and the dev `give` control
-while the chest is named; the override stays until #111 is merged and the AP layer's own controls
-(a generated room) have run, and is removed with #113 after them.
+while the chest is named; window 5 ran the AP layer's own check in generated rooms, after which the
+override was removed.
 
 ### Live plan (#113)
 
@@ -348,16 +348,16 @@ article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is re
 
 If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.
 
-**Next window: the generated rooms.** Window 4 ran the wired controls without a config. The
+**Window 5's plan: the generated rooms.** Window 4 ran the wired controls without a config. The
 AP layer's own chest check needs a room: `task ap-generated-room` rooms `c` (seed 113005, seed
 name 94771278626731915986) and `d` (seed 113002, seed name 58101706869025490448), from the
 packaged apworld as it stands, with `extra_pickups` off. In `c`, Vein's 611002 gives Awake MJ018
 (610000) to Vein, a local item that is not a weapon; in `d`, it gives the same item to Script, an
 outbound one (each generated twice, the same both times). The fixture is #111's unbound
-disposable character (save ID `91a31d3fc6f9d391`), a fresh hash-checked copy for each room with
-its `archipelago` folder deleted, and `archipelago.cfg` naming slot Vein. Each room boots once:
-the log must show "character bound to slot 1, 0 offline checks merged" and `extra_pickups`
-false, and the session quiet, before any input. Then `teleport 1 0`, one `goto heavy-axe-chest`
+disposable character (save ID `91a31d3fc6f9d391`), its three files (no `archipelago` folder)
+copied as they are for each room and hash-checked, and `archipelago.cfg` naming slot Vein.
+Each room boots once: the log must show "character bound to slot 1, 0 offline checks merged" and
+`extra_pickups` false, and the session quiet, before any input. Then `teleport 1 0`, one `goto heavy-axe-chest`
 and the baseline: the chest Wait and untouched, the generic Open prompt, Heavy Axe 0 and 0,
 `WAF_Hammer_B` false, Awake MJ018's count read. One interact opens it. In both rooms: no Heavy
 Axe notice or gain and `WAF_Hammer_B` false, `ChestOpened` withheld with a true `State`, then
@@ -500,15 +500,13 @@ AP room: nothing here exercises the AP layer), no Frida. The deployed DLL matche
     190 files matched the manifest, the aside copy matched, and an independent hash from caprica
     matched. Steam Cloud stayed off; the lock and the forward were released.
 
-No chest was opened in window 4. The AP layer's chest check (a generated room) is not yet run
-live.
+No chest was opened in window 4. The AP layer's chest check ran in window 5.
 
 **Observed (window 2):** the guard keeps the vanilla opening and its saved `State`, and withholds
 only the award, its flag and its notice. The loaded chest stays Opened. The game restores it by a direct
 Wait → Opened that runs `SpawnContents`. That made no observed payout and no new `ChestOpened`,
-and the one sample found no contents actor. **Untested:**
-the mod's own grant while a chest is named, and a second chest's vanilla opening in the same
-window.
+and the one sample found no contents actor. **Untested:** a second chest's vanilla opening in
+the same window (the mod's own grant while a chest is named passed in window 4).
 
 **Portable regression.** The subcase "a restored chest with nothing released arms nothing and
 emits nothing" (`tests/cv/pickups_test.cc`) replays the sequence in the fake engine. The chest
@@ -519,7 +517,50 @@ The later award passes either way and is only a control. The existing subcase wh
 releases the contents and awards them inside the call stays as it is. This proves the game layer
 makes no new event for a restore. It doesn't prove the end-to-end Archipelago behaviour, which
 needs the AP layer's wiring: no check reported for a restore, and nothing given or refused.
-The development `give` control while a chest is named is still outstanding live.
+The development `give` control while a chest is named passed live in window 4.
+
+### Window 5 (2026-12-28): the generated rooms
+
+Steam 1.53.93354 with this branch at `cc537b1`, the AP layer's own chest check in rooms `c` and
+`d` (the plan above), served on caprica's loopback and forwarded to Babylon. Offline was seen at
+every title with the cursor parked, Steam Cloud was off, there was no Frida, and the deployed DLL
+matched the build's hash at both boots. Each boot resolved 23 declaration groups with no error,
+with the input hook at `0x146A1D6D0` and the award guard at `0x1404E3110`. Each room used its own
+copy of the fixture's three files, staged as they are and hash-checked.
+
+*   **Gates, both rooms.** The room was generated fresh with the planned mapping. Before the boot
+    the server had no checked location and no receipt for either slot. After Continue the log
+    read "character bound to slot 1, 0 offline checks merged", `Connected` carried
+    `extra_pickups` false, and the session read quiet. One `teleport 1 0` and one `goto
+    heavy-axe-chest`: the chest untouched with the generic Open prompt, full health, no enemy
+    engaged, Heavy Axe 0 and 0, Awake MJ018 0 and 0, `WAF_Hammer_B` false.
+*   **Room `c` (local Awake MJ018), one interact.** The lid opened, and the log read in this order:
+    the game's award withheld, `ChestOpened` with `hold_value=1`, "sending check 611002",
+    "received 1 items while away", "confirmed check 611002", then the Awake MJ018's `ItemGained`
+    three ticks later with the game's `Awake MJ018 x 1` notice. The grant followed the server's
+    `ReceivedItems` (index 0, 610000 from 611002, found by slot 1); no cached Found came before it.
+    Awake MJ018 went from 0 to 1 and stayed 1 after 35 s, with one gain since the hook: one grant
+    and one payout. Heavy Axe stayed 0 and 0, `WAF_Hammer_B` false, and the chest read opened.
+*   **Room `d` (outbound), one interact.** The lid opened: the award withheld, `ChestOpened` with
+    `hold_value=1`, "sending check 611002" and "confirmed check 611002". The server logged "Vein
+    sent Awake MJ018 to Script", and Script's receipts held 610000 from 611002, found by slot 1.
+    Vein got nothing: no `ReceivedItems`, no gain or notice, Awake MJ018 0 and 0. Heavy Axe stayed
+    0 and 0 and `WAF_Hammer_B` false. After the suite's reload the mod sent 611002 again on its
+    reconnect, with no second item to Script.
+*   **Real calls, before the suite.** The chest input observer took 2 calls in each room: mean
+    1.5 µs, worst 2.6 µs in `c`; mean 1.7 µs, worst 2.6 µs in `d`. The award guard took 2 calls
+    (100 ns) in `c` and 1 (200 ns) in `d`. One job step in each room ran over its budget
+    (Archipelago pickup check, 2.5 and 3.1 ms), recorded as measured.
+*   **`task game-test`, once, last, in `d`: 15 of 16.** The chests suite passed. The performance
+    suite failed on the first tick after its reload: 52.5 ms against 50 ms (#89), recorded as
+    measured, with no retry and no cause shown. The rare hooks were sampled before that verdict, so
+    the benchmark ran this time: the chest input observer took 1000 idle calls at a mean of 182 ns
+    (worst 500 ns), and the award guard took 1000 at 19 ns. These are benchmark calls, separate
+    from the real calls above.
+*   **After.** Each room quit from the field menu and the title (Offline seen). A restore under
+    the lock: all 190 files matched the manifest and the aside copy, and an independent hash from
+    caprica matched too. Steam Cloud stayed off, the servers and the forward were stopped, and the
+    lock was released.
 
 ## Open
 
@@ -528,11 +569,6 @@ The development `give` control while a chest is named is still outstanding live.
 *   The call that writes the chest's hold `State` in a vanilla opening.
 *   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
     beyond window 2's one sample from the Mistle.
-*   The chest input observer's cost over many calls: the performance suite's 1000-call benchmark
-    hasn't run live, since the suite stopped at the first tick in windows 3 and 4. Window 4 measured
-    two real calls. Since #111's `dde8262` the suite calls the rare hooks before its first-tick
-    verdict, so the next `task game-test` samples it whatever that verdict is.
-*   The AP layer's chest check live, in generated rooms `c` and `d` (the next window above).
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
