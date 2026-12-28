@@ -19,8 +19,10 @@ _ROOT = Path(__file__).resolve().parents[1] / "local" / "ap-test-rig"
 _PLAYERS = ("Vein", "Script")
 _ADD4 = 611000
 # The rooms #79 plays: the generator's seed and Vein's extra_pickups option. Each seed was chosen
-# because its placements fit the scenarios (`fits`); Script keeps the default option.
-ROOMS = {"a": (79012, False), "b": (79003, True)}
+# because its placements fit the scenarios (`fits`); Script keeps the default option. #113's
+# rooms were chosen for Vein's first chest (611002) alone: Awake MJ018 for Vein in `c`, for Script
+# in `d`.
+ROOMS = {"a": (79012, False), "b": (79003, True), "c": (113005, False), "d": (113002, False)}
 
 
 def player_yaml(name, extra_pickups):

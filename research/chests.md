@@ -348,17 +348,24 @@ article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is re
 
 If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.
 
-**Next window: the wired controls.** Windows 2 and 3 left the controls that need the wiring (exact
-head, a fresh clearance). After the boot, `teleport 1 0` and the settled Entrance, first check the
-log's declarations (every group resolved, none in error), the input hook at `0x6A1D6D0` and a
-stable field. Then one `goto heavy-axe-chest` and the chest's checks before opening (Wait, the
-generic Open prompt, Heavy Axe 0 and 0, `WAF_Hammer_B` false, no enemy engaged). Then
-`replace-chest 2` and one interact: refused, its notice shown, the chest still Wait, no hold,
-`ChestOpened`, gain or flag; then the input observer's real-call timings, before any reload. Then
-`replace-chest 1` and one development `give` of the Heavy Axe: one grant and its notice, the chest
-unchanged. No opening, no second chest. `task game-test` runs last; its performance result is
-recorded as measured, with no retry to make it pass. Any safety, hook, declaration, gameplay or
-state mismatch still stops the window.
+**Next window: the generated rooms.** Window 4 ran the wired controls without a config. The
+AP layer's own chest check needs a room: `task ap-generated-room` rooms `c` (seed 113005, seed
+name 94771278626731915986) and `d` (seed 113002, seed name 58101706869025490448), from the
+packaged apworld as it stands, with `extra_pickups` off. In `c`, Vein's 611002 gives Awake MJ018
+(610000) to Vein, a local item that is not a weapon; in `d`, it gives the same item to Script, an
+outbound one (each generated twice, the same both times). The fixture is #111's unbound
+disposable character (save ID `91a31d3fc6f9d391`), a fresh hash-checked copy for each room with
+its `archipelago` folder deleted, and `archipelago.cfg` naming slot Vein. Each room boots once:
+the log must show "character bound to slot 1, 0 offline checks merged" and `extra_pickups`
+false, and the session quiet, before any input. Then `teleport 1 0`, one `goto heavy-axe-chest`
+and the baseline: the chest Wait and untouched, the generic Open prompt, Heavy Axe 0 and 0,
+`WAF_Hammer_B` false, Awake MJ018's count read. One interact opens it. In both rooms: no Heavy
+Axe notice or gain and `WAF_Hammer_B` false, `ChestOpened` withheld with a true `State`, then
+"sending check 611002" and "confirmed check 611002". In `c` the server sends 610000 back and the
+mod grants Awake MJ018 once (+1). In `d` Vein gets nothing and the server shows Script's 610000
+from 611002. No reload, revisit or second chest; `task game-test` runs once, last, in `d`. A
+binding, setting, baseline, gameplay or count mismatch stops the window. After both, the
+development `replace-chest` is removed with #113.
 
 ### Window 1 (2026-12-28): stopped on a death before the chest
 
@@ -523,8 +530,9 @@ The development `give` control while a chest is named is still outstanding live.
     beyond window 2's one sample from the Mistle.
 *   The chest input observer's cost over many calls: the performance suite's 1000-call benchmark
     hasn't run live, since the suite stopped at the first tick in windows 3 and 4. Window 4 measured
-    two real calls.
-*   The AP layer's chest check live, with a generated room (after #111).
+    two real calls. Since #111's `dde8262` the suite calls the rare hooks before its first-tick
+    verdict, so the next `task game-test` samples it whatever that verdict is.
+*   The AP layer's chest check live, in generated rooms `c` and `d` (the next window above).
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
