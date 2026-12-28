@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -39,7 +40,11 @@ Result<void> RunOnGameThread(const std::function<void(GameThread)>& fn,
 }
 uint64_t TickCount() { return tick; }
 bool Ticked() { return tick > 0; }
-bool IsGameThread() { return true; }
+// The tests' own thread is the game thread: the one that first asks.
+bool IsGameThread() {
+  static const std::thread::id kGame = std::this_thread::get_id();
+  return std::this_thread::get_id() == kGame;
+}
 std::optional<GameThread> GameThread::Current() { return GameThread(); }
 Object Engine(GameThread /*game_thread*/) { return engine; }
 

@@ -10,6 +10,7 @@
 #include <initializer_list>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -763,6 +764,22 @@ TEST_CASE("only the replaced release's own gain is withheld") {
   REQUIRE_EQ(Natives().gains.size(), 4);
   CHECK_EQ(Natives().gains[2], std::pair<Address, int32_t>{0, 0});
   CHECK_EQ(Natives().gains[3], std::pair<Address, int32_t>{e.article, 1});
+  Tick(186);
+}
+
+TEST_CASE("a call on another thread doesn't end a replaced release's withholding") {
+  PickupEngine e;
+  Rules({kReplaceCoin});
+  test::SetTick(185);
+  Natives().during_release = [&] {
+    // Another thread's press on the same trigger, inside the release, then the release's gain.
+    std::thread([&] { e.Release(e.trigger, FieldTriggerInputType{0}); }).join();
+    e.Give(e.trigger);
+  };
+  e.Release(e.trigger);
+  Natives().during_release = nullptr;
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{0, 0});
   Tick(186);
 }
 

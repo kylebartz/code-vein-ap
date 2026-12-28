@@ -515,6 +515,7 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
 // After the original: the release's withheld gain ends with it.
 void EndInput(ue::Object actor, FieldTriggerInputType /*input_type*/, ue::Object /*character*/,
               bool /*bound_trigger*/) {
+  if (!ue::IsGameThread()) return;  // the release state is the game thread's
   if (release.actor != 0 && release.actor == actor.Address()) release = {};
 }
 
