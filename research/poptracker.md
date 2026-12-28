@@ -76,4 +76,5 @@ The default seed replayed four receipts with overlapping indices, and the extra 
 coin. Neither showed anywhere. Manual clicks in the map variant marked Oliver and the locker
 DONE with grey markers. A map popup hosted the DONE row. Right-clicking the row restored
 OPEN. Blocked rows were seen only in the callback test, because the preview has no gate.
-The generated multiworld and live game comparison remains #79.
+With the previous layout, [#79's generated-room comparison](ap-test-rig.md#generated-rooms)
+found that every active check was reachable from the start in both seeds, matching the spoiler.
