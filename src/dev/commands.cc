@@ -24,6 +24,7 @@
 #include "build/build.h"
 #include "cv/approach.h"
 #include "cv/checkpoints.h"
+#include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/death.h"
 #include "cv/flag_journal.h"
@@ -316,6 +317,25 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+// Names the first Heavy Axe chest as replaced, or clears it, for #113's live window: nothing else
+// names a chest until the AP layer does. A save load clears it, so it is sent after Continue.
+// std-exception: game-types until #113 -- the placement belongs in the AP catalog, not dev.
+[[nodiscard]] static Result<void> ReplaceChest(const Call& call) {
+  const bool replace = call.Arguments().Integer(0) != 0;
+  const std::optional<cv::ReplacedChest> chest =
+      replace ? std::optional{cv::ReplacedChest{.level = "St02_Underpass_GameBP",
+                                                .actor = "BP_ItemBox2_1139"}}
+              : std::nullopt;
+  const Result<void> set = RunCommand<void>([&](ue::GameThread game_thread) -> Result<void> {
+    cv::SetReplacedChest(game_thread, chest);
+    return {};
+  });
+  if (!set) return set;
+  call.Reply().Text(replace ? "replaced chest: St02_Underpass_GameBP BP_ItemBox2_1139\n"
+                            : "no replaced chest\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> Kill(const Call& call) {
   const Result<void> killed = RunCommand<void>(&cv::KillPlayer);
   if (!killed) return killed;
@@ -456,6 +476,8 @@ static constexpr std::array kTeleportArguments = {Argument{.name = "FieldID",
 static constexpr std::array kNearestArguments = {
     Argument{.name = "radius", .kind = Argument::Kind::kInteger, .min = 100, .max = 20000}};
 static constexpr std::array kGotoArguments = {Argument{.name = "point"}};
+static constexpr std::array kReplaceChestArguments = {
+    Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
 
 static constexpr std::array kCommands = {
     Command{.name = "give",
@@ -515,6 +537,11 @@ static constexpr std::array kCommands = {
                     "oliver-outside) at a safe Offline moment",
             .needs_game_thread = true,
             .run = &Goto},
+    Command{.name = "replace-chest",
+            .arguments = kReplaceChestArguments,
+            .help = "1 withholds BP_ItemBox2_1139's own award (#113's live window), 0 stops",
+            .needs_game_thread = true,
+            .run = &ReplaceChest},
     Command{.name = "kill",
             .arguments = {},
             .help = "starts the player character's death sequence",

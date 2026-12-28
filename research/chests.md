@@ -285,8 +285,9 @@ chest's own input, before Opening, since the release commits the opening
 
 To run later, only with a fresh clearance. Use a disposable copy of #9's fresh prologue save on
 Steam, Offline, with a development build that temporarily names `BP_ItemBox2_1139` through a
-development command. The command is not in this change. Cap the window at one opening per
-fixture copy and stop at any unexpected state.
+development command, `replace-chest 1`, sent after Continue (a save load clears it). It is
+temporary: its exception names #113, so `task structure` fails once #113 closes. Cap the window at
+one opening per fixture copy and stop at any unexpected state.
 
 1.  `task game-test`: the chests suite checks the award guard at RVA `0x4E3110`.
 2.  Passive `ProcessEvent` observer (no calls into the game): open the chest. Expect the
