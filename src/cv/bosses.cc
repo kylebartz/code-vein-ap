@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -17,6 +18,9 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#ifdef CVAP_DEV
+#include "cv/approach.h"
+#endif
 #include "cv/events.h"
 #include "cv/modules.h"
 #include "ue/containers.h"
@@ -87,6 +91,12 @@ struct BossTypes {
     ue::Field<CooperativeRewards> co_op_guest{*this, "CooperativePlayRewardToGuest"};
     ue::MemberFunction<bool()> is_last_phase{*this, "IsLastPhase", {}};
     ue::MemberFunction<void()> multicast_gain_rewards{*this, "MulticastGainRewards", {}};
+#ifdef CVAP_DEV
+    // Whether the arena's battle runs and whether its boss is down, for `goto`'s arena guard
+    // (research/engine.md, "Positions and approach points").
+    ue::Field<bool> active{*this, "bIsActiveBossArea"};
+    ue::Field<bool> defeated{*this, "bIsBossDefeated"};
+#endif
   } area{group};
 };
 
@@ -244,6 +254,14 @@ Result<int> CheckBossRewardDispatch(ue::GameThread game_thread) {
   });
   if (!result) return std::unexpected(result.error());
   return checked;
+}
+
+std::optional<ArenaReading> BossArenaReading(ue::GameThread /*game_thread*/, ue::Object actor) {
+  const auto& types = Types();
+  if (!types.group.Ready() || !types.area.Is(actor)) return std::nullopt;
+  return ArenaReading{.active = types.area.active.Read(actor),
+                      .defeated = types.area.defeated.Read(actor),
+                      .phase = static_cast<uint8_t>(types.area.current_phase.Read(actor))};
 }
 
 Result<void> CallBossRewardIdle(ue::GameThread game_thread, int calls) {

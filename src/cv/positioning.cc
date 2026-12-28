@@ -77,18 +77,40 @@ std::optional<Placement> DescribePlacement(ue::GameThread game_thread, ue::Objec
                    .distance = 0};
 }
 
-// The loaded actor whose placement key is `key`: one walk of the object array.
-ue::Object FindAnchor(ue::GameThread game_thread, std::string_view key) {
+// The loaded actors a key names: the last one the walk found, and how many it found.
+struct Found {
+  ue::Object object;
+  std::size_t count = 0;
+};
+
+struct Actors {
+  Found anchor;
+  Found arena;
+};
+
+// The loaded actors whose placement keys are `anchor` and `arena` (empty: not looked for), each
+// counted so that a key naming two is refused: one walk of the object array, to its end.
+Actors FindActors(ue::GameThread game_thread, std::string_view anchor, std::string_view arena) {
   const auto& types = Types();
-  ue::Object found;
+  Actors found;
   ue::ForEachObject(game_thread, [&](ue::Object object) {
     if (ue::IsDefaultObject(object) || !types.actor.Is(object)) return true;
     const ue::Object world = ue::Outer(ue::Outer(object));
-    if (PlacementKey(ue::ObjectName(world), ue::ObjectName(object)) != key) return true;
-    found = object;
-    return false;
+    const std::string key = PlacementKey(ue::ObjectName(world), ue::ObjectName(object));
+    for (auto [wanted, slot] : {std::pair{anchor, &found.anchor}, std::pair{arena, &found.arena}}) {
+      if (wanted.empty() || key != wanted) continue;
+      slot->object = object;
+      ++slot->count;
+    }
+    return true;
   });
   return found;
+}
+
+// The arena `actor` as `goto` sees it now: which object, and its reflected state.
+ArenaObservation ObserveArena(ue::GameThread game_thread, ue::Object actor) {
+  return ArenaObservation{.object = actor.Address(),
+                          .reading = BossArenaReading(game_thread, actor)};
 }
 
 std::string Format(Vector v) { return std::format("({:.1f}, {:.1f}, {:.1f})", v.x, v.y, v.z); }
@@ -154,8 +176,20 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
   const Result<ue::Object> player = CurrentPlayer(game_thread);
   if (!player) return std::unexpected(player.error());
 
-  const ue::Object anchor = FindAnchor(game_thread, point.anchor);
-  if (!anchor) return Fail(std::format("{}: {} is not loaded here", point.name, point.anchor));
+  const Actors actors = FindActors(game_thread, point.anchor, point.arena);
+  if (const Result<void> unique = CheckUnique(point, point.anchor, actors.anchor.count); !unique) {
+    return std::unexpected(unique.error());
+  }
+  const ue::Object anchor = actors.anchor.object;
+  std::optional<ArenaObservation> arena_before;
+  int arena_slot = 0;
+  if (!point.arena.empty()) {
+    if (const Result<void> unique = CheckUnique(point, point.arena, actors.arena.count); !unique) {
+      return std::unexpected(unique.error());
+    }
+    arena_slot = ue::ObjectIndex(actors.arena.object);
+    arena_before = ObserveArena(game_thread, actors.arena.object);
+  }
   const Vector anchor_location = types.actor.location.Call(game_thread, anchor);
   const Vector before = types.actor.location.Call(game_thread, *player);
 
@@ -164,13 +198,18 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
     const Vector offset{.x = before.x - anchor_location.x,
                         .y = before.y - anchor_location.y,
                         .z = before.z - anchor_location.z};
-    return Fail(std::format("{}; anchor at {}, the player at offset {}",
-                            destination.error().message, Format(anchor_location), Format(offset)));
+    const std::string arena = arena_before ? ", " + Describe(arena_before) : "";
+    return Fail(std::format("{}; anchor at {}, the player at offset {}{}",
+                            destination.error().message, Format(anchor_location), Format(offset),
+                            arena));
   }
 
   const std::optional<TargetReading> target_before = ReadTarget(game_thread, anchor);
   if (const Result<void> target = CheckTargetBefore(point, target_before); !target) {
     return std::unexpected(target.error());
+  }
+  if (const Result<void> arena = CheckArenaBefore(point, arena_before); !arena) {
+    return std::unexpected(arena.error());
   }
   if (!types.actor.set_location.Call(game_thread, *player, *destination, false, {}, true)) {
     return Fail(
@@ -178,12 +217,25 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
   }
   const Vector after = types.actor.location.Call(game_thread, *player);
   const std::optional<TargetReading> target_after = ReadTarget(game_thread, anchor);
-  // Each failure after the move says where the player went and what the target read as.
+  // The arena is found again in its slot, without a second walk: empty if the engine destroyed it.
+  std::optional<ArenaObservation> arena_after;
+  if (arena_before) {
+    const ue::Object arena = ue::StillAt(game_thread, arena_slot, ue::Object(arena_before->object));
+    if (arena) arena_after = ObserveArena(game_thread, arena);
+  }
+  // Each failure after the move says where the player went and what the target and arena read as.
+  const std::string arena_evidence =
+      arena_before
+          ? std::format("; {} before, {} after", Describe(arena_before), Describe(arena_after))
+          : "";
   const std::string evidence = std::format(
-      "moved from {} to {} (asked {}); target {} before, {} after", Format(before), Format(after),
-      Format(*destination), Describe(target_before), Describe(target_after));
+      "moved from {} to {} (asked {}); target {} before, {} after{}", Format(before), Format(after),
+      Format(*destination), Describe(target_before), Describe(target_after), arena_evidence);
   if (const Result<void> target = CheckTargetAfter(point, target_before, target_after); !target) {
     return Fail(std::format("{}; {}", target.error().message, evidence));
+  }
+  if (const Result<void> arena = CheckArenaAfter(point, arena_before, arena_after); !arena) {
+    return Fail(std::format("{}; {}", arena.error().message, evidence));
   }
   if (!Arrived(*destination, after)) {
     return Fail(std::format("{}: the player didn't arrive; {}", point.name, evidence));

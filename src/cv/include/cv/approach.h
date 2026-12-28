@@ -57,6 +57,28 @@ struct TargetReading {
 
 [[nodiscard]] std::string Describe(const std::optional<TargetReading>& reading);
 
+// A boss arena's reflected state, as BossAreaBase holds it (research/bosses.md):
+// bIsActiveBossArea, bIsBossDefeated and CurrentPhase's raw EBossAreaPhase value. The start the
+// native MulticastTryStartBossBattle body leaves pending (a byte at +0x3E7, #119) has no reflected
+// field or getter, so it isn't read (research/engine.md, "Positions and approach points").
+struct ArenaReading {
+  bool active = false;
+  bool defeated = false;
+  uint8_t phase = 0;
+};
+
+// EBossAreaPhase's PrePhase1 (research/bosses.md): the only phase a guarded move accepts.
+inline constexpr uint8_t kArenaPrePhase1 = 0;
+
+// The arena a point guards, as `goto` found it: which object it is, and its state (absent when
+// the boss module's declarations aren't resolved or the actor isn't a BossAreaBase).
+struct ArenaObservation {
+  uintptr_t object = 0;
+  std::optional<ArenaReading> reading;
+};
+
+[[nodiscard]] std::string Describe(const std::optional<ArenaObservation>& arena);
+
 // Whether a point has been checked in the game: a verified point was reached from a disposable
 // Offline save, with its target unchanged and normal input afterwards. Only verified points move
 // the player; the others wait for a controlled calibration.
@@ -74,6 +96,9 @@ struct ApproachPoint {
   std::optional<Vector> offset;  // none until calibrated
   PointStatus status = PointStatus::kUnverified;
   std::string_view evidence;  // where the offset came from
+  // The placement key of a boss arena the move must leave untouched, or empty: the arena must
+  // read as inactive, undefeated and before Phase 1 before the move, and the same after it.
+  std::string_view arena;
 };
 
 // An offset longer than this is a mistake in the table, not an approach (10 m).
@@ -102,6 +127,21 @@ inline constexpr float kArrivalTolerance = 50;
 [[nodiscard]] Result<void> CheckTargetAfter(const ApproachPoint& point,
                                             const std::optional<TargetReading>& before,
                                             const std::optional<TargetReading>& after);
+
+// The one loaded actor `key` names: `count` is how many the walk found. None or more than one
+// is refused, so a move never picks one of two.
+[[nodiscard]] Result<void> CheckUnique(const ApproachPoint& point, std::string_view key,
+                                       std::size_t count);
+
+// Before the move: a point that guards an arena needs it loaded, readable, inactive, undefeated
+// and in PrePhase1. A point that guards none passes.
+[[nodiscard]] Result<void> CheckArenaBefore(const ApproachPoint& point,
+                                            const std::optional<ArenaObservation>& before);
+
+// After the move: the same arena object, reading as it did before.
+[[nodiscard]] Result<void> CheckArenaAfter(const ApproachPoint& point,
+                                           const std::optional<ArenaObservation>& before,
+                                           const std::optional<ArenaObservation>& after);
 
 // Whether the player at `actual` reached `destination`.
 [[nodiscard]] bool Arrived(Vector destination, Vector actual);

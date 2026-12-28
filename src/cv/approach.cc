@@ -29,20 +29,26 @@ static constexpr std::array kPoints = {
                   // #75's route stood the player 87 units above each ground item it took.
                   .offset = Vector{.x = 0, .y = 0, .z = 87},
                   .status = PointStatus::kVerified,
-                  .evidence = "#75 route: ground items at +87 z"},
+                  .evidence = "#75 route: ground items at +87 z",
+                  .arena = {}},
     ApproachPoint{.name = "heavy-axe-chest",
                   .anchor = "St02_Underpass_GameBP.BP_ItemBox2_1139",
                   .target = PlacementKind::kChest,
                   // #69's chest probe stood the player here, beside the closed chest.
                   .offset = Vector{.x = 99, .y = 0, .z = 103},
                   .status = PointStatus::kVerified,
-                  .evidence = "#69 chest probe position"},
+                  .evidence = "#69 chest probe position",
+                  .arena = {}},
+    // The west approach, on the ramp outside the west wall: the arena actor is 2.7 km from it,
+    // past kMaxApproachOffset, so the wall is the anchor.
     ApproachPoint{.name = "oliver-outside",
-                  .anchor = "St02_Underpass_Enemy.BP_BossArea_St02",
+                  .anchor = "St02_Underpass_Enemy.BossWall_Block01_2",
                   .target = std::nullopt,
                   .offset = std::nullopt,
                   .status = PointStatus::kUnverified,
-                  .evidence = "none: outside the mist wall is to be walked and recorded"},
+                  .evidence = "none: the west ramp is to be walked and recorded",
+                  // The move must leave Oliver's arena as it was: not yet started.
+                  .arena = "St02_Underpass_Enemy.BP_BossArea_St02"},
 };
 
 float Distance(Vector a, Vector b) {
@@ -120,6 +126,48 @@ Result<void> CheckTargetAfter(const ApproachPoint& point,
   if (same) return {};
   return Fail(std::format("{}: the target was {} before the move and is {} after it", point.name,
                           Describe(before), Describe(after)));
+}
+
+std::string Describe(const std::optional<ArenaObservation>& arena) {
+  if (!arena) return "no arena";
+  if (!arena->reading) return "an arena whose state is unavailable";
+  const ArenaReading& reading = *arena->reading;
+  return std::format("an arena {}, {}, phase {}", reading.active ? "active" : "inactive",
+                     reading.defeated ? "defeated" : "undefeated", reading.phase);
+}
+
+Result<void> CheckUnique(const ApproachPoint& point, std::string_view key, std::size_t count) {
+  if (count == 1) return {};
+  if (count == 0) return Fail(std::format("{}: {} is not loaded here", point.name, key));
+  return Fail(std::format("{}: {} names {} loaded actors", point.name, key, count));
+}
+
+Result<void> CheckArenaBefore(const ApproachPoint& point,
+                              const std::optional<ArenaObservation>& before) {
+  if (point.arena.empty()) return {};
+  if (!before) return Fail(std::format("{}: {} is not loaded here", point.name, point.arena));
+  const bool ready = before->reading && !before->reading->active && !before->reading->defeated &&
+                     before->reading->phase == kArenaPrePhase1;
+  if (ready) return {};
+  return Fail(std::format("{}: needs an inactive, undefeated arena in PrePhase1, {} reads as {}",
+                          point.name, point.arena, Describe(before)));
+}
+
+Result<void> CheckArenaAfter(const ApproachPoint& point,
+                             const std::optional<ArenaObservation>& before,
+                             const std::optional<ArenaObservation>& after) {
+  const auto same_reading = [](const ArenaReading& a, const ArenaReading& b) {
+    return a.active == b.active && a.defeated == b.defeated && a.phase == b.phase;
+  };
+  const bool same =
+      before.has_value() == after.has_value() &&
+      (!before || (before->object == after->object &&
+                   before->reading.has_value() == after->reading.has_value() &&
+                   (!before->reading || same_reading(*before->reading, *after->reading))));
+  if (same) return {};
+  const bool other = before && after && before->object != after->object;
+  return Fail(std::format("{}: the arena was {} before the move and is {}{} after it", point.name,
+                          Describe(before), other ? "another object, " : "", Describe(after)));
 }
 
 bool Arrived(Vector destination, Vector actual) {

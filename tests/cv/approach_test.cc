@@ -4,6 +4,7 @@
 #include "cv/approach.h"
 
 #include <array>
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
@@ -35,26 +36,32 @@ struct Expected {
   std::string_view name;
   std::string_view anchor;
   std::optional<cv::PlacementKind> target;
+  std::string_view arena;
 };
 
 TEST_CASE("the first points name #134's targets by their placement keys") {
-  // The keys and kinds of research/checks-rcu.md; Oliver's arena (the census) is a landmark.
+  // The keys and kinds of research/checks-rcu.md; Oliver's are the census's.
   const std::array<Expected, 3> expected = {{
       {.name = "coin",
        .anchor = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
-       .target = cv::PlacementKind::kGround},
+       .target = cv::PlacementKind::kGround,
+       .arena = {}},
       {.name = "heavy-axe-chest",
        .anchor = "St02_Underpass_GameBP.BP_ItemBox2_1139",
-       .target = cv::PlacementKind::kChest},
+       .target = cv::PlacementKind::kChest,
+       .arena = {}},
+      // Oliver's west approach: its wall and his arena, in the Enemy level (the census).
       {.name = "oliver-outside",
-       .anchor = "St02_Underpass_Enemy.BP_BossArea_St02",
-       .target = std::nullopt},
+       .anchor = "St02_Underpass_Enemy.BossWall_Block01_2",
+       .target = std::nullopt,
+       .arena = "St02_Underpass_Enemy.BP_BossArea_St02"},
   }};
   for (const Expected& want : expected) {
     const Result<const ApproachPoint*> point = cv::FindApproachPoint(want.name);
     REQUIRE(point);
     CHECK_EQ((*point)->anchor, want.anchor);
     CHECK_EQ((*point)->target, want.target);
+    CHECK_EQ((*point)->arena, want.arena);
   }
   CHECK_EQ(cv::ApproachPoints().size(), expected.size());
 }
@@ -88,7 +95,7 @@ TEST_CASE("only the Coin and the first chest move the player, where the game put
     CHECK_EQ(destination->z, doctest::Approx(want.destination.z));
   }
 
-  // Oliver's arena stays a refused landmark: no offset, never calibrated (no verified world point
+  // Oliver's west approach stays refused: no offset, never calibrated (no verified world point
   // outside it is known).
   const Result<const ApproachPoint*> oliver = cv::FindApproachPoint("oliver-outside");
   REQUIRE(oliver);
@@ -104,7 +111,8 @@ TEST_CASE("an unverified point is refused even with an offset") {
                             .target = std::nullopt,
                             .offset = Vector{.x = 0, .y = 0, .z = 87},
                             .status = PointStatus::kUnverified,
-                            .evidence = ""};
+                            .evidence = "",
+                            .arena = {}};
   const Result<Vector> destination = cv::ApproachDestination(point, kCoin);
   REQUIRE_FALSE(destination);
   CHECK_NE(destination.error().message.find("is not verified in the game"), std::string::npos);
@@ -116,7 +124,8 @@ TEST_CASE("a verified point is its offset from the anchor's live location") {
                             .target = std::nullopt,
                             .offset = Vector{.x = 99, .y = 0, .z = 103},
                             .status = PointStatus::kVerified,
-                            .evidence = ""};
+                            .evidence = "",
+                            .arena = {}};
   const Result<Vector> destination = cv::ApproachDestination(point, kCoin);
   REQUIRE(destination);
   CHECK_EQ(destination->x, doctest::Approx(-15799.6F));
@@ -130,7 +139,8 @@ TEST_CASE("an offset out of bounds or a location that isn't a number is refused"
                       .target = std::nullopt,
                       .offset = Vector{.x = 0, .y = 1001, .z = 0},
                       .status = PointStatus::kVerified,
-                      .evidence = ""};
+                      .evidence = "",
+                      .arena = {}};
   CHECK_FALSE(cv::ApproachDestination(point, kCoin));
   point.offset = Vector{.x = 0, .y = 1000, .z = 0};
   CHECK(cv::ApproachDestination(point, kCoin));
@@ -159,13 +169,15 @@ constexpr ApproachPoint kGroundPoint{.name = "coin",
                                      .target = PlacementKind::kGround,
                                      .offset = Vector{.x = 0, .y = 0, .z = 87},
                                      .status = PointStatus::kVerified,
-                                     .evidence = ""};
+                                     .evidence = "",
+                                     .arena = {}};
 constexpr ApproachPoint kLandmark{.name = "outside",
                                   .anchor = "World.Arena",
                                   .target = std::nullopt,
                                   .offset = Vector{.x = 0, .y = 0, .z = 87},
                                   .status = PointStatus::kVerified,
-                                  .evidence = ""};
+                                  .evidence = "",
+                                  .arena = {}};
 
 constexpr TargetReading Ground(PlacementState state) {
   return {.kind = PlacementKind::kGround, .state = state};
@@ -220,6 +232,63 @@ TEST_CASE("a target that changed or became unreadable after the move is reported
   CHECK_EQ(gone.error().message,
            "coin: the target was ground item untouched before the move and is not a placement "
            "after it");
+}
+
+using cv::ArenaObservation;
+using cv::ArenaReading;
+
+TEST_CASE("a key must name exactly one loaded actor") {
+  CHECK(cv::CheckUnique(kGroundPoint, "World.Coin", 1));
+  CHECK_FALSE(cv::CheckUnique(kGroundPoint, "World.Coin", 0));
+  const Result<void> ambiguous = cv::CheckUnique(kGroundPoint, "World.Coin", 2);
+  REQUIRE_FALSE(ambiguous);
+  CHECK_EQ(ambiguous.error().message, "coin: World.Coin names 2 loaded actors");
+}
+
+constexpr ApproachPoint kGuarded{.name = "outside",
+                                 .anchor = "World.Wall",
+                                 .target = std::nullopt,
+                                 .offset = Vector{.x = -500, .y = 0, .z = 0},
+                                 .status = PointStatus::kVerified,
+                                 .evidence = "",
+                                 .arena = "World.Arena"};
+
+// EBossAreaPhase: PrePhase1 0, Phase1 1 (research/bosses.md).
+constexpr ArenaReading kNotStarted{.active = false, .defeated = false, .phase = 0};
+
+ArenaObservation Arena(std::optional<ArenaReading> reading, uintptr_t object = 0x1000) {
+  return {.object = object, .reading = reading};
+}
+
+TEST_CASE("a guarded arena must be loaded, readable, inactive, undefeated and in PrePhase1") {
+  CHECK(cv::CheckArenaBefore(kGuarded, Arena(kNotStarted)));
+  CHECK(cv::CheckArenaBefore(kGroundPoint, std::nullopt));
+
+  CHECK_FALSE(cv::CheckArenaBefore(kGuarded, std::nullopt));
+  CHECK_FALSE(cv::CheckArenaBefore(kGuarded, Arena(std::nullopt)));
+  CHECK_FALSE(cv::CheckArenaBefore(
+      kGuarded, Arena(ArenaReading{.active = false, .defeated = true, .phase = 0})));
+  CHECK_FALSE(cv::CheckArenaBefore(
+      kGuarded, Arena(ArenaReading{.active = false, .defeated = false, .phase = 1})));
+  const Result<void> started = cv::CheckArenaBefore(
+      kGuarded, Arena(ArenaReading{.active = true, .defeated = false, .phase = 0}));
+  REQUIRE_FALSE(started);
+  CHECK_EQ(started.error().message,
+           "outside: needs an inactive, undefeated arena in PrePhase1, World.Arena reads as an "
+           "arena active, undefeated, phase 0");
+}
+
+TEST_CASE("the arena after the move must be the same object, reading as it did before") {
+  CHECK(cv::CheckArenaAfter(kGuarded, Arena(kNotStarted), Arena(kNotStarted)));
+  CHECK_FALSE(cv::CheckArenaAfter(kGuarded, Arena(kNotStarted), Arena(kNotStarted, 0x2000)));
+  CHECK_FALSE(cv::CheckArenaAfter(kGuarded, Arena(kNotStarted), std::nullopt));
+  const Result<void> started =
+      cv::CheckArenaAfter(kGuarded, Arena(kNotStarted),
+                          Arena(ArenaReading{.active = true, .defeated = false, .phase = 0}));
+  REQUIRE_FALSE(started);
+  CHECK_EQ(started.error().message,
+           "outside: the arena was an arena inactive, undefeated, phase 0 before the move and is "
+           "an arena active, undefeated, phase 0 after it");
 }
 
 TEST_CASE("the player arrived within half a metre of the destination") {

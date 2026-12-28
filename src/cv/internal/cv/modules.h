@@ -62,6 +62,10 @@ void ForgetSyntheticRefusal();
                                                             ue::Object actor);
 [[nodiscard]] std::optional<PlacementState> ChestPlacement(ue::GameThread game_thread,
                                                            ue::Object actor);
+// bosses.cc: a boss arena's reflected state for `goto`'s arena guard; absent for any other object
+// or while the boss declarations aren't resolved.
+[[nodiscard]] std::optional<ArenaReading> BossArenaReading(ue::GameThread game_thread,
+                                                           ue::Object actor);
 #endif
 
 // title.cc: the title label's declarations, and its part of each tick: O(1), queues an attempt

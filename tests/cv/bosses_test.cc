@@ -164,6 +164,9 @@ struct BossEngine {
     fake.AddProperty(area_class, "AppendBossDefeatSymbol", string, 0x48, 16);
     AddBool(area_class, "bNotGoal", 0x58);
     AddBool(area_class, "bIsLastBoss", 0x59);
+    // Read only by the development goto's arena guard (cv/approach.h).
+    AddBool(area_class, "bIsActiveBossArea", 0x5A);
+    AddBool(area_class, "bIsBossDefeated", 0x5B);
     AddList("BossAreaRewards", 0x60, reward, 0x40);
     AddList("BossAreaRewardsToGuest", 0x70, reward, 0x40);
     AddList("CooperativePlayRewardToHost", 0x80, cooperative, 0x10);

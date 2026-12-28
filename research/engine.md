@@ -949,6 +949,32 @@ with no AP configuration.
     interacts with the target, spawns at a checkpoint or writes a flag. Any other point is
     calibrated with a local, uncommitted change to the table, in a disposable Offline window, and
     committed only once it has been reached with its target unchanged.
+*   **Oliver's west approach (static, #134).** Read with CUE4Parse from the census's levels, in
+    `St02_Underpass_Enemy`'s frame (only `BP_BossArea_St02` has a verified world point: census
+    plus 40,000 z). The approach trigger `BossArea_ActivateVolume_2` spans x −17450…−14350 at full
+    scale (#119: it starts at 0.7 and grows). The boss Mistle `BP_CheckPoint_Boss` is inside it,
+    which is why a checkpoint spawn lands in the intro (#114). The west wall `BossWall_Block01_2`
+    (a `BlockingVolume` slab with its `BP_BossWall` and `BP_MistWall`) stands at
+    `(-17473, -10381, 860)`. The map's radar mesh (a picture, not collision) continues the floor
+    west of that wall as a narrow ramp down, and #114's unverified route comes up from the west.
+    So `oliver-outside` is anchored on that wall (the arena actor is 2.7 km away, over the offset
+    cap), at about `(-500, +40, ?)`. Its z is unknown: the wall's centre isn't the floor, and the
+    radar isn't collision. It keeps no offset.
+*   **The arena guard.** `oliver-outside` also names its arena, which `goto` must leave as found;
+    the Coin and the chest name none. The anchor and the arena are found by placement key in the
+    same single walk, which runs to its end so that a key naming none or two actors is refused.
+    Before the move the arena must read, through `BossAreaBase`'s reflected `bIsActiveBossArea`,
+    `bIsBossDefeated` and `CurrentPhase` (cv/bosses.cc), as inactive, undefeated and PrePhase1.
+    After it, the arena is found again in its object-array slot (`ue::StillAt`) and must read the
+    same. The start `MulticastTryStartBossBattle` leaves pending, a byte at +0x3E7 (#119), is only
+    padding in the SDK, with no getter: the guard can't see it.
+*   **Calibrating `oliver-outside` (planned, not run).** In a disposable Offline window, before
+    the fight: walk (not `goto`) from the west onto the ramp, about 500 outside the west wall.
+    Read `position` there and again after 10 seconds standing still, each time with the arena's
+    state. The character's location is its capsule's centre, so the standing reading gives the
+    height with the pawn's clearance, independently of the wall. The second reading shows a late
+    activation. That offset is committed as verified only once `goto` reaches it with the arena
+    unchanged right after and 10 seconds after.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't
@@ -974,10 +1000,15 @@ with no AP configuration.
     `OnAnimNotifyStateInvincible(Begin/End)` exist (Dumper-7 SDK), but it is not known whether
     Begin and End count, nest or clear a dodge's or a cutscene's own invincibility. `IsInvincible`
     can't tell whose state it is. Until that is known, `godmode` isn't built. An HP refill
-    (`CharacterHelper:SetHealth`) would only be a refill, and it would be named as one.
+    (`CharacterHelper:SetHealth`) would only be a refill, and it would be named as one; a refill
+    after a hit can't undo a lethal one. Statically, `IsInvincible` is a virtual call on the
+    character with no flag or owner to read, and Begin/End go through a dispatcher whose target
+    static reading doesn't resolve. `AppApplyDamage`'s native body asks `ShouldTakeDamage` for the
+    damaged actor and skips the damage when it says no; a forced death, direct `SetHealth` writes
+    and falls don't pass there. A read-only trace of that path is the next step (#134).
 
 **Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
-and protection open).
+open: its west approach read statically and its arena guarded; protection open).
 
 ## Network mode and sessions
 
