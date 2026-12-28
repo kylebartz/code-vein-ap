@@ -275,9 +275,12 @@ Issue #111 replaces the award of Add4, UC4 and the locker Coin (when the room en
 its item sent once after a hot reload and a reconnect, a native save and a cold Continue that sent
 no second item, and an unrelated vanilla pickup; the Coin refused while `extra_pickups` was
 unknown, with its notice shown once over the prompt in two of three runs (the first's empty box is
-unexplained; [Notice runs](#notice-runs)). Not verified live: the Coin across a save, its report
-when the settings resolve, UC4, a local `Found` reward, a revisit and the rig (see
-[Gaps](#gaps-after-the-steam-run)).
+unexplained; [Notice runs](#notice-runs)). In the [acceptance run](#acceptance-run) the refused
+Coin stayed untouched across a native save and a cold Continue, and an enabled Coin taken offline
+with cached settings gave its own `Found` Antique Coin once, reported once on the reconnect and
+gave nothing more after a hot reload, a native save and a cold Continue. Not verified live: a
+disabled Coin, UC4, the rig's Add4, a revisit, the `Found` reward's feedback, a cancelled pickup and
+a busy session (see [Gaps](#gaps-after-the-steam-run)).
 
 ### Design
 
@@ -448,14 +451,14 @@ stopped after the refusal because the notice did not show.
 Not run: the save and cold Continue, the second placement, the local `Found`, the replay and the
 suites. Everything was put back and hash-checked as after the first run (190 files).
 
-**Since the second run:** the notice is shown once, on the tick after the release, and a failure
-to call it is logged; nothing retries ([Notice runs](#notice-runs)). Not yet run in the game: the
-benchmark that times the refused release, the third rule now named as the item's own default
-object: 1000 runs with the found names cleared before each, so every name is compared in place as
-on the first release after a load, and 1000 with the names found. Each is judged against the
-1 µs mean as its own hook. A cleared list doesn't make the processor's caches cold, so the real
-first release's cost still comes only from real releases. The benchmark puts back the rules, the
-found names and the hook's state.
+**Since the second run:** the notice is shown once, on the tick after the release, and a failure to
+call it is logged; nothing retries ([Notice runs](#notice-runs)). The benchmark that times the
+refused release ran in the game in the [acceptance run](#acceptance-run). It times the third rule,
+now named as the item's own default object: 1000 runs with the found names cleared before each, so
+every name is compared in place as on the first release after a load, and 1000 with the names found.
+Each is judged against the 1 µs mean as its own hook. A cleared list doesn't make the processor's
+caches cold, so the real first release's cost still comes only from real releases. The benchmark
+puts back the rules, the found names and the hook's state.
 
 ### Notice runs
 
@@ -499,18 +502,64 @@ confirmed.
 Each window was put back and hash-checked (190 files, and a separate check in E and F). E's and
 F's timings are not cost evidence: E ran under the probe, and F measured nothing.
 
+### Acceptance run
+
+**Status:** one bounded window (G), 2026-12-28, Steam 1.53.93354, Offline at every title, the mod
+built from `dde8262` with game-mod-libs `5aa6765` (`code-vein-ap.dll` SHA-256 `2E053CCF…DD88E0`).
+Every case passed. Movement was `goto coin` and `teleport 1 0` to the Underground Entrance Mistle;
+neither loaded a save (no `SaveLoaded`) or changed the inventory.
+
+*   **Fixture.** A hash-checked copy of the second run's fixture (`extra_pickups` unknown, Antique
+    Coin 0 and 0). F's own post-exit save was identical to it, so it held no post-refusal state.
+*   **Refusal across a native save.** One E, refused; then `teleport 1 0` and a rest at the Mistle.
+    `GameData_Slot1v011.sav` changed with the mod's save line, after the refusal. After a cold
+    Continue the trigger was untouched at 1049 cm and the Coin 0 and 0.
+*   **Settings resolved, no press.** Room B served fresh from the same seed; the forward opened
+    only now. The connect resent the save's own 611000 (Add4's, Script's item 610002): setup, not
+    the Coin. The slot data said `extra_pickups` true and the cached mapping gained 611004 → 610003,
+    the Antique Coin, for Vein.
+*   **Enabled Coin, cached offline `Found`.** The forward was closed (the mod logged the
+    disconnect), the session was quiet, and E was pressed once at the untouched trigger behind the
+    generic `Pick Up` prompt. In order: the game's award withheld; the location taken with
+    `gained=0` and a persistent hold; 611004 queued for the reconnect; the `Found` 610003 given;
+    one `ItemGained`. Antique Coin: 1 carried, 0 stored (+1). The trigger then no longer appeared in
+    `nearest`: absent, which by itself doesn't show it was collected; the hold, the check and the
+    count do.
+*   **Reconnect.** The server checked 611004 and sent 610003 once; the mod confirmed the check and
+    absorbed the item already given: no second gain.
+*   **Hot reload and cold Continue** (game-mod-libs `5aa6765`). A reload while connected and quiet
+    removed the 13 hooks and reconnected 16 ms after the new first tick (about 48 ms). After a
+    `teleport 1 0`, a rest (`GameData` changed, with the save line) and a cold Continue, the session
+    reconnected 16 ms after the load. Each time the server resent the received item and the mod
+    gave nothing; the Coin stayed at 1 and 0.
+*   **The room's record.** Checked: 611000 and 611004. Two item sends, one each. Five incoming
+    `LocationChecks`: one `[611000]` at the setup and four `[611000, 611004]` (the reconnect, which
+    checked 611004, then the hot reload, the cold Continue and the suites' reload, resends that
+    changed nothing).
+*   **Benchmark against real cost.** `task game-test` ran once, last: 16 of 16 suites. Benchmark
+    (1000 runs each): refusals with names compared in place, mean 409 ns, worst 500 ns; with names
+    found, 264 ns and 300 ns; releases against randomized rules, 395 ns and 1.6 µs. Real calls:
+    the input hook's observer counted one after the suites' reload, 2.7 µs, not attributed to a
+    press; the window's real releases weren't timed. Also measured during the suites: frames
+    worst 222.9 ms (2 over 50 ms), the queue's longest job step 3.7 ms (character save hooks, 1
+    over its budget), the load's first tick 47.5 ms.
+
+Everything was put back and hash-checked (190 files, from the shell and the desktop session).
+
 ### Gaps after the Steam run
 
 Each of these was planned and not run. The character died walking from Add4 toward the Coin and
 respawned in the closed start area, and the window allowed no second placement.
 
-*   The Coin while `extra_pickups` is unknown: the refusal, its `ReleaseCancel` and the notice's
-    text over the prompt were seen ([Notice runs](#notice-runs); D's empty box unexplained). Not
-    yet seen: whether the Coin stays across a native save and a cold Continue, and that it reports
-    once when the settings resolve.
-*   The Coin replaced with Vein's own item: the local `Found` reward and its feedback, separate
-    from the withheld original.
-*   A disabled Coin staying vanilla (room A), UC4, a revisit of Add4, and the rig's Add4 control.
+*   The Coin's refusal, its native save and its offline `Found` and report were seen
+    ([Notice runs](#notice-runs), [Acceptance run](#acceptance-run)); D's empty box is
+    unexplained. Not seen: the `Found` reward's feedback on screen, and a pickup cancelled before
+    its release.
+*   A disabled Coin staying vanilla (room A), UC4 (611001), a revisit of Add4, and the rig's Add4
+    control (591001; 611000 in a generated room).
+*   A busy session (#117's joint review): the guards hold a busy session's report until it is
+    quiet, but the ground rules don't consult it, so a busy session can still take a replaced item
+    and keep its evidence. The acceptance run had no busy session.
 *   A real inbound delivery and a `give`'s feedback with replacement active.
 
 `NotifyItemGet` with null ×0 showed nothing on the screenshots taken. They were not continuous,
@@ -534,7 +583,7 @@ as another location.
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
 *   Trace the serialized hold-state identity. #9 owns the location table key decision.
-*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the Coin across a save and its report
-    when the settings resolve, UC4, a local `Found` reward, a revisit, the rig, D's empty box
-    ([Notice runs](#notice-runs)), and the refused release's cost (2 real calls over the 1 µs
-    mean in each of two runs; the benchmark not yet run in the game).
+*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): a disabled Coin, UC4, the rig's Add4, a
+    revisit, the `Found` reward's feedback, a cancelled pickup, a busy session, and D's empty box
+    ([Notice runs](#notice-runs)). The refused release's benchmark is within the 1 µs mean; its
+    real calls were over it in two runs (2 calls each).
