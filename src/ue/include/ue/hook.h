@@ -128,6 +128,10 @@ struct RewritingNativeCall {
 
   static Result<void> Typed(typename Reflected<P>::Raw&... raw) {
     const timing::Scope scope(observer_time_);
+    return Rewrite(raw...);
+  }
+  // Observe on typed copies of `raw`, written back to it, untimed.
+  static Result<void> Rewrite(typename Reflected<P>::Raw&... raw) {
     std::tuple<P...> typed{Reflected<P>::FromRaw(raw)...};
     if constexpr (std::is_void_v<std::invoke_result_t<decltype(Observe), P&...>>) {
       std::apply(Observe, typed);
@@ -160,7 +164,12 @@ template <typename R, typename... A, auto Observe, auto Completed>
 class RewritingNativeHook<MemberFunction<R(A...)>, Observe, Completed>
     : public detail::NativeHookOn<
           MemberFunction<R(A...)>,
-          detail::RewritingNativeCall<Observe, Completed, R, Object, A...>> {};
+          detail::RewritingNativeCall<Observe, Completed, R, Object, A...>> {
+ public:
+  // The detour's own conversions and observers on raw arguments, without the original and outside
+  // ObserverTime: Rewrite(raw&...) then Done(raw...), for a benchmark that times them itself.
+  using Observers = detail::RewritingNativeCall<Observe, Completed, R, Object, A...>;
+};
 
 // One type per hook, as entry::Hook: Observe runs on the calling thread and returns nothing or a
 // Result. After observes a void implementation on return, with its out arguments still

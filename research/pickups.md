@@ -542,7 +542,10 @@ neither loaded a save (no `SaveLoaded`) or changed the inventory.
     (1000 runs each): refusals with names compared in place, mean 409 ns, worst 500 ns; with names
     found, 264 ns and 300 ns; releases against randomized rules, 395 ns and 1.6 µs. Real calls:
     the input hook's observer counted one after the suites' reload, 2.7 µs, not attributed to a
-    press; the window's real releases weren't timed. Also measured during the suites: frames
+    press; the window's real releases weren't timed. Real samples this small are reported, not
+    judged: the 1 µs mean is judged on 1000 calls. Since the run the benchmark calls the hook's own
+    conversions and write-back around the observers (still without the original), as the real
+    detour does; that version hasn't run in the game. Also measured during the suites: frames
     worst 222.9 ms (2 over 50 ms), the queue's longest job step 3.7 ms (character save hooks, 1
     over its budget), the load's first tick 47.5 ms.
 
@@ -550,8 +553,9 @@ Everything was put back and hash-checked (190 files, from the shell and the desk
 
 ### Gaps after the Steam run
 
-Each of these was planned and not run. The character died walking from Add4 toward the Coin and
-respawned in the closed start area, and the window allowed no second placement.
+The change for #111 is partial: the issue stays open for the live checks below. Each was planned and
+not run. The character died walking from Add4 toward the Coin and respawned in the closed start
+area, and the window allowed no second placement.
 
 *   The Coin's refusal, its native save and its offline `Found` and report were seen
     ([Notice runs](#notice-runs), [Acceptance run](#acceptance-run)); D's empty box is

@@ -743,15 +743,17 @@ Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls) {
   return {};
 }
 
-// One release of `item` through the input hook's observers, timed, without the game's original:
-// a real release would pick the item up. The input type the observers left.
+// One release of `item` through the input hook's observers, timed, with the detour's own
+// conversions and write-back but without the game's original: a real release would pick the item
+// up. The input type the observers left.
 static FieldTriggerInputType ReleaseIdle(ue::Object item, timing::Timing& time) {
   const timing::Scope scope(time);
+  void* self = memory::Pointer(item.Address());
   FieldTriggerInputType type = FieldTriggerInputType::kReleaseDecide;
-  ue::Object character = item;
+  void* character = self;
   bool bound = false;
-  RecordInput(item, type, character, bound);
-  EndInput(item, type, character, bound);
+  if (!InputHook::Observers::Rewrite(self, type, character, bound)) return type;
+  InputHook::Observers::Done(self, type, character, bound);
   return type;
 }
 

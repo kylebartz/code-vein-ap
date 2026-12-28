@@ -350,6 +350,27 @@ TEST_CASE(
   WithholdHook::Forget();
 }
 
+TEST_CASE("a rewriting hook's observers run on raw arguments without the original or its timing") {
+  const NativeEngine e;
+  gained = {};
+  withheld_done = false;
+  const uint64_t observed_before = WithholdHook::ObserverTime().Peek().count;
+  void* component = memory::Pointer(0x2000);
+  // NOLINTNEXTLINE(misc-const-correctness) -- bound to Rewrite's void*&, which writes it
+  void* article = memory::Pointer(0x3000);
+  int32_t count = 1;
+
+  REQUIRE(WithholdHook::Observers::Rewrite(component, article, count));
+  CHECK_EQ(memory::AddressOf(article), 0);
+  CHECK_EQ(count, 0);
+  WithholdHook::Observers::Done(component, memory::Pointer(0x3000), 1);
+  CHECK(withheld_done);
+
+  CHECK_EQ(gained.article, 0);  // the original never ran
+  CHECK_EQ(gained.count, 0);
+  CHECK_EQ(WithholdHook::ObserverTime().Peek().count, observed_before);
+}
+
 TEST_CASE("a native completion observer reads the updated out value and the product name") {
   const NativeEngine engine;
   Natives natives;
