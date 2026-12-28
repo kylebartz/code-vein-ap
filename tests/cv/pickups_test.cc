@@ -60,11 +60,14 @@ Given& Natives() {
 }
 
 // Native member ABI from research/pickups.md. The fixture supplies bGetItem on success, as the
-// vanilla pickup does by the end of the gain tick.
+// vanilla pickup does by the end of the gain tick. A release gives inside the call
+// (research/pickups.md, "Award boundary"); that Force gives the same way is an assumption, not
+// observed in the game.
 FieldTriggerBindingState Input(void* /*actor*/, FieldTriggerInputType input, void* /*character*/,
                                bool /*bound*/) {
   Natives().inputs.push_back(static_cast<uint8_t>(input));
-  if (static_cast<uint8_t>(input) == 1 && Natives().during_release) Natives().during_release();
+  const bool gives = static_cast<uint8_t>(input) == 1 || static_cast<uint8_t>(input) == 4;
+  if (gives && Natives().during_release) Natives().during_release();
   return FieldTriggerBindingState{0};
 }
 void Hold(void* /*component*/, const void* /*name*/, bool /*value*/, bool /*persistent*/) {}
@@ -319,14 +322,15 @@ struct PickupEngine {
     memory.Write(at + 8, static_cast<int32_t>(text.size() + 1));
   }
 
-  void Release(Address actor) const {
+  // A release (ReleaseDecide, 1), or another input such as Force (4).
+  void Release(Address actor, FieldTriggerInputType input = FieldTriggerInputType{1}) const {
     const auto detour = Detour(&Input);
-    detour(memory::Pointer(actor), FieldTriggerInputType{1}, memory::Pointer(player), false);
+    detour(memory::Pointer(actor), input, memory::Pointer(player), false);
   }
   // A release whose original gives the trigger's article, as the game's does.
-  void ReleaseGiving(Address actor) {
+  void ReleaseGiving(Address actor, FieldTriggerInputType input = FieldTriggerInputType{1}) {
     Natives().during_release = [this, actor] { Give(actor); };
-    Release(actor);
+    Release(actor, input);
     Natives().during_release = nullptr;
   }
   void Give(Address actor) {
@@ -768,7 +772,7 @@ TEST_CASE("a refused placement's release becomes the game's cancel and leaves no
   const EvidenceLog log;
   Rules({{.level = "St02_Underpass_GameBP",
           .actor = "FieldTrigger_Item_C11_12",
-          .award = cv::GroundAward::kBlock,
+          .award = cv::GroundAward::kRefuse,
           .reason = u"unavailable"}});
   test::SetTick(185);
   e.Release(e.trigger);
@@ -776,6 +780,27 @@ TEST_CASE("a refused placement's release becomes the game's cancel and leaves no
   for (uint64_t tick = 186; tick < 500; ++tick) Tick(tick);
   CHECK(Evidence().empty());
   CHECK(Received().empty());
+}
+
+TEST_CASE("a forced finish of a placement is refused or replaced like its release") {
+  PickupEngine e;
+  const FieldTriggerInputType force{4};
+  Rules({{.level = "St02_Underpass_GameBP",
+          .actor = "FieldTrigger_Item_C11_12",
+          .award = cv::GroundAward::kRefuse,
+          .reason = u"unavailable"}});
+  test::SetTick(185);
+  e.Release(e.trigger, force);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
+  Tick(186);
+
+  Rules({kReplaceCoin});
+  test::SetTick(187);
+  e.ReleaseGiving(e.trigger, force);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3, 4});
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{0, 0});
+  Tick(188);
 }
 
 TEST_CASE("a save load clears the rules, so a stale character's placement is vanilla") {

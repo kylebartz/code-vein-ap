@@ -83,7 +83,7 @@ static cv::GroundAward UnattachedAward(const Saves& state) {
   const bool no_binding = state.attempted && !state.pickup_eligible && !state.attachment_delayed &&
                           !state.blocked_pickup && !state.awaiting_initial_snapshot &&
                           !NeedsTitleLoad(state);
-  return no_binding ? cv::GroundAward::kVanilla : cv::GroundAward::kBlock;
+  return no_binding ? cv::GroundAward::kVanilla : cv::GroundAward::kRefuse;
 }
 
 cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
@@ -96,16 +96,16 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   if (!state.client || !state.slot || state.attached_pickup == nullptr) {
     return rule(UnattachedAward(state), kNotRecordable);
   }
-  if (!state.pickup_eligible) return rule(cv::GroundAward::kBlock, kOtherRoom);
+  if (!state.pickup_eligible) return rule(cv::GroundAward::kRefuse, kOtherRoom);
   if (!PickupLocation(state, placement)) return rule(cv::GroundAward::kVanilla);
   if (placement == Ground::kCoin && !state.extra_pickups) {
-    return rule(cv::GroundAward::kBlock, kSettingsUnknown);
+    return rule(cv::GroundAward::kRefuse, kSettingsUnknown);
   }
   if (placement == Ground::kCoin && !*state.extra_pickups) return rule(cv::GroundAward::kVanilla);
   // Evidence kept while the log can't be read or a report waits would live only in memory.
   if (state.snapshot_blocked || state.log_blocked || state.log_validation || state.departing ||
       state.retry_grant_report || state.pending_report) {
-    return rule(cv::GroundAward::kBlock, kNotRecordable);
+    return rule(cv::GroundAward::kRefuse, kNotRecordable);
   }
   return rule(cv::GroundAward::kReplace);
 }

@@ -139,12 +139,12 @@ struct Release {
 Release release;
 
 // The last refused pickup's reason, shown by a queued job once the popup is accepted.
-struct BlockNotice {
+struct RefusalNotice {
   std::u16string_view reason;
   uint64_t tick = 0;
   bool queued = false;
 };
-BlockNotice block;
+RefusalNotice refusal;
 
 // What the hooks changed since the last tick, for the host's log: an actor's name is read there.
 struct Changed {
@@ -168,7 +168,7 @@ std::array<std::optional<Notice>, kMaxGroundRules> notices;
 void ClearRules() {
   rules.size = 0;
   release = {};
-  block = {};
+  refusal = {};
   withheld = {};
   refused = {};
 }
@@ -438,10 +438,10 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
   }
   const GroundRule* rule = RuleFor(actor);
   const GroundAward award = rule == nullptr ? GroundAward::kVanilla : rule->award;
-  if (award == GroundAward::kBlock) {
+  if (award == GroundAward::kRefuse) {
     input_type = FieldTriggerInputType::kReleaseCancel;
-    block = {.reason = rule->reason, .tick = ue::TickCount(), .queued = block.queued};
-    refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = block.tick};
+    refusal = {.reason = rule->reason, .tick = ue::TickCount(), .queued = refusal.queued};
+    refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = refusal.tick};
     return;
   }
 
@@ -584,7 +584,6 @@ Result<void> InstallPickupHooks(const gml::mod::Host& host) {
 
 void ForgetPickupHooks() {
   enabled = false;
-  ClearRules();
   Unsubscribe(&ObserveFlags);
   CurrentPickups().reset();  // StopGameThread closed the queue and waited for its running step.
   InputHook::Forget();
@@ -599,8 +598,9 @@ void SetGroundRules(ue::GameThread game_thread, std::span<const GroundRule> rule
 }
 
 bool WithholdPickupGain(ue::Object component, ue::Object article, int32_t count) {
-  if (release.actor == 0 || release.withheld || !article || article != release.article ||
-      count != release.count || ue::Outer(component) != release.character) {
+  if (!enabled || release.actor == 0 || release.withheld || !article ||
+      article != release.article || count != release.count ||
+      ue::Outer(component) != release.character) {
     return false;
   }
   release.withheld = true;
@@ -714,23 +714,23 @@ static Result<ue::FText> NoticeText(ue::GameThread game_thread, std::u16string_v
 }
 
 // Shows the refusal once the popup accepts it, or gives up after kNoticeTicks.
-static ue::Step ShowBlockNotice(ue::GameThread game_thread) {
-  block.queued = false;
-  if (block.reason.empty()) return ue::Step::kDone;
+static ue::Step ShowRefusalNotice(ue::GameThread game_thread) {
+  refusal.queued = false;
+  if (refusal.reason.empty()) return ue::Step::kDone;
   Result<bool> shown = false;
-  if (const auto text = NoticeText(game_thread, block.reason); text) {
+  if (const auto text = NoticeText(game_thread, refusal.reason); text) {
     shown = ShowFieldPopup(game_thread, *text);
   } else {
     shown = std::unexpected(text.error());
   }
   if (!shown) {
     gml::mod::CurrentHost().Error("pickups: the refusal notice failed: {}", shown.error().message);
-  } else if (!*shown && ue::TickCount() - block.tick < kNoticeTicks) {
+  } else if (!*shown && ue::TickCount() - refusal.tick < kNoticeTicks) {
     return ue::Step::kDone;  // the next tick queues it again
   } else if (!*shown) {
     gml::mod::CurrentHost().Error("pickups: the field popup refused the refusal notice");
   }
-  block = {};
+  refusal = {};
   return ue::Step::kDone;
 }
 
@@ -747,8 +747,9 @@ void OnPickupTick(ue::GameThread game_thread) {
   if (!enabled) return;
   LogChanged(game_thread, withheld, "withheld the game's award of");
   LogChanged(game_thread, refused, "refused the pickup of");
-  if (!block.reason.empty() && !block.queued) {
-    block.queued = ue::QueueOnGameThread("pickups: refusal notice", &ShowBlockNotice).has_value();
+  if (!refusal.reason.empty() && !refusal.queued) {
+    refusal.queued =
+        ue::QueueOnGameThread("pickups: refusal notice", &ShowRefusalNotice).has_value();
   }
   const Input recent = std::exchange(input, Input{});
   Pickups& observations = Observations();
