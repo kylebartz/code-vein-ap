@@ -72,7 +72,104 @@ Blade (`BP_ItemBox7_4718`, `DA_WeaponArticle_Sword_A` ×1), matching the census.
 averaged 800 ns, tick work averaged 8.1 µs, and the longest queued step was 107.3 µs.
 The post-play hot reload passed all 13 suites with a 40.1 ms first tick.
 
+## Reward boundary
+
+Steam 1.53.93354, Offline, 2026-12-27. Issue #112 traced the first Heavy Axe chest,
+`BP_ItemBox2_1139` (`DA_WeaponArticle_Hammer_B` ×1, flag `WAF_Hammer_B`), and tested whether
+its contents can be withheld while the opening still runs and persists. The fixture was a
+disposable copy of #9's fresh prologue save (`GameData_Slot0` SHA-256 `9440E768…`, chest closed),
+moved to the Underground Entrance Mistle with `teleport 1 0`. The deployed mod only observed.
+A local Frida probe logged the watched `ProcessEvent` calls with their nesting, hooked the setter
+and `SpawnContents` bodies above and the hold-state bool setter from [pickups.md](pickups.md). It
+read the chest's state, its hold `State` and `WAF_Hammer_B` once a second from the engine Tick.
+
+**Status:** verified live for the opening order, the withheld contents and the cold Continue.
+**Blocker:** this withholding loses the saved open state (below). The vanilla weapon award and
+its notice were not traced in this run.
+
+**Assisted positioning.** The probe moved the player once, from the engine Tick, to clear ground
+120 units beyond the chest's `Locator`. The player then walked forward normally until the prompt
+appeared. Everything else was normal input. The chest evidence below does not depend on the move.
+
+### Opening and cancellation
+
+| ms (probe) | Tick | Call or read |
+|---:|---:|---|
+| 17531 | 598 | `WDT_FieldTriggerMenu_C:OnOpen`: the generic `Open` prompt (screenshot), no reward shown |
+| 28348 | 1247 | walking away: `OnClose`, then `FieldTriggerBase:OnDefeated` on the chest; state stays Wait |
+| 38605 | 1862 | returning: `OnElected` on the chest, the prompt opens again |
+| 47249 | 2381 | `ProcessInputButtonEvent` on the chest, `InputType=0` (press) |
+| 47383 | 2389 | `ProcessInputButtonEvent`, `InputType=1` (release); the prompt closes |
+| 48169 | 2436 | `ChestBase:Server_SetChestState(1)`: Wait → Opening |
+| 48668 | 2466 | `Server_SetChestState(2)`: Opening → Opened. Inside it: `OnDefeated`, `BP_ItemChestBase_C:OpenImmediate`, `ChestBase:SpawnContents` |
+
+Backward movement held from immediately after the release did not cancel the opening. The
+release committed it: Opening followed 47 ticks (786 ms) later, and Opened 30 ticks after that.
+Opening also moved the player to the chest's `Locator` for the animation. Walking away before
+pressing only closed the prompt. The only cancellable step is therefore the approach. Once
+released, a single interaction opens the chest.
+
+### The probe's withholding
+
+For the target chest's own `SpawnContents` call, the probe set `SpawnItemInfos`' element count
+to 0 before the override ran and restored it to 1 on return. This is a research mechanism, not
+a production hook. Results:
+
+| Read | Before | After Opened |
+|---|---|---|
+| `ChestState` | 0 (Wait) | 2 (Opened); lid open and empty on screen |
+| `SpawnContents` override | | returned 0; no `BP_FieldTriggerItemWithin_C` spawned |
+| Heavy Axe carried / stored (host `inventory`) | 0 / 0 | 0 / 0 |
+| `WAF_Hammer_B` (`CheckGameProgress`) | false | false |
+| Chest hold `State` (the component's getter) | false | **false** |
+
+There was no hold write for the chest during the opening, no article flag and no notice in a
+screenshot taken 1–2 s later; screenshots were not continuous. The mod's journal logged one
+`ChestOpened` with `hold_value=0` and `contents=1` for `DA_WeaponArticle_Hammer_B`. Those are
+the configured contents, not an award. In the vanilla openings above, `State` became true in
+Opened. The contents path therefore writes it, but this run did not identify the call.
+
+### Save, title return and cold Continue
+
+Resting at the Mistle wrote `GameData_Slot0` (`D8F25BA5…`, 16:36:10). The Mistle's
+`Save and Return to Title Screen` wrote it again (`4B27C53C…`, 16:36:51). About 0.2 s after the
+mod's `SaveUnloaded … ViaQuitGameNormaly`, the game process ended without a UE crash dump. The
+mod's exception log recorded an access violation inside `ProcessEvent` on the game thread,
+called from frames outside the image. **Suspected cause (unconfirmed):** the probe's
+once-a-second engine-Tick reads still called into the player and chest after the field had
+unloaded. The save had completed first, and the copy that was loaded next equalled that file.
+
+The game was then started fresh, Offline was confirmed and Continue loaded that save. A passive
+observer made no game calls. It logged the game's own calls and re-found the chest by name from
+memory:
+
+*   At load, the game called `BP_ItemChestBase_C:CloseImmediate` on all six Underground chests.
+    There was no `Server_SetChestState` for the target and no `SpawnContents`.
+*   The newly loaded `BP_ItemBox2_1139` (one instance) read `ChestState=0`, **Wait**. The Heavy Axe
+    was still 0 carried, 0 stored.
+
+**Observed:** the withheld opening was not persisted, and after a cold Continue the chest is
+closed again. **Untested:** a second interaction with it. An enemy stood on the route, so the
+run did not walk back. Whether a second opening would award the Heavy Axe was not tried. Since
+the chest returns to Wait, a second opening would presumably reach the vanilla spawn and pay
+out, unless the suppression ran again.
+
+**Conclusion for #113:** emptying `SpawnItemInfos` at `SpawnContents` suppresses the article, its
+flag and the notice. It is still unsafe as the chest's suppression point, because the saved open
+state depends on the contents path. A boundary has to keep the vanilla `State` write, or the
+mod has to write an equivalent one. Neither was tested. The same-tick ground-item approach
+([pickups.md](pickups.md#award-boundary)) points to an alternative: null the gain inside the
+spawned actor's own interaction and keep the spawn. That alternative was also not tested.
+
+After the run the game was quit from its own menu, and the game and Frida were checked stopped.
+The parked original saves, the configuration, the deployment, `winmm.log` and `deployed.json`
+were put back under the device lock. All 183 backed-up files hashed equal to the manifest taken
+before the run, and no `.cfg` was present. The disposable saves, the run's logs and the crash
+trace stay in the developer's ignored `local/` and on the test machine.
+
 ## Open
 
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
-*   The exact serialized hold identity and safe vanilla suppression point remain M4 work.
+*   The exact serialized hold identity remains M4 work.
+*   The call that writes the chest's hold `State` in a vanilla opening, the vanilla weapon award
+    path and its notice, and a suppression point that keeps the saved open state (#113).
