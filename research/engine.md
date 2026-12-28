@@ -968,15 +968,28 @@ with no AP configuration.
     After it, the arena is found again in its object-array slot (`ue::StillAt`) and must read the
     same. The start `MulticastTryStartBossBattle` leaves pending, a byte at +0x3E7 (#119), is only
     padding in the SDK, with no getter: the guard can't see it.
-*   **Calibrating `oliver-outside` (planned, not run).** In a disposable Offline window, before
-    the fight: walk (not `goto`) from the west onto the ramp, about 500 outside the west wall.
-    There, run `goto oliver-outside`: with no offset it refuses without moving, and the refusal
-    gives the wall's location, the player's offset from it and the arena's reading (`position`
-    alone doesn't read the arena). Run it again after 10 seconds standing still: the second
-    reading shows a late activation. The character's location is its capsule's centre, so the
-    standing offset includes the pawn's clearance above the floor, independently of the wall's
-    height. That offset is committed as verified only once `goto` reaches it with the arena
-    unchanged right after and 10 seconds after.
+*   **Calibrating `oliver-outside`.** In a disposable Offline window, before the fight: walk (not
+    `goto`) from the west onto the ramp, about 500 outside the west wall. There, run
+    `goto oliver-outside`: with no offset it refuses without moving, and the refusal gives the
+    wall's location, the player's offset from it and the arena's reading (`position` alone doesn't
+    read the arena). Run it again after 10 seconds standing still: the second reading shows a late
+    activation. The character's location is its capsule's centre, so the standing offset includes
+    the pawn's clearance above the floor, independently of the wall's height. That offset is
+    committed as verified only once `goto` reaches it with the arena unchanged right after and 10
+    seconds after.
+*   **The first walk (2026-12-28, at 98c7321) stopped short of the ramp.** A disposable copy of
+    the #9 all-items save, Offline, no AP configuration. At Mistle 2 the player stood at
+    `(-27876.3, -8335.2, 37341.8)`, and the refusal read the west wall at
+    `(-17473.0, -10381.0, 40860.0)` (census plus 40,000 z, so the walls share the arena's frame),
+    the player at offset `(-10403.3, 2045.8, -3518.2)`, the arena inactive, undefeated, phase 0.
+    The walked route: east and north-east to `(-24806, -10368, 38082)`, north along x ≈ −24,900
+    past the opened chest `BP_ItemBox7_4718` (it blocks the way straight north; step north-east
+    round it), through a pull door near `(-24640, -8220, 37965)` and up the corridor north. At
+    `(-24449, -5076, 37963)` a Lost attacked from the left, out of sight, before the push door
+    ahead, and killed the character (845 HP to 0 within a few seconds). The arena read the
+    same there and after the respawn, which was at Mistle 2 as a new `BP_Player_C_1`. So walking
+    alone doesn't get past that corridor on this save, and the ramp stays unwalked: no standing
+    offset and no 10-second reading.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't
@@ -1010,7 +1023,8 @@ with no AP configuration.
     and falls don't pass there. A read-only trace of that path is the next step (#134).
 
 **Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
-open: its west approach read statically and its arena guarded; protection open).
+open: its west approach read statically and its arena guarded, the walk there blocked by a Lost;
+protection open).
 
 ## Network mode and sessions
 
