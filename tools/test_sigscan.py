@@ -224,6 +224,7 @@ class SigscanTest(unittest.TestCase):
                 "set_chest_state",
                 "spawn_chest_contents",
                 "award_article",
+                "set_buddy",
                 "trade_item_row",
                 "buy_item",
                 "save_character",

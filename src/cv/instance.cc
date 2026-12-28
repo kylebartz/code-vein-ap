@@ -28,12 +28,33 @@ struct InstanceTypes {
   ue::Bind app_game_instance{group, "AppGameInstance"};
 };
 
+// The game's singleton, which holds its definition tables (Dumper-7 SDK and
+// research/prior-art.md): its own group, so the game instance doesn't wait on it.
+struct SingletonTypes {
+  ue::Declarations group{"game singleton"};
+
+  struct Engine : ue::Bind {
+    explicit Engine(ue::Declarations& g) : Bind(g, "Engine") {}
+    ue::Field<ue::Object> game_singleton{*this, "GameSingleton"};
+  } engine{group};
+
+  struct AppGameSingleton : ue::Bind {
+    explicit AppGameSingleton(ue::Declarations& g) : Bind(g, "AppGameSingleton") {}
+    ue::Field<ue::Object> checkpoints{*this, "CheckPointDefinition"};
+  } singleton{group};
+};
+
 // The game's world-context HUD lookup, used by checkpoints and pickup notices.
 struct HudTypes {
   ue::Declarations group{"hud"};
   ue::Bind utility{group, "Utility"};
   ue::StaticFunction<ue::Object(ue::Object)> hud{utility, "GetHUD", {"WorldContextObject"}};
 };
+
+SingletonTypes& Singleton() {
+  static auto& types = *new SingletonTypes;
+  return types;
+}
 
 HudTypes& Hud() {
   static auto& types = *new HudTypes;
@@ -87,6 +108,19 @@ Result<ue::Object> GameInstance(ue::GameThread game_thread) {
     return Fail(std::format("the game instance {} isn't an AppGameInstance", ue::Path(instance)));
   }
   return instance;
+}
+
+ue::Declarations& SingletonDeclarations() { return Singleton().group; }
+
+Result<ue::Object> CheckPointDefinitions(ue::GameThread game_thread) {
+  const SingletonTypes& types = Singleton();
+  if (const Result<void> ready = types.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+
+  const ue::Object singleton = types.engine.game_singleton.Read(ue::Engine(game_thread));
+  if (!types.singleton.Is(singleton)) return ue::Object();
+  return types.singleton.checkpoints.Read(singleton);
 }
 
 Result<ue::Object> GameHud(ue::GameThread game_thread, ue::Object world_context) {

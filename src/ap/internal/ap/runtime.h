@@ -24,6 +24,7 @@
 #include "ap/config.h"
 #include "ap/delivery.h"
 #include "ap/generated.h"
+#include "ap/partner.h"
 #include "base/error.h"
 #include "cv/events.h"
 #include "cv/pickups.h"
@@ -134,6 +135,19 @@ struct Saves {
   // read, and the Coin's evidence waits rather than being reported or dropped.
   std::optional<bool> extra_pickups;
   std::optional<bool> room_extra_pickups;
+  // The bound character's room's partner option, the same way: empty until it is read, and the
+  // mod then leaves the partner alone (ap/partner.h).
+  std::optional<PartnerSetting> partner;
+  std::optional<PartnerSetting> room_partner;
+  // A partner check is due: a new character or connection, the field settled again, or a SetBuddy
+  // call. It waits for a safe point, tried every kPartnerRetryTicks; nothing runs while none is
+  // due.
+  bool partner_due = false;
+  bool partner_queued = false;
+  bool partner_in_field = false;
+  uint32_t partner_wait_ticks = 0;
+  uint64_t partner_changes = 0;
+  std::optional<PartnerRemoval> partner_removal;
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
@@ -257,6 +271,11 @@ void OnConnected(Saves& state, const ev::Connected& connected);
 void OnDisconnected(Saves& state);
 // Forgets the delivery state of the previous character.
 void ResetDelivery(Saves& state);
+
+// The partner check's part of each tick, with no game call: queues PartnerOnGameThread while a
+// check or a delayed removal is due (ap/partner.h).
+void QueuePartnerCheck(ue::GameThread game_thread, Saves& state);
+ue::Step PartnerOnGameThread(ue::GameThread game_thread);
 
 }  // namespace cvap::ap::runtime
 

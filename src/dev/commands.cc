@@ -29,8 +29,10 @@
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/instance.h"
 #include "cv/inventory.h"
 #include "cv/items.h"
+#include "cv/partner.h"
 #include "cv/player.h"
 #include "cv/positioning.h"
 #include "cv/progress.h"
@@ -115,6 +117,57 @@ static Result<void> ListTypes(const Call& call) {
       std::chrono::seconds(30));
   if (!ran) return ran;
   call.Reply().Text(text.c_str());
+  return {};
+}
+
+// Whether the partner reading is in the Underground, as the command prints it.
+static const char* UndergroundText(std::optional<bool> underground) {
+  if (!underground) return "unknown";
+  return *underground ? "yes" : "no";
+}
+
+// The partner as the mod reads it (cv/partner.h), and the Underground's other partner symbols
+// (research/story-order.md, "Partner"), which the mod doesn't use: read-only, for checking the
+// option live.
+static Result<void> ShowPartner(const Call& call) {
+  Result<std::optional<cv::PartnerReading>> reading = std::nullopt;
+  std::string actor = "none";
+  constexpr std::array kSymbols = {u"e01300", u"e01500", u"e01700", u"e01806"};
+  std::array<int, kSymbols.size()> story{};
+  Result<void> story_read;
+  const Result<void> ran = ue::RunOnGameThread(
+      [&](ue::GameThread game_thread) {
+        reading = cv::ReadPartner(game_thread);
+        if (!reading || !*reading) return;
+        if ((*reading)->instance) actor = ue::Path((*reading)->instance);
+        const Result<ue::Object> instance = cv::GameInstance(game_thread);
+        if (!instance) {
+          story_read = std::unexpected(instance.error());
+          return;
+        }
+        for (std::size_t i = 0; i < kSymbols.size(); ++i) {
+          const Result<bool> set = cv::CheckProgress(game_thread, *instance, kSymbols.at(i));
+          if (!set) {
+            story_read = std::unexpected(set.error());
+            return;
+          }
+          story.at(i) = *set ? 1 : 0;
+        }
+      },
+      std::chrono::seconds(30));
+  if (!ran) return ran;
+  if (!reading) return std::unexpected(reading.error());
+  if (!*reading) return Fail("no player character (load a save)");
+  if (!story_read) return story_read;
+
+  const cv::PartnerReading& now = **reading;
+  constexpr std::array kRoles = {"none", "story", "chosen"};
+  const cv::PartnerRole role = cv::ClassifyPartner(now.buddy, now.lane_ended);
+  call.Reply().Print(
+      "partner {} ({}), actor {}, underground {}, e02100 {} (e01300 {} e01500 {} e01700 {} "
+      "e01806 {}), {} SetBuddy call(s) since the hook\n",
+      now.buddy, kRoles.at(static_cast<std::size_t>(role)), actor, UndergroundText(now.underground),
+      now.lane_ended ? 1 : 0, story[0], story[1], story[2], story[3], cv::PartnerChanges());
   return {};
 }
 
@@ -576,6 +629,12 @@ static constexpr std::array kCommands = {
                     "implementations saw",
             .needs_game_thread = true,
             .run = &ShowPlayer},
+    Command{.name = "partner",
+            .arguments = {},
+            .help = "the player's partner, its actor, whether the field is the Underground, the "
+                    "story symbols that set it and the SetBuddy calls the hook counted",
+            .needs_game_thread = true,
+            .run = &ShowPartner},
     Command{.name = "flags",
             .arguments = {},
             .help = "what the progress flag journal saw: the hooks' writes, how they compared "

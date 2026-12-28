@@ -275,7 +275,119 @@ Keep the 277 computed symbol operands as expression edges until their assignment
 or data sources resolve them. Integer setter values remain expressions in the audit.
 No classification of safe reordering follows from a static-only edge.
 
+## Partner
+
+Steam 1.53.93354, static, 2026-12-28 (#118): decoded from the stock paks, not observed in the
+game. These calls fall outside the audit's progress targets. Reproduce them with the
+`story_audit.py` decoder: replace its `PARAMETERS` with the `CharacterHelper` partner functions
+below. Pass the parameter names from the Dumper-7 SDK. Then decompile the packages named here
+with the pinned `kismetdump.py` (see [Reproduce the graph](#reproduce-the-graph), step 4). The
+scan read all 82,074 package headers with no gaps. It found 73 calls in 26 packages.
+
+| Callee (`/Script/Extensions.CharacterHelper`) | Calls | Parameters |
+|---|---:|---|
+| `SetBuddy` | 7 | `target`, `Type` (`ECharacterActionNPCType`) |
+| `ResetBuddy` | 9 | `target` |
+| `BuddyInstanceDestroy` | 4 | `target` |
+| `BuddySpawn` | 2 | `target` |
+| `RemoveBuddyVolatileSave` | 3 | `WorldContextObject` |
+| `IsAlreadyBuddy` | 5 | `target`, `Type` |
+| `GetBuddy` | 11 | `target` |
+| `GetBuddyInstance` | 29, and 3 with an unresolved owner | `target`, `BuddyType` (`ECharacterType`) |
+
+`ECharacterActionNPCType` numbers Louis 0, Yakumo 1, Io 2, Mia 3, Jack 4, Eva 5 and Oliver 6.
+The menu uses 255 for no partner; the enum has no name for that value. The
+[death trace](engine.md#natural-combat-and-npc-revive) read `GetBuddy = 255` in solo play.
+
+**Ruined City Underground scenes.** Every Underground partner change comes from a scenario flow.
+
+| Flow (`Cinematics/Scenario/...`) | Partner call | Condition in the flow |
+|---|---|---|
+| `Opening/.../BP_ScenarioFlowDiagram_e01203`, `e01206` | `ResetBuddy(player)` | none |
+| `Opening/.../BP_ScenarioFlowDiagram_e01300` | `ResetBuddy` at `Start`, then `SetBuddy(player, 6)` (Oliver) after the scene and the `e01300` write | none; the playback-failure path skips the write but still sets Oliver |
+| `St02_Underpass/.../BP_ScenarioFlowDiagram_e01500` | `ResetBuddy(host)` after the scene and the `e01500` write | only if `GetBuddy(host) == 6` |
+| `St02_Underpass/.../BP_ScenarioFlowDiagram_e01700` | `SetBuddy(player, 0)` (Louis), then `SetGameProgress("DecideBuddy", true)` at `Start` | `IsServer`, `CheckNeedSetBuddy`: `Utility:GetRawClearCount == 0` and `DecideBuddy` false |
+| `St02_Underpass/.../BP_ScenarioFlowDiagram_e01803` | `ResetBuddy(player)` at `Start` | none |
+| `St02_Underpass/.../BP_ScenarioFlowDiagram_e01806` | `SetBuddy(player, 0)` at `Start`, before the scene and memory `e01900` | none |
+| `St02_Underpass/.../BP_ScenarioFlowDiagram_e02000_e02100` | none; writes `GetBC_Kyosenshi`, `e02100`, `e02000` and saves the Home Base respawn tag | |
+
+Two partners are therefore scripted. Oliver joins from `e01300` until `e01500` releases him.
+Louis joins at `e01700` for Oliver's fight, `e01803` releases him, and `e01806` sets him again
+for the vestige memory. No Underground flow releases him after that. The symbols do not reliably
+show who set a partner. `e01300` sets Oliver even when its scene fails to play and skips the
+`e01300` write. `e01700` and `e01806` set Louis at `Start`, before their scene writes its symbol,
+and a failed playback skips the write. A failed `e01500` playback skips its write but still
+releases Oliver. The [flag experiments](progress-flags.md) also saw Oliver stay an ally after a
+flag-only jump made his release symbols read true. `e01700` skips Louis when the clear count is
+not zero or `DecideBuddy` is set. This suggests the fight can run without him, but it is a clue,
+not evidence. The [boss checkpoint spawn](bosses.md#oliver-lost-fight-and-the-boss-checkpoint-114)
+set `DecideBuddy` 0 to 1, which matches `e01700` running there.
+
+These setters show where the story puts a partner. They do not show that the story or the fight
+needs that partner. Nothing here proves a combat partner mandatory or optional.
+
+**The native "no partner" choice.** `UserInterface/CheckPointMenu/BuddySelectMenu/WDT_BuddySelectMenu`
+and `Cinematics/Scenario/Common/Blueprints/Base/BP_ScenarioWithBuddyChangeFunc` use one
+`ChangeBuddy` sequence. It masks input (`ChangeBuddyMask`) and requests a solid fade. For the
+"none" piece (255) it calls `ResetBuddy(player)`. Then `ReserveDestroyBuddy` waits 0.5 s
+(`KismetSystemLibrary:Delay`) and calls `BuddyInstanceDestroy(player)`. Choosing a partner calls
+`SetBuddy(player, type)`. Then `ReserveSpawnBuddy` waits 0.5 s and calls `BuddyInstanceDestroy`,
+`RemoveBuddyVolatileSave` and `BuddySpawn`. The menu outside a game field calls `ResetBuddy` or
+`SetBuddy` alone. Choosing Louis also clears `DecideBuddy`. The menu offers each partner whose
+`NPCHelper:IsEnableActionNPC(type)` is true. Home Base's `BP_Scenario_Base01_Mia_Menu` has its
+own set and reset functions. The death trace saw `ResetBuddy` alone leave Louis's actor in the
+field until respawn. The second call is needed.
+
+**Scripted exceptions** (`cv::ClassifyPartner`). With `partner: none`, the mod leaves alone
+any partner an Underground scene may have set. Oliver is always left alone, since only `e01300`
+sets him and his symbols are unreliable. Louis is left alone until `e02100`, whatever `e01700`
+and `e01806` read. These exceptions keep the vanilla state wherever the partner's source is
+uncertain. They are not a finding that the scenes need these partners.
+
+**Setting a partner aside** (`src/ap/partner.cc`). Any other partner, and Louis after `e02100`,
+counts as chosen. The mod resets it with a native popup notice. After the menu's delay, it
+destroys the partner's actor. It first checks the same player and actor, no partner set, no
+`SetBuddy` call since the reset, the room still `none` and the field still the Underground.
+Otherwise it looks at the partner again. The check runs when the character attaches or connects,
+when the field settles again, and after any `SetBuddy` call. A hook on `SetBuddy`'s
+implementation counts those calls and does nothing else. The check waits for the character's
+attached Offline field and the grant safe point (`RequireAttachedField`, `cv::GrantReady`). It
+does nothing unless the current field is the Underground. The field is known when
+`AppFieldManager:GetCurrentField` and `FieldMetaInfoUtils:GetFieldAsciiName` name the same field
+as the checkpoint table's field 1. The mod changes nothing with `vanilla`, without the key, with
+an unreadable value, in the rig, outside the Underground or before the room's setting is known.
+
+**Blocking the menu.** The menu is not changed or hooked, since its choices are Blueprint code.
+A partner picked there is counted through `SetBuddy`. When the menu and its fade have closed, the
+mod sets that partner aside as described above, with the notice. A pick of Oliver, or of Louis
+before `e02100`, stays.
+
+**What solo play is like** (expected from the above, not observed). On a first Underground run
+with `partner: none`, the game plays as vanilla. Oliver walks with the player from the opening to
+`e01500`. Louis joins at `e01700`, fights Oliver with the player and returns for the vestige
+memory. The mod changes nothing in that run unless the player picks another partner at a Mistle.
+The option takes effect when the player returns to the Underground after `e02100` with any
+partner, Louis included, or picks a partner at a Mistle there. Then the partner leaves with a
+notice. A character played offline before it connects keeps its partner until the setting
+arrives. Areas outside the Underground keep vanilla partners.
+
+**Status:** static only. Live checks are still needed for these points:
+
+*   The field names match in the Underground, at Home Base and in the City.
+*   `SetBuddy`'s implementation is hooked. Each menu choice counts once.
+*   Reset and the delayed destroy remove the partner and its actor like the menu. They also hold
+    after a load, travel, a title return and a revisit.
+*   What a first run with `none` looks like, and whether `e02100` is written on the normal path.
+*   Whether the menu offers partners in the Underground before `e02100`.
+*   Whether Oliver's and Louis's scenes, dialogue and fight work without them. This would
+    narrow the exceptions, and it is a separate decision.
+
+A hot reload between the reset and the destroy leaves the actor until the next respawn.
+
 ## Open
+
+*   **#118, partner.** Run the live checks under [Partner](#partner) on disposable Offline
+    saves: a first Underground run, a revisit with a chosen partner and a `vanilla` room.
 
 *   **#13, prologue and Home Base.** Compare a normal pre-Oliver clear with an
     identical Entrance slot that advances only `Boss_St02` or `Reached_St05`. Record

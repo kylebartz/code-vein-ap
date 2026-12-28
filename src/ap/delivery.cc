@@ -284,6 +284,16 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
     state.room_extra_pickups = ExtraPickups(connected.slot_data);
   }
   state.extra_pickups = state.room_extra_pickups;
+  state.room_partner.reset();
+  if (state.client && state.client->Binding().Bound()) {
+    state.room_partner = ParsePartner(connected.slot_data);
+    if (!state.room_partner && !RigChecks(state) && state.slot_compatible) {
+      gml::mod::CurrentHost().Error(
+          "Archipelago: could not read the room's partner setting; the partner is left as is");
+    }
+  }
+  state.partner = state.room_partner;
+  state.partner_due = true;
   if (state.regen_mode == RegenMode::kUnknown) {
     gml::mod::CurrentHost().Error("Archipelago: could not read the room's Regen setting");
   }
@@ -295,6 +305,7 @@ void OnDisconnected(Saves& state) {
   state.room_regen.reset();
   state.room_compatible.reset();
   state.room_extra_pickups.reset();
+  state.room_partner.reset();
 }
 
 void ResetDelivery(Saves& state) {
@@ -304,6 +315,10 @@ void ResetDelivery(Saves& state) {
   state.regen_mode = state.room_regen.value_or(RegenMode::kUnknown);
   state.slot_compatible = state.room_compatible.value_or(false);
   state.extra_pickups = state.room_extra_pickups;
+  state.partner = state.room_partner;
+  state.partner_due = true;
+  state.partner_in_field = false;
+  state.partner_removal.reset();
   state.catch_up_applied = 0;
   state.delivery_ready = false;
   state.temporary_holds = false;

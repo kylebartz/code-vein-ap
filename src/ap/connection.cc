@@ -176,6 +176,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
+    state.room_partner.reset();
     return {};
   });
   if (!restored) {
@@ -360,6 +361,7 @@ void Detach(Saves& state, bool attached) {
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
+    state.room_partner.reset();
   }
   ResetDelivery(state);
   state.client->UnloadSave();

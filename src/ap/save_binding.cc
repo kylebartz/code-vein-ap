@@ -210,6 +210,7 @@ using runtime::HasUnreportedPickup;
 using runtime::LoadOnGameThread;
 using runtime::OnEvent;
 using runtime::PollOnGameThread;
+using runtime::QueuePartnerCheck;
 using runtime::ReadConnection;
 using runtime::ReportActivePickup;
 using runtime::ReportDiagnostics;
@@ -375,6 +376,7 @@ void OnTick(ue::GameThread game_thread) {
     state.delivery_queued =
         ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
+  QueuePartnerCheck(game_thread, state);
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||
       !cv::SaveHooksInstalled(game_thread)) {
     return;

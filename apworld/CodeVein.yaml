@@ -3,3 +3,5 @@ game: Code Vein
 Code Vein:
   # Enable the Antique Coin check and add one Coin to the item pool.
   extra_pickups: false
+  # none: no AI partner in the Underground (the story's own partners stay). vanilla: the game's.
+  partner: none

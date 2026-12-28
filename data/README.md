@@ -85,7 +85,8 @@ The apworld and tracker exchange this seed metadata through Archipelago `slot_da
   "goal": "oliver",
   "features": {
     "extra_pickups": false
-  }
+  },
+  "partner": "none"
 }
 ```
 
@@ -97,3 +98,9 @@ at `goal_location`. Schema 1 takes access rules from the packaged data and has n
 seed-selected logic requirements. If their representation changes, version the slot contract.
 With extra pickups disabled, hide the Antique Coin check. A check excluded from
 progression placement is still active and visible. Slot data carries no item placements.
+
+`partner` is the room's partner option (docs/scope.md, "Partner"): `"none"` (the default) or
+`"vanilla"`. It is optional within slot data version 1. A room generated before the option has
+no `partner` key and keeps the game's partner behaviour, as `vanilla` does. Any other value
+leaves the partner unchanged, and the mod logs that it could not read the setting. The
+tracker ignores the key.

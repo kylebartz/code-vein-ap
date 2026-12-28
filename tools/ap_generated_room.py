@@ -30,6 +30,7 @@ def player_yaml(name, extra_pickups):
     return (
         f"name: {name}\ngame: Code Vein\nCode Vein:\n"
         f"  extra_pickups: {str(extra_pickups).lower()}\n"
+        "  partner: none\n"
     )
 
 

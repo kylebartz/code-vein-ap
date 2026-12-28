@@ -45,6 +45,13 @@ class ProgressFlags {
   ue::Object table_;
 };
 
+// Whether the game reports `symbol` set, through AppSaveManager:CheckGameProgress with the game
+// instance `instance` as the world context: a BoolMap flag or a MainProgress symbol the game
+// evaluates; false for one unset or unknown alike. Fails if the module's declarations didn't
+// resolve.
+[[nodiscard]] Result<bool> CheckProgress(ue::GameThread game_thread, ue::Object instance,
+                                         std::u16string_view symbol);
+
 // What the flag journal saw since the DLL loaded (cv/flag_journal.h), with the hooks.
 [[nodiscard]] FlagWrites SeenFlagWrites(ue::GameThread game_thread);
 

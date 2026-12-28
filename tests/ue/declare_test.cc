@@ -945,4 +945,46 @@ TEST_CASE("a plain struct of another size than the game's fails") {
                                     "declared 4"});
 }
 
+namespace {
+
+// AppFieldManager:GetCurrentField's shape: a void function that fills a 16-byte struct.
+struct MetaInfo {
+  static constexpr std::string_view kName = "FieldMetaInfo";
+  std::array<std::byte, 0x10> bytes{};
+};
+constexpr std::size_t kMetaSize = 0x10;
+constexpr std::byte kMetaByte{0xA7};
+
+void FillMetaEvent(Address /*object*/, Address /*function*/, void* params) {
+  std::ranges::fill(std::span(static_cast<std::byte*>(params), 8 + kMetaSize).subspan(8),
+                    kMetaByte);
+}
+
+}  // namespace
+
+TEST_CASE("a void call returns its plain struct out parameter as the game filled it") {
+  FunctionEngine e;
+  constexpr uint64_t kOutParm = kParm | 0x100;
+  const Address structure = e.fake.PropertyClass("StructProperty");
+  const Address meta = e.fake.MakeStruct("FieldMetaInfo", kMetaSize);
+  const Address get_field =
+      e.fake.AddFunction(e.helper, "GetCurrentField", kNativeStatic, 8 + kMetaSize, 0xFFFF, 0);
+  e.fake.AddProperty(get_field, "WorldContextObject", e.object, 0, 8, kParm);
+  const Address out =
+      e.fake.AddProperty(get_field, "OutMetaInfo", structure, 8, kMetaSize, kOutParm);
+  e.memory.Write(out + FakeEngine::kPropertyInner, meta);
+
+  ue::Declarations group("fields");
+  ue::Bind helper(group, "CharacterHelper");
+  const ue::StaticFunction<void(ue::Object, ue::Out<MetaInfo>)> current(
+      helper, "GetCurrentField", {"WorldContextObject", "OutMetaInfo"});
+  REQUIRE(Resolve(group).empty());
+  e.SetProcessEvent(e.helper_default, &FillMetaEvent);
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    const auto [info] = current.CallReading<1>(game_thread, ue::Object(0x1000), {});
+    CHECK(std::ranges::all_of(info.bytes, [](std::byte b) { return b == kMetaByte; }));
+  });
+}
+
 }  // namespace cvap

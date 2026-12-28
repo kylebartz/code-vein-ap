@@ -17,6 +17,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -33,11 +34,13 @@
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/partner.h"
 #include "cv/pickups.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
 #include "support/fake_host.h"
 #include "ue/game_thread.h"
+#include "ue/ue.h"
 
 namespace cvap {
 namespace {
@@ -1891,6 +1894,196 @@ TEST_CASE(
   OpenChest();
   Tick();
   CHECK(test::Logged().empty());
+}
+
+// --- The partner option (ap/partner.h), against the decompiled Underground scenes
+// (research/story-order.md, "Partner"): Oliver from e01300 to e01500, Louis from e01700 or e01806
+// until e02100.
+
+constexpr uint8_t kYakumo = 1;  // ECharacterActionNPCType's Yakumo (Dumper-7 SDK)
+constexpr uint8_t kLouis = 0;
+constexpr uint8_t kOliver = 6;
+constexpr ue::Object kPartnerActor{0x7100};
+
+fake::json PartnerSlotData(const fake::json& partner) {
+  fake::json slot_data = kGeneratedSlotData;
+  slot_data["partner"] = partner;
+  return slot_data;
+}
+
+// Connects a generated room's character whose save carries `buddy` into the Underground's field.
+void EnterWithPartner(const RuntimeFixture& fixture, fake::Server& server,
+                      const fake::json& slot_data, uint8_t buddy) {
+  AnswerWithSlotData(server, slot_data);
+  server.WithRoom(GeneratedRoom);
+  game->buddy = buddy;
+  game->partner_instance = buddy == cv::kNoBuddy ? ue::Object() : kPartnerActor;
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+}
+
+// Enough ticks for a due check and the native delay before the actor's removal.
+void SettlePartner() {
+  for (int tick = 0; tick < 200; ++tick) Tick();
+}
+
+TEST_CASE(
+    "partner none sets aside a chosen partner once, as the native choice does, with a notice") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  SettlePartner();
+  CHECK_EQ(game->buddy, cv::kNoBuddy);
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->partner_destroys, 1);
+  CHECK_FALSE(game->partner_instance);
+  CHECK_EQ(game->partner_notices, 1);
+
+  // A partner chosen later in the menu (a SetBuddy call) is set aside the same way.
+  game->buddy = kYakumo;
+  game->partner_instance = kPartnerActor;
+  ++game->partner_changes;
+  SettlePartner();
+  CHECK_EQ(game->partner_resets, 2);
+  CHECK_EQ(game->partner_destroys, 2);
+  CHECK_EQ(game->partner_notices, 2);
+}
+
+TEST_CASE("vanilla, a legacy room, an unreadable option and the rig leave the partner alone") {
+  for (const auto& [name, slot_data] : {
+           std::pair{"vanilla", PartnerSlotData("vanilla")},
+           std::pair{"legacy", kGeneratedSlotData},
+           std::pair{"passive", PartnerSlotData("passive")},
+           std::pair{"number", PartnerSlotData(0)},
+       }) {
+    CAPTURE(name);
+    const RuntimeFixture fixture;
+    fake::Server server;
+    EnterWithPartner(fixture, server, slot_data, kYakumo);
+    SettlePartner();
+    CHECK_EQ(game->buddy, kYakumo);
+    CHECK_EQ(game->partner_resets, 0);
+    CHECK_EQ(game->partner_notices, 0);
+    const bool unreadable =
+        std::string_view(name) == "passive" || std::string_view(name) == "number";
+    CHECK_EQ(std::ranges::contains(test::Logged(),
+                                   std::string("error: Archipelago: could not read the room's "
+                                               "partner setting; the partner is left as is")),
+             unreadable);
+  }
+  SUBCASE("the rig") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.WithRoom(RigRoom);
+    game->buddy = kYakumo;
+    REQUIRE(ap::Start(Install(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("LocationScouts") > 0;
+    }));
+    SettlePartner();
+    CHECK_EQ(game->buddy, kYakumo);
+    CHECK_EQ(game->partner_resets, 0);
+  }
+}
+
+TEST_CASE("the Underground's story partners stay and a later one is set aside") {
+  struct Case {
+    const char* name = "";
+    uint8_t buddy = cv::kNoBuddy;
+    bool lane_ended = false;  // e02100
+    bool set_aside = false;
+  };
+  for (const Case& c : {
+           Case{.name = "Oliver in the lane", .buddy = kOliver, .lane_ended = false},
+           Case{.name = "Oliver after the lane", .buddy = kOliver, .lane_ended = true},
+           Case{.name = "Louis before e02100", .buddy = kLouis, .lane_ended = false},
+           Case{.name = "Louis after e02100",
+                .buddy = kLouis,
+                .lane_ended = true,
+                .set_aside = true},
+           Case{.name = "Yakumo before the lane ends",
+                .buddy = kYakumo,
+                .lane_ended = false,
+                .set_aside = true},
+       }) {
+    CAPTURE(c.name);
+    const RuntimeFixture fixture;
+    fake::Server server;
+    game->lane_ended = c.lane_ended;
+    EnterWithPartner(fixture, server, PartnerSlotData("none"), c.buddy);
+    SettlePartner();
+    CHECK_EQ(game->partner_resets, c.set_aside ? 1 : 0);
+    CHECK_EQ(game->buddy, c.set_aside ? cv::kNoBuddy : c.buddy);
+  }
+}
+
+TEST_CASE("an unknown or other field and an unsafe moment change nothing") {
+  SUBCASE("the field did not resolve, or isn't the Underground") {
+    for (const std::optional<bool> underground : {std::optional<bool>(), std::optional(false)}) {
+      const RuntimeFixture fixture;
+      fake::Server server;
+      game->underground = underground;
+      EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+      SettlePartner();
+      CHECK_EQ(game->buddy, kYakumo);
+      CHECK_EQ(game->partner_resets, 0);
+    }
+  }
+  SUBCASE("a menu, fade or cutscene defers the check until the game is ready") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    game->grant_ready = false;
+    EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+    SettlePartner();
+    CHECK_EQ(game->partner_resets, 0);
+    game->grant_ready = true;
+    SettlePartner();
+    CHECK_EQ(game->partner_resets, 1);
+    CHECK_EQ(game->partner_destroys, 1);
+  }
+}
+
+TEST_CASE("the delayed removal never takes out a partner set after the reset") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  // Run until the reset, then let a scene set Louis before the removal is due.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->partner_resets == 1;
+  }));
+  CHECK_EQ(game->partner_destroys, 0);
+  game->buddy = kLouis;
+  game->partner_instance = ue::Object(0x7200);
+  ++game->partner_changes;
+  SettlePartner();
+  CHECK_EQ(game->partner_destroys, 0);
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->buddy, kLouis);
+  CHECK_EQ(game->partner_instance, ue::Object(0x7200));
+}
+
+TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->partner_resets == 1;
+  }));
+  // A scene set and released a partner: no partner and the same actor, but not the mod's reset.
+  ++game->partner_changes;
+  SettlePartner();
+  CHECK_EQ(game->partner_destroys, 0);
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->partner_instance, kPartnerActor);
 }
 
 }  // namespace

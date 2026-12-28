@@ -75,6 +75,15 @@ struct GroundActor {
 // so the Coin's availability is never guessed.
 [[nodiscard]] std::optional<bool> ExtraPickups(std::string_view slot_data);
 
+// The room's `partner` option (docs/scope.md, "Partner"): kNone sets aside a partner the player
+// chose in the Underground, kVanilla leaves the game's own behaviour.
+enum class PartnerSetting : uint8_t { kVanilla, kNone };
+
+// Reads `partner` from the Connected slot data (data/README.md, "Preview slot data contract"). A
+// room generated before the option has none and keeps the game's behaviour, kVanilla; any other
+// value, or slot data the mod can't read, is empty, and the mod then changes nothing.
+[[nodiscard]] std::optional<PartnerSetting> ParsePartner(std::string_view slot_data);
+
 // The checks an unbound character has logged or holds as pending evidence, by kind of room.
 struct OwnedChecks {
   bool rig = false;

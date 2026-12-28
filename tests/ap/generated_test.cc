@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "doctest/doctest.h"
@@ -35,7 +36,7 @@ constexpr std::array kArticles{
         .path = "CodeVein/Content/Items/Category/NonEssential/DA_Item_Expendables_NonEssential_9"},
 };
 
-// The apworld's slot data for the sample YAML (apworld/codevein/__init__.py, data/README.md).
+// Slot data from an apworld before the partner option (data/README.md): a legacy room.
 constexpr const char* kSlotData =
     R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
         "features": {"extra_pickups": false}})";
@@ -112,6 +113,33 @@ TEST_CASE("only compatible slot data says whether the Coin is a check") {
     CAPTURE(text);
     CHECK_FALSE(ExtraPickups(text).has_value());
   }
+}
+
+// The partner option's values and its absence in rooms generated before it (data/README.md,
+// "Preview slot data contract").
+TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a legacy room lacks it") {
+  const std::string prefix =
+      R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
+          "features": {"extra_pickups": false})";
+  const auto with = [&](const char* partner) { return prefix + partner + "}"; };
+  CHECK_EQ(ParsePartner(with(R"(, "partner": "none")")), PartnerSetting::kNone);
+  CHECK_EQ(ParsePartner(with(R"(, "partner": "vanilla")")), PartnerSetting::kVanilla);
+  CHECK_EQ(ParsePartner(kSlotData), PartnerSetting::kVanilla);
+  for (const std::string& text : {
+           with(R"(, "partner": "passive")"),
+           with(R"(, "partner": "None")"),
+           with(R"(, "partner": 0)"),
+           with(R"(, "partner": null)"),
+           std::string(R"({"slot_data_version": 2, "data_version": 1, "goal": "oliver",
+                           "features": {"extra_pickups": false}, "partner": "none"})"),
+           std::string(R"({"auto_use_regen_factors": 1})"),
+           std::string("not json"),
+       }) {
+    CAPTURE(text);
+    CHECK_FALSE(ParsePartner(text).has_value());
+  }
+  // The option is optional: a room with it is still compatible.
+  CHECK(SlotCompatible(with(R"(, "partner": "none")")));
 }
 
 TEST_CASE("slot data must follow the preview contract exactly") {

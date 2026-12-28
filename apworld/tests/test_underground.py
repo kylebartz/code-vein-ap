@@ -60,6 +60,7 @@ class TestUnderground(bases.WorldTestBase):
                 "data_version": 1,
                 "goal": "oliver",
                 "features": {"extra_pickups": bool(self.options.get("extra_pickups"))},
+                "partner": self.options.get("partner", "none"),
             },
         )
         self.assertIs(type(self.world.fill_slot_data()["features"]["extra_pickups"]), bool)
@@ -67,3 +68,7 @@ class TestUnderground(bases.WorldTestBase):
 
 class TestExtraPickups(TestUnderground):
     options = {"extra_pickups": True}
+
+
+class TestVanillaPartner(TestUnderground):
+    options = {"partner": "vanilla"}

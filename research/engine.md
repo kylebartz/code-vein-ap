@@ -463,11 +463,21 @@ IsDying's pattern also matches the next thunks' calls at `+0x255` and `+0x375`.
 | `AIDataManager:OnPlayerDeath` | `0x74E3250` | `+0x87`, `48 8B 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8` (the call at `+0x9F`; the thunk is `0xB0` bytes) | stub `0x7673E0` to `0x6BF2560` (`void(UObject* WorldContextObject, AActor* target)`) |
 | `CharacterHelper:RequestTryExecuteDeath` | `0x7DA98F0` | the call at `+0x16E` | `0x617DEE0` |
 | `AIDataManager:GetDeathCount` | `0x74E0650` | the call at `+0xA5` | `0x6BC83B0` |
+| `CharacterHelper:SetBuddy` | `0x7DAD610` | `+0x87`, `0F B6 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8` (the call at `+0x9F`; the thunk is `0xB0` bytes) | stub `0x50AB90` to `0x6189BA0` (`void(AActor* target, ECharacterActionNPCType Type)`) |
 
 `signatures.inc` has OnPlayerDeath's pattern (since #68; IsDying's was until then, the first
 example of a native hook) and SetGameProgress's and SetGameProgressInt's (since #6, "The progress
 flags: setters and loads"); the others are for the issues that hook them (#7), which add their own
 lines and `task sigscan` checks.
+
+SetBuddy's thunk is the exec of CharacterHelper's native registration entry for `SetBuddy`: a table
+of 703 sorted `{name, exec}` pairs in `.rdata`, the one whose `GetItemOrWeaponOrJinkaku` leads to
+that function's checked thunk `0x7D56610` (another table there has the same names with different
+code). Its exec `0xA77D40` jumps to `0x7DAD610`. The body at `0x6189BA0` first stores the byte
+argument (`mov [rsp+0x10], dl`). Static, Steam 1.53.93354 (#118); not yet hooked live. The
+build before this entry (73918ba) logged at the first tick, in the one window it ran (2026-12-28,
+stopped at the title): "CharacterHelper:SetBuddy: no pattern in signatures.inc leads to its
+implementation", so its partner hook never went in.
 
 **Status:** verified (live, Steam 1.53.93354, 2026-12-23): the measurement (Frida), IsDying's
 pattern (`task sigscan` finds `0x6130A10` from the thunk), and the mod's hook on it

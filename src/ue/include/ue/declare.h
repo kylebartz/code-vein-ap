@@ -432,7 +432,8 @@ struct Reflected<StructRef<D>> {
 // A struct the mod fills in itself, passed by value: plain data with the game's layout, named
 // by kName (`struct AnchorData { ...; static constexpr std::string_view kName = "AnchorData"; }`).
 // Resolve checks that the game's struct of that name is exactly as big. It is also read as a
-// return value or a field, a copy of the game's bytes (Actor:K2_GetActorLocation's FVector).
+// return value, an out parameter or a field, a copy of the game's bytes
+// (Actor:K2_GetActorLocation's FVector).
 template <typename T>
 concept PlainStruct = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> && requires {
   { T::kName } -> std::convertible_to<std::string_view>;
@@ -453,7 +454,7 @@ struct Reflected<T> {
     std::memcpy(to.data(), &value, sizeof(T));
   }
   static T Decode(std::span<const std::byte> from, const Shape& /*shape*/) {
-    T value;
+    T value{};
     std::memcpy(&value, from.first(sizeof(T)).data(), sizeof(T));
     return value;
   }
@@ -827,7 +828,11 @@ class FunctionDeclaration<R(A...), Static> : public Member {
   [[nodiscard]] auto CallReadingOn(GameThread game_thread, Object object,
                                    const typename Reflected<A>::Argument&... arguments) const {
     const auto block = CallBlock(game_thread, object, found_, shapes_, arguments...);
-    return std::tuple{ReadReturn(block), ReadOutput<Outputs>(block)...};
+    if constexpr (std::is_void_v<R>) {
+      return std::tuple{ReadOutput<Outputs>(block)...};
+    } else {
+      return std::tuple{ReadReturn(block), ReadOutput<Outputs>(block)...};
+    }
   }
 
   [[nodiscard]] Result<R> DispatchOn(GameThread game_thread, Object object,
@@ -887,7 +892,8 @@ class StaticFunction<R(A...)> final : public FunctionDeclaration<R(A...), true> 
     return this->CallOn(game_thread, this->Owner().DefaultObject(), arguments...);
   }
 
-  // Returns the function result followed by the selected out parameters (zero-based indices).
+  // Returns the function result (none for a void function) followed by the selected out
+  // parameters (zero-based indices).
   template <std::size_t... Outputs>
   [[nodiscard]] auto CallReading(GameThread game_thread,
                                  const typename Reflected<A>::Argument&... arguments) const {

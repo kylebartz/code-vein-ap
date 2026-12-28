@@ -411,4 +411,13 @@ end
 callbacks.clear(other)
 assert(visible("locker_coin") and access("locker_coin") == AccessibilityLevel.Normal)
 expectStatus("Room · 1/5 cleared · 4 reachable")
+
+-- The mod's partner option (data/README.md) changes nothing the tracker shows.
+for _, partner in ipairs({ "none", "vanilla" }) do
+	local withPartner = slotData(true)
+	withPartner.partner = partner
+	callbacks.clear(withPartner)
+	assert(visible("locker_coin") and access("locker_coin") == AccessibilityLevel.Normal, partner)
+	expectStatus("Room · 1/5 cleared · 4 reachable")
+end
 print(variant .. " shipped callbacks passed")

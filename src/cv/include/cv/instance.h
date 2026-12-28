@@ -17,6 +17,11 @@ namespace cvap::cv {
 // didn't resolve, or the instance isn't an AppGameInstance.
 [[nodiscard]] Result<ue::Object> GameInstance(ue::GameThread game_thread);
 
+// The checkpoint definitions (AppGameSingleton.CheckPointDefinition, a CheckPointDefinitionAsset),
+// or an empty handle while the game singleton isn't there. Fails if its declarations didn't
+// resolve.
+[[nodiscard]] Result<ue::Object> CheckPointDefinitions(ue::GameThread game_thread);
+
 // The HUD from the current world context, or an empty handle while it is unavailable.
 [[nodiscard]] Result<ue::Object> GameHud(ue::GameThread game_thread, ue::Object world_context);
 

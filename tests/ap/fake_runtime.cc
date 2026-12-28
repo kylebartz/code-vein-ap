@@ -24,10 +24,17 @@
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/partner.h"
 #include "cv/pickups.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
 #include "ue/game_thread.h"
+#include "ue/ue.h"
+
+// These fakes replace whole cv/ modules, so the real ones must never come in from cvap_cv's
+// archive. Under TSan, partner.cc's SetBuddy hook makes partner.cc.o the archive's only definition
+// of this member, which the fake server needs: defined here, the linker leaves the real module out.
+template void std::string::resize(std::string::size_type, char);
 
 namespace cvap {
 
@@ -128,6 +135,35 @@ Result<void> GrantReady(ue::GameThread /*game_thread*/) {
   if (!game->grant_ready) return Fail("injected unready game");
   return {};
 }
+
+Result<std::optional<PartnerReading>> ReadPartner(ue::GameThread /*game_thread*/) {
+  return PartnerReading{.player = game->player,
+                        .instance = game->partner_instance,
+                        .buddy = game->buddy,
+                        .underground = game->underground,
+                        .lane_ended = game->lane_ended};
+}
+
+Result<void> ResetPartner(ue::GameThread /*game_thread*/, ue::Object player) {
+  if (player != game->player) return Fail("reset on another player");
+  game->buddy = kNoBuddy;
+  ++game->partner_resets;
+  return {};
+}
+
+Result<void> DestroyPartnerInstance(ue::GameThread /*game_thread*/, ue::Object player) {
+  if (player != game->player) return Fail("destroy on another player");
+  game->partner_instance = ue::Object();
+  ++game->partner_destroys;
+  return {};
+}
+
+Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_view /*message*/) {
+  ++game->partner_notices;
+  return {};
+}
+
+uint64_t PartnerChanges() { return game == nullptr ? 0 : game->partner_changes; }
 
 }  // namespace cv
 

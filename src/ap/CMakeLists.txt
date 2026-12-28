@@ -10,6 +10,7 @@ if(TARGET gml::archipelago)
       delivery.cc
       delivery_policy.cc
       generated.cc
+      partner.cc
   )
   target_include_directories(cvap_ap PRIVATE internal)
   # The generated room's items, locations and slot data contract, from the shared catalog. The

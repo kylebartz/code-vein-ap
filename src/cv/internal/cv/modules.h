@@ -33,6 +33,7 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& OnlineDeclarations();
 [[nodiscard]] ue::Declarations& SessionDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
+[[nodiscard]] ue::Declarations& SingletonDeclarations();
 [[nodiscard]] ue::Declarations& HudDeclarations();
 [[nodiscard]] ue::Declarations& ItemDeclarations();
 [[nodiscard]] ue::Declarations& InventoryDeclarations();
@@ -72,6 +73,11 @@ void ForgetSyntheticRefusal();
 // to mount the label when the game is settled at the title and it isn't up.
 [[nodiscard]] ue::Declarations& TitleDeclarations();
 void OnTitleTick(ue::GameThread game_thread);
+// partner.cc: its declarations and the hook on CharacterHelper:SetBuddy's implementation, which
+// it skips when they didn't resolve.
+[[nodiscard]] ue::Declarations& PartnerDeclarations();
+[[nodiscard]] Result<void> InstallPartnerHooks(const gml::mod::Host& host);
+void ForgetPartnerHooks();
 
 [[nodiscard]] ue::Declarations& ShopDeclarations();
 [[nodiscard]] Result<void> InstallShopHooks(const gml::mod::Host& host);

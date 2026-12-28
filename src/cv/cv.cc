@@ -31,12 +31,14 @@ std::span<ue::Declarations* const> Declarations() {
       &OnlineDeclarations(),
       &SessionDeclarations(),
       &InstanceDeclarations(),
+      &SingletonDeclarations(),
       &HudDeclarations(),
       &InventoryDeclarations(),
       &GrantDeclarations(),
       &NameDeclarations(),
       &ItemDeclarations(),
       &PickupDeclarations(),
+      &PartnerDeclarations(),
       &PlayerDeclarations(),
       &ProgressDeclarations(),
       &RestorationDeclarations(),
@@ -97,6 +99,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
     installed = InstallRestorationHooks(host);
   }
   if (installed && ShopDeclarations().Ready()) installed = InstallShopHooks(host);
+  if (installed) installed = InstallPartnerHooks(host);
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -139,6 +142,7 @@ void Stop() {
 #ifdef CVAP_DEV
   ForgetSyntheticRefusal();
 #endif
+  ForgetPartnerHooks();
 }
 
 }  // namespace cvap::cv

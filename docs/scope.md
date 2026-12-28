@@ -440,6 +440,14 @@ Why: a partner fights, draws aggro and revives the player, which makes difficult
 R1 also checks for story segments that force a partner (they would get the partner back for that
 segment only).
 
+In the Underground preview (#118) `none` sets a chosen partner aside on entering the field and
+after each pick (ResetBuddy, then the actor after the native menu's delay), with the notice; the
+menu itself still opens. The story gives the Underground two partners whose setters run before or
+without their scenes' flags, so the mod can't tell them from a pick yet: Oliver stays whenever he
+is the partner, and Louis until e02100. Other fields, and dismissal on load outside the
+Underground, come with their regions. The calls, the exceptions and what is still unobserved are in
+[research/story-order.md](../research/story-order.md#partner).
+
 ### Multiplayer
 
 Not an option: **online play is disabled while the mod runs on an Archipelago save**. Co-op hands

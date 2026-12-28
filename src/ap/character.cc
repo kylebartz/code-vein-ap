@@ -529,6 +529,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
+    state.room_partner.reset();
     state.failed_unbound_log.clear();
     state.first_attachment = true;
   }

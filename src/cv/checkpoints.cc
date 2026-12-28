@@ -24,16 +24,6 @@ namespace {
 struct CheckPointTypes {
   ue::Declarations group{"checkpoints"};
 
-  struct Engine : ue::Bind {
-    explicit Engine(ue::Declarations& g) : Bind(g, "Engine") {}
-    ue::Field<ue::Object> game_singleton{*this, "GameSingleton"};
-  } engine{group};
-
-  struct AppGameSingleton : ue::Bind {
-    explicit AppGameSingleton(ue::Declarations& g) : Bind(g, "AppGameSingleton") {}
-    ue::Field<ue::Object> checkpoints{*this, "CheckPointDefinition"};
-  } singleton{group};
-
   struct CheckPointDefinitionAsset : ue::Bind {
     explicit CheckPointDefinitionAsset(ue::Declarations& g)
         : Bind(g, "CheckPointDefinitionAsset") {}
@@ -58,16 +48,15 @@ CheckPointTypes& Types() {
 [[nodiscard]] Result<void> CheckDestination(ue::GameThread game_thread, ue::Object context,
                                             int32_t field, int32_t point) {
   const CheckPointTypes& types = Types();
-  const ue::Object singleton = types.engine.game_singleton.Read(ue::Engine(game_thread));
-  if (!types.singleton.Is(singleton)) return Fail("the game singleton is unavailable");
-  const ue::Object asset = types.singleton.checkpoints.Read(singleton);
-  if (!types.definitions.Is(asset)) return Fail("the checkpoint definitions are unavailable");
+  const Result<ue::Object> asset = CheckPointDefinitions(game_thread);
+  if (!asset) return std::unexpected(asset.error());
+  if (!types.definitions.Is(*asset)) return Fail("the checkpoint definitions are unavailable");
 
-  if (field < 0 || field >= types.definitions.get_field_count.Call(game_thread, context, asset)) {
+  if (field < 0 || field >= types.definitions.get_field_count.Call(game_thread, context, *asset)) {
     return Fail(std::format("unknown checkpoint field {}", field));
   }
   if (point < 0 ||
-      point >= types.definitions.get_checkpoint_count.Call(game_thread, context, asset, field)) {
+      point >= types.definitions.get_checkpoint_count.Call(game_thread, context, *asset, field)) {
     return Fail(std::format("unknown point {} in checkpoint field {}", point, field));
   }
   return {};

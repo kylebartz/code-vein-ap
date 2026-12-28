@@ -125,6 +125,14 @@ CVAP_IMPLEMENTATION(award_article, "CharacterHelper:GetItemOrWeaponOrJinkaku", "
 CVAP_THUNK(award_article, "Steam 1.53.93354", 0x7D56610)
 CVAP_EXPECT(award_article, "Steam 1.53.93354", 0x4E3110)
 
+// CharacterHelper:SetBuddy(target, Type): the call after the thunk reads the AActor and the
+// ECharacterActionNPCType byte (match at +0x87, the call at +0x9F through the stub 0x50AB90; the
+// thunk is 0xB0 bytes, as OnPlayerDeath's). Its exec is CharacterHelper's native table entry, beside
+// GetItemOrWeaponOrJinkaku's (research/engine.md, "Hooking a native function").
+CVAP_IMPLEMENTATION(set_buddy, "CharacterHelper:SetBuddy", "0F B6 54 24 38 48 85 C0 48 8B 4C 24 48 40 0F 95 D7 48 01 C7 48 89 7B 20 E8 ?? ?? ?? ??", 25, kRip32, 0xB0)
+CVAP_THUNK(set_buddy, "Steam 1.53.93354", 0x7DAD610)
+CVAP_EXPECT(set_buddy, "Steam 1.53.93354", 0x6189BA0)
+
 // The typed UDataTable row lookup for STR_TradeItemInfo (research/shops.md).
 CVAP_SIGNATURE(trade_item_row, "trade item row lookup", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 B1 01 4C 8D 44 24 20 48 89 DA 4C 89 E9 E8 ?? ?? ?? ?? 48 89 C6 48 85 FF 74 ?? 48 89 F9 E8 ?? ?? ?? ?? 48 85 F6", 27, kRip32)
 CVAP_EXPECT(trade_item_row, "Steam 1.53.93354", 0x786280)

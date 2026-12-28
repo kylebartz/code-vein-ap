@@ -65,6 +65,10 @@ struct ProgressTypes {
     ue::StaticFunction<void(ue::FString symbol, ue::Object world_context, int32_t value)>
         set_game_progress_int{
             *this, "SetGameProgressInt", {"Symbol", "WorldContextObject", "Value"}};
+    // MainProgress symbols are evaluated by the game, outside BoolMap
+    // (research/progress-flags.md).
+    ue::StaticFunction<bool(ue::FString, ue::Object)> check_progress{
+        *this, "CheckGameProgress", {"Symbol", "WorldContextObject"}};
     // Both character writers acquire gameplay state before running the file writer (save.md).
     ue::StaticFunction<void(ue::Object, int32_t)> save{
         *this, "Save", {"WorldContextObject", "SlotId"}};
@@ -76,13 +80,6 @@ struct ProgressTypes {
 #ifdef CVAP_DEV
 struct ProgressCommandTypes {
   ue::Declarations group{"progress commands"};
-
-  // MainProgress symbols are evaluated by the game, outside BoolMap (research/progress-flags.md).
-  struct AppSaveManager : ue::Bind {
-    explicit AppSaveManager(ue::Declarations& g) : Bind(g, "AppSaveManager") {}
-    ue::StaticFunction<bool(ue::FString, ue::Object)> check_progress{
-        *this, "CheckGameProgress", {"Symbol", "WorldContextObject"}};
-  } save_manager{group};
 
   // A BlueprintNativeEvent whose native implementation is empty (research/engine.md,
   // "Hooking a member function"). Call through ProcessEvent to run the override.
@@ -453,6 +450,15 @@ ue::TMap<ue::FString, int32_t> ProgressFlags::Values() const {
   return Types().table.val_map.Read(table_);
 }
 
+Result<bool> CheckProgress(ue::GameThread game_thread, ue::Object instance,
+                           std::u16string_view symbol) {
+  const ProgressTypes& types = Types();
+  if (const Result<void> ready = types.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  return types.save_manager.check_progress.Call(game_thread, symbol, instance);
+}
+
 FlagWrites SeenFlagWrites(ue::GameThread game_thread) {
   game_thread.Check();
   FlagWrites seen = TheJournal().Seen();
@@ -475,7 +481,7 @@ Result<void> SetFlag(ue::GameThread game_thread, std::string_view symbol, bool v
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   const std::u16string key(symbol.begin(), symbol.end());  // Game progress symbols are ASCII.
-  const auto& check = commands.save_manager.check_progress;
+  const auto& check = Types().save_manager.check_progress;
 
   // CheckGameProgress reports false for unset and unknown symbols alike. An already-clear
   // boolean is identifiable in the table; an unset story symbol is indistinguishable from a typo.
@@ -495,14 +501,10 @@ Result<bool> CheckFlag(ue::GameThread game_thread, std::string_view symbol) {
   if (const Result<void> offline = RequireOfflineField(game_thread); !offline) {
     return std::unexpected(offline.error());
   }
-  const ProgressCommandTypes& commands = ProgressCommands();
-  if (const Result<void> ready = commands.group.Ready(); !ready) {
-    return std::unexpected(ready.error());
-  }
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   const std::u16string key(symbol.begin(), symbol.end());  // Game progress symbols are ASCII.
-  return commands.save_manager.check_progress.Call(game_thread, key, *instance);
+  return CheckProgress(game_thread, *instance, key);
 }
 
 Result<int> ReloadProgress(ue::GameThread game_thread) {

@@ -15,6 +15,7 @@ cvap_layer(
     inventory.cc
     items.cc
     names.cc
+    partner.cc
     pickups.cc
     player.cc
     progress.cc

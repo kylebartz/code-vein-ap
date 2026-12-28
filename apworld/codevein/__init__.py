@@ -76,4 +76,5 @@ class CodeVeinWorld(World):
             "data_version": CATALOG["data_version"],
             "goal": GOAL["key"],
             "features": self._features(),
+            "partner": self.options.partner.current_key,
         }

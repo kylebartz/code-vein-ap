@@ -120,7 +120,8 @@ task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- serve --ro
 `generate` copies the apworld into the checkout's `custom_worlds`, writes both player files and
 runs the pinned generator with the room's `--seed` (room `a`: defaults; room `b`: Vein's
 `extra_pickups`; rooms `c` and `d`, for #113, defaults with Vein's first chest giving Awake MJ018
-to Vein and to Script). It prints the seed name, every placement and whether the room still fits #79's
+to Vein and to Script; every room has the template's `partner: none`, which changes no
+placement). It prints the seed name, every placement and whether the room still fits #79's
 scenarios: two identical receipts for Vein from Script, Add4 sending Script an item, and checks
 `!collect` can take from Vein. The same seed gives the same room, under
 `local/ap-test-rig/generated-*/`. `serve` does the same, then runs MultiServer on loopback with

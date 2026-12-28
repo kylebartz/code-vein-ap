@@ -132,6 +132,18 @@ std::optional<bool> ExtraPickups(std::string_view slot_data) {
   return extra->get<bool>();
 }
 
+std::optional<PartnerSetting> ParsePartner(std::string_view slot_data) {
+  if (!SlotCompatible(slot_data)) return std::nullopt;
+  const auto data = nlohmann::json::parse(slot_data, nullptr, false);
+  const auto partner = data.find("partner");
+  if (partner == data.end()) return PartnerSetting::kVanilla;
+  if (!partner->is_string()) return std::nullopt;
+  const auto& value = partner->get_ref<const std::string&>();
+  if (value == "none") return PartnerSetting::kNone;
+  if (value == "vanilla") return PartnerSetting::kVanilla;
+  return std::nullopt;
+}
+
 static bool RigRoom(std::string_view seed, int slot) {
   return seed == kRigSeed && slot == kRigSlot;
 }
