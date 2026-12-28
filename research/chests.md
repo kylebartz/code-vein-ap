@@ -285,20 +285,22 @@ chest's own input, before Opening, since the release commits the opening
 
 To run later, only with a fresh clearance. Use a disposable copy of #9's fresh prologue save on
 Steam, Offline, with a development build that temporarily names `BP_ItemBox2_1139` through a
-development command, `replace-chest 1`, sent after Continue (a save load clears it). It is
+development command, `replace-chest 1`, sent after the `teleport` and the `goto` below (a save
+load clears it, and whether the checkpoint spawn's reload does is not known). It is
 temporary: its exception names #113, so `task structure` fails once #113 closes. Cap the window at
 one opening per fixture copy and stop at any unexpected state.
 
-**Route: missing.** Every run that reached this chest so far (#91, #112) moved the player with a
-position write. The census places it about 44 m from `BP_CheckPoint_Start`, the Entrance Mistle
-that `teleport 1 0` spawns at, at the same height, but no on-foot route is recorded, and #112 saw
-an enemy on it. Approved route (one attempt, normal movement and ordinary combat, no health
-assist, no position write, no boss checkpoint): `teleport 1 0`, then on foot as
-[Gamepressure's walkthrough](https://www.gamepressure.com/code-vein/ruined-city-underground-part-1/z0ca7e)
-has it: straight from the Mistle past one Lost, then a pair of enemies, one beside a Lost Shard
-(S), then a little further to the chest, with an enemy hidden on its left that is beaten first.
-Before opening, with no fight running: the chest Wait, Heavy Axe 0 carried and 0 stored,
-`WAF_Hammer_B` false. A death, a blocked route or any mismatch ends the window without a retry.
+**Route: `goto heavy-axe-chest` (#134).** The on-foot route of window 1 ended in a death at the
+first pair of enemies (below), so the plan no longer walks. From the fresh save's prologue, one
+development `teleport 1 0` (the Entrance Mistle), then one `goto heavy-axe-chest`: #134 verified
+it in the game on Steam, standing the player at `(+99, 0, +103)` from the chest, beside it with the
+game's generic Open prompt, the chest untouched before and after
+([engine.md](engine.md#positions-and-approach-points)). It moves once, at a `GrantReady` moment,
+checks the chest's state before and after, and neither interacts, retries nor writes a flag. No
+other move, no health assist, no boss checkpoint, no combat. Before opening, with no enemy
+engaged: the chest Wait (one instance, from `nearest` and the chest read), Heavy Axe 0 carried and
+0 stored, `WAF_Hammer_B` false. `goto` refusing or failing, an enemy engaging, a death or any
+mismatch ends the window without a retry.
 
 **Idle-call safety (static).** The performance suite's idle calls pass a null target and article.
 Unarmed, the guard returns true without reading either. The body's first instructions test the
@@ -343,7 +345,7 @@ branch's development build, no `archipelago.cfg`, no Frida except one 30 s memor
     desktop session. The lock, the tunnel and the desktop were released.
 
 Nothing about the award boundary was tested. A later window needs a way to the chest that
-survives the pair: more than the starting weapon and level, or a fixture already past them.
+avoids the pair: the plan now uses #134's `goto heavy-axe-chest` (see the route above).
 
 ## Open
 
