@@ -76,6 +76,7 @@ if(TARGET gml::archipelago)
       ap/binding_budget_test.cc
       ap/delivery_test.cc
       ap/generated_test.cc
+      ap/outbound_row_test.cc
       ap/runtime_test.cc
   )
 endif()

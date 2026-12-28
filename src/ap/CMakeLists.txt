@@ -9,6 +9,7 @@ if(TARGET gml::archipelago)
       connection.cc
       delivery.cc
       delivery_policy.cc
+      outbound_row.cc
       generated.cc
       partner.cc
   )
