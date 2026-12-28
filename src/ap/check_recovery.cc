@@ -192,6 +192,14 @@ Result<void> RecordChest(ue::GameThread game_thread, Saves& state, const cv::Che
     return Fail(
         std::format("the withheld award of {} left no persistent hold, so no check", opened.actor));
   }
+  // An opening accepted under kReplace whose save became unrecordable before Opened.
+  if (state.connection && PickupLocation(state, *placement) &&
+      (state.snapshot_blocked || !state.pickup_eligible)) {
+    return Fail(
+        std::format("the withheld award of {} came while its check can't be recorded, so "
+                    "no check",
+                    opened.actor));
+  }
   return RecordPlacement(game_thread, state, *placement);
 }
 

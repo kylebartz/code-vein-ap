@@ -1864,6 +1864,14 @@ TEST_CASE(
     Reload(BoundCarrier());
     for (int tick = 0; tick < 5; ++tick) Tick();
     CHECK_EQ(ChestAward(), cv::GroundAward::kRefuse);
+    // An opening accepted before its character became unrecordable is told, not dropped.
+    test::Logged().clear();
+    OpenChest();
+    Tick();
+    CHECK(std::ranges::contains(
+        test::Logged(), std::string("error: recording Archipelago chest check: the withheld award "
+                                    "of BP_ItemBox2_1139 came while its check can't be recorded, "
+                                    "so no check")));
 
     // Outside the field there is no rule.
     game->field = false;

@@ -147,6 +147,9 @@ void NoteRefusal(std::u16string_view reason);
 // before, else in place; nothing if it can't be read. `text` has static storage. On the game
 // thread; a save load forgets the names found.
 [[nodiscard]] std::optional<bool> IsPlacementName(ue::FName name, std::string_view text);
+// Keeps the names found so far, and puts them back: a benchmark's comparisons leave none behind.
+void KeepFoundNames();
+void RestoreFoundNames();
 // Read a trigger's hold state through its component, absent when the component isn't available.
 [[nodiscard]] std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,
                                                   std::u16string_view name);

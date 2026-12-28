@@ -285,14 +285,17 @@ The rule applies at the chest's own input, since the release commits the opening
 ([above](#opening-and-cancellation)). The mod hooks `ItemChestBase`'s entry for
 `ProcessInputButtonEvent` at the slot of `pickup_input` (`chest_input` in `signatures.inc`). The
 sampled chest's input reached the native event. On Steam the entry at `0x618` of `ItemChestBase`'s
-vtable (`0x2D1E6C0`, the one `SpawnContents` is read from, [engine.md](engine.md#hooking-a-member-function))
-resolves to `0x6A1D6D0`, by `task sigscan` on the exe, not yet read live; it is not the pickup
-input's `0x6AF3270`. It may be a body other triggers share, so the observer takes
-only the ruled item chest, compared by name as the pickup input compares its names. A refused
-release becomes `ReleaseCancel`, with the pickups' refusal notice. A replaced release from Wait is
-accepted, and its opening keeps that rule though the rule changes in the 77 ticks before Opened.
-If the body can't be resolved, or another hook already owns it, the hook is not installed and the
-mod logs why. Then no release is accepted, nothing is armed, and every chest stays vanilla.
+vtable (`0x2D1E6C0`, the one `SpawnContents` is read from,
+[engine.md](engine.md#hooking-a-member-function)) resolves to `0x6A1D6D0`, by `task sigscan` on the
+exe, and the mod hooked it there live (window 3); it is not the pickup input's `0x6AF3270`. It may
+be a body other triggers share, so the observer takes only the ruled item chest, compared by name as
+the pickup input compares its names. A refused release becomes `ReleaseCancel`, with the pickups'
+refusal notice. A replaced release from Wait is accepted, and its opening keeps that rule though the
+rule changes in the 77 ticks before Opened. If the body can't be resolved, or another hook already
+owns it, the hook is not installed and the mod logs why. Then no release is accepted, nothing is
+armed, and every chest stays vanilla. An accepted opening whose character's save can no longer be
+recorded when it reaches Opened (a blocked snapshot, or an ineligible character) is logged as an
+error and makes no check; the award stays withheld.
 
 The development `replace-chest` (1 replace, 2 refuse, 0 clear) applies only while the AP layer
 gives the chest no rule, so only without a config. It stays for the live checks below, which have
@@ -331,7 +334,9 @@ article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is re
     `hold_value=1 withheld=1`, and the log line.
 3.  Read the chest's hold `State` through the host. It must be true: the success criterion.
 4.  Native save at the Mistle, quit from the game's menu, cold start, Offline, Continue. The chest
-    must be Opened (not Wait), Heavy Axe still 0 and 0, and no `SpawnContents` at load.
+    must be Opened (not Wait) and Heavy Axe still 0 and 0. The game restores it by a direct
+    Wait → Opened that runs `SpawnContents` (window 2), with no new `ChestOpened`; that is
+    expected, not a stop.
 5.  Controls in the same window: a `give` of the Heavy Axe while the chest is named (given,
     with its notice), and another chest's opening (vanilla).
 6.  `task game-test`'s performance suite: the guard's mean over its idle calls (a null article,
@@ -341,6 +346,18 @@ article (`rdx`) and jump to its `ret` at `0x1404E3534` on null, so nothing is re
 7.  Restore and hash-check everything as #112 did.
 
 If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.
+
+**Next window: the wired controls.** Windows 2 and 3 left the controls that need the wiring (exact
+head, a fresh clearance). After the boot, `teleport 1 0` and the settled Entrance, first check the
+log's declarations (every group resolved, none in error), the input hook at `0x6A1D6D0` and a
+stable field. Then one `goto heavy-axe-chest` and the chest's checks before opening (Wait, the
+generic Open prompt, Heavy Axe 0 and 0, `WAF_Hammer_B` false, no enemy engaged). Then
+`replace-chest 2` and one interact: refused, its notice shown, the chest still Wait, no hold,
+`ChestOpened`, gain or flag; then the input observer's real-call timings, before any reload. Then
+`replace-chest 1` and one development `give` of the Heavy Axe: one grant and its notice, the chest
+unchanged. No opening, no second chest. `task game-test` runs last; its performance result is
+recorded as measured, with no retry to make it pass. Any safety, hook, declaration, gameplay or
+state mismatch still stops the window.
 
 ### Window 1 (2026-12-28): stopped on a death before the chest
 
@@ -421,8 +438,32 @@ reads.
     matched the manifest from `bt exec`, and again from the desktop session. The aside copy matched
     too. The lock, the forward and the desktop were released.
 
-**Observed:** the guard keeps the vanilla opening and its saved `State`, and withholds only the
-award, its flag and its notice. The loaded chest stays Opened. The game restores it by a direct
+### Window 3 (2026-12-28): stopped at the performance suite
+
+Steam 1.53.93354 with this branch at `fef79a0`, set up as window 2 (Offline seen at each title
+with the cursor parked, Steam Cloud off, a disposable `issue9-fresh`, no `archipelago.cfg`, no
+Frida). The deployed DLL matched the build's hash. The log resolved 22 declaration groups with no
+error and hooked the item chest's input at `0x146A1D6D0`.
+
+*   **Setup.** One `teleport 1 0` from the prologue reached the Entrance Mistle at full health.
+*   **`task game-test`: 15 of 16.** The chests suite passed, so the input hook is at RVA
+    `0x6A1D6D0` live. The performance suite failed on the first tick: 52.9 ms against its 50 ms
+    budget (after the suite's reload: 501445 objects; types 25.2 ms, members 2.3 ms, hooks 25.0
+    ms). Earlier windows measured 49.9 and 49.2 ms on other builds. This is one observed overrun,
+    with no cause shown; the budget stays. The suite stops at that check, before its idle calls,
+    so it measured nothing of the chest input's cost (its timing had no calls).
+*   **Stopped there**, as the plan stops at anything unexpected: no `goto`, refusal or `give`.
+*   **After.** Quit from the field menu and the title (Offline seen). A restore under the lock: all
+    190 files matched the manifest, the aside copy matched, and an independent hash from caprica
+    matched too. Steam Cloud stayed off; the lock and the forward were released.
+
+The performance suite now also times the input observer itself, without the game's original:
+1000 releases of the item chest's default object, accepted by a replacing rule that names it,
+each comparing its names in place (`CallChestInputIdle`), with the rule, the found names and the
+hook's state put back afterwards.
+
+**Observed (window 2):** the guard keeps the vanilla opening and its saved `State`, and withholds
+only the award, its flag and its notice. The loaded chest stays Opened. The game restores it by a direct
 Wait → Opened that runs `SpawnContents`. That made no observed payout and no new `ChestOpened`,
 and the one sample found no contents actor. **Untested:**
 the mod's own grant while a chest is named, and a second chest's vanilla opening in the same
@@ -447,8 +488,8 @@ The development `give` control while a chest is named is still outstanding live.
 *   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
     beyond window 2's one sample from the Mistle. Also the mod's own grant while a chest is named,
     live (the development `give` control, still pending).
-*   The chest input hook live: the in-game suite's check of `0x6A1D6D0`, whether a refused release
-    leaves the chest in Wait with its prompt, and the hook's cost.
+*   The chest input hook live: whether a refused release leaves the chest in Wait with its prompt,
+    and the hook's cost (window 3 confirmed its address).
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes

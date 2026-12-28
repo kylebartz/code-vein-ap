@@ -45,6 +45,11 @@ struct ChestFunctions {
 
 // Exercises the hook with Wait on the class default object, which already holds Wait.
 [[nodiscard]] Result<void> CallChestStateIdle(ue::GameThread game_thread, int calls);
+// Runs the input hook's observer, without the game's original, `calls` times on a release of the
+// item chest class's default object (in Wait) that a kReplace rule naming it accepts, every name
+// compared in place as on the first release after a load; timed as its own hook. Leaves the
+// rules, the found names and the hook's state as they were. Fails without the input hook.
+[[nodiscard]] Result<void> CallChestInputIdle(ue::GameThread game_thread, int calls);
 
 }  // namespace cvap::cv
 

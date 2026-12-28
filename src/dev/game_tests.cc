@@ -269,6 +269,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!hold) return hold;
   const auto chest = cv::CallChestStateIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!chest) return chest;
+  const auto chest_input = cv::CallChestInputIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!chest_input) return chest_input;
   const auto award = cv::CallAwardGuardIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!award) return award;
   const auto restoration =

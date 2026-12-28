@@ -846,6 +846,12 @@ std::optional<bool> IsPlacementName(ue::FName name, std::string_view text) {
   return Is(name, text);
 }
 
+static decltype(found_names) kept_found_names;
+
+void KeepFoundNames() { kept_found_names = found_names; }
+
+void RestoreFoundNames() { found_names = kept_found_names; }
+
 void NoteRefusal(std::u16string_view reason) {
   refusal = {.reason = reason, .queued = refusal.queued};
 }

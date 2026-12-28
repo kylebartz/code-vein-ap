@@ -1463,6 +1463,38 @@ TEST_CASE("the release benchmark refuses its own placement and leaves the hook a
   CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 1);
 }
 
+TEST_CASE("the chest input benchmark accepts its own release and leaves the hook as it was") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  Replace(kFirstChest);
+  const Address contents = e.AddContents();
+  // The player's release is accepted before the benchmark runs, and opens after it.
+  e.SetChestState(0);
+  e.ReleaseChest();
+  ChestInputs().clear();
+  const std::string name =
+      "hook ItemChestBase:ProcessInputButtonEvent, accepted releases, names compared in place";
+  const uint64_t before = Counted(name);
+  test::OnGameThread([](ue::GameThread game_thread) {
+    const Result<void> called = cv::CallChestInputIdle(game_thread, 5);
+    CHECK_MESSAGE(called.has_value(), (called ? "" : called.error().message));
+  });
+  CHECK_EQ(Counted(name) - before, 5);
+  CHECK(ChestInputs().empty());  // the game's input never ran
+
+  Awarded().clear();
+  e.OpenReleased(110, [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+  });
+  CHECK(Awarded().empty());
+  Tick(111);
+  Tick(112);
+  CHECK(OnlyOpening().award_withheld);
+}
+
 TEST_CASE("a randomized placement's forced finish reaches the game as its cancel") {
   const PickupEngine e;
   const FieldTriggerInputType force{4};

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -21,6 +22,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #ifdef CVAP_DEV
 #include "cv/approach.h"
 #endif
@@ -191,6 +193,9 @@ struct RefusedOpening {
   uint64_t tick = 0;
 };
 static constinit thread_local RefusedOpening refused;
+
+// CallChestInputIdle's observer times, judged as a hook's (docs/standards/performance.md).
+static timing::Timing accepted_cold_time{std::chrono::microseconds(10)};
 
 // Whether `actor` is the rule's chest, by the pickup input's name comparison (no copy, within its
 // observer budget: docs/standards/performance.md); nothing if a name can't be read.
@@ -452,6 +457,9 @@ Result<void> InstallChestInputHook(const gml::mod::Host& host) {
   }
   const auto hooked = ChestInputHook::Install(host, declaration);
   if (!hooked) return std::unexpected(hooked.error());
+  timing::Register(
+      "hook ItemChestBase:ProcessInputButtonEvent, accepted releases, names compared in place",
+      &accepted_cold_time);
   host.Info("chests: hooked the item chest's input at {:016X}", *hooked);
   return {};
 }
@@ -521,6 +529,54 @@ Result<void> CallChestStateIdle(ue::GameThread game_thread, int calls) {
   const auto after = ChestStateHook::ObserverTime().Peek().count;
   if (after < before || std::cmp_less(after - before, calls)) {
     return Fail("the chest observer did not see every idle state call");
+  }
+  return {};
+}
+
+Result<void> CallChestInputIdle(ue::GameThread game_thread, int calls) {
+  game_thread.Check();
+  const auto& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return ready;
+  if (ChestInputHook::Target() == 0) return Fail("the item chest's input isn't hooked");
+  const ue::Object chest = types.item_chest.DefaultObject();
+  if (!chest || types.chest.state.Read(chest) != ChestState::kWait) {
+    return Fail("the item chest default object is missing or its state is not Wait");
+  }
+
+  // The rule names the object as it is, in its own level; kept for the process, as the rule's
+  // texts must be.
+  static auto& texts = *new std::array<std::string, 2>;
+  if (texts[0].empty()) {
+    texts = {ue::ObjectName(ue::Outer(ue::Outer(chest))), ue::ObjectName(chest)};
+  }
+
+  // What the hook keeps between calls, put back afterwards: the game's own openings go on as if
+  // the benchmark hadn't run.
+  const std::optional<GroundRule> kept_rule = rule;
+  const AcceptedOpening kept_accepted = accepted;
+  const RefusedOpening kept_refused = refused;
+  KeepFoundNames();
+  rule = GroundRule{
+      .level = texts[0], .actor = texts[1], .award = GroundAward::kReplace, .reason = {}};
+  int accepts = 0;
+  for (int i = 0; i < calls; ++i) {
+    accepted = {};
+    {
+      const timing::Scope scope(accepted_cold_time);
+      FieldTriggerInputType type = FieldTriggerInputType::kReleaseDecide;
+      ue::Object character = chest;
+      bool bound = false;
+      RecordChestInput(chest, type, character, bound);
+    }
+    if (accepted.actor == chest.Address()) ++accepts;
+    RestoreFoundNames();
+  }
+
+  rule = kept_rule;
+  accepted = kept_accepted;
+  refused = kept_refused;
+  if (accepts != calls) {
+    return Fail(std::format("{} of {} benchmark releases were accepted", accepts, calls));
   }
   return {};
 }
