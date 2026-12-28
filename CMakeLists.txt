@@ -58,8 +58,8 @@ include(FetchContent)
 FetchContent_Declare(
   game-mod-libs
   URL
-    https://github.com/kylebartz/game-mod-libs/archive/e64ae13e705be261030c705ff03971e2102e0512.tar.gz
-  URL_HASH SHA256=da030fa87c195e66cd09e3aaf54ad6aac778ed0dfb313b79809547e0c27353f2
+    https://github.com/kylebartz/game-mod-libs/archive/5aa6765d36194f294044a46cc485d1761cd980fd.tar.gz
+  URL_HASH SHA256=e33f21e161931867636b842f34bdbb0e70138b1996495adeb689d062d349cd4b
   SYSTEM
 )
 set(GML_HOT_RELOAD ON)
@@ -86,10 +86,10 @@ if(CODE_VEIN_AP_DLL OR BUILD_TESTING)
 else()
   set(GML_ARCHIPELAGO OFF)
 endif()
-# MSVC's STL requires matching ASan annotations in every object linked into the tests.
-if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CVAP_SANITIZE)
-  set(GML_SANITIZE address)
-endif()
+# The same sanitizers for game-mod-libs and the code it builds in (IXWebSocket): ThreadSanitizer
+# sees only the synchronisation of code it instruments, and MSVC's STL requires matching ASan
+# annotations in every object linked into the tests.
+set(GML_SANITIZE "${CVAP_SANITIZE}")
 FetchContent_MakeAvailable(game-mod-libs)
 
 # The version the mod reports (its log's first line). Release builds take it from the tag (README,
