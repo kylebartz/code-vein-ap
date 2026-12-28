@@ -194,13 +194,36 @@ block wall's collision profile names before and after. Its only reflected functi
     (`AActor::Owner`, `+0x90`). The host must overlap the owner's `AreaActivate`, and a facing or
     velocity test against the hit must pass. It then calls the pass-through helper (stub
     `0x6A9650`) with the wall, `BlockWall`, the actor and the arena. It sets the wall's byte at
-    `+0x3B9`. A second wall function (its call at RVA `0x6A30E8F`) makes the same checks and
-    also calls the pass-through when the actor is inside `BlockWall`. It may be a tick.
+    `+0x3B9`. A second wall function makes the same checks and also calls the pass-through when
+    the actor is inside `BlockWall`. It may be a tick. To find it, look for the pass-through
+    stub's only other call site (call at RVA `0x6A30E8F`): a scan of every `call`/`jmp` rel32
+    in the executable sections finds those two callers and no others. The function is not
+    named yet: no reflected function or vtable slot leading to it has been traced.
 3.  **The start.** `MulticastTryStartBossBattle` reaches its body (`0x6A0C300`) through vtable
     slot `+0x610`, beside `MulticastGainRewards` at `+0x5F0`. The body sets a pending byte
     (`+0x3E7`). With `bIsActiveBossArea` set and the predicate at `0x6AF470` true, it clears the
-    byte and tail-calls the start helper at `0x6C0010`. Three other functions also call that
-    helper after the same predicate. A start that is not ready yet stays pending.
+    byte and tail-calls the start helper at `0x6C0010`. The same scan finds three other call
+    sites of that helper, each after a call to the predicate (`0x6A0B9FC`, `0x6A14B71`,
+    `0x6A302A6`). Their functions are not identified. A start that is not ready yet stays
+    pending.
+
+```text
+1406b2fd1: call 0x1404e2b80          ; wall hit body: host actor
+1406b2fd6: mov  0x4d0(%r15), %rcx    ; owner's AreaActivate
+1406b2fe0: call 0x141af34a0          ; overlap test, else return
+1406b32ba: mov  0x380(%rdi), %rdx    ; BlockWall
+1406b32ca: call 0x1406a9650          ; pass-through
+146a30cc4: mov  0x4d0(%rbp), %rcx    ; second wall function: the same overlap test
+146a30e76: call 0x1422bb980          ; the actor's position inside BlockWall, else return
+146a30e8f: call 0x1406a9650          ; pass-through
+146a0c310: movb $0x1, 0x3e7(%rcx)    ; TryStart body: pending
+146a0c325: cmpb $0x0, 0x3e5(%rbx)    ; bIsActiveBossArea
+146a0c331: call 0x1406af470          ; ready predicate
+146a0c33d: movb $0x0, 0x3e7(%rbx)
+146a0c349: jmp  0x1406c0010          ; start helper
+146a0e7a4: cmp  0x4d0(%rbx), %rdi    ; overlap body: the overlapped actor is AreaActivate
+146a0e7b0: call 0x1406baad0          ; activation
+```
 
 `OnAbortByPleyerCharacterDeath`, `OnStartPhase1BySkipPrePhase1`, `OnBeginPolyPlay`, `OnFinish` and
 `OnTransitionToPhase2` have no native exec: they are Blueprint events the native code fires.
@@ -229,9 +252,10 @@ Retries: in the [lost fight above](#oliver-lost-fight-and-the-boss-checkpoint-11
 run never crossed a wall. Whether a death from an on-foot entry resets the walls and
 `bIsActiveBossArea` for the next entry is open.
 
-Where: the census places `BP_CheckPoint2` at the same X and Y as the live Mistle 2 Continue spawn
-(#114). Z differs by about +40,076, so the arena is near world (-15260, -10180, 40856). The
-census does not read the walls' own transforms (their `BP_MistWall` children are attached).
+Where: the census gives `BP_BossArea_St02` at (-15260, -10180, 780) in its level's coordinates,
+and `BP_CheckPoint_Boss` at (-15630, -9950, 730). No note records the live world frame. The
+census does not read the walls' own transforms (their `BP_MistWall` children are attached),
+so the probe logs the arena's and walls' world positions when it attaches.
 
 ## Open
 
