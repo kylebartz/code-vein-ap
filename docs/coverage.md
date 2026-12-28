@@ -101,8 +101,9 @@ record; the location table's `missable` column is generated from it or checked a
 
 The [prompt experiment](../research/pickup-ui.md) stayed separate from the mod. Ground and
 chest prompts remain generic. [Grant tests](../research/granting.md) verified native item
-notices and a Blood Code dialog. Randomized local and outbound feedback across sources
-still needs verification (#126, #127, #123).
+notices and a Blood Code dialog. The [presentation matrix](../research/pickup-ui.md#reward-presentation-matrix)
+maps each source and reward kind to its native surface, with the notice's stacking and focus
+seen live. Randomized local and outbound feedback still needs verification (#127, #123).
 
 ## PopTracker
 

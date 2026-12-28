@@ -1,12 +1,176 @@
-# Randomized pickup and chest previews
+# Pickup prompts and reward presentation
 
-This study covers the native prompt for ground items and chests on Steam 1.53.93354 (#91).
-The experiment tested a design retired with #103. The current
+This note covers two things on Steam 1.53.93354. The
+[presentation matrix](#reward-presentation-matrix) (#126) separates when an interaction may
+reveal a reward from how the reward the character receives is shown. The
+[prompt study](#prompt-study-91) (#91) traced the native ground and chest prompts. Its
+preview experiment tested a design retired with #103. The current
 [scope](../docs/scope.md#reward-disclosure-and-acquisition) keeps both prompts unchanged.
 The [pickup](pickups.md) and [chest](chests.md) notes cover the award.
-[Granting](granting.md) covers native notices. #126 records the presentation matrix.
+[Granting](granting.md) covers the grant calls.
 
-## Player scenarios
+## Reward presentation matrix
+
+**Status:** partial. The prologue's item, equipment and Blood Code presentation is verified,
+the item notice's stacking and focus live in [the #126 window](#live-window-126). Shop, Gift,
+vestige restoration and boss rows are static or later work, and sound is unverified.
+
+Each fact is marked with its evidence:
+
+*   **seen**: a screenshot of the game.
+*   **logged**: a Frida or journal log of the call, without a screenshot.
+*   **static**: the cooked Blueprint bytecode (the story audit's decompiled
+    `UserInterface/FieldIndicator`, `HideoutMenu/Parts/WDT_BuildDoneDialog` and
+    `BP_ScenarioGetBC`) or the mod's source, never run for this question.
+
+A **dev grant** is the development `give` command. It uses the same
+`CharacterHelper` calls as delivery, so its presentation is the same. It is not an Archipelago
+delivery: no library batch, mode or receipt is involved. A **true delivery** is the library's
+`PendingItems` path ([game delivery](ap-test-rig.md#game-delivery)).
+
+### Source interactions: when a reward may show
+
+The interaction decides when anything about the reward may appear. Nothing before the
+success of the action names it.
+
+| Source | Before the action | The action | The reward appears | Evidence |
+|---|---|---|---|---|
+| Ground item (Add4, UC4, the locker Coin) | prompt `Pick Up`, no icon or name | take animation; the gain and its notice run inside the release's `ProcessInputButtonEvent` ([award boundary](pickups.md#award-boundary)) | after release, same tick as the gain | prompt and Add4 notice seen; UC4 logged |
+| Chest (`BP_ItemBox2_1139`) | prompt `Open` | opening animation; the spawned contents are taken in one tick | after the opening, same tick as the gain | prompt logged (#91) and seen ([chests](chests.md#opening-and-cancellation)); Heavy Axe notice seen |
+| Boss (Oliver) | nothing | the fight; the reward multicast after the last phase ([bosses](bosses.md)) | at victory | gain logged; presentation not recorded (#114) |
+| Scripted Berserker reward | the red vestige's prompt | story sequence and memory | Blood Code dialog in the sequence; the Core's gain logged in the same sequence ([checks-rcu](checks-rcu.md#berserker-vestige-core)) | dialog seen, Core gain logged |
+| Shop (later) | full offer before the purchase: name, icon, price | `BuyItem` ([shops](shops.md)) | after the purchase | purchase logged; presentation not traced |
+| Vestige restoration at Io (later) | the restoration list names the vestige | repair, then the memory opens | reward gain in the repair's tick ([restorations](restorations.md)) | gain logged; presentation not traced |
+| Gift learning and mastery (later) | the Gift list at a Mistle | learn for Haze; mastery through proficiency | mastery: `NotifyKetsugiMastered` | static only |
+
+Mistles, the Bloodspring and message triggers give no reward. Shop, Gift and restoration
+lists are decisions: the scope lets them show the outcome and recipient before the player
+spends anything (#131). Ground and chest prompts stay `Pick Up` and `Open`.
+
+### Reward kinds: how a received reward shows
+
+| Reward | Game call | Surface | Contents | Evidence |
+|---|---|---|---|---|
+| Item stack (consumable, material, key, map, vestige part or core) | `ItemComponent` gain, then `BP_FieldIndicatorUIComponent_C:NotifyItemGet(Item, Count, 0, 0)` | item notice (`WDT_NoticeGetItemPage_C` row) | icon, name, `x <count>` | Add4 `Awake MJ018 x 1` seen; dev grants logged ([granting](granting.md#awards)) |
+| Weapon or Blood Veil | `GetItemOrWeaponOrJinkaku`; `NotifyItemGet` with `Grind`; no `ItemGained` ([granting](granting.md#awards)); #14's private notice trace, which logged `RPCClient_GainItem` for its item grants, logged none for the Heavy Axe and Queenslayer Thorn | item notice | icon, name from `GetWeaponSpecificNameByArticle` or `GetJinkakuSpecificNameByArticle` with level and transformation, the transformation's icon, count | Heavy Axe `x 1` seen; dev grants seen as `Heavy Axe +3`, `Queenslayer Thorn +2` and `Heavy Axe` at +0 (#126) |
+| Blood Code | `CharacterHelper:AcquireBloodCode(bIsForced, NoIndication=false)` | acquisition dialog (`WDT_BuildDoneDialog_C`) | icon, name, code owner, description, `You acquired a new blood code.`, OK | seen: #14's dev grant of `DA_BloodCode_Fionn` (shown as Artemis, private `bloodcode.png`), #126's of `DA_BloodCode_Atlas`, and Berserker ([checks-rcu](checks-rcu.md#berserker-vestige-core)) |
+| Gift | `AcquireKetsugi` is silent; the mod then calls `NotifyItemGet` | item notice | the Gift's icon and name | logged (dev grant) |
+| Regen factor level | the level setter; the mod calls `NotifyItemGet` with the factor's article | item notice | icon, name, added levels as count | logged ([regen](regen.md)) |
+| Haze | `CharacterHelper:AddExp` | Haze counter, `UpdateAddExpIndicator(+N)` | `+N` beside the balance | logged |
+| Gift mastery (later) | `NotifyKetsugiMastered` | `WDT_NoticeGetKetsugiPage_C` | not traced | static |
+
+The item notice and the Blood Code dialog differ in focus:
+
+*   **Item notice**: no input of its own (static). `DisplayItemGet` reports
+    `OnExclusiveUIEffectStarted('NotifyItemGet')` to the UI manager when the first row shows and
+    `OnExclusiveUIEffectEnded` when the page hides. Seen: the character walked while rows
+    showed, and the rows stayed.
+*   **Blood Code dialog**: `OnStartOpening` sets a temporary input mask, cleared at `OnClose`
+    and `OnFinish`; Decide, Cancel and a click on OK all take the same exit (static). The
+    grant guard refuses the next grant while the dialog is the mouse-blocking menu
+    ([granting](granting.md#timing)). Seen: held W did not move the character, a grant during
+    the dialog was refused (`close the open menu or dialog before granting items`), one Enter
+    closed it, and no item notice showed with it. The next grant showed its notice normally.
+
+Sound is **unverified** for every surface: no capture recorded audio. Statically, the item page
+calls no sound; the dialog plays UI sound 0 on a click and 2 on Cancel. A sound in a show
+animation or in the caller would not appear in these functions.
+
+### Lifetime and stacking of the item notice
+
+Static, from `WDT_NoticeGetItemPage_C`:
+
+*   The page builds `MaxDisplayNumber` row widgets once. `MaxDisplayNumber` is an instance
+    default the dump does not give; four rows were seen at once.
+*   `DisplayItemGet` fills the next hidden row. When every row is visible, the entry goes to
+    `NotifyItemQueue` instead.
+*   Each shown row clears and restarts a 5 s timer (`K2_SetTimerDelegate(HideIndication, 5)`),
+    so the page stays while rows keep arriving. At the timer it hides all rows; with a queue it
+    shows queued entries newest first and restarts, else the page closes.
+*   `DisplayQueuedItem` stops once the member `DisplayCount` reaches 4, and no function of the
+    page resets it. Read alone, a later overflow could be lost. The captured bursts below did
+    not lose one, so something outside these functions resets it.
+*   Nothing deduplicates: two calls with the same article show two rows.
+
+Seen, from dev grants about 80 ms apart, captured once a second (#126):
+
+| Burst | Page 1 | Page 2 | Page 3 | Closed |
+|---|---|---|---|---|
+| 8 items, the third burst | grants 1–4 in grant order, about 1–6 s | grants 8, 7, 6, 5, about 6.6–10.4 s | | by 11.4 s |
+| 12 items, after three earlier bursts | grants 1–4 in order, about 1–6 s | grants 12, 11, 10, 9, about 6–11 s | grants 8, 7, 6, 5, about 11–16 s | by 17 s |
+
+Every row of both captured bursts showed. Each page stays about 5 s. An overflow shows newest first,
+four at a time, so a catch-up of N items holds the corner for about 5 × ⌈N / 4⌉ seconds.
+
+### Actions: whose reward, and who presents it
+
+| Action | What happens in the game | Presentation | Owner |
+|---|---|---|---|
+| **Local**: this slot's item at this slot's location | the player's action succeeds; the library offers the item as **Found** at once, online or offline | the received kind's native surface, once, at the action's moment; the vanilla article and its notice withheld | #111, #127 |
+| **Acknowledgment**: the server's receipt for that Found item | absorbed into the save's `pickups`; no second grant ([game delivery](ap-test-rig.md#game-delivery)) | nothing | library |
+| **Incoming**: an item for this slot from another location or slot (Live, CatchUp, Retry) | applied at a safe point; the prologue character waits | the same native surface per item; a catch-up batch is summarized once ([scope](../docs/scope.md#internal-structure-interfaces-to-build)) | #127, #122 |
+| **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | item and recipient once after success, never a native acquisition notice or display article | #107, #123 |
+| **Remotely checked**: `!collect`, `!release`, host action | the placement is reconciled; no action took place | no notice, no grant, no prompt text; status only | #95, #122 |
+
+The native surfaces exist only for the game's own articles. An outbound or foreign item has
+no article, so the item notice cannot show it without a display-only article, which the scope
+rules out for the inventory (#107).
+
+### Duplicate risks
+
+| Risk | Cause | Guard |
+|---|---|---|
+| Vanilla notice beside the AP notice | the vanilla gain at a ground or chest award not suppressed | suppress at the award boundary (#111, #112); the null `NotifyItemGet` there is unverified on screen ([pickups](pickups.md#award-boundary)) |
+| A second notice for a local item | presenting the acknowledgment receipt as an incoming item | the library absorbs it; present only applied items |
+| A notice for a held or refused item | a notice raised before the inventory changed | the grant reports the counted change; the mod's own notices (Gift, Regen) are sent only when the count rose ([`src/cv/grants.cc`](../src/cv/grants.cc)) |
+| A long burst of rows | catch-up or many Live items in one tick | rows queue natively and all showed in bursts of 8 and 12 (seen), four per 5 s page; a long catch-up keeps the corner busy, so pace or summarize it (#127) |
+| Blood Code dialog over another acquisition | a grant during the dialog | the grant guard refuses it, and the dialog showed alone (seen, #126) |
+| Two Blood Code dialogs at Berserker | the scripted grant and an AP Blood Code | the scripted sequence stays separate; it waits for the dialog to close before it completes (`BP_ScenarioGetBC`, static); a suppressed Berserker is #20's |
+| A remote check shown as a pickup | presenting a reconciled location | no local presentation (#95) |
+
+### Recommended path for #107 and #123
+
+*   Present outbound items after the native action succeeds, on a passive surface that is not
+    the item notice: the composed feed of [native-ui](native-ui.md#the-live-window) or the
+    field indicator's popup. The item notice draws only from an article, and a foreign item
+    must not have one in the inventory. The popup is refused while a prompt is open
+    ([below](#the-award-and-its-notice-stay-native)), so it must wait until the prompt closes.
+*   For #107, one row per outbound item: icon by classification, item name and recipient, and
+    a pending text while names are missing. Timing follows the source row above: after
+    release at a ground item, after the opening at a chest, after victory at a boss.
+*   For #123, keep local and incoming Code Vein items on their native surfaces (#127) and send
+    nothing for an acknowledgment or a remote check. A chest or pickup that yields an outbound
+    item shows the AP row only, never an empty native notice.
+
+### Live window (#126)
+
+**Status:** verified live on Steam 1.53.93354, Offline, one bounded window. Every grant was a
+**dev grant**, not an Archipelago delivery. No pickup, chest, prompt or story sequence was
+touched; Berserker was not.
+
+*   **Setup.** A disposable copy of `issue9-fresh` (prologue), the deployed development build
+    unchanged, no `archipelago.cfg`, no Frida. `teleport 1 0` spawned `BP_Player_C` at the
+    Underground Entrance Mistle. The title showed no Online Mode label both times.
+*   **Steps.** Bursts of 8, 8, 8 and 12 distinct consumables; a +3 Heavy Axe, a +2 Queenslayer
+    Thorn and a +0 Heavy Axe; W held while rows showed; Atlas, then a grant and W during its
+    dialog, Enter, and one more grant. The first burst was seen only in single screenshots
+    (four rows at once); the second was not captured.
+*   **Also seen.** Walking back into the Mistle's range opened the game's first-visit
+    "Resting at Mistle" tutorial over the notice rows; E closed it. Opening the field menu
+    afterwards showed the native popup `You acquired a new voiced phrase.`, whose trigger was
+    not traced.
+*   **Evidence.** Private, in the worktree's ignored `local/reward-presentation/`: the plan,
+    the burst scripts and their logs (`burst*.log`), the mod's `host-log.txt`, screenshots
+    `01-entrance.png` to `11-after-dialog-item.png` and the once-a-second captures `cap3` to
+    `cap5` with contact sheets.
+*   **Restoration.** After a normal quit from the field menu and the title: `Saved` matched
+    its 384-row manifest, `SaveGames` matched bt's `20261227-165835-126-before` backup, and
+    the loader, logs, scripts, crash folder and `deployed.json` matched their backup, checked
+    again independently from the desktop session. The tunnel, lock and desktop were released.
+
+## Prompt study (#91)
+
+### Player scenarios
 
 Every prompt text below was supplied by a display-only probe. None came from a generated seed
 or from `Lookup`. "Logged" is the probe's `ProcessEvent` log; "seen" is a screenshot (see
@@ -21,7 +185,7 @@ or from `Lookup`. "Logged" is the probe's `ProcessEvent` log; "seen" is a screen
 | A real local reward is taken | native notice | Add4 and chest logged and seen; UC4 logged only |
 | Delayed names, offline cache, missing data, travel, hot reload | | unverified in #91 |
 
-## The vanilla prompt names nothing
+### The vanilla prompt names nothing
 
 **Status:** verified live on Steam 1.53.93354, Offline, disposable copy of #9's fresh save
 after a checkpoint spawn to the Underground Entrance (`teleport 1 0`).
@@ -44,7 +208,7 @@ Event, BlueprintEvent and Const, and no Native flag (Dumper-7 SDK, reflection). 
 caller reaches the Blueprint override through `ProcessEvent`. The dump also lists overrides on
 message, jukebox, lost-Haze and other triggers, which keep their text.
 
-## Order and timing
+### Order and timing
 
 **Status:** verified live, logged. A Frida probe hooked `ProcessEvent` and logged the call,
 the original text (through `KismetTextLibrary:Conv_TextToString`) and the text shown. Times
@@ -62,7 +226,7 @@ The text is read once per election, in the tick the menu opens, not every frame.
 prompt closed and the trigger was elected again while the player slid off the ledge, and the
 text was read a second time. Travel, respawn and a level reload were not observed.
 
-## Refresh: observed behavior only
+### Refresh: observed behavior only
 
 **Status:** partial. The probe called the native `FieldTriggerBase:UpdateActionButtonString`
 with the player at 16738 ms while the supplied Add4 text was shown. Frida does not run its
@@ -77,7 +241,7 @@ rewrite any `GetActionButtonString` call nested in that refresh. No call was log
 What restored the vanilla text, and when, is not established. Whether a native hook can
 rewrite a refreshed prompt in place was left open in this study.
 
-## Supplying the text
+### Supplying the text
 
 **Status:** verified live, display only.
 
@@ -101,7 +265,7 @@ The new `FText` holds one reference, which the caller takes over and releases wi
 value. The probe leaked the original text's reference. A production hook should assign through
 the engine's `FText` copy so both counts stay right (#103).
 
-## The award and its notice stay native
+### The award and its notice stay native
 
 **Status:** verified live. UC4 and the chest were taken with the supplied text in place; Add4
 was taken after its prompt had returned to `Pick Up`.
@@ -121,7 +285,7 @@ The field indicator's `BP_FieldIndicatorUIComponent_C:ShowPopupMessage(Message, 
 bPlaySound)` returned false (logged) while the prompt was open, and nothing was seen. It is no
 fallback for previews.
 
-## The `Lookup` contract
+### The `Lookup` contract
 
 **Status:** library contract at game-mod-libs `e64ae13` (`archipelago/SPEC.md`, "Location
 contents"; `LocationContents` in `location_cache.h`). Not exercised in #91.
@@ -143,7 +307,7 @@ an empty name until the data package arrives, and a damaged file is not used at 
 The proposal ruled out showing the vanilla article or another slot's data. It kept the
 game's action word from the original text.
 
-## Reuse for shops
+### Reuse for shops
 
 The display path does not carry over: shop slots are a list widget with names, icons and prices
 ([shops.md](shops.md)), not a field trigger. These parts carry over: the `Lookup` text rules,
@@ -151,7 +315,7 @@ The display path does not carry over: shop slots are a list widget with names, i
 the inventory. A shop slot shows an icon, so the display-only article and texture question in
 the scope stays open there.
 
-## Historical candidates
+### Historical candidates
 
 These options were unverified in #91 and are outside the current plan.
 
@@ -162,7 +326,7 @@ These options were unverified in #91 and are outside the current plan.
     follow them.
 *   Hook the native caller of `GetActionButtonString` and rewrite after it.
 
-## Evidence and cleanup
+### Evidence and cleanup
 
 Evidence is kept private in the worktree's ignored `local/pickup-ui/`: the probe
 (`pickup-ui.js`), its logs (`p1-observe-add4.log` to `p9-chest.log`), the mod's `host-log.txt`,
@@ -180,3 +344,13 @@ The run used a disposable copy of `issue9-fresh` with the deployed development b
 `Config` and the folder list under `Saved` matched the pre-run manifests, and the seven deployed
 files matched their hashes. The mod's `SaveGames.cvap-backup` of the disposable save was moved
 aside with the run's save. The tunnel, lock and desktop were released.
+
+## Open
+
+*   What resets the item page's `DisplayCount`, and `MaxDisplayNumber`'s authored value (four
+    rows were seen) ([lifetime](#lifetime-and-stacking-of-the-item-notice)).
+*   Sound for every surface: no audio was captured.
+*   The trigger of the `You acquired a new voiced phrase.` popup seen in the #126 window.
+*   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
+    restorations, and of true deliveries and randomized local and outbound rewards (#127, #123).
+*   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).
