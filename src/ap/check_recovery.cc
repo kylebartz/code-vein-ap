@@ -79,7 +79,7 @@ bool HasUnreportedPickup(const Saves& state) {
   }
   if (state.attached_pickup != nullptr && state.slot) {
     // The game gave the pickup already: a busy session holds its report, not its evidence.
-    const auto field = RequireAttachedSlot(game_thread, *state.slot);
+    const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
     if (!field) return field;
     *state.attached_pickup |= bit;
     return {};

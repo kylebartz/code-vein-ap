@@ -192,7 +192,7 @@ bool Quiet() {
 bool HostField() {
   bool ready = false;
   test::OnGameThread([&](ue::GameThread game_thread) {
-    ready = cv::RequireOfflineHostField(game_thread).has_value();
+    ready = cv::RequireOfflineFieldForEvidence(game_thread).has_value();
   });
   return ready;
 }

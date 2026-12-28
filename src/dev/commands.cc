@@ -36,6 +36,7 @@
 #include "cv/progress.h"
 #include "dev/game_tests.h"
 #include "dev/registry.h"
+#include "ue/declare.h"
 #include "ue/dump.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -324,17 +325,8 @@ static constexpr std::size_t kNearestLimit = 10;
 
 // The game's name of a rescue signal state (cv/flow.h), or "unknown" for any other value.
 static std::string_view RescueName(cv::RescueSignalState state) {
-  switch (state) {
-    case cv::RescueSignalState::kIdle:
-      return "Idle";
-    case cv::RescueSignalState::kSendingRescueSignal:
-      return "SendingRescueSignal";
-    case cv::RescueSignalState::kReceivingRescueSignal:
-      return "ReceivingRescueSignal";
-    case cv::RescueSignalState::kCooperativeMode:
-      return "CooperativeMode";
-    case cv::RescueSignalState::kEndOfCooperativeMode:
-      return "EndOfCooperativeMode";
+  for (const auto& value : ue::GameEnum<cv::RescueSignalState>::kValues) {
+    if (value.value == state) return value.name;
   }
   return "unknown";
 }

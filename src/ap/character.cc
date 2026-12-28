@@ -51,8 +51,8 @@ bool NeedsTitleLoad(const Saves& state) {
   return {};
 }
 
-Result<void> RequireAttachedSlot(ue::GameThread game_thread, int32_t slot) {
-  if (const auto field = cv::RequireOfflineHostField(game_thread); !field) return field;
+Result<void> RequireAttachedSlotForEvidence(ue::GameThread game_thread, int32_t slot) {
+  if (const auto field = cv::RequireOfflineFieldForEvidence(game_thread); !field) return field;
   return RequireSlot(game_thread, slot);
 }
 

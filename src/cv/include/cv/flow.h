@@ -10,6 +10,7 @@
 #ifndef SRC_CV_INCLUDE_CV_FLOW_H_
 #define SRC_CV_INCLUDE_CV_FLOW_H_
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -17,6 +18,7 @@
 #include <variant>
 
 #include "base/error.h"
+#include "ue/declare.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
@@ -126,13 +128,28 @@ void SetSyntheticRefusal(ue::GameThread game_thread, bool refuse);
 [[nodiscard]] Result<void> RequireQuietSession(ue::GameThread game_thread);
 
 // Requires a settled host field and the game's Offline mode, whatever the session: where the
-// game has already given something whose evidence the mod keeps. Reads the mode once.
-[[nodiscard]] Result<void> RequireOfflineHostField(ue::GameThread game_thread);
+// game has already given something whose evidence the mod keeps. It does not authorize any of
+// Archipelago's effects (grants, binding changes, check reports): those need RequireOfflineField.
+// Reads the mode once.
+[[nodiscard]] Result<void> RequireOfflineFieldForEvidence(ue::GameThread game_thread);
 
 // Requires a settled host field, the game's Offline mode and a quiet session: where the mod acts.
 // Reads the mode once, with the session.
 [[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);
 
 }  // namespace cvap::cv
+
+// The rescue states' names as the game has them, checked when the session group resolves.
+template <>
+struct cvap::ue::GameEnum<cvap::cv::RescueSignalState> {
+  using State = cv::RescueSignalState;
+  static constexpr auto kName = "ERescueSignalState";
+  static constexpr std::array kValues{
+      ue::EnumValueName{State::kIdle, "Idle"},
+      ue::EnumValueName{State::kSendingRescueSignal, "SendingRescueSignal"},
+      ue::EnumValueName{State::kReceivingRescueSignal, "ReceivingRescueSignal"},
+      ue::EnumValueName{State::kCooperativeMode, "CooperativeMode"},
+      ue::EnumValueName{State::kEndOfCooperativeMode, "EndOfCooperativeMode"}};
+};
 
 #endif  // SRC_CV_INCLUDE_CV_FLOW_H_

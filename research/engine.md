@@ -1011,39 +1011,38 @@ The development command `session` prints the four real readings and their verdic
 synthetic, after the real reading and never instead of it, so it can't let an unsafe or unknown
 session through; it is off at each load of the DLL. `perf` lists one reading as `session read`.
 
-The mod's `session` group declares the three session queries and the enum, apart from the
-`online` group so that the mode query works if they fail to resolve. `cv::RequireQuietSession`
-reads all four on the game thread and passes them to `cv::CheckSession`, which accepts only
-Offline, `Idle`, no multiplay and no other player; any other value, one past the declared enum
-included, or an unresolved group, refuses. `cv::RequireOfflineField` (the settled host field)
-now requires it, so every grant and binding mutation does (`ap/`'s `RequireAttachedField`);
-pickup reports wait for it on each tick; the evidence of a pickup the game already gave is kept
-whatever the session (`RequireAttachedSlot`, the provisional slot), and reported once quiet. A
-character that leaves for the title in an unsafe session detaches without the report, its
-evidence kept in the host by save ID. At a stop (hot reload, exit), `ap::FinishChecks` reports a
-pending check on the game thread, before it stops, only if the session reads quiet then;
-`ap::Stop`, off the game thread, reports nothing, and without a game thread the evidence stays.
-The Archipelago socket is the library's own and stays connected.
+The mod's `session` group declares the three session queries and the enum, apart from the `online`
+group so that the mode query works if they fail to resolve. `cv::RequireQuietSession` reads all four
+on the game thread and passes them to `cv::CheckSession`, which accepts only Offline, `Idle`, no
+multiplay and no other player; any other value, one past the declared enum included, or an
+unresolved group, refuses. `cv::RequireOfflineField` (the settled host field) now requires it, so
+every grant and binding mutation does (`ap/`'s `RequireAttachedField`); pickup reports wait for it
+on each tick; the evidence of a pickup the game already gave is kept whatever the session
+(`RequireAttachedSlotForEvidence`, the provisional slot, which authorizes no effect), and reported
+once quiet. A character that leaves for the title in an unsafe session detaches without the report,
+its evidence kept in the host by save ID. At a stop (hot reload, exit), `ap::FinishChecks` reports a
+pending check on the game thread, before it stops, only if the session reads quiet then; `ap::Stop`,
+off the game thread, reports nothing, and without a game thread the evidence stays. The Archipelago
+socket is the library's own and stays connected.
 
-**Evidence** (portable only, `task test`, 2026-12-28): `tests/cv/flow_test.cc` classifies each
-state from the SDK's enum, an unknown value, Online, multiplay and another player;
-`tests/cv/session_test.cc` lays the flow, `AppOnlineWrapper` and `AppSessionManager` out on the
-fake engine and answers their queries through a fake `ProcessEvent`: the real
-`RequireQuietSession` and `RequireOfflineField` accept only the quiet host field, refuse every
-other state, and refuse while the session group is unresolved, which leaves `IsOffline` working;
-`RequireOfflineHostField` holds through a busy session but not Online or at the title; each guard
-calls `BPIsOnlineMode` once; the synthetic refusal refuses a quiet session, labelled, and leaves
-every unsafe or unresolved one refused by its real reading, and `cv::Stop` turns it off;
-`tests/ap/delivery_test.cc` holds a delivery and a rig pickup report while the session is busy,
-with no hold and no reconnect, and resumes both once quiet; `tests/ap/runtime_test.cc` keeps a
-new character's early pickup and an attached one's through a busy session and logs both once
-quiet; with a busy or unreadable session, a return to the title and a stop and start each report
-nothing, another save reports nothing once connected, and the character's return reports once; a
-stop in a quiet session still logs its pending check once; a session that turns unsafe after a
-quiet pickup and before the stop, with no pickup job between, reports nothing and its character's
-return once; a departure finished at shutdown is logged once even if the game ticks before the
-stop. Each was shown red by removing the guard it covers. The in-game `declarations` suite fails
-if the `session` group doesn't resolve.
+**Evidence** (portable only, `task test`, 2026-12-28): `tests/cv/flow_test.cc` classifies each state
+from the SDK's enum, an unknown value, Online, multiplay and another player;
+`tests/cv/session_test.cc` lays the flow, `AppOnlineWrapper` and `AppSessionManager` out on the fake
+engine and answers their queries through a fake `ProcessEvent`: the real `RequireQuietSession` and
+`RequireOfflineField` accept only the quiet host field, refuse every other state, and refuse while
+the session group is unresolved, which leaves `IsOffline` working; `RequireOfflineFieldForEvidence`
+holds through a busy session but not Online or at the title; each guard calls `BPIsOnlineMode` once;
+the synthetic refusal refuses a quiet session, labelled, and leaves every unsafe or unresolved one
+refused by its real reading, and `cv::Stop` turns it off; `tests/ap/delivery_test.cc` holds a
+delivery and a rig pickup report while the session is busy, with no hold and no reconnect, and
+resumes both once quiet; `tests/ap/runtime_test.cc` keeps a new character's early pickup and an
+attached one's through a busy session and logs both once quiet; with a busy or unreadable session, a
+return to the title and a stop and start each report nothing, another save reports nothing once
+connected, and the character's return reports once; a stop in a quiet session still logs its pending
+check once; a session that turns unsafe after a quiet pickup and before the stop, with no pickup job
+between, reports nothing and its character's return once; a departure finished at shutdown is logged
+once even if the game ticks before the stop. Each was shown red by removing the guard it covers. The
+in-game `declarations` suite fails if the `session` group doesn't resolve.
 
 **Live, 2026-12-28** (Babylon, Steam 1.53.93354, Offline, dev build of a80f4cd; one window on #109's
 room B, seed 79003, with #111's bound clone; evidence in the window's local notes). Kept apart:

@@ -3,7 +3,6 @@
 
 #include "cv/flow.h"
 
-#include <array>
 #include <chrono>
 #include <cstdint>
 #include <expected>
@@ -22,18 +21,6 @@
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
-
-template <>
-struct cvap::ue::GameEnum<cvap::cv::RescueSignalState> {
-  using State = cv::RescueSignalState;
-  static constexpr auto kName = "ERescueSignalState";
-  static constexpr std::array kValues{
-      ue::EnumValueName{State::kIdle, "Idle"},
-      ue::EnumValueName{State::kSendingRescueSignal, "SendingRescueSignal"},
-      ue::EnumValueName{State::kReceivingRescueSignal, "ReceivingRescueSignal"},
-      ue::EnumValueName{State::kCooperativeMode, "CooperativeMode"},
-      ue::EnumValueName{State::kEndOfCooperativeMode, "EndOfCooperativeMode"}};
-};
 
 namespace cvap::cv {
 
@@ -371,7 +358,7 @@ Result<void> RequireQuietSession(ue::GameThread game_thread) {
   });
 }
 
-Result<void> RequireOfflineHostField(ue::GameThread game_thread) {
+Result<void> RequireOfflineFieldForEvidence(ue::GameThread game_thread) {
   const OnlineTypes& online = Online();
   if (const Result<void> ready = online.group.Ready(); !ready) return ready;
   const Result<ue::Object> instance = LiveInstance(game_thread);
