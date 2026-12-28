@@ -491,6 +491,20 @@ Result<void> SetFlag(ue::GameThread game_thread, std::string_view symbol, bool v
   return {};
 }
 
+Result<bool> CheckFlag(ue::GameThread game_thread, std::string_view symbol) {
+  if (const Result<void> offline = RequireOfflineField(game_thread); !offline) {
+    return std::unexpected(offline.error());
+  }
+  const ProgressCommandTypes& commands = ProgressCommands();
+  if (const Result<void> ready = commands.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  const Result<ue::Object> instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  const std::u16string key(symbol.begin(), symbol.end());  // Game progress symbols are ASCII.
+  return commands.save_manager.check_progress.Call(game_thread, key, *instance);
+}
+
 Result<int> ReloadProgress(ue::GameThread game_thread) {
   if (const Result<void> offline = RequireOfflineField(game_thread); !offline) {
     return std::unexpected(offline.error());

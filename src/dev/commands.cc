@@ -255,6 +255,15 @@ template <typename T, typename Work>
   return {};
 }
 
+[[nodiscard]] static Result<void> ShowFlag(const Call& call) {
+  const std::string_view symbol = call.Arguments().Word(0);
+  const Result<bool> value = RunCommand<bool>(
+      [&](ue::GameThread game_thread) { return cv::CheckFlag(game_thread, symbol); });
+  if (!value) return std::unexpected(value.error());
+  call.Reply().Print("{} = {}\n", symbol, *value);
+  return {};
+}
+
 [[nodiscard]] static Result<void> ReloadProgress(const Call& call) {
   const Result<int> reloaded = RunCommand<int>(&cv::ReloadProgress);
   if (!reloaded) return std::unexpected(reloaded.error());
@@ -463,6 +472,7 @@ static constexpr std::array kHazeArguments = {Argument{.name = "amount",
 static constexpr std::array kSetFlagArguments = {
     Argument{.name = "symbol"},
     Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
+static constexpr std::array kFlagArguments = {Argument{.name = "symbol"}};
 static constexpr std::array kTeleportArguments = {Argument{.name = "FieldID",
                                                            .kind = Argument::Kind::kInteger,
                                                            .min = 0,
@@ -510,6 +520,11 @@ static constexpr std::array kCommands = {
             .help = "writes a boolean or story progress symbol",
             .needs_game_thread = true,
             .run = &SetFlag},
+    Command{.name = "flag",
+            .arguments = kFlagArguments,
+            .help = "reads a progress symbol without writing it (false if unset or unknown)",
+            .needs_game_thread = true,
+            .run = &ShowFlag},
     Command{.name = "reload-progress",
             .arguments = {},
             .help = "reapplies flags through the loaded scenario progress loaders",

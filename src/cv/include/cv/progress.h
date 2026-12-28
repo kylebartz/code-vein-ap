@@ -52,6 +52,10 @@ class ProgressFlags {
 // Writes a progress symbol through the save manager in an offline field.
 [[nodiscard]] Result<void> SetFlag(ue::GameThread game_thread, std::string_view symbol, bool value);
 
+// Reads a progress symbol through the save manager in an offline field, without writing it:
+// false for an unset and an unknown symbol alike.
+[[nodiscard]] Result<bool> CheckFlag(ue::GameThread game_thread, std::string_view symbol);
+
 // Reapplies progress to the loaded level actors. Returns how many loaders were called.
 [[nodiscard]] Result<int> ReloadProgress(ue::GameThread game_thread);
 #endif
