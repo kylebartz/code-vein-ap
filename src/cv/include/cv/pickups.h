@@ -41,7 +41,8 @@ enum class ArmamentDegenerationBuildType : uint8_t {
 };
 
 // What a ground placement's pickup gives (docs/scope.md, "Reward disclosure and acquisition").
-// The rule applies to the placement's release (ReleaseDecide) and to a forced finish (Force).
+// The rule applies to the placement's release (ReleaseDecide) and to a forced finish (Force); a
+// replaced placement's Force becomes the game's cancel until where it gives is observed.
 enum class GroundAward : uint8_t {
   // The game's own article, notice and flags.
   kVanilla,

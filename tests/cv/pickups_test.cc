@@ -65,12 +65,12 @@ Given& Natives() {
 
 // Native member ABI from research/pickups.md. The fixture supplies bGetItem on success, as the
 // vanilla pickup does by the end of the gain tick. A release gives inside the call
-// (research/pickups.md, "Award boundary"); that Force gives the same way is an assumption, not
-// observed in the game.
+// (research/pickups.md, "Award boundary"); where Force gives isn't observed, so it gives nothing
+// here.
 FieldTriggerBindingState Input(void* /*actor*/, FieldTriggerInputType input, void* /*character*/,
                                bool /*bound*/) {
   Natives().inputs.push_back(static_cast<uint8_t>(input));
-  const bool gives = static_cast<uint8_t>(input) == 1 || static_cast<uint8_t>(input) == 4;
+  const bool gives = static_cast<uint8_t>(input) == 1;
   if (gives && Natives().during_release) Natives().during_release();
   return FieldTriggerBindingState{0};
 }
@@ -875,8 +875,8 @@ TEST_CASE("the release benchmark refuses its own placement and leaves the hook a
   CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 1);
 }
 
-TEST_CASE("a forced finish of a placement is refused or replaced like its release") {
-  PickupEngine e;
+TEST_CASE("a randomized placement's forced finish reaches the game as its cancel") {
+  const PickupEngine e;
   const FieldTriggerInputType force{4};
   Rules({{.level = "St02_Underpass_GameBP",
           .actor = "FieldTrigger_Item_C11_12",
@@ -887,13 +887,18 @@ TEST_CASE("a forced finish of a placement is refused or replaced like its releas
   CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
   Tick(186);
 
+  // Where Force gives isn't known, so a replaced placement's Force is cancelled, its release
+  // still decides, and another trigger's Force stays the game's.
   Rules({kReplaceCoin});
+  Natives().inputs.clear();
+  test::Logged().clear();
   test::SetTick(187);
-  e.ReleaseGiving(e.trigger, force);
-  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3, 4});
-  REQUIRE_EQ(Natives().gains.size(), 1);
-  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{0, 0});
+  e.Release(e.trigger, force);
+  e.Release(e.trigger);
+  e.Release(e.other_trigger, force);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3, 1, 4});
   Tick(188);
+  CHECK_EQ(LoggedLines("info: pickups: refused the pickup of FieldTrigger_Item_C11_12"), 0);
 }
 
 TEST_CASE("a placement is matched by its engine name, its number and its level") {

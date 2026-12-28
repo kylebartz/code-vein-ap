@@ -291,9 +291,10 @@ against the engine's names as described under **Since the run** below.
 The existing `FieldTriggerItemBase:ProcessInputButtonEvent` detour reads the rule for the actor it
 was called on, for `ReleaseDecide` and `Force`:
 
-*   **Replace:** while the original runs, the one `RPCServer_GainItem` nested in it gets a null
-    article and count 0, the probe's tested rewrite. The finish, the hide and the persistent hold
-    still run. The check is reported from the persistent hold, as before.
+*   **Replace:** while a release's original runs, the one `RPCServer_GainItem` nested in it gets
+    a null article and count 0, the probe's tested rewrite. A `Force` becomes `ReleaseCancel`.
+    The finish, the hide and the persistent hold still run. The check is reported from the
+    persistent hold, as before.
 *   **Refuse:** the input becomes `ReleaseCancel`, and a queued job shows the reason in the field
     popup (`ShowPopupMessage`, 3 s) once, on the next tick, while the prompt is still up. The
     popup's answer is always false ([native-ui](native-ui.md#the-field-huds-native-surfaces)), so
@@ -313,10 +314,11 @@ The rule for a placement, in order:
 | The check log can't be read or validated, a snapshot is blocked, or a report waits | refused: can't record |
 | Otherwise | replaced |
 
-A refusal names no item. Online with the config, no character attaches, so all three placements
-are refused. `Force` input gets the same rule as a release, so a forced finish can't give a replaced
-award. Whether the game sends `Force` to a ground item, and whether it awards there, was not seen
-live. The portable test assumes it awards as a release does.
+A refusal names no item. Online with the config, no character attaches, so all three placements are
+refused. A refused placement's `Force` is cancelled as its release is. Whether the game sends
+`Force` to a ground item, and where it awards, was not seen live, so a replaced placement's `Force`
+is cancelled too rather than trusting its gain to be the one withheld; the portable test checks only
+the input the game is given.
 
 **Not covered by a portable test:** the refusal while the unbound check log can't be read, and
 the refusal's popup. The fakes have no way to make that log unreadable and have no field HUD, so

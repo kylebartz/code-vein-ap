@@ -478,8 +478,8 @@ const GroundRule* RuleFor(ue::Object actor) {
   return unreadable ? &kUnreadable : nullptr;
 }
 
-// Before the original: a refused placement's release becomes the game's cancel, and a replaced
-// one arms the withheld gain for the duration of this call.
+// Before the original: a refused placement's release becomes the game's cancel, as does a replaced
+// one's Force, and a replaced one's release arms the withheld gain for the duration of this call.
 void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object& character,
                  bool& /*bound_trigger*/) {
   if (!enabled || !character || !ue::IsGameThread() ||
@@ -493,6 +493,12 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
     input_type = FieldTriggerInputType::kReleaseCancel;
     refusal = {.reason = rule->reason, .queued = refusal.queued};
     refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = ue::TickCount()};
+    return;
+  }
+  // Where Force gives hasn't been observed (research/pickups.md, "Gaps after the Steam run"), so
+  // its gain can't be known to be the one withheld: a replaced placement's Force is the cancel.
+  if (award == GroundAward::kReplace && input_type == FieldTriggerInputType::kForce) {
+    input_type = FieldTriggerInputType::kReleaseCancel;
     return;
   }
 
