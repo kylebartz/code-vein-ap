@@ -254,6 +254,50 @@ the original and backup manifests at all 384 save-tree entries and checked the
 deployment, `winmm.log`, `deployed.json` and absent `archipelago.cfg`. The game and Frida
 were stopped, and the tunnel, desktop and lock released.
 
+## Escape with a field edit box focused
+
+On 2026-12-28 UTC, stock Steam 1.53.93354 ran Offline with the disposable Underground
+fixture (a clone of one test character and its common data), the loader disabled and Steam
+Cloud off. One 240 s Frida attachment started at the cold Offline title, and Continue reached
+the Mistle. Each trial mounted the two-box form from the run above in the field menu
+(`WDT_FieldMenu_C_0`), focused the first box with `Widget:SetKeyboardFocus`, verified it and
+waited for one Escape. The probe also resolved `MenuBase:Activate`, `Deactivate` and `IsActive`
+and `WidgetBlueprintLibrary:SetFocusToGameViewport`. It typed no text and read none.
+
+| Trial | Live result |
+|---|---|
+| Menu active | After one Escape, the owner emitted no `InpActEvt_` callback for 15 s. The box kept keyboard focus in every tick sample, and the field menu stayed open on screen. Removal cleared viewport membership and both boxes' focus. The menu's sampled focused piece, selected piece and keyboard-focus flag matched. One Down then produced `InpActEvt_Direction_Down` and `OnMenuPieceSelect` on the same owner without the viewport-focus fallback. |
+| Menu deactivated | `MenuBase:Deactivate` returned true, `IsActive` became false, and no `OnDeactivate` callback was observed. After one Escape the box lost keyboard focus and the owner emitted no callbacks. After removal, `Activate` returned true, `IsActive` became true, and the samples matched. Thirteen ms later `WDT_FieldMenu_C_1` emitted `OnMenuPieceSelect`, `OnActivate`, `OnOpen` and `OnFinishOpening`. No close callback from `WDT_FieldMenu_C_0` was observed. |
+
+The probe stopped on that unexpected second instance and sent no Down. Its planned
+`SetFocusToGameViewport` fallback ran at 110.8 s. It then stopped at 118.8 s with nothing
+mounted and no owner deactivated. After the attachment ended, one stock Escape returned to
+play. Field Quit reached the title, Offline was visibly selected, and title Quit exited with
+code 0. Whether `WDT_FieldMenu_C_0` was closed, replaced or left open is unknown. No stacked
+menu was observed. The probe made the Deactivate/Activate pair, and the pair is set aside as a
+way to keep Escape from the menu.
+
+Limitations: the same keyboard path delivered Down and later Escapes, but nothing recorded
+the first Escape arriving. Whether the box or Slate consumed it or it never arrived is unknown.
+Each trial ran once, on a focused empty box. No controller input was sent.
+
+**Explicit cancel** (static, SDK declarations). With the menu active, focus samples didn't
+detect the Escape. The existing reflected surface was checked for a cancel control that a
+focused box can reach. `/Script/UMG.Button` has `IsFocusable`, and Tab already moved focus
+between sibling boxes, so a button after the boxes could join the same order (untested).
+A stock Slate button presses on its accept action, not on focus (UE 4.18 source, not
+checked in this game). The button reports the press through the `OnClicked` and `OnPressed`
+dynamic multicast delegates, which need a reflected function to bind, or through polling
+`IsPressed`. `EditableTextBox.OnTextCommitted` is also a delegate.
+`AppEditableTextBox.KeyboardDismissAction` only selects an on-screen keyboard behavior.
+Without a delegate target, a ProcessEvent observer, polling or a native hook, no stock
+control reports an explicit cancel to the mod. This approach doesn't support it.
+
+The original and backup manifests matched at 384 save-tree entries after restore, through SSH
+and independent Windows-MCP checks. The deployment, `winmm.log`, `deployed.json`, the loader
+and the executable hash also matched, and `archipelago.cfg` was absent. The game and Frida
+were stopped, and the tunnel, desktop and lock released.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -372,6 +416,7 @@ first.
 
 For a future isolated Offline run, reproduce the forward Tab result, then test reverse
 navigation under a fixture where the Steam overlay leaves the key available. Check
-controller navigation and cancellation while a box has focus. Test native menu closure
+controller navigation. Find a cancel signal the mod can receive while a box has focus
+(above). Test native menu closure
 before testing travel or hot reload. Record the last successful operation, process exit
 status and game diagnostics on any failure before proceeding.
