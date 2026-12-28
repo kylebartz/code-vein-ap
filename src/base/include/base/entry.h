@@ -9,6 +9,8 @@
 //   function, the exception handler).
 // - Command<Handle>: a command handler for host.OnCommand.
 // - Hook<Fn, Observe>: a hook on a game function, whose detour runs Observe and the original.
+// - RewriteHook<Fn, Observe, Completed>: the same, where Observe may change the arguments the
+//   original gets.
 #ifndef SRC_BASE_INCLUDE_BASE_ENTRY_H_
 #define SRC_BASE_INCLUDE_BASE_ENTRY_H_
 
@@ -18,6 +20,7 @@
 #include <format>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -143,6 +146,63 @@ class Hook<Ret (*)(Args...), Observe, After, Guarded, AfterGuard> {
     } else {
       Run("hook", [&] { return Observe(args...); });
       return original_(args...);
+    }
+  }
+
+  static inline Fn original_ = nullptr;
+  static inline std::atomic<memory::Address> target_{0};
+};
+
+// A hook whose observer may change the arguments the original runs with, for the one game call
+// whose effect the mod replaces (research/pickups.md, "Award boundary"). Observe(Args&...) gets
+// copies of the arguments; the original gets the copies if it succeeded, else the arguments as
+// the game passed them. Completed(args...), if given, observes the game's arguments after the
+// original returns. The original always runs once, and the detour returns its result.
+template <typename Fn, auto Observe, auto Completed = nullptr>
+class RewriteHook;
+
+template <typename Ret, typename... Args, auto Observe, auto Completed>
+class RewriteHook<Ret (*)(Args...), Observe, Completed> {
+ public:
+  using Fn = Ret (*)(Args...);
+
+  // As Hook::Install.
+  [[nodiscard]] static Result<void> Install(const gml::mod::Host& host, memory::Address target) {
+    if (target_ != 0) return {};
+    if (!host.Hook<Fn>(memory::Pointer(target), &Detour, &original_)) {
+      return Fail(std::format("hooking {:016X} failed", target));
+    }
+    target_ = target;
+    return {};
+  }
+
+  // As Hook::Forget.
+  static void Forget() { target_ = 0; }
+
+  [[nodiscard]] static memory::Address Target() { return target_; }
+
+ private:
+  static Ret Detour(Args... args) noexcept {
+    std::tuple<Args...> changed{args...};
+    const bool rewritten = Run("hook", [&] { return std::apply(Observe, changed); });
+    // std-exception: entry-points -- the replaced award must reach the original with the
+    // observer's arguments; a failed observer leaves the game's own.
+    const auto call = [&] {
+      return rewritten ? std::apply(original_, changed) : original_(args...);
+    };
+    if constexpr (std::is_void_v<Ret>) {
+      call();
+      Complete(args...);
+    } else {
+      const Ret result = call();
+      Complete(args...);
+      return result;
+    }
+  }
+
+  static void Complete(Args... args) noexcept {
+    if constexpr (Completed != nullptr) {
+      Run("hook completion", [&] { return Completed(args...); });
     }
   }
 

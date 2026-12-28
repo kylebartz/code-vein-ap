@@ -70,11 +70,13 @@ struct LocationTaken {
 };
 
 // A gain or a true hold write establishes the placement before its journal entry is complete.
+// `persistent` says the hold write was the saved one that marks the placement taken.
 struct PickupEvidence {
   std::string actor;
   std::string level;
   bool gained = false;
   bool held = false;
+  bool persistent = false;
 };
 
 // The configured contents of an item chest (research/chests.md).

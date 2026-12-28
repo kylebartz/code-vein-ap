@@ -17,6 +17,7 @@
 
 #include "gml/mod.h"
 
+#include "cv/pickups.h"
 #include "cv/save_record.h"
 #include "ue/game_thread.h"
 
@@ -50,6 +51,8 @@ struct Game {
   int32_t usage_level = 0;
   // Runs inside a grant, for game code that changes the attachment.
   std::function<void()> during_grant;
+  // The ground rules the AP layer gave cv/ last.
+  std::vector<cv::GroundRule> ground_rules;
 };
 
 extern Game* game;

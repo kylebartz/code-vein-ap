@@ -1,9 +1,14 @@
 // Copyright 2026 Kyle Bartz
 // SPDX-License-Identifier: MIT
 
+#include "cv/pickups.h"
+
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <functional>
+#include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -42,14 +47,30 @@ constexpr uint64_t kParm = 0x80;
 constexpr uint64_t kReturnParm = 0x480;
 constexpr uint32_t kNative = 0x400;
 
+// What the game's implementations were given, and the gain a release makes inside its own call
+// (research/pickups.md, "Award boundary").
+struct Given {
+  std::vector<uint8_t> inputs;
+  std::vector<std::pair<Address, int32_t>> gains;
+  std::function<void()> during_release;
+};
+Given& Natives() {
+  static Given given;
+  return given;
+}
+
 // Native member ABI from research/pickups.md. The fixture supplies bGetItem on success, as the
 // vanilla pickup does by the end of the gain tick.
-FieldTriggerBindingState Input(void* /*actor*/, FieldTriggerInputType /*input*/,
-                               void* /*character*/, bool /*bound*/) {
+FieldTriggerBindingState Input(void* /*actor*/, FieldTriggerInputType input, void* /*character*/,
+                               bool /*bound*/) {
+  Natives().inputs.push_back(static_cast<uint8_t>(input));
+  if (static_cast<uint8_t>(input) == 1 && Natives().during_release) Natives().during_release();
   return FieldTriggerBindingState{0};
 }
 void Hold(void* /*component*/, const void* /*name*/, bool /*value*/, bool /*persistent*/) {}
-void Gain(void* /*component*/, void* /*article*/, int32_t /*count*/) {}
+void Gain(void* /*component*/, void* article, int32_t count) {
+  Natives().gains.emplace_back(memory::AddressOf(article), count);
+}
 void ChestRpc(void* /*actor*/, cv::ChestState /*state*/) {}
 
 Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address /*vtable*/) {
@@ -103,6 +124,7 @@ struct PickupEngine {
   int title_name = 0;
 
   PickupEngine() {
+    Natives() = {};
     memory.Write<uint8_t>(thunk, 0xC3);
     for (const auto cls : {item_class, hold_class, component_class}) {
       fake.AddObject("Default", cls, 0, FakeEngine::kRfClassDefaultObject);
@@ -245,10 +267,11 @@ struct PickupEngine {
   }
 
   void AddFunctions() {
-    constexpr std::array<std::pair<std::string_view, int64_t>, 4> kInputs = {{
+    constexpr std::array<std::pair<std::string_view, int64_t>, 5> kInputs = {{
         {"PressDecide", 0},
         {"ReleaseDecide", 1},
         {"PressCancel", 2},
+        {"ReleaseCancel", 3},
         {"Force", 4},
     }};
     constexpr std::array<std::pair<std::string_view, int64_t>, 1> kStates = {{{"Update", 0}}};
@@ -299,6 +322,12 @@ struct PickupEngine {
   void Release(Address actor) const {
     const auto detour = Detour(&Input);
     detour(memory::Pointer(actor), FieldTriggerInputType{1}, memory::Pointer(player), false);
+  }
+  // A release whose original gives the trigger's article, as the game's does.
+  void ReleaseGiving(Address actor) {
+    Natives().during_release = [this, actor] { Give(actor); };
+    Release(actor);
+    Natives().during_release = nullptr;
   }
   void Give(Address actor) {
     const auto detour = Detour(&Gain);
@@ -631,4 +660,135 @@ TEST_CASE("a save unload drops an opening whose job carried over to the next sav
 }
 
 }  // namespace
+}  // namespace cvap
+
+namespace cvap {
+namespace {
+
+std::vector<cv::PickupEvidence>& Evidence() {
+  static std::vector<cv::PickupEvidence> evidence;
+  return evidence;
+}
+std::vector<cv::ItemGained>& Gains() {
+  static std::vector<cv::ItemGained> gains;
+  return gains;
+}
+void ReceiveEvidence(ue::GameThread /*game_thread*/, const cv::Event& event) {
+  if (const auto* pickup = std::get_if<cv::PickupEvidence>(&event.data)) {
+    Evidence().push_back(*pickup);
+  } else if (const auto* gain = std::get_if<cv::ItemGained>(&event.data)) {
+    Gains().push_back(*gain);
+  }
+}
+
+struct EvidenceLog {
+  EvidenceLog() {
+    Evidence().clear();
+    Gains().clear();
+    cv::Subscribe(&ReceiveEvidence);
+  }
+  EvidenceLog(const EvidenceLog&) = delete;
+  EvidenceLog& operator=(const EvidenceLog&) = delete;
+  EvidenceLog(EvidenceLog&&) = delete;
+  EvidenceLog& operator=(EvidenceLog&&) = delete;
+  ~EvidenceLog() { cv::Unsubscribe(&ReceiveEvidence); }
+};
+
+void Rules(std::initializer_list<cv::GroundRule> rules) {
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    cv::SetGroundRules(game_thread, std::vector<cv::GroundRule>(rules));
+  });
+}
+
+constexpr cv::GroundRule kReplaceCoin{.level = "St02_Underpass_GameBP",
+                                      .actor = "FieldTrigger_Item_C11_12",
+                                      .award = cv::GroundAward::kReplace,
+                                      .reason = {}};
+
+}  // namespace
+
+TEST_CASE("a replaced placement's release withholds its own gain and proves it by the hold") {
+  PickupEngine e;
+  const Journal journal;
+  const EvidenceLog log;
+  Rules({kReplaceCoin});
+  test::SetTick(185);
+  e.ReleaseGiving(e.trigger);
+  // The game ran its release, and its gain got no article.
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{1});
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{0, 0});
+  Tick(186);
+  // The input alone is no evidence.
+  CHECK(Evidence().empty());
+  CHECK(Gains().empty());
+
+  test::SetTick(219);
+  e.Save(e.hold, u"State");
+  Tick(220);
+  Tick(221);
+  REQUIRE_EQ(Evidence().size(), 1);
+  CHECK_EQ(Evidence().front().actor, "FieldTrigger_Item_C11_12");
+  CHECK_FALSE(Evidence().front().gained);
+  CHECK(Evidence().front().held);
+  CHECK(Evidence().front().persistent);
+  REQUIRE_EQ(Received().size(), 1);
+  CHECK_FALSE(std::get<cv::LocationTaken>(Received().front().data).gained);
+}
+
+TEST_CASE("only the replaced release's own gain is withheld") {
+  PickupEngine e;
+  const EvidenceLog log;
+  Rules({kReplaceCoin});
+  test::SetTick(185);
+  // Another placement with the same article, and a grant after the release returned, keep it.
+  e.ReleaseGiving(e.other_trigger);
+  e.Release(e.trigger);
+  e.Give(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 2);
+  CHECK_EQ(Natives().gains[0], std::pair<Address, int32_t>{e.article, 1});
+  CHECK_EQ(Natives().gains[1], std::pair<Address, int32_t>{e.article, 1});
+
+  // A second gain inside the same release is not the placement's.
+  Natives().during_release = [&] {
+    e.Give(e.trigger);
+    e.Give(e.trigger);
+  };
+  e.Release(e.trigger);
+  Natives().during_release = nullptr;
+  REQUIRE_EQ(Natives().gains.size(), 4);
+  CHECK_EQ(Natives().gains[2], std::pair<Address, int32_t>{0, 0});
+  CHECK_EQ(Natives().gains[3], std::pair<Address, int32_t>{e.article, 1});
+  Tick(186);
+}
+
+TEST_CASE("a refused placement's release becomes the game's cancel and leaves no evidence") {
+  const PickupEngine e;
+  const Journal journal;
+  const EvidenceLog log;
+  Rules({{.level = "St02_Underpass_GameBP",
+          .actor = "FieldTrigger_Item_C11_12",
+          .award = cv::GroundAward::kBlock,
+          .reason = u"unavailable"}});
+  test::SetTick(185);
+  e.Release(e.trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
+  for (uint64_t tick = 186; tick < 500; ++tick) Tick(tick);
+  CHECK(Evidence().empty());
+  CHECK(Received().empty());
+}
+
+TEST_CASE("a save load clears the rules, so a stale character's placement is vanilla") {
+  PickupEngine e;
+  Rules({kReplaceCoin});
+  test::OnGameThread([](ue::GameThread game_thread) {
+    cv::Emit(game_thread, {.tick = 150, .data = cv::SaveLoaded{.via = {}}});
+  });
+  test::SetTick(185);
+  e.ReleaseGiving(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{e.article, 1});
+  Tick(186);
+}
+
 }  // namespace cvap

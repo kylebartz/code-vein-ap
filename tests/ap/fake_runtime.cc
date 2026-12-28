@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,6 +23,7 @@
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/pickups.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
 #include "ue/game_thread.h"
@@ -111,6 +113,10 @@ Result<GrantResult> EnsureRegeneration(ue::GameThread /*game_thread*/, std::stri
   }
   const int32_t added = level - std::exchange(current, level);
   return GrantResult{.added = added, .stored = 0, .already_owned = false, .notice = {}};
+}
+
+void SetGroundRules(ue::GameThread /*game_thread*/, std::span<const GroundRule> rules) {
+  game->ground_rules.assign(rules.begin(), rules.end());
 }
 
 Result<void> GrantReady(ue::GameThread /*game_thread*/) {

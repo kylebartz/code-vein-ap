@@ -39,6 +39,7 @@
 #include "ap/runtime.h"
 #include "cv/events.h"
 #include "cv/flow.h"
+#include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
 
@@ -334,9 +335,13 @@ bool CharacterReady(ue::GameThread game_thread) {
 
 void OnTick(ue::GameThread game_thread) {
   const bool title = cv::AtTitle(game_thread);
-  if (!title && !cv::InField(game_thread)) return;
+  const bool field = !title && cv::InField(game_thread);
+  // A pickup outside a settled field, or after one, never uses the last field's rules.
+  if (!field) cv::SetGroundRules(game_thread, {});
+  if (!title && !field) return;
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
+  if (field) runtime::PublishGroundRules(game_thread, state);
   if (!state.client_config) return;
   if (title) {
     if (!std::exchange(state.at_title, true)) Unload(state, false);

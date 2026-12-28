@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -23,6 +24,7 @@
 #include "base/error.h"
 #include "cv/events.h"
 #include "cv/flow.h"
+#include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
 
@@ -63,6 +65,55 @@ bool HasUnreportedPickup(const Saves& state) {
   return OwnsPickup(state) && !state.snapshot_blocked &&
          Resolvable(state, *state.attached_pickup) != 0 && !state.log_validation &&
          !state.log_blocked;
+}
+
+// What the player is told when a pickup is refused; no reason names the placement's contents.
+constexpr std::u16string_view kSettingsUnknown =
+    u"Archipelago: the room's settings aren't available yet. Connect to the room to take this "
+    u"item.";
+constexpr std::u16string_view kNotRecordable =
+    u"Archipelago can't record this check right now. The item stays here.";
+constexpr std::u16string_view kOtherRoom =
+    u"Archipelago: this character belongs to another kind of room. The item stays here.";
+
+// The award while no character is attached: refused while one may still attach, vanilla for a
+// character found to have no binding, or not loaded Offline.
+static cv::GroundAward UnattachedAward(const Saves& state) {
+  const bool undecided = !state.attempted || state.attachment_delayed ||
+                         state.awaiting_initial_snapshot || state.blocked_pickup ||
+                         state.new_game || NeedsTitleLoad(state);
+  return undecided ? cv::GroundAward::kBlock : cv::GroundAward::kVanilla;
+}
+
+cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
+  const auto [level, actor] = GroundActorOf(placement);
+  const auto rule = [&](cv::GroundAward award, std::u16string_view reason = {}) {
+    return cv::GroundRule{.level = level, .actor = actor, .award = award, .reason = reason};
+  };
+  // Without the config there is no room to report to: play outside Archipelago.
+  if (!state.connection) return rule(cv::GroundAward::kVanilla);
+  if (!state.client || !state.slot || state.attached_pickup == nullptr) {
+    return rule(UnattachedAward(state), kNotRecordable);
+  }
+  if (!state.pickup_eligible) return rule(cv::GroundAward::kBlock, kOtherRoom);
+  if (!PickupLocation(state, placement)) return rule(cv::GroundAward::kVanilla);
+  if (placement == Ground::kCoin && !state.extra_pickups) {
+    return rule(cv::GroundAward::kBlock, kSettingsUnknown);
+  }
+  if (placement == Ground::kCoin && !*state.extra_pickups) return rule(cv::GroundAward::kVanilla);
+  // Evidence kept while the log can't be read or a report waits would live only in memory.
+  if (state.snapshot_blocked || state.log_blocked || state.log_validation || state.departing ||
+      state.retry_grant_report || state.pending_report) {
+    return rule(cv::GroundAward::kBlock, kNotRecordable);
+  }
+  return rule(cv::GroundAward::kReplace);
+}
+
+void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
+  std::array<cv::GroundRule, kGround.size()> rules;
+  std::ranges::transform(kGround, rules.begin(),
+                         [&](Ground placement) { return GroundRuleFor(state, placement); });
+  cv::SetGroundRules(game_thread, rules);
 }
 
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
@@ -158,9 +209,8 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
       reported.handled |= bit;
       continue;
     }
-    // The rig's Test Own Reward differs from the vanilla Awake MJ018. A generated room's own-world
-    // item at a ground placement is given as well as the vanilla award until M4 suppresses it
-    // (docs/scope.md).
+    // The game's award was withheld (GroundRuleFor); the library offers an own-world item as a
+    // Found item (archipelago/SPEC.md, "Own-world items at pickup").
     const auto location = PickupLocation(state, placement);
     if (!location) {
       // RecordPickup keeps no such evidence; nothing to report in this kind of room.

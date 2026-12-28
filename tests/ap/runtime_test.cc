@@ -89,7 +89,8 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
 
     cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
                                                 .level = "St02_Underpass_GameBP",
-                                                .gained = true}});
+                                                .held = true,
+                                                .persistent = true}});
     game->published_save_attempt = retry->attempt;
     REQUIRE(game->published_save_attempt != 0);
     cv::Emit(token, {.data = cv::NewGameSaved{}});
@@ -192,8 +193,10 @@ fs::path StartGenerated(const RuntimeFixture& fixture, fake::Server& server) {
 }
 
 void TakeGround(ue::GameThread token, const char* actor) {
-  cv::Emit(token, {.data = cv::PickupEvidence{
-                       .actor = actor, .level = "St02_Underpass_GameBP", .gained = true}});
+  cv::Emit(
+      token,
+      {.data = cv::PickupEvidence{
+           .actor = actor, .level = "St02_Underpass_GameBP", .held = true, .persistent = true}});
 }
 
 // The new character's first save in `slot`.
@@ -371,7 +374,8 @@ TEST_CASE("a prior carrier cannot attach or collect a pickup during new characte
 
     cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
                                                 .level = "St02_Underpass_GameBP",
-                                                .gained = true}});
+                                                .held = true,
+                                                .persistent = true}});
     Tick();
     test::Jobs().clear();
     ap::Stop();
@@ -384,7 +388,8 @@ TEST_CASE("a prior carrier cannot attach or collect a pickup during new characte
     CHECK_FALSE(ap::CharacterReady(token));
     cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
                                                 .level = "St02_Underpass_GameBP",
-                                                .gained = true}});
+                                                .held = true,
+                                                .persistent = true}});
     Tick();
 
     game->field = false;
@@ -701,8 +706,10 @@ TEST_CASE("a pending prepared character keeps only the matching Offline pickup u
     game->slot = pickup_slot;
     game->field = field_pickup;
     game->offline = offline_pickup;
-    const cv::PickupEvidence pickup{
-        .actor = "BP_FieldTriggerItem_Add4", .level = "St02_Underpass_GameBP", .gained = true};
+    const cv::PickupEvidence pickup{.actor = "BP_FieldTriggerItem_Add4",
+                                    .level = "St02_Underpass_GameBP",
+                                    .held = true,
+                                    .persistent = true};
     cv::Emit(token, {.data = pickup});
     cv::Emit(token, {.data = pickup});
     Tick();
@@ -923,8 +930,10 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
     CHECK(game->attempted_write.empty());
     CHECK_EQ(game->table, before);
 
-    const cv::PickupEvidence pickup{
-        .actor = "BP_FieldTriggerItem_Add4", .level = "St02_Underpass_GameBP", .gained = true};
+    const cv::PickupEvidence pickup{.actor = "BP_FieldTriggerItem_Add4",
+                                    .level = "St02_Underpass_GameBP",
+                                    .held = true,
+                                    .persistent = true};
     if (!game->slot_known) test::Logged().clear();
     cv::Emit(token, {.data = pickup});
     if (!game->slot_known) {
@@ -1220,7 +1229,8 @@ TEST_CASE("blocked unverified pickup requires the matching live Offline carrier"
         game->slot_known && game->offline && game->slot == 2 && game->table == *original;
     cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
                                                 .level = "St02_Underpass_GameBP",
-                                                .gained = true}});
+                                                .held = true,
+                                                .persistent = true}});
     Tick();
     CHECK_FALSE(fs::exists(path));
     game->offline = true;
