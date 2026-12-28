@@ -717,9 +717,12 @@ static Result<ue::FText> NoticeText(ue::GameThread game_thread, std::u16string_v
 static ue::Step ShowBlockNotice(ue::GameThread game_thread) {
   block.queued = false;
   if (block.reason.empty()) return ue::Step::kDone;
-  const auto text = NoticeText(game_thread, block.reason);
-  const Result<bool> shown =
-      text ? ShowFieldPopup(game_thread, *text) : std::unexpected(text.error());
+  Result<bool> shown = false;
+  if (const auto text = NoticeText(game_thread, block.reason); text) {
+    shown = ShowFieldPopup(game_thread, *text);
+  } else {
+    shown = std::unexpected(text.error());
+  }
   if (!shown) {
     gml::mod::CurrentHost().Error("pickups: the refusal notice failed: {}", shown.error().message);
   } else if (!*shown && ue::TickCount() - block.tick < kNoticeTicks) {
