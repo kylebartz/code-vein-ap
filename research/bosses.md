@@ -168,6 +168,71 @@ death returns the player to that Mistle.
 The withheld victory, the scripted Berserker Core, the cold Continue and the already-owned
 control did not run. They need a later window.
 
+## Oliver: the entry path (#119)
+
+**Status: static only.** This comes from `llvm-objdump` of the Steam 1.53.93354 exe, the Dumper-7
+declarations and the cooked Blueprints' Kismet (the story audit's readers). It has not been seen
+live, and no refusal has been tried. The addresses are RVAs on that build. How to find each one
+is given with it.
+
+The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
+(`BP_BossWall01` to `03`). Each has a `BP_MistWall` attached. `AreaActivate` is the trigger volume
+`BossArea_ActivateVolume_2`. A `BossWallBase` (`/Script/Extensions.BossWallBase`) holds a
+`BlockWall` (`ABlockingVolume`, `+0x380`), its `MistWall` (`+0x388`), a `MoveDistance` and the
+block wall's collision profile names before and after. Its only reflected function is
+`OnActorHit`. The disassembly gives this order of events:
+
+1.  **Approach.** The native `BossAreaBase:OnActorBeginOverlap` body (RVA `0x6A0E770`, reached
+    from its exec thunk through a jump stub at `0x6B2B80`) acts only with authority, with
+    `bIsActiveBossArea` (`+0x3E5`) false, the host actor as the other actor and `AreaActivate`
+    (`+0x4D0`) as the overlapped one. It then calls the activation at `0x6BAAD0`. That sets
+    `+0x4E0` while it runs and, if `AreaActivate` overlaps the host, calls `0x69EF40`.
+    `BP_BossArea` binds its own `ActivateAreaBeginOverlap`, which grows `AreaActivate` from
+    `PreBattleScale` (0.7 for Oliver) to 1.0 once the host enters, then unbinds itself.
+2.  **The mist.** The native `BossWallBase:OnActorHit` exec thunk has one caller of its body
+    (`0x6B2BE0`). The body continues only for a character whose wall has a `BossAreaBase` owner
+    (`AActor::Owner`, `+0x90`). The host must overlap the owner's `AreaActivate`, and a facing or
+    velocity test against the hit must pass. It then calls the pass-through helper (stub
+    `0x6A9650`) with the wall, `BlockWall`, the actor and the arena. It sets the wall's byte at
+    `+0x3B9`. A second wall function (its call at RVA `0x6A30E8F`) makes the same checks and
+    also calls the pass-through when the actor is inside `BlockWall`. It may be a tick.
+3.  **The start.** `MulticastTryStartBossBattle` reaches its body (`0x6A0C300`) through vtable
+    slot `+0x610`, beside `MulticastGainRewards` at `+0x5F0`. The body sets a pending byte
+    (`+0x3E7`). With `bIsActiveBossArea` set and the predicate at `0x6AF470` true, it clears the
+    byte and tail-calls the start helper at `0x6C0010`. Three other functions also call that
+    helper after the same predicate. A start that is not ready yet stays pending.
+
+`OnAbortByPleyerCharacterDeath`, `OnStartPhase1BySkipPrePhase1`, `OnBeginPolyPlay`, `OnFinish` and
+`OnTransitionToPhase2` have no native exec: they are Blueprint events the native code fires.
+`BP_BossAreaBase` also defines `GetActionButtonString`, which returns 「中に入る」 ("Enter"). The
+arena class is an `AActor`, not a `FieldTriggerBase`, and nothing native has been traced
+calling it.
+
+The earliest candidate for refusal is the wall hit, before the pass-through, where the block
+wall would still hold the player outside. This is a hypothesis, and three things limit it:
+
+*   **Activation can come before the wall.** The approach overlap (1) may activate the arena
+    before any wall hit. In vanilla that happens whenever a player walks up to the mist, so a
+    gate at the wall can't prevent it. The live check has to record the arena's state before and
+    after activation, and then compare refusal against that post-activation state.
+*   **There is a second pass-through.** The second wall function (2) can pass a player into the
+    arena without a hit. Skipping the `OnActorHit` body alone therefore can't prove refusal. A
+    live window has to show that no pass-through comes from that path while refusal is on.
+*   **A start can wait.** A start can stay pending (`+0x3E7`) and begin later from one of the
+    other callers. Refusal has to show no pending byte and no start at all, not just an
+    immediate start that didn't happen. Refusing at the pending stage (3) would also be too
+    late, because the player is already inside.
+
+Retries: in the [lost fight above](#oliver-lost-fight-and-the-boss-checkpoint-114), a death called
+`OnAbortByPleyerCharacterDeath`. The restarted battle went through
+`OnStartPhase1BySkipPrePhase1`, but `teleport 1 3` had spawned the player in the arena, so that
+run never crossed a wall. Whether a death from an on-foot entry resets the walls and
+`bIsActiveBossArea` for the next entry is open.
+
+Where: the census places `BP_CheckPoint2` at the same X and Y as the live Mistle 2 Continue spawn
+(#114). Z differs by about +40,076, so the arena is near world (-15260, -10180, 40856). The
+census does not read the walls' own transforms (their `BP_MistWall` children are attached).
+
 ## Open
 
 *   Can Oliver's single host row be withheld for one reward call, with Haze, `Boss_St02`, the
@@ -176,6 +241,12 @@ control did not run. They need a later window.
     `DA_WeaponArticle_Hammer_A_Col2` row, and restores it on return.
 *   Does an unsuppressed victory give a second Sledgehammer to a player who already owns one
     (#114)? The census row has `GainOnlyOnce = false`, which suggests it does.
+
+*   In what order do approach, overlap, activation, wall hit, pass-through and start happen on
+    foot, and does approach alone change Oliver's arena state (#119)?
+*   Does skipping the wall hit body keep the player outside with no defeat, story or arena
+    change, and does the next entry work normally? Does the second wall path ever pass a refused
+    player (#119)?
 
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
