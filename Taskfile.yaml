@@ -235,6 +235,11 @@ tasks:
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/census.py" {{.CLI_ARGS}}'
 
+  radar-map:
+    desc: Draw the PopTracker maps from the census's map meshes into a checked bundle in local/poptracker-maps/ for poptracker/package.py --maps (tools/radar_map.py; -- --preview also writes the images)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/radar_map.py" {{.CLI_ARGS}}'
+
   game-id:
     desc: Print the build of a Code Vein install (GAME_DIR=<install folder>)
     requires:

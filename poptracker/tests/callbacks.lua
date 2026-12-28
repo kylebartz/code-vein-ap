@@ -39,16 +39,22 @@ local function loadItems(_, path)
 	end
 end
 
-local bindings, order = {}, {}
+-- The map variant's locations have one plain section each, which PopTracker marks itself: its
+-- AvailableChestCount, 0 once marked.
+local bindings, order, sectionHandlers = {}, {}, {}
 local function loadLocations(_, path)
-	assert(path == "data/locations.json")
+	assert(path == (variant == "map" and "data/map_locations.json" or "data/locations.json"), path)
 	for line in io.lines(pack .. "/test-bindings.tsv") do
 		local field = "([^\t]+)"
-		local key, hosted, visibility, access =
-			line:match("^" .. field .. "\t" .. field .. "\t" .. field .. "\t" .. field .. "$")
+		local key, hosted, visibility, access, section = line:match(
+			"^" .. field .. "\t" .. field .. "\t" .. field .. "\t" .. field .. "\t([^\t]*)$"
+		)
 		assert(key and not bindings[key], line)
-		bindings[key] = { hosted = hosted, visibility = visibility, access = access }
+		bindings[key] = { hosted = hosted, visibility = visibility, access = access, section = section }
 		order[#order + 1] = key
+		if variant == "map" then
+			objects["@" .. section] = { FullID = section, ChestCount = 1, AvailableChestCount = 1 }
+		end
 	end
 end
 
@@ -96,6 +102,9 @@ Tracker = {
 	end,
 }
 ScriptHost = {
+	AddOnLocationSectionChangedHandler = function(_, name, callback)
+		sectionHandlers[name] = callback
+	end,
 	AddWatchForCode = function(_, _, code, callback)
 		watches[code] = callback
 	end,
@@ -161,6 +170,18 @@ end
 local status = objects.tracking_status
 local extra = objects.extra_pickups
 
+-- A click on a check's section on the map, as PopTracker applies it before telling the pack.
+local function section(key)
+	return objects["@" .. bindings[key].section]
+end
+local function markOnMap(key, marked)
+	local target = section(key)
+	target.AvailableChestCount = marked and 0 or 1
+	for _, handler in pairs(sectionHandlers) do
+		handler(target)
+	end
+end
+
 -- A row's text and shape both name its state.
 local function expectRow(key, state)
 	local item = row(key)
@@ -176,6 +197,19 @@ end
 
 local function expectStatus(text)
 	assert(status.overlay == text, status.overlay)
+	if variant ~= "map" then
+		return
+	end
+	-- The map shows each check's completion in its section and has no status line: its pack
+	-- settings say only that the room's settings can't be read.
+	for _, key in ipairs(order) do
+		assert(section(key).AvailableChestCount == (cleared(key) and 0 or 1), key)
+	end
+	local roomError = Tracker:FindObjectForCode("room_error")
+	local failed = text:find("^Incompatible") ~= nil
+	local message = "Can't read room settings. Check tracker and world versions."
+	assert(roomError.overlay == (failed and message or ""), roomError.overlay)
+	assert((roomError.Icon ~= nil) == failed)
 end
 
 for key in pairs(bindings) do
@@ -269,6 +303,22 @@ local saved = row("first_chest"):SaveFunc()
 row("first_chest"):OnRightClickFunc()
 row("first_chest"):LoadFunc(saved)
 assert(cleared("first_chest"), "saved manual state restores")
+expectStatus("Manual · 1/5 cleared · 4 reachable")
+if variant == "map" then
+	-- Marking on the map is the same manual marking; an inactive check's section stays unmarked.
+	markOnMap("oliver", true)
+	assert(cleared("oliver"))
+	expectStatus("Manual · 2/5 cleared · 3 reachable")
+	markOnMap("oliver", false)
+	assert(not cleared("oliver"))
+	extra.Active = false
+	changed("extra_pickups")
+	markOnMap("locker_coin", true)
+	assert(not cleared("locker_coin") and section("locker_coin").AvailableChestCount == 1)
+	extra.Active = true
+	changed("extra_pickups")
+	expectStatus("Manual · 1/5 cleared · 4 reachable")
+end
 
 -- Room snapshot replaces manual state. Exclusion from progression placement has no
 -- protocol bit: a check in missing_locations remains active and reachable.
@@ -284,6 +334,12 @@ expectRow("locker_coin", "inactive")
 expectStatus("Room · 1/4 cleared · 3 reachable")
 row("oliver"):OnLeftClickFunc()
 assert(not cleared("oliver"), "the room, not a click, decides completion")
+if variant == "map" then
+	markOnMap("oliver", true)
+	markOnMap("awake_add4", false)
+	assert(not cleared("oliver") and cleared("awake_add4"), "nor a click on the map")
+	expectStatus("Room · 1/4 cleared · 3 reachable")
+end
 
 -- No receipt changes any state in the shipped seed: ordinary rewards never gate.
 local before = {}

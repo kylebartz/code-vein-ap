@@ -1,9 +1,11 @@
 """Test the installable archive and run its Lua with the PopTracker callback surface."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -15,14 +17,19 @@ ROOT = PACK.parent
 LUA = os.environ.get("LUA", "lua")
 
 
-def package(scratch, name, projection=None):
-    """Build a ZIP (from the shared projection, or a synthetic one) and extract it."""
+def package(scratch, name, projection=None, maps=None):
+    """Build a ZIP and extract it.
+
+    From the shared projection or a synthetic one, with a map bundle if given.
+    """
     archive = scratch / f"{name}.zip"
     command = [sys.executable, str(PACK / "package.py"), "--output", str(archive)]
     if projection is not None:
         path = scratch / f"{name}.json"
         path.write_text(json.dumps(projection), encoding="utf-8")
         command += ["--projection", str(path)]
+    if maps is not None:
+        command += ["--maps", str(maps)]
     subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
     directory = scratch / name
     with zipfile.ZipFile(archive) as packed:
@@ -47,12 +54,19 @@ def write_bindings(directory):
         encoding="utf-8",
     )
     lines = []
+    on_map = {row["short_name"]: row for row in read(directory, "data/map_locations.json")}
     for location in read(directory, "data/locations.json"):
         (section,) = location["sections"]
         (visibility,) = location["visibility_rules"]
         (access,) = section["access_rules"]
+        # The map variant's location: the same check and rules, in a plain section.
+        marker = on_map[location["short_name"]]
+        (plain,) = marker["sections"]
+        assert marker["visibility_rules"] == [visibility] and plain["access_rules"] == [access]
+        assert "hosted_item" not in plain and plain.get("item_count", 1) == 1
         lines.append(
-            f"{location['short_name']}\t{section['hosted_item']}\t{visibility}\t{access}\n"
+            f"{location['short_name']}\t{section['hosted_item']}\t{visibility}\t{access}"
+            f"\t{marker['name']}/{plain['name']}\n"
         )
     (directory / "test-bindings.tsv").write_text("".join(lines), encoding="utf-8")
 
@@ -69,6 +83,45 @@ def layout_codes(node):
     elif isinstance(node, list):
         for child in node:
             yield from layout_codes(child)
+
+
+def png(width, height):
+    """A PNG's signature and header: all the packager reads of an image."""
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + header + b"\0\0\0\0"
+
+
+def map_bundle(path, keys, change=None):
+    """A made-up map bundle as tools/radar_map.py writes it.
+
+    A 40x50 image and a marker per check; change(manifest, files) may break it.
+    """
+    files = {"images/underground.png": png(40, 50)}
+    manifest = {
+        "format": 1,
+        "version": "underground-9",
+        "provenance": "Made up for the tests.",
+        "maps": {
+            "underground": {
+                "img": "images/underground.png",
+                "width": 40,
+                "height": 50,
+                "location_size": 7,
+                "markers": {key: [index, 2 * index] for index, key in enumerate(keys)},
+                "source": {"build": "Test"},
+            }
+        },
+    }
+    if change:
+        change(manifest, files)
+    manifest.setdefault(
+        "files", {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("bundle.json", json.dumps(manifest))
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return path
 
 
 class PackTest(unittest.TestCase):
@@ -106,9 +159,21 @@ class PackTest(unittest.TestCase):
         self.assertEqual(items, {"tracking_status", "extra_pickups"})
         keys = [row["key"] for row in self.tracker["locations"]]
         rows = {f"check_{key}" for key in keys}
-        for variant in ("map", "checks"):
-            codes = set(layout_codes(read(self.shipped, f"{variant}/layout.json")))
-            self.assertEqual(codes, rows | items, variant)
+        checks = read(self.shipped, "checks/layout.json")
+        self.assertEqual(set(layout_codes(checks)), rows | items)
+        # The map variant is the map alone; the options are in the pack settings popup and each
+        # check is in its marker's popup.
+        layouts = read(self.shipped, "map/layout.json")
+        self.assertEqual(set(layouts), {"tracker_default", "settings_popup"})
+        self.assertEqual(layouts["tracker_default"]["type"], "map")
+        self.assertEqual(set(layout_codes(layouts["tracker_default"])), set())
+        self.assertEqual(
+            set(layout_codes(layouts["settings_popup"])), {"extra_pickups", "room_error"}
+        )
+        self.assertNotIn('"text"', json.dumps(layouts))
+        # Each marker names its check once, in plain words: no section name without a rule.
+        for location in read(self.shipped, "data/map_locations.json"):
+            self.assertEqual([section["name"] for section in location["sections"]], [""])
         names = {path.name for path in (self.shipped / "images").iterdir()}
         for row in self.tracker["items"]:
             self.assertNotIn(f"{row['key']}.png", names)
@@ -136,6 +201,86 @@ class PackTest(unittest.TestCase):
 
     def test_unknown_rule_callbacks(self):
         self.run_lua(self.synthetic("unknown", {"999999": 1}), "unknown")
+
+
+class MapBundleTest(unittest.TestCase):
+    """The map comes from a checked bundle, or packaging fails; without one the pack's own art."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.scratch)
+        self.keys = ["first_chest", "locker_coin", "awake_add4", "awake_uc4", "oliver"]
+
+    def test_packages_the_bundle_map_and_markers(self):
+        directory = package(
+            self.scratch, "mapped", maps=map_bundle(self.scratch / "maps.zip", self.keys)
+        )
+        (route,) = read(directory, "route.json")
+        self.assertEqual((route["img"], route["location_size"]), ("images/underground.png", 7))
+        self.assertEqual((directory / "images/underground.png").read_bytes(), png(40, 50))
+        for location in read(directory, "data/map_locations.json"):
+            (place,) = location["map_locations"]
+            index = self.keys.index(location["short_name"])
+            self.assertEqual(
+                (place["map"], place["x"], place["y"]), ("underground", index, 2 * index)
+            )
+        provenance = read(directory, "maps.json")
+        self.assertEqual(provenance["version"], "underground-9")
+        self.assertEqual(provenance["provenance"], "Made up for the tests.")
+        bundle = (self.scratch / "maps.zip").read_bytes()
+        self.assertEqual(provenance["sha256"], hashlib.sha256(bundle).hexdigest())
+
+    def test_without_a_bundle_keeps_the_pack_art(self):
+        directory = package(self.scratch, "plain")
+        self.assertEqual(read(directory, "route.json"), read(PACK, "pack/route.json"))
+        self.assertFalse((directory / "maps.json").exists())
+
+    def test_rejects_a_bad_bundle(self):
+        def drop_marker(manifest, files):
+            del manifest["maps"]["underground"]["markers"]["oliver"]
+
+        def wrong_size(manifest, files):
+            files["images/underground.png"] = png(41, 50)
+
+        def wrong_digest(manifest, files):
+            manifest["files"] = {"images/underground.png": "0" * 64}
+
+        def extra_file(manifest, files):
+            files["images/other.png"] = png(1, 1)
+            manifest["files"] = {"images/underground.png": hashlib.sha256(png(40, 50)).hexdigest()}
+
+        def other_format(manifest, files):
+            manifest["format"] = 2
+
+        cases = {
+            "missing": None,
+            "no marker": drop_marker,
+            "image size": wrong_size,
+            "checksum": wrong_digest,
+            "unlisted file": extra_file,
+            "format": other_format,
+        }
+        for name, change in cases.items():
+            with self.subTest(name):
+                bundle = self.scratch / f"{name}.zip"
+                if change is not None:
+                    map_bundle(bundle, self.keys, change)
+                archive = self.scratch / f"{name}-pack.zip"
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(PACK / "package.py"),
+                        "--output",
+                        str(archive),
+                        "--maps",
+                        str(bundle),
+                    ],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("package.py:", result.stderr)
+                self.assertFalse(archive.exists())
 
 
 if __name__ == "__main__":

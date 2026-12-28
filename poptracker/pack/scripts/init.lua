@@ -115,12 +115,64 @@ for _, location in ipairs(catalog.locations) do
 	rows[location.key] = row
 end
 
-Tracker:AddItems("data/items.json")
-if Tracker.ActiveVariantUID == "map" then
-	Tracker:AddMaps("route.json")
+local mapVariant = Tracker.ActiveVariantUID == "map"
+
+-- The map variant's pack settings say, only then, that the room's settings can't be read.
+local roomError
+if mapVariant then
+	roomError = ScriptHost:CreateLuaItem()
+	roomError.Name = "Room settings"
+	roomError.PotentialCodes = { "room_error" }
+	roomError.CanProvideCodeFunc = function(_, candidate)
+		return candidate == "room_error"
+	end
+	roomError.ProvidesCodeFunc = function()
+		return 0
+	end
+	roomError:SetOverlayFontSize(11)
 end
-Tracker:AddLocations("data/locations.json")
+
+Tracker:AddItems("data/items.json")
+if mapVariant then
+	Tracker:AddMaps("route.json")
+	Tracker:AddLocations("data/map_locations.json")
+else
+	Tracker:AddLocations("data/locations.json")
+end
 Tracker:AddLayouts(Tracker.ActiveVariantUID .. "/layout.json")
+
+-- The map variant marks checks with PopTracker's own sections, one for each check: the row stays
+-- the state, and the section shows it. A click on a section clears or restores the row where a
+-- click on the row would (manual tracking); anywhere else the section is put back.
+local sections, sectionKeys, syncing = {}, {}, false
+if mapVariant then
+	for _, location in ipairs(catalog.locations) do
+		local section = Tracker:FindObjectForCode("@" .. location.title .. "/" .. location.map_section)
+		sections[location.key] = section
+		sectionKeys[section.FullID] = location.key
+	end
+end
+
+local function showSection(key)
+	local section = sections[key]
+	local available = rows[key]:Get("cleared") and 0 or 1
+	if section and section.AvailableChestCount ~= available then
+		syncing = true
+		section.AvailableChestCount = available
+		syncing = false
+	end
+end
+
+if mapVariant then
+	ScriptHost:AddOnLocationSectionChangedHandler("Marked on the map", function(section)
+		local key = sectionKeys[section.FullID]
+		if syncing or not key then
+			return
+		end
+		manualClick(rows[key], section.AvailableChestCount == 0)
+		showSection(key)
+	end)
+end
 
 -- Text and a shape (images/check_*.png) carry every state, not only the colour.
 local states = {
@@ -142,6 +194,7 @@ refresh = function()
 	local active, cleared = 0, 0
 	local remaining = { reachable = 0, blocked = 0, unknown = 0 }
 	for key, row in pairs(rows) do
+		showSection(key)
 		if not IsVisible(key) then
 			show(row, "", "inactive")
 		elseif row:Get("cleared") then
@@ -153,6 +206,12 @@ refresh = function()
 			remaining[state[3]] = remaining[state[3]] + 1
 			show(row, state[1] .. "   " .. row.Name, state[2])
 		end
+	end
+
+	if roomError then
+		local failed = not slotCompatible()
+		roomError.Icon = failed and ImageReference:FromPackRelativePath("images/status.png") or nil
+		roomError:SetOverlay(failed and "Can't read room settings. Check tracker and world versions." or "")
 	end
 
 	local status = object("tracking_status")

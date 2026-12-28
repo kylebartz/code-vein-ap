@@ -1,8 +1,10 @@
 """Build the installable Underground ZIP from the shared tracker projection."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,9 @@ import zipfile
 
 PACK = Path(__file__).resolve().parent
 ROOT = PACK.parent
+
+# The map bundle's layout that this packager reads (tools/radar_map.py, BUNDLE_FORMAT).
+MAPS_FORMAT = 1
 
 
 def lua(value):
@@ -37,7 +42,45 @@ def access_items(data):
     return [row for row in data["items"] if row["id"] in required]
 
 
+def requirement_widgets(data):
+    """Any items a rule requires, as a grid of icons (none in the preview)."""
+    required = access_items(data)
+    if not required:
+        return []
+    return [
+        {"type": "text", "text": "Access requirements"},
+        {
+            "type": "itemgrid",
+            "rows": [[row["key"] for row in required]],
+            "item_size": "54,54",
+            "item_margin": "3,3",
+        },
+    ]
+
+
 def layout(data, with_map):
+    """The variant's layout.
+
+    Checks Only: the checks list over the options. The map variant: the map alone, each check in
+    its marker's popup, and in PopTracker's pack settings (settings_popup) the Extra pickups
+    setting, the room error when there is one, and any required items.
+    """
+    if with_map:
+        return {
+            "tracker_default": {"type": "map", "maps": ["underground"], "background": "#101417"},
+            "settings_popup": {
+                "type": "array",
+                "orientation": "vertical",
+                "margin": "8,8",
+                "background": "#151c20",
+                # Left-aligned: the popup is as wide as what it shows, the error only when set.
+                "content": [
+                    {**item_widget("extra_pickups", "182,29"), "item_h_alignment": "left"},
+                    {**item_widget("room_error", "372,22"), "item_h_alignment": "left"},
+                    *requirement_widgets(data),
+                ],
+            },
+        }
     checks = {
         "type": "array",
         "orientation": "vertical",
@@ -51,20 +94,9 @@ def layout(data, with_map):
             },
         ],
     }
-    required = access_items(data)
-    requirements = (
-        [
-            {"type": "text", "text": "Access requirements"},
-            {
-                "type": "itemgrid",
-                "rows": [[row["key"] for row in required]],
-                "item_size": "54,54",
-                "item_margin": "3,3",
-            },
-        ]
-        if required
-        else [{"type": "text", "text": "Packaged rules: no item requirements"}]
-    )
+    requirements = requirement_widgets(data) or [
+        {"type": "text", "text": "Packaged rules: no item requirements"}
+    ]
     options = {
         "type": "array",
         "orientation": "vertical",
@@ -75,26 +107,55 @@ def layout(data, with_map):
             *requirements,
         ],
     }
-    controls = {
-        "type": "array",
-        "orientation": "horizontal",
-        "margin": "7,4",
-        "background": "#151c20",
-        "content": [checks, options],
-        "dock": "bottom",
-    }
-    if not with_map:
-        return {"tracker_default": controls}
     return {
         "tracker_default": {
-            "type": "dock",
-            "background": "#12181c",
-            "content": [controls, {"type": "map", "maps": ["underground"]}],
+            "type": "array",
+            "orientation": "horizontal",
+            "margin": "7,4",
+            "background": "#151c20",
+            "content": [checks, options],
+            "dock": "bottom",
         }
     }
 
 
+def read_maps(path, data):
+    """The map bundle's manifest and files, checked.
+
+    Checks its format, each file's SHA-256 and PNG size, and a marker for every check. Raises
+    ValueError on any mismatch.
+    """
+    try:
+        with zipfile.ZipFile(path) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+    except (OSError, zipfile.BadZipFile) as error:
+        raise ValueError(f"no map bundle at {path}: {error}") from error
+    manifest = json.loads(files.pop("bundle.json", b"null"))
+    if not isinstance(manifest, dict) or manifest.get("format") != MAPS_FORMAT:
+        raise ValueError(f"{path} is not a map bundle of format {MAPS_FORMAT}")
+    if set(manifest["files"]) != set(files):
+        raise ValueError(f"{path} lists {sorted(manifest['files'])} but holds {sorted(files)}")
+    for name, digest in manifest["files"].items():
+        if hashlib.sha256(files[name]).hexdigest() != digest:
+            raise ValueError(f"{path}: {name} doesn't match its SHA-256")
+    for name, entry in manifest["maps"].items():
+        image = files.get(entry["img"], b"")
+        if image[:8] != b"\x89PNG\r\n\x1a\n" or image[16:24] != struct.pack(
+            ">II", entry["width"], entry["height"]
+        ):
+            raise ValueError(
+                f"{path}: {entry['img']} isn't a {entry['width']}x{entry['height']} PNG"
+            )
+        missing = {row["key"] for row in data["locations"]} - set(entry["markers"])
+        if name == "underground" and missing:
+            raise ValueError(f"{path}: no marker for {', '.join(sorted(missing))}")
+    if "underground" not in manifest["maps"]:
+        raise ValueError(f"{path} has no underground map")
+    return manifest, files
+
+
 def location_rows(data, landmarks):
+    """Checks Only's locations: each check's row (check_<key>) hosted in its one section."""
     items = {str(row["id"]): row["name"] for row in data["items"]}
     for row in data["locations"]:
         key = row["key"]
@@ -105,6 +166,8 @@ def location_rows(data, landmarks):
         requirements = ", ".join(
             f"{count} × {items.get(code, '?')}" for code, count in row["requires"].items()
         )
+        # The map variant's section: a plain one, named only to show a rule (#129).
+        row["map_section"] = f"Requires {requirements}" if requirements else ""
         yield {
             "name": title,
             "short_name": key,
@@ -123,8 +186,29 @@ def location_rows(data, landmarks):
         }
 
 
-def build(output, projection=None):
-    """Generate pack resources and write a root-level PopTracker manifest."""
+def map_location_rows(locations, data):
+    """The map variant's locations.
+
+    Each check's marker has one plain section that PopTracker marks itself; init.lua keeps it in
+    step with the check's row.
+    """
+    for location, row in zip(locations, data["locations"]):
+        (section,) = location["sections"]
+        yield {
+            "name": location["name"],
+            "short_name": location["short_name"],
+            "map_locations": location["map_locations"],
+            "visibility_rules": location["visibility_rules"],
+            "sections": [{"name": row["map_section"], "access_rules": section["access_rules"]}],
+        }
+
+
+def build(output, projection=None, maps=None):
+    """Generate pack resources and write a root-level PopTracker manifest.
+
+    maps: a map bundle (tools/radar_map.py) whose map and markers replace the pack's own artwork;
+    an invalid or missing one raises ValueError.
+    """
     if projection is None:
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(
@@ -137,6 +221,28 @@ def build(output, projection=None):
     if data["schema_version"] != 1:
         raise ValueError("Unsupported tracker schema")
     landmarks = json.loads((PACK / "landmarks.json").read_text(encoding="utf-8"))
+    replaced = {}
+    if maps is not None:
+        bundle, bundle_files = read_maps(maps, data)
+        entry = bundle["maps"]["underground"]
+        landmarks = {
+            key: [title, *entry["markers"][key]] for key, (title, _, _) in landmarks.items()
+        }
+        route = json.loads((PACK / "pack/route.json").read_text(encoding="utf-8"))
+        route[0].update(img=entry["img"], location_size=entry["location_size"])
+        replaced = {
+            "route.json": json.dumps(route, indent=2).encode(),
+            entry["img"]: bundle_files[entry["img"]],
+            "maps.json": json.dumps(
+                {
+                    "version": bundle["version"],
+                    "sha256": hashlib.sha256(Path(maps).read_bytes()).hexdigest(),
+                    "provenance": bundle["provenance"],
+                    "source": entry["source"],
+                },
+                indent=1,
+            ).encode(),
+        }
     locations = list(location_rows(data, landmarks))
     items = [
         item(row["key"], row["name"], "requirement", "consumable", max_quantity=-1)
@@ -162,6 +268,7 @@ def build(output, projection=None):
     generated = {
         "data/items.json": items,
         "data/locations.json": locations,
+        "data/map_locations.json": list(map_location_rows(locations, data)),
         "map/layout.json": layout(data, with_map=True),
         "checks/layout.json": layout(data, with_map=False),
     }
@@ -169,8 +276,11 @@ def build(output, projection=None):
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
         for path in sorted((PACK / "pack").rglob("*")):
-            if path.is_file():
-                archive.write(path, path.relative_to(PACK / "pack"))
+            name = path.relative_to(PACK / "pack").as_posix()
+            if path.is_file() and name not in replaced:
+                archive.write(path, name)
+        for name, value in replaced.items():
+            archive.writestr(name, value)
         for path, value in generated.items():
             archive.writestr(path, json.dumps(value, ensure_ascii=False))
         archive.writestr("tracker.json", projection)
@@ -187,6 +297,15 @@ if __name__ == "__main__":
         type=Path,
         help="package this tracker.json instead of generating it (the pack tests' synthetic rules)",
     )
+    parser.add_argument(
+        "--maps",
+        type=Path,
+        help="package the maps of this bundle (tools/radar_map.py); fails if it is missing or "
+        "invalid. Without it the pack keeps its own placeholder artwork: never distribute that",
+    )
     args = parser.parse_args()
-    build(args.output, args.projection.read_bytes() if args.projection else None)
+    try:
+        build(args.output, args.projection.read_bytes() if args.projection else None, args.maps)
+    except ValueError as error:
+        sys.exit(f"package.py: {error}")
     print(args.output)

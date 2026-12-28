@@ -115,4 +115,6 @@ manual marking and direct Archipelago tracking. The optional check follows the w
 setting, and mismatched slot data shows unknown availability. The preview has no item gates,
 so no receipt is counted.
 [Pack verification](../research/poptracker.md#check-state-128) used the packaged ZIP and a
-loopback room. Calibrated markers (#129) are planned.
+loopback room. The map variant shows the area drawn from the game's map meshes, with the five
+markers [calibrated](../research/poptracker.md#map-calibration) (#129); the other Underground
+checks are #124.

@@ -1,0 +1,45 @@
+# The Ruined City Underground's tracker map (#129), drawn by tools/radar_map.py from the census.
+# Raise version with any change here: it names the bundle that poptracker/package.py packages.
+name = "underground"
+version = 2
+region = "underground"
+
+# The in-game map's six sections of the Underground (Steam 1.53.93354: 607 triangles).
+meshes = [
+  "SM_Radar_AssetLayout_St02_01",
+  "SM_Radar_AssetLayout_St02_02",
+  "SM_Radar_AssetLayout_St02_03",
+  "SM_Radar_AssetLayout_St02_04",
+  "SM_Radar_AssetLayout_St02_05",
+  "SM_Radar_AssetLayout_St02_06",
+]
+
+# The levels whose Mistles, doors and ladders the map shows, and where they were streamed in:
+# every one of the area's 38 placements is 40000 higher in the running game than in its level
+# (#9's live positions against the census; research/poptracker.md, "Map calibration"). The radar
+# meshes are in the running game's coordinates.
+maps = ["St02_Underpass_GameBP", "St02_Underpass_Enemy", "St02_St05_GameBP"]
+level_offset = [0, 0, 40000]
+
+# Drawn with world +X down and +Y left (180 degrees from +X up): turned as the map screen in the
+# game shows the area (compared at #129's design review).
+rotation = 180
+height = 1300
+padding = 36
+location_size = 30
+
+# Each check's marker is at its actor (the catalog's game_key) unless set here, with the reason:
+# actor = "<level>.<actor>" places it at another actor, shift = [x, y] moves it (world units).
+
+[markers.oliver]
+actor = "St02_Underpass_Enemy.BP_BossArea_St02"
+shift = [340, -210]
+reason = """Boss_St02 names the fight: the marker is in the boss area that starts it (#9), moved \
+400 units further from the boss Mistle (still on the arena's floor) so it doesn't hide the \
+Mistle."""
+
+[markers.locker_coin]
+shift = [0, 290]
+reason = """The Coin stands in the locker row beside the passage (Y -3923; the passage's floor on the \
+in-game map spans Y -3720 to -3550 there): moved onto the passage's centre, on the side away from \
+the start (research/poptracker.md, "Map calibration")."""

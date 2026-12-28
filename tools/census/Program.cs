@@ -1,6 +1,8 @@
 // Writes the census of the game's files (issue #72) as JSON lines, deciding nothing: every placed
 // actor that holds or gives something, every article, and every data table that names an article.
-// tools/census.py reads the result. Checked on Steam 1.53.93354.
+// tools/census.py reads the result. For the tracker's maps (#129) it also writes the in-game map's
+// meshes and the placed doors, ladders and mist walls; tools/radar_map.py draws them. Checked on
+// Steam 1.53.93354.
 //
 // Usage: dotnet run --project tools/census -- <Paks folder> <output folder>
 
@@ -8,6 +10,7 @@ using CUE4Parse.FileProvider;
 using CUE4Parse.UE4.Assets.Exports;
 using CUE4Parse.UE4.Assets.Exports.Engine;
 using CUE4Parse.UE4.Assets.Exports.Internationalization;
+using CUE4Parse.UE4.Assets.Exports.StaticMesh;
 using CUE4Parse.UE4.Assets.Objects;
 using CUE4Parse.UE4.Localization;
 using CUE4Parse.UE4.Objects.Core.i18N;
@@ -19,8 +22,8 @@ using Newtonsoft.Json.Linq;
 
 namespace Census;
 
-/// <summary>Reads the paks and writes actors.jsonl, articles.jsonl, tables.jsonl and
-/// manifest.json.</summary>
+/// <summary>Reads the paks and writes actors.jsonl, articles.jsonl, tables.jsonl, radar.jsonl,
+/// features.jsonl and manifest.json.</summary>
 public static class Program {
   // The native classes whose placed instances the census lists (the SDK's Extensions module):
   // ground items (AFieldTriggerItemBase, with AFTLostExp, the haze a death leaves), chests
@@ -28,6 +31,16 @@ public static class Program {
   private static readonly HashSet<string> _placedBases = [
     "FieldTriggerItemBase", "ChestBase", "ItemChestBase", "BossAreaBase", "CheckPointBase",
   ];
+
+  // The native classes of the placed passages the tracker's maps show: doors (shortcuts among
+  // them), ladders and mist walls (St02_Underpass_GameBP and _Enemy, checked by #129).
+  private static readonly HashSet<string> _featureBases = [
+    "SingleDoorBase", "LadderBase", "SlidingLadderBase", "MistWallBase",
+  ];
+
+  // The in-game map's meshes, one or more for each area (SM_Radar_AssetLayout_St02_01 to _06 for
+  // the Underground), placed in the world's coordinates: the map screen draws them from above.
+  private const string _radarMeshPrefix = "SM_Radar_AssetLayout_";
 
   // Properties that put an article in an actor, whatever its class.
   private static readonly string[] _articleProperties = [
@@ -93,6 +106,11 @@ public static class Program {
     var tableAssets = paths.Where(p => IsNamed(p, "DT_")).ToList();
     var tables = WriteLines(Path.Combine(output, "tables.jsonl"), tableAssets, provider,
                             failures, TablesOf);
+    var radarAssets = paths.Where(p => IsNamed(p, _radarMeshPrefix)).ToList();
+    var radar = WriteLines(Path.Combine(output, "radar.jsonl"), radarAssets, provider, failures,
+                           RadarMeshesOf);
+    var features = WriteLines(Path.Combine(output, "features.jsonl"), maps, provider, failures,
+                              FeaturesOf);
 
     var manifest = new JObject {
       ["files"] = paths.Count,
@@ -102,11 +120,13 @@ public static class Program {
       ["articles"] = articles,
       ["table_assets"] = tableAssets.Count,
       ["tables"] = tables,
+      ["radar_meshes"] = radar,
+      ["features"] = features,
       ["failures"] = new JArray(failures),
     };
     File.WriteAllText(Path.Combine(output, "manifest.json"), manifest.ToString());
     Console.WriteLine($"{maps.Count} maps: {actors} actors; {articles} articles; {tables} " +
-                      $"tables; {failures.Count} failures");
+                      $"tables; {radar} radar meshes; {features} features; {failures.Count} failures");
     return 0;
   }
 
@@ -168,6 +188,57 @@ public static class Program {
         record["drops"] = dropList;
       }
       yield return record;
+    }
+  }
+
+  /// <summary>The placed doors, ladders and mist walls, with where the root component is and
+  /// how it is turned (relative to the parent it is attached to, if any).</summary>
+  private static IEnumerable<JObject> FeaturesOf(string path, IEnumerable<UObject> exports) {
+    foreach (var export in exports) {
+      if (export.Outer?.Class?.Name.Text != "Level") {
+        continue;
+      }
+      var chain = ClassChain(export);
+      if (!chain.Any(_featureBases.Contains)) {
+        continue;
+      }
+      var root = RootOf(export);
+      var rotation = root?.GetOrDefault<FRotator>("RelativeRotation") ?? new FRotator();
+      yield return new JObject {
+        ["map"] = path,
+        ["level"] = export.Outer.Name.Text,
+        ["actor"] = export.Name,
+        ["classes"] = new JArray(chain),
+        ["location"] = LocationOf(export),
+        ["rotation"] = new JArray(rotation.Pitch, rotation.Yaw, rotation.Roll),
+        ["attached"] = root?.GetOrDefault<FPackageIndex>("AttachParent") is { IsNull: false },
+      };
+    }
+  }
+
+  /// <summary>Each static mesh's first level of detail as triangles, three corners of X, Y and Z
+  /// each, in the order its index buffer gives them.</summary>
+  private static IEnumerable<JObject> RadarMeshesOf(string path, IEnumerable<UObject> exports) {
+    foreach (var mesh in exports.OfType<UStaticMesh>()) {
+      var lod = mesh.RenderData?.LODs?.FirstOrDefault();
+      if (lod?.PositionVertexBuffer == null || lod.IndexBuffer == null) {
+        continue;
+      }
+      var vertices = lod.PositionVertexBuffer.Verts;
+      var triangles = new JArray();
+      for (var i = 0; i + 2 < lod.IndexBuffer.Length; i += 3) {
+        var corners = new JArray();
+        for (var corner = 0; corner < 3; corner++) {
+          var vertex = vertices[lod.IndexBuffer[i + corner]];
+          corners.Add(new JArray(vertex.X, vertex.Y, vertex.Z));
+        }
+        triangles.Add(corners);
+      }
+      yield return new JObject {
+        ["asset"] = path,
+        ["object"] = mesh.Name,
+        ["triangles"] = triangles,
+      };
     }
   }
 
@@ -290,12 +361,17 @@ public static class Program {
     return found;
   }
 
-  private static JToken LocationOf(UObject export) {
+  private static UObject? RootOf(UObject export) {
     var root = export.GetOrDefault<FPackageIndex>("RootComponent");
-    if (root == null || root.IsNull || !root.TryLoad(out var component)) {
+    return root != null && !root.IsNull && root.TryLoad(out var component) ? component : null;
+  }
+
+  private static JToken LocationOf(UObject export) {
+    var root = RootOf(export);
+    if (root == null) {
       return JValue.CreateNull();
     }
-    var location = component.GetOrDefault<FVector>("RelativeLocation");
+    var location = root.GetOrDefault<FVector>("RelativeLocation");
     return new JArray(location.X, location.Y, location.Z);
   }
 

@@ -543,12 +543,16 @@ Oliver Seal (#120), counting each index once. Omit ordinary reward tallies, loca
 contents and inventory estimates. Never scout the pool or include the solution in slot
 data. Show unknown access on incompatible data. Verify reconnect and seed changes.
 
-Use top-down floor plans with clear walkable areas, landmarks and separate levels where
-paths overlap (#129). Prefer existing maps with documented permission for redistribution
-and any edits. Record author, source, license and attribution. Investigate Fextralife and
-use original plans if permission is unclear. Calibrate each floor against known landmarks.
-Check census coordinates against observed placements, including the approach and side of
-each wall. Verify the first five markers before expanding to all Underground checks (#124).
+Draw each area's map from the game's own map-screen meshes, as its map screen shows it: floors,
+walls, overlapping levels, Mistles, doors and ladders, no third-party artwork (#129). A
+maintainer with the game renders a versioned, checksummed bundle; packaging takes only the
+bundle and fails without a valid one, so a distributed ZIP never ships placeholder art.
+Redistributing the drawn maps is a planning assumption, recorded as such with their
+provenance, not a verified permission. Show only what is verified: no locks, directions or
+requirements without evidence. Calibrate markers against census coordinates and observed
+placements, including the approach and side of each wall, and record each override with its
+reason. The Underground's first five are calibrated (#129, [research](../research/poptracker.md#map-calibration));
+expand to all its checks next (#124).
 
 Use the [Dark Souls III pack](https://github.com/TVV1GK/DS3_AP_Maptracker) as a reference for
 map layout, [Lies of P](https://github.com/CaFlavien/Lies-of-P-Poptracker) for floor plans
