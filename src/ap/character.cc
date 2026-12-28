@@ -43,25 +43,22 @@ bool NeedsTitleLoad(const Saves& state) {
          state.creation->phase != CreationPhase::kNone;
 }
 
-Result<void> RequireAttachedSlot(ue::GameThread game_thread, int32_t slot) {
-  const auto field = cv::InFieldNow(game_thread);
-  if (!field) return std::unexpected(field.error());
-  const auto offline = cv::IsOffline(game_thread);
-  if (!offline) return std::unexpected(offline.error());
-  if (!*field || !*offline) return Fail("outside the Offline field");
+// The native slot the game has active is the attached character's.
+[[nodiscard]] static Result<void> RequireSlot(ue::GameThread game_thread, int32_t slot) {
   const auto active = cv::CharacterSlot(game_thread);
   if (!active) return std::unexpected(active.error());
   if (*active != slot) return Fail("the active character slot changed");
   return {};
 }
 
+Result<void> RequireAttachedSlot(ue::GameThread game_thread, int32_t slot) {
+  if (const auto field = cv::RequireOfflineHostField(game_thread); !field) return field;
+  return RequireSlot(game_thread, slot);
+}
+
 Result<void> RequireAttachedField(ue::GameThread game_thread, int32_t slot) {
-  const auto offline = cv::RequireOfflineField(game_thread);
-  if (!offline) return offline;
-  const auto active = cv::CharacterSlot(game_thread);
-  if (!active) return std::unexpected(active.error());
-  if (*active != slot) return Fail("the active character slot changed");
-  return {};
+  if (const auto field = cv::RequireOfflineField(game_thread); !field) return field;
+  return RequireSlot(game_thread, slot);
 }
 
 static bool RetainedInitialIdentity(const Saves& state) {

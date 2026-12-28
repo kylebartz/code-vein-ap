@@ -110,12 +110,27 @@ struct SessionReading {
 // included, fails with what the player can do about it.
 [[nodiscard]] Result<void> CheckSession(const SessionReading& session);
 
+// The game's network mode and session now, as its queries answer (one reading: four calls).
+[[nodiscard]] Result<SessionReading> ReadSession(ue::GameThread game_thread);
+
+#ifdef CVAP_DEV
+// Development builds only: makes the guards refuse a session whose real reading is quiet, with a
+// refusal named synthetic; it never makes an unsafe or unknown reading pass. Off at each load.
+void SetSyntheticRefusal(ue::GameThread game_thread, bool refuse);
+[[nodiscard]] bool SyntheticRefusal(ue::GameThread game_thread);
+#endif
+
 // Reads the session now and requires it quiet (CheckSession). Fails as well while the game's
 // session queries aren't resolved, so an unknown state stops Archipelago's effects. Separate from
 // the field's readiness: callers that need both use RequireOfflineField.
 [[nodiscard]] Result<void> RequireQuietSession(ue::GameThread game_thread);
 
-// Requires a settled host field, the game's Offline mode and a quiet session.
+// Requires a settled host field and the game's Offline mode, whatever the session: where the
+// game has already given something whose evidence the mod keeps. Reads the mode once.
+[[nodiscard]] Result<void> RequireOfflineHostField(ue::GameThread game_thread);
+
+// Requires a settled host field, the game's Offline mode and a quiet session: where the mod acts.
+// Reads the mode once, with the session.
 [[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);
 
 }  // namespace cvap::cv

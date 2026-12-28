@@ -121,6 +121,9 @@ void Stop() {
   ForgetProgressHooks();
   ForgetRestorationHooks();
   ForgetShopHooks();
+#ifdef CVAP_DEV
+  ForgetSyntheticRefusal();
+#endif
 }
 
 }  // namespace cvap::cv

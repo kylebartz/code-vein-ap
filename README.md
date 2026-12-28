@@ -142,6 +142,8 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 | `reload-progress` | Ask the loaded scenario progress loaders to reapply the current story state. |
 | `teleport <FieldID> <PointIndex>` | Request a spawn at the given checkpoint. The arguments are the game's zero-based checkpoint indices. |
 | `kill` | Start the current player character's death sequence. |
+| `session` | Read the game's network mode and session queries (rescue state, multiplay, other players) and their verdict; read only. |
+| `session-refuse <0-or-1>` | Test only: 1 makes Archipelago's guards refuse a session that reads quiet, with a refusal named synthetic; it never lets an unsafe one through. 0 or a reload turns it off. |
 | `position` | Report the player character, its world, location and facing. |
 | `nearest <radius>` | List up to 10 ground items and chests within the radius (cm): distance, placement key, location and state (untouched, taken, opening, opened, or state unavailable). Walks the object array once. |
 | `goto <point>` | Move the player once to a verified approach point (`coin`, `heavy-axe-chest`, `oliver-outside`) beside its anchor in the loaded field. It needs a settled Offline field with no menu or cutscene. It refuses to move if the Coin's or chest's state can't be read, and fails with both readings if that state changed or became unreadable (no retry or move back). An opened chest can be revisited; a taken ground item's actor is gone, so its point then fails as not loaded (unavailable, not proof of collection). `coin` and `heavy-axe-chest` are verified; `oliver-outside` has no offset and is refused, with the anchor's location and the player's offset from it. |

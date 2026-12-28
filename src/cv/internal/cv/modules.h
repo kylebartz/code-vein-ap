@@ -42,6 +42,8 @@ namespace cvap::cv {
 // Interns the game object path for article lookup.
 [[nodiscard]] Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view text);
 #ifdef CVAP_DEV
+// flow.cc: turns `session-refuse` off (cv::Stop).
+void ForgetSyntheticRefusal();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& WorldDeclarations();

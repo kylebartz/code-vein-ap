@@ -4,6 +4,7 @@
 #include "cv/flow.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -14,6 +15,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "cv/instance.h"
 #include "cv/modules.h"
 #include "ue/containers.h"
@@ -249,10 +251,12 @@ Result<bool> IsOffline(ue::GameThread game_thread) {
 
 ue::Declarations& SessionDeclarations() { return Session().group; }
 
+// What each guard says when the game isn't Offline: the player chose Online at the title.
+constexpr std::string_view kOnlineMode =
+    "the game is in Online mode: return to the title, choose Offline";
+
 Result<void> CheckSession(const SessionReading& session) {
-  if (session.online) {
-    return Fail("the game is in Online mode: return to the title, choose Offline");
-  }
+  if (session.online) return Fail(std::string(kOnlineMode));
   switch (session.rescue) {
     case RescueSignalState::kIdle:
       break;
@@ -273,29 +277,115 @@ Result<void> CheckSession(const SessionReading& session) {
   return {};
 }
 
-Result<void> RequireQuietSession(ue::GameThread game_thread) {
-  const OnlineTypes& online = Online();
-  if (const Result<void> ready = online.group.Ready(); !ready) return ready;
-  const SessionTypes& types = Session();
-  if (const Result<void> ready = types.group.Ready(); !ready) return ready;
+namespace {
+
+// The game instance, required to exist.
+[[nodiscard]] Result<ue::Object> LiveInstance(ue::GameThread game_thread) {
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   if (!*instance) return Fail("the game instance is gone");
-  return CheckSession({
-      .online = online.online.is_online.Call(game_thread, *instance),
-      .rescue = types.manager.rescue.Call(game_thread, *instance),
-      .multiplay = types.wrapper.multiplay.Call(game_thread, *instance),
-      .other_players = types.wrapper.other_players.Call(game_thread, *instance),
+  return *instance;
+}
+
+// Requires the settled host field: the part every field guard shares.
+[[nodiscard]] Result<void> RequireHostField(ue::Object instance) {
+  const auto field = IsHostField(instance);
+  if (!field) return std::unexpected(field.error());
+  if (!*field) return Fail("load an offline save first");
+  return {};
+}
+
+// The four queries' cost, listed by `perf` (docs/standards/performance.md); a reading is four
+// ProcessEvent calls.
+timing::Timing session_read_time{std::chrono::microseconds(20)};
+
+#ifdef CVAP_DEV
+// Development builds only: a refusal the tester asked for (`session-refuse`), never a reading.
+// Game thread only; made again, off, on each load of the DLL, and reset by cv::Stop.
+bool synthetic_refusal = false;
+#endif
+
+// Reads the network mode and the session once each, through their resolved queries.
+[[nodiscard]] Result<SessionReading> ReadSessionOf(ue::GameThread game_thread,
+                                                   ue::Object instance) {
+  const OnlineTypes& online = Online();
+  if (const Result<void> ready = online.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  const SessionTypes& types = Session();
+  if (const Result<void> ready = types.group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  static const bool kRegistered = [] {
+    timing::Register("session read", &session_read_time);
+    return true;
+  }();
+  (void)kRegistered;
+  const timing::Scope measured(session_read_time);
+  return SessionReading{
+      .online = online.online.is_online.Call(game_thread, instance),
+      .rescue = types.manager.rescue.Call(game_thread, instance),
+      .multiplay = types.wrapper.multiplay.Call(game_thread, instance),
+      .other_players = types.wrapper.other_players.Call(game_thread, instance),
+  };
+}
+
+// The real reading decides first; a synthetic refusal can only add a refusal after it.
+[[nodiscard]] Result<void> CheckSessionOf(ue::GameThread game_thread, ue::Object instance) {
+  const Result<SessionReading> reading = ReadSessionOf(game_thread, instance);
+  if (!reading) return std::unexpected(reading.error());
+  if (const Result<void> real = CheckSession(*reading); !real) return real;
+#ifdef CVAP_DEV
+  if (synthetic_refusal) {
+    return Fail("synthetic refusal (development `session-refuse`): the real session reads quiet");
+  }
+#endif
+  return {};
+}
+
+}  // namespace
+
+Result<SessionReading> ReadSession(ue::GameThread game_thread) {
+  return LiveInstance(game_thread).and_then([&](ue::Object instance) {
+    return ReadSessionOf(game_thread, instance);
   });
 }
 
-Result<void> RequireOfflineField(ue::GameThread game_thread) {
-  const Result<ue::Object> instance = GameInstance(game_thread);
+#ifdef CVAP_DEV
+void SetSyntheticRefusal(ue::GameThread game_thread, bool refuse) {
+  game_thread.Check();
+  synthetic_refusal = refuse;
+}
+
+bool SyntheticRefusal(ue::GameThread game_thread) {
+  game_thread.Check();
+  return synthetic_refusal;
+}
+
+void ForgetSyntheticRefusal() { synthetic_refusal = false; }
+#endif
+
+Result<void> RequireQuietSession(ue::GameThread game_thread) {
+  return LiveInstance(game_thread).and_then([&](ue::Object instance) {
+    return CheckSessionOf(game_thread, instance);
+  });
+}
+
+Result<void> RequireOfflineHostField(ue::GameThread game_thread) {
+  const OnlineTypes& online = Online();
+  if (const Result<void> ready = online.group.Ready(); !ready) return ready;
+  const Result<ue::Object> instance = LiveInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
-  const auto field = IsHostField(*instance);
-  if (!field) return std::unexpected(field.error());
-  if (!*field) return Fail("load an offline save first");
-  return RequireQuietSession(game_thread);
+  if (const Result<void> field = RequireHostField(*instance); !field) return field;
+  if (online.online.is_online.Call(game_thread, *instance)) return Fail(std::string(kOnlineMode));
+  return {};
+}
+
+Result<void> RequireOfflineField(ue::GameThread game_thread) {
+  const Result<ue::Object> instance = LiveInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (const Result<void> field = RequireHostField(*instance); !field) return field;
+  return CheckSessionOf(game_thread, *instance);
 }
 
 }  // namespace cvap::cv

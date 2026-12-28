@@ -322,6 +322,64 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+// The game's name of a rescue signal state (cv/flow.h), or "unknown" for any other value.
+static std::string_view RescueName(cv::RescueSignalState state) {
+  switch (state) {
+    case cv::RescueSignalState::kIdle:
+      return "Idle";
+    case cv::RescueSignalState::kSendingRescueSignal:
+      return "SendingRescueSignal";
+    case cv::RescueSignalState::kReceivingRescueSignal:
+      return "ReceivingRescueSignal";
+    case cv::RescueSignalState::kCooperativeMode:
+      return "CooperativeMode";
+    case cv::RescueSignalState::kEndOfCooperativeMode:
+      return "EndOfCooperativeMode";
+  }
+  return "unknown";
+}
+
+// The real reading and its verdict, then the synthetic override, kept apart.
+struct SessionShown {
+  cv::SessionReading reading;
+  Result<void> verdict;
+  bool synthetic = false;
+};
+
+[[nodiscard]] static Result<void> ShowSession(const Call& call) {
+  const auto shown = RunCommand<SessionShown>([](ue::GameThread game_thread) {
+    return cv::ReadSession(game_thread).transform([&](const cv::SessionReading& reading) {
+      return SessionShown{.reading = reading,
+                          .verdict = cv::CheckSession(reading),
+                          .synthetic = cv::SyntheticRefusal(game_thread)};
+    });
+  });
+  if (!shown) return std::unexpected(shown.error());
+  const cv::SessionReading& reading = shown->reading;
+  call.Reply().Print("real: online {}, rescue {} ({}), multiplay {}, other players {}\n",
+                     reading.online, RescueName(reading.rescue), static_cast<int>(reading.rescue),
+                     reading.multiplay, reading.other_players);
+  if (shown->verdict) {
+    call.Reply().Text("real verdict: quiet\n");
+  } else {
+    call.Reply().Print("real verdict: refused: {}\n", shown->verdict.error().message);
+  }
+  call.Reply().Print("synthetic refusal: {}\n", shown->synthetic ? "on" : "off");
+  return {};
+}
+
+[[nodiscard]] static Result<void> SessionRefuse(const Call& call) {
+  const bool refuse = call.Arguments().Integer(0) == 1;
+  const Result<void> set = RunCommand<void>([refuse](ue::GameThread game_thread) -> Result<void> {
+    cv::SetSyntheticRefusal(game_thread, refuse);
+    return {};
+  });
+  if (!set) return set;
+  call.Reply().Print("synthetic refusal {}: only a real quiet session is affected\n",
+                     refuse ? "on" : "off");
+  return {};
+}
+
 static Result<void> Hang(const Call& call) {
   const int seconds = call.Arguments().Integer(0);
   const Result<void> ran =
@@ -364,6 +422,9 @@ static Result<void> ShowPerformance(const Call& call) {
   reply.Print("object-array walks since the load: {}\n", ue::ObjectWalks());
   return {};
 }
+
+static constexpr std::array kSessionRefuseArguments = {
+    Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
 
 static constexpr std::array kHangArguments = {
     Argument{.name = "seconds", .kind = Argument::Kind::kInteger, .min = 1, .max = 120}};
@@ -467,6 +528,18 @@ static constexpr std::array kCommands = {
             .help = "starts the player character's death sequence",
             .needs_game_thread = true,
             .run = &Kill},
+    Command{.name = "session",
+            .arguments = {},
+            .help = "the real network mode and session queries, their verdict, and whether the "
+                    "synthetic refusal is on (read only)",
+            .needs_game_thread = true,
+            .run = &ShowSession},
+    Command{.name = "session-refuse",
+            .arguments = kSessionRefuseArguments,
+            .help = "development only: 1 makes the guards refuse a real quiet session, labelled "
+                    "synthetic; never lets an unsafe one through; 0 or a reload turns it off",
+            .needs_game_thread = true,
+            .run = &SessionRefuse},
     Command{.name = "engine",
             .arguments = {},
             .help = "finds the engine's entry points again and checks them against the live engine "

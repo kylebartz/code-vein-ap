@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -43,6 +44,7 @@ struct Answers {
   uint8_t rescue = 0;  // ERescueSignalState::Idle
   bool multiplay = false;
   int32_t other_players = 0;
+  int mode_reads = 0;  // calls of BPIsOnlineMode
   Address is_online = 0, get_rescue = 0, multiplay_function = 0, other_players_function = 0;
 };
 Answers answers;
@@ -50,7 +52,10 @@ Answers answers;
 // The static queries' parameters: WorldContextObject at 0, the return at 8 (Dumper-7 SDK).
 void SessionEvent(Address /*object*/, Address function, void* params) {
   const std::span bytes(static_cast<std::byte*>(params), 12);
-  if (function == answers.is_online) bytes[8] = std::byte{answers.online};
+  if (function == answers.is_online) {
+    ++answers.mode_reads;
+    bytes[8] = std::byte{answers.online};
+  }
   if (function == answers.multiplay_function) bytes[8] = std::byte{answers.multiplay};
   if (function == answers.get_rescue) bytes[8] = std::byte{answers.rescue};
   if (function == answers.other_players_function) {
@@ -184,6 +189,21 @@ bool Quiet() {
   return quiet;
 }
 
+bool HostField() {
+  bool ready = false;
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    ready = cv::RequireOfflineHostField(game_thread).has_value();
+  });
+  return ready;
+}
+
+Result<void> QuietResult() {
+  Result<void> result;
+  test::OnGameThread(
+      [&](ue::GameThread game_thread) { result = cv::RequireQuietSession(game_thread); });
+  return result;
+}
+
 bool FieldReady() {
   bool ready = false;
   test::OnGameThread([&](ue::GameThread game_thread) {
@@ -231,5 +251,105 @@ TEST_CASE("session queries that didn't resolve stop readiness, and leave the mod
     CHECK(*offline);
   });
 }
+
+TEST_CASE("the Offline host field for evidence holds whatever the session, never Online") {
+  SessionEngine engine;
+  SUBCASE("quiet") { CHECK(HostField()); }
+  SUBCASE("a rescue signal") {
+    answers.rescue = 1;
+    CHECK(HostField());
+  }
+  SUBCASE("another player") {
+    answers.other_players = 1;
+    CHECK(HostField());
+  }
+  SUBCASE("Online mode") {
+    answers.online = true;
+    CHECK_FALSE(HostField());
+  }
+  SUBCASE("the title") {
+    engine.SetFlow(engine.title_name);
+    CHECK_FALSE(HostField());
+  }
+}
+
+TEST_CASE("each guard reads the network mode once") {
+  const SessionEngine engine;
+  CHECK(Quiet());
+  CHECK_EQ(answers.mode_reads, 1);
+  answers.mode_reads = 0;
+  CHECK(HostField());
+  CHECK_EQ(answers.mode_reads, 1);
+  answers.mode_reads = 0;
+  CHECK(FieldReady());
+  CHECK_EQ(answers.mode_reads, 1);
+}
+
+#ifdef CVAP_DEV
+namespace {
+
+void SetSynthetic(bool refuse) {
+  test::OnGameThread(
+      [refuse](ue::GameThread game_thread) { cv::SetSyntheticRefusal(game_thread, refuse); });
+}
+
+bool Synthetic(const Result<void>& result) {
+  return !result && result.error().message.find("synthetic") != std::string::npos;
+}
+
+}  // namespace
+
+TEST_CASE("the synthetic refusal refuses a real quiet session, named as synthetic") {
+  const SessionEngine engine;
+  SetSynthetic(true);
+  const auto refused = QuietResult();
+  CHECK(Synthetic(refused));
+  CHECK_FALSE(FieldReady());
+  // Evidence of what the game gave is kept: the host field is the mode's, not the session's.
+  CHECK(HostField());
+  SetSynthetic(false);
+  CHECK(QuietResult());
+}
+
+TEST_CASE("the synthetic refusal never lets an unsafe or unknown session through") {
+  bool refuse = false;
+  SUBCASE("override off") {}
+  SUBCASE("override on") { refuse = true; }
+  const SessionEngine engine;
+  SetSynthetic(refuse);
+  for (const auto& unsafe :
+       {Answers{.online = true}, Answers{.rescue = 1}, Answers{.rescue = 3}, Answers{.rescue = 5},
+        Answers{.multiplay = true}, Answers{.other_players = 2}}) {
+    answers.online = unsafe.online;
+    answers.rescue = unsafe.rescue;
+    answers.multiplay = unsafe.multiplay;
+    answers.other_players = unsafe.other_players;
+    const auto result = QuietResult();
+    CHECK_FALSE(result);
+    // The real reading's refusal, never the synthetic one.
+    CHECK_FALSE(Synthetic(result));
+    CHECK_FALSE(FieldReady());
+  }
+}
+
+TEST_CASE("the synthetic refusal can't make unresolved session queries pass") {
+  const SessionEngine engine(false);
+  SetSynthetic(true);
+  const auto result = QuietResult();
+  CHECK_FALSE(result);
+  CHECK_FALSE(Synthetic(result));
+  CHECK_FALSE(FieldReady());
+}
+
+TEST_CASE("the layer's stop turns the synthetic refusal off") {
+  {
+    const SessionEngine engine;
+    SetSynthetic(true);
+    CHECK_FALSE(Quiet());
+  }  // cv::Stop, as at an unload
+  const SessionEngine reloaded;
+  CHECK(Quiet());
+}
+#endif
 
 }  // namespace cvap

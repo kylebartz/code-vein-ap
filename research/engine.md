@@ -1005,6 +1005,11 @@ What the mod reads to keep Archipelago's effects to a solo Offline game (#117, d
     `CreateOnlineSessionLatent` and `OpenOnlineSessionLatent`. The mod calls none of the setters
     or latent actions: it must never start matchmaking or a rescue.
 
+The development command `session` prints the four real readings and their verdict;
+`session-refuse 1` makes the guards refuse a session that reads quiet, with a refusal named
+synthetic, after the real reading and never instead of it, so it can't let an unsafe or unknown
+session through; it is off at each load of the DLL. `perf` lists one reading as `session read`.
+
 The mod's `session` group declares the three session queries and the enum, apart from the
 `online` group so that the mode query works if they fail to resolve. `cv::RequireQuietSession`
 reads all four on the game thread and passes them to `cv::CheckSession`, which accepts only
@@ -1025,6 +1030,9 @@ state from the SDK's enum, an unknown value, Online, multiplay and another playe
 fake engine and answers their queries through a fake `ProcessEvent`: the real
 `RequireQuietSession` and `RequireOfflineField` accept only the quiet host field, refuse every
 other state, and refuse while the session group is unresolved, which leaves `IsOffline` working;
+`RequireOfflineHostField` holds through a busy session but not Online or at the title; each guard
+calls `BPIsOnlineMode` once; the synthetic refusal refuses a quiet session, labelled, and leaves
+every unsafe or unresolved one refused by its real reading, and `cv::Stop` turns it off;
 `tests/ap/delivery_test.cc` holds a delivery and a rig pickup report while the session is busy,
 with no hold and no reconnect, and resumes both once quiet; `tests/ap/runtime_test.cc` keeps a
 new character's early pickup and an attached one's through a busy session and logs both once
