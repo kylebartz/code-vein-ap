@@ -26,6 +26,7 @@
 #include "ap/generated.h"
 #include "base/error.h"
 #include "cv/events.h"
+#include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
 
@@ -201,6 +202,12 @@ bool HasUnreportedPickup(const Saves& state);
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound);
 [[nodiscard]] Result<void> RecordPickup(ue::GameThread game_thread, Saves& state,
                                         const cv::PickupEvidence& pickup);
+// What `placement`'s pickup gives now (cv::GroundAward): replaced only when RecordPickup will keep
+// its evidence for a check of the attached character's room, refused while that can't be known
+// or recorded, and vanilla outside Archipelago play or where it is no check.
+[[nodiscard]] cv::GroundRule GroundRuleFor(const Saves& state, Ground placement);
+// Gives cv/ this tick's rules for the ground placements.
+void PublishGroundRules(ue::GameThread game_thread, const Saves& state);
 void ReportActivePickup(Saves& state);
 // Reports through the departing character's live client before that attachment is released.
 void ReportDepartingPickup(Saves& state);

@@ -28,9 +28,12 @@
 #define SRC_UE_INCLUDE_UE_HOOK_H_
 
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <format>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 
 #include "gml/mod.h"
 
@@ -117,7 +120,47 @@ struct NativeMemberNameCall {
   using Hook = entry::Hook<Fn, &Typed, true>;
 };
 
+// A member function's rewriting observer: Observe(Object self, A&... args) on typed copies,
+// written back to the raw arguments the original gets; Completed(Object self, A... args) after it.
+template <auto Observe, auto Completed, typename R, typename... P>
+struct RewritingNativeCall {
+  using Fn = typename Reflected<R>::Raw (*)(typename Reflected<P>::Raw...);
+
+  static Result<void> Typed(typename Reflected<P>::Raw&... raw) {
+    const timing::Scope scope(observer_time_);
+    std::tuple<P...> typed{Reflected<P>::FromRaw(raw)...};
+    if constexpr (std::is_void_v<std::invoke_result_t<decltype(Observe), P&...>>) {
+      std::apply(Observe, typed);
+    } else {
+      const Result<void> observed = std::apply(Observe, typed);
+      if (!observed) return observed;
+    }
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+      ((raw = Reflected<P>::ToRaw(std::get<I>(typed))), ...);
+    }(std::index_sequence_for<P...>{});
+    return {};
+  }
+  static void Done(typename Reflected<P>::Raw... raw) {
+    if constexpr (Completed != nullptr) Completed(Reflected<P>::FromRaw(raw)...);
+  }
+
+  static inline timing::Timing observer_time_{std::chrono::microseconds(10)};
+  using Hook = entry::RewriteHook<Fn, &Typed, Completed == nullptr ? nullptr : &Done>;
+};
+
 }  // namespace detail
+
+// A member function's hook whose observer may change its arguments (entry::RewriteHook):
+// Observe(Object self, A&... args), then the original with them, then Completed(self, args...)
+// with the game's own.
+template <typename Declaration, auto Observe, auto Completed = nullptr>
+class RewritingNativeHook;
+
+template <typename R, typename... A, auto Observe, auto Completed>
+class RewritingNativeHook<MemberFunction<R(A...)>, Observe, Completed>
+    : public detail::NativeHookOn<
+          MemberFunction<R(A...)>,
+          detail::RewritingNativeCall<Observe, Completed, R, Object, A...>> {};
 
 // One type per hook, as entry::Hook: Observe runs on the calling thread and returns nothing or a
 // Result. After observes a void implementation on return, with its out arguments still

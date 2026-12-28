@@ -9,7 +9,9 @@
 #define SRC_CV_INCLUDE_CV_PICKUPS_H_
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 #include "base/error.h"
@@ -37,6 +39,35 @@ enum class ArmamentDegenerationBuildType : uint8_t {
   kVanishStatusAilmentProperty = 11,
   kSlowStatusAilmentProperty = 12,
 };
+
+// What a ground placement's pickup gives (docs/scope.md, "Reward disclosure and acquisition").
+enum class GroundAward : uint8_t {
+  // The game's own article, notice and flags.
+  kVanilla,
+  // The interaction, animation and persistent hold stay native; the one gain the release makes
+  // for the placement's own article is withheld (research/pickups.md, "Award boundary"). Only the
+  // persistent hold write that follows is evidence of the pickup.
+  kReplace,
+  // The release becomes the game's cancel, so the placement stays where it is, and the field
+  // popup shows `reason`.
+  kBlock,
+};
+
+// A placement by its catalog key, `level` and `actor` as LocationTaken names them. The strings
+// have static storage: the input hook compares against them.
+struct GroundRule {
+  std::string_view level;
+  std::string_view actor;
+  GroundAward award = GroundAward::kVanilla;
+  std::u16string_view reason;
+};
+
+// The rules for the placements the AP layer tracks, on the game thread once a tick before the
+// game's input can reach a pickup; at most kMaxGroundRules. They replace the previous tick's,
+// and a save load, an unload, a new game and a reload clear them, so an unlisted placement or a
+// stale character's is vanilla.
+inline constexpr std::size_t kMaxGroundRules = 4;
+void SetGroundRules(ue::GameThread game_thread, std::span<const GroundRule> rules_now);
 
 struct PickupHooks {
   memory::Address input = 0;

@@ -33,6 +33,7 @@
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
+#include "cv/pickups.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
 #include "support/fake_host.h"
@@ -247,8 +248,8 @@ void TakeAdd4() {
   test::OnGameThread([](ue::GameThread token) {
     cv::Emit(token, {.data = cv::PickupEvidence{.actor = "BP_FieldTriggerItem_Add4",
                                                 .level = "St02_Underpass_GameBP",
-                                                .gained = true,
-                                                .held = false}});
+                                                .held = true,
+                                                .persistent = true}});
   });
 }
 
@@ -1014,7 +1015,7 @@ void Take(const char* actor) {
     cv::Emit(
         token,
         {.data = cv::PickupEvidence{
-             .actor = actor, .level = "St02_Underpass_GameBP", .gained = true, .held = false}});
+             .actor = actor, .level = "St02_Underpass_GameBP", .held = true, .persistent = true}});
   });
 }
 
@@ -1033,6 +1034,19 @@ bool Connected(fake::Server& server) {
                                std::string("info: Archipelago: connected as slot 1")) &&
          server.Count("LocationScouts") > 0;
 }
+
+// The award the AP layer gave cv/ for `actor` on the last tick; vanilla when it isn't listed.
+cv::GroundAward Award(std::string_view actor) {
+  const auto found = std::ranges::find(game->ground_rules, actor, &cv::GroundRule::actor);
+  return found == game->ground_rules.end() ? cv::GroundAward::kVanilla : found->award;
+}
+std::u16string_view Reason(std::string_view actor) {
+  const auto found = std::ranges::find(game->ground_rules, actor, &cv::GroundRule::actor);
+  return found == game->ground_rules.end() ? std::u16string_view{} : found->reason;
+}
+constexpr std::string_view kAdd4Actor = "BP_FieldTriggerItem_Add4";
+constexpr std::string_view kUc4Actor = "FieldTrigger_Item_UC4";
+constexpr std::string_view kCoinActor = "FieldTrigger_Item_C11_12";
 
 // A hot reload in the field: the module stops and starts with the host's state kept.
 void HotReload(const fs::path& saves) {
@@ -1054,6 +1068,12 @@ TEST_CASE("each ground placement reports its own check and an unrelated pickup s
     Tick();
     return Connected(server);
   }));
+
+  Tick();
+  // The enabled room replaces all three awards; the evidence is the persistent hold.
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kReplace);
 
   // The Loss Shard (S) next to the Start Mistle, then UC4 before Add4: the same Awake MJ018 and
   // flag, two checks.
@@ -1089,6 +1109,10 @@ TEST_CASE("a room without extra pickups drops the Coin's evidence and keeps the 
     return Connected(server);
   }));
 
+  Tick();
+  // A disabled Coin keeps its vanilla award.
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kVanilla);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
   Take("FieldTrigger_Item_C11_12");
   Take("FieldTrigger_Item_UC4");
   REQUIRE(fake::WaitUntil([&] {
@@ -1129,6 +1153,12 @@ TEST_CASE("an unknown Coin setting holds only the Coin, in the host, until its o
   const auto first = Carrier(kGeneratedSeed);
   EnterBound(first);
   for (int tick = 0; tick < 20; ++tick) Tick();
+  // An unknown setting refuses the Coin before the game can take it, and says why; the Awake
+  // placements are checks in any generated room.
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
+  CHECK(Reason(kCoinActor).contains(u"settings"));
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
   Take("FieldTrigger_Item_C11_12");
   Take("FieldTrigger_Item_UC4");
   Take("BP_FieldTriggerItem_Add4");
@@ -1166,6 +1196,8 @@ TEST_CASE("an unknown Coin setting holds only the Coin, in the host, until its o
   CHECK_EQ(Checked(server), std::set<int64_t>{kAdd4, kUc4, kCoin});
   CHECK(std::ranges::contains(test::Logged(),
                               std::string("info: Archipelago: sending check 611004")));
+  Tick();
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kReplace);
 }
 
 TEST_CASE("a Coin taken after its room enabled it is logged offline and survives a reload") {
@@ -1264,6 +1296,7 @@ TEST_CASE("slot data the mod cannot read never resolves the Coin") {
   for (int tick = 0; tick < 40; ++tick) Tick();
   CHECK_FALSE(LoggedCheck(kCoin));
   CHECK_FALSE(Checked(server).contains(kCoin));
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
   CHECK_FALSE(std::ranges::contains(
       test::Logged(),
       std::string("info: Archipelago: the locker Coin is not a check in this room")));
@@ -1280,6 +1313,10 @@ TEST_CASE("the rig reports only Add4 among the ground placements") {
     Tick();
     return server.Count("LocationScouts") > 0;
   }));
+  // The rig's one check replaces Add4; UC4 and the Coin stay its vanilla controls.
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kVanilla);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kVanilla);
   Take("FieldTrigger_Item_UC4");
   Take("FieldTrigger_Item_C11_12");
   TakeAdd4();
@@ -1291,6 +1328,50 @@ TEST_CASE("the rig reports only Add4 among the ground placements") {
   CHECK_EQ(Checked(server), std::set<int64_t>{ap::kRigPickup});
   CHECK_FALSE(LoggedCheck(kUc4));
   CHECK_FALSE(LoggedCheck(kCoin));
+}
+
+TEST_CASE("ground awards stay vanilla without a config, outside the field and without a binding") {
+  {
+    const RuntimeFixture fixture;
+    const auto saves = fixture.root / "SaveGames";
+    REQUIRE(fs::create_directories(saves));
+    REQUIRE(ap::Start(saves));  // no archipelago.cfg
+    EnterBound(Carrier(kGeneratedSeed));
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kVanilla);
+    CHECK_EQ(Award(kCoinActor), cv::GroundAward::kVanilla);
+  }
+
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  server.Stop();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  // A character created without the mod: the game's own play.
+  EnterBound(cv::SaveRecord{});
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kVanilla);
+
+  // A bound character's rules end with the field.
+  Reload(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  REQUIRE_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  game->field = false;
+  Tick();
+  CHECK(game->ground_rules.empty());
+}
+
+TEST_CASE("a character bound to another kind of room is refused the ground placements") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.Stop();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  // The rig's character under a generated-room config can record nothing.
+  EnterBound(BoundCarrier());
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kBlock);
+  CHECK_FALSE(Reason(kAdd4Actor).empty());
 }
 
 }  // namespace

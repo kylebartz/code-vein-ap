@@ -68,8 +68,15 @@ std::optional<Delivery> GeneratedDelivery(int64_t item) {
 }
 
 std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup) {
-  if (!pickup.gained && !pickup.held) return std::nullopt;
+  if (!pickup.held || !pickup.persistent) return std::nullopt;
   return GroundPlacement(pickup.level, pickup.actor);
+}
+
+GroundActor GroundActorOf(Ground placement) {
+  const std::string_view key =
+      std::ranges::find(kPlacements, placement, &Placement::placement)->game_key;
+  const auto dot = key.find('.');
+  return {.level = key.substr(0, dot), .actor = key.substr(dot + 1)};
 }
 
 int64_t GroundLocation(Ground placement) { return Find(placement).id; }

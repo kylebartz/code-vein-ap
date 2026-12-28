@@ -138,12 +138,6 @@ struct TitleTypes {
     ue::StaticFunction<ue::Object(ue::Class, ue::Object)> spawn_object{
         *this, "SpawnObject", {"ObjectClass", "Outer"}};
   } statics{group};
-
-  struct KismetTextLibrary : ue::Bind {
-    explicit KismetTextLibrary(ue::Declarations& g) : Bind(g, "KismetTextLibrary") {}
-    ue::StaticFunction<ue::FText(ue::FString)> string_to_text{
-        *this, "Conv_StringToText", {"inString"}};
-  } texts{group};
 };
 
 TitleTypes& Types() {
@@ -237,7 +231,9 @@ ue::Object FindStyleSource(ue::GameThread game_thread, ue::Object canvas) {
   const TitleTypes& types = Types();
   Label& label = State();
   if (!label.game_text) {
-    label.game_text = types.texts.string_to_text.Call(game_thread, label.text);
+    const Result<ue::FText> text = StringToText(game_thread, label.text);
+    if (!text) return std::unexpected(text.error());
+    label.game_text = *text;
   }
   const ue::Object block = types.statics.spawn_object.Call(
       game_thread, ue::Class(types.text_block.Type().Address()), ue::Outer(canvas));

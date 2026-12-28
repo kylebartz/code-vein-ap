@@ -37,6 +37,10 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& NameDeclarations();
 // Interns the game object path for article lookup.
 [[nodiscard]] Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view text);
+// The game's text for `text`; the caller keeps it for the process (ue::FText).
+[[nodiscard]] Result<ue::FText> StringToText(ue::GameThread game_thread, std::u16string_view text);
+// grants.cc: shows `text` in the field HUD's popup for 3 s; false while the game refuses it.
+[[nodiscard]] Result<bool> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text);
 #ifdef CVAP_DEV
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
@@ -91,6 +95,9 @@ struct PickupTarget {
   memory::Address address = 0;
   bool hold_expected = false;
 };
+// Whether the gain is the one an armed kReplace release makes for its own article and count to
+// its inputting character (cv/pickups.h, GroundAward); true once per release.
+[[nodiscard]] bool WithholdPickupGain(ue::Object component, ue::Object article, int32_t count);
 [[nodiscard]] PickupTarget MatchPickupGain(ue::Object component, ue::Object article, int32_t count,
                                            uint64_t tick);
 void KeepPickupFlags(uint64_t tick);

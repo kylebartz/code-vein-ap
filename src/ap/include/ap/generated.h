@@ -34,9 +34,17 @@ using GroundSet = uint8_t;
   return static_cast<GroundSet>(placement);
 }
 
-// The placement that gain or hold-only evidence is of, matched by its level and actor against the
-// catalog's placement key (`Level.Actor`), never by the item or flag it gives.
+// The placement that persistent hold evidence is of, matched by its level and actor against the
+// catalog's placement key (`Level.Actor`), never by the item or flag it gives. A gain or a hold
+// write that isn't the saved one proves no pickup: a replaced award has no gain (cv/pickups.h).
 [[nodiscard]] std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup);
+
+// The level and actor of `placement`'s catalog key, with static storage.
+struct GroundActor {
+  std::string_view level;
+  std::string_view actor;
+};
+[[nodiscard]] GroundActor GroundActorOf(Ground placement);
 
 // The catalog location the mod reports in a generated room for `placement`; the rig reports only
 // Add4, as kRigPickup.

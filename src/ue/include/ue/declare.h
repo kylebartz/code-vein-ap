@@ -99,6 +99,7 @@ struct Number {
   }
   using Raw = T;  // as the game's C++ passes it
   static T FromRaw(Raw raw) { return raw; }
+  static Raw ToRaw(T value) { return value; }
 };
 
 struct Int8Names {
@@ -165,6 +166,7 @@ struct Reflected<bool> {
   }
   using Raw = bool;
   static bool FromRaw(Raw raw) { return raw; }
+  static Raw ToRaw(bool value) { return value; }
 };
 
 // An object pointer (ObjectProperty), of any class.
@@ -189,6 +191,7 @@ struct Reflected<Object> {
   }
   using Raw = void*;  // a UObject*
   static Object FromRaw(Raw raw) { return Object(memory::AddressOf(raw)); }
+  static Raw ToRaw(Object value) { return memory::Pointer(value.Address()); }
 };
 
 // A class pointer (ClassProperty, a TSubclassOf), as a parameter: Actor:GetComponentByClass's.
@@ -355,6 +358,7 @@ struct Reflected<E> {
   }
   using Raw = E;  // the game's C++ passes an enum class as its underlying integer
   static E FromRaw(Raw raw) { return raw; }
+  static Raw ToRaw(E value) { return value; }
 };
 template <GameEnumType E>
 struct Element<E> {
