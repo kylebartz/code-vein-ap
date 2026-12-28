@@ -218,6 +218,7 @@ std::string Describe(uint64_t tick, const cv::ChestOpened& opened) {
     line.Add(std::format("grind_{}", i), std::to_string(content.grind));
   }
   line.Add("flags", FlagNames(opened.flags));
+  line.Add("withheld", opened.award_withheld ? "1" : "0");
   return std::move(line).Text();
 }
 

@@ -130,7 +130,8 @@ TEST_CASE("a chest line keeps the opening tick and all configured contents") {
       dev::JournalLine(opened),
       "journal ChestOpened tick=169 actor=BP_ItemBox4_2171 level=St02_Underpass_GameBP "
       "package=/Game/Environment/St02_Underpass/Maps/St02_Underpass_GameBP hold_name=State "
-      "hold_value=1 contents=1 article_0=DA_JinkakuArticle_Drape2 count_0=1 grind_0=0 flags=\"\"");
+      "hold_value=1 contents=1 article_0=DA_JinkakuArticle_Drape2 count_0=1 grind_0=0 flags=\"\" "
+      "withheld=0");
 }
 
 TEST_CASE("a value that is empty or holds a separator or a control character is quoted") {

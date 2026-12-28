@@ -167,9 +167,133 @@ were put back under the device lock. All 183 backed-up files hashed equal to the
 before the run, and no `.cfg` was present. The disposable saves, the run's logs and the crash
 trace stay in the developer's ignored `local/` and on the test machine.
 
+## Award call
+
+Issue #113 looked for the one call in a vanilla opening that gives the contents, so the mod can
+withhold it and leave the rest of the opening, including the contents path that writes the
+chest's `State`, as it is.
+
+**Status:** static only, from a disassembly of the Steam 1.53.93354 exe
+(`CodeVein-Win64-Shipping.exe` SHA-256 `8fa550fe…`) and the archived #91 and #112 logs. The
+mod's guard is covered by portable tests. Nothing here was run in the game (see
+[Live plan](#live-plan-113)).
+
+### What the contents' release calls
+
+The #91 log (`p9-chest.log`) has this nesting inside `SpawnContents`, in one tick and without
+player input: `OnElected`, `ProcessInputButtonEvent`, `NotifyItemGet` and `ProcessFinish`, all on
+`BP_FieldTriggerItemWithin_C_0`. The release reaches the item input override at RVA `0x6AF3270`,
+the same body as a ground item's (`pickup_input` in `signatures.inc`). For `InputType`
+`ReleaseDecide` (1) and `Force` (4), the override:
+
+1.  reads the actor's `ItemArticle` (`+0x670`) and returns early when it is null;
+2.  calls RVA `0x4E3110` at `+0x766` with the player, `ItemArticle`, `ItemCount` (`+0x680`),
+    `DegenerationType` (`+0x678`) and `Grind` (`+0x67C`);
+3.  then writes its own hold, sets `bGetItem` (`+0x6A0`) and goes on to its finish.
+
+RVA `0x4E3110` is `CharacterHelper:GetItemOrWeaponOrJinkaku`'s implementation. The exec thunk at
+RVA `0x7D56610` reads that function's five parameters and ends with a call to it (`award_article`
+in `signatures.inc`; sigscan resolves it once). It tests the article for null first. It then
+branches on the article's class to the item path, which reaches `RPCServer_GainItem` and so
+`ItemGained` (see [pickups.md](pickups.md#award-boundary)), or to the equipment path. The mod's
+`give` calls only this function, and its Heavy Axe grants showed the weapon notice
+([granting](granting.md#awards)). So the article, its notice and, presumably, its flag all come
+from this one call. The flag part is an inference: no grant's flag was traced to it.
+
+Besides the item input override and the thunk (call at `0x7D5676E`), five callers in `.code` call
+this body directly, at RVAs `0x62BD510`, `0x696C281`, `0x6AFCEAD`, `0x6AFD790` and `0x6BF6913`.
+They weren't identified. A guard on the body sees all of them, so it must recognise the chest's
+own call by order and by values, as described next.
+
+### The guard
+
+The AP layer names one chest with `cv::SetReplacedChest`, giving its level and actor as
+`ChestOpened` has them. For now nothing calls it in the running mod, so every chest stays vanilla
+(below). The steps run on the game thread, each requiring the one before it in the same tick:
+
+| Step | Hook | Condition | Otherwise |
+|---|---|---|---|
+| Arm | `Server_SetChestState` (existing observer, before the original) | Opening → Opened on the named item chest, with exactly one `SpawnItemInfos` row with an article; its article, count and `Grind` are kept | any other opening disarms; the restore path (Wait → Opened) never arms |
+| Contents | item input (existing observer) | the first `ReleaseDecide` or `Force` after arming is a `BP_FieldTriggerItemWithin_C` with the row's article and count, by a character | any other item release disarms |
+| Withhold | `GetItemOrWeaponOrJinkaku` guard (new) | the first award after that release, to that character, with the row's article, count and `Grind`; not a grant by the mod itself | the first award consumes the arming either way |
+
+Only that one award is skipped. The chest's state, `SpawnContents`, the spawned actor, its hold,
+`bGetItem` and `ProcessFinish` all run natively. The `ChestOpened` for that opening carries
+`award_withheld`, and the log says `chests: withheld the game's award of <actor>`. If the arming
+is still unconsumed at the next tick, the mod logs that the opening made no award of its own and
+clears it. A save load, an unload, a new game and a reload clear the named chest.
+
+The award guard returns a plain `bool` and can't throw. This matters because a guarded hook
+skips the original when its preparation fails (`base/entry.h`), and a failure here would
+withhold every award in the game. The mod's own grants (deliveries, `give`) pass through the
+guard without asking `chests.cc`.
+
+**Assumptions, all static and unverified live:**
+
+*   Nothing else inside the Opened setter call reaches the award function before the contents'
+    release does.
+*   The contents' release reaches the item input hook with `ReleaseDecide` or `Force`. The override
+    awards for both, but which one the game sends was not logged.
+*   Skipping the call leaves the chest's `State` write, and so its saved open state, as in a
+    vanilla opening. The #112 finding is that the contents path writes `State`. Which call does it
+    is still unknown: possibly the spawned actor's finish, which still runs.
+*   The skipped call also skips `NotifyItemGet` and the `WAF_` flag.
+
+**Portable tests** (`tests/cv/pickups_test.cc`, driving the real hooks on the fake engine):
+
+*   the named chest's own award is withheld once, and a second identical award in the same
+    setter call is given;
+*   an award with no named chest, or with another chest named, is given;
+*   an award of the same weapon is given when a ground item of that weapon is released first;
+*   an award whose article, count or `Grind` differs from the row is given;
+*   an award to another character is given;
+*   an award after a placed (non-spawned) item's release is given;
+*   an award with no contents release before it is given, an opening with no award logs that,
+    and an award after that tick is given;
+*   a restored chest (Wait → Opened) is not armed;
+*   a save load forgets the named chest.
+
+Each test was seen to fail once: when the guard always allowed the award, and when a foreign
+release did not disarm. The mod's own grants passing the guard is covered by the code only: the
+fixture can't run a grant.
+
+### Not done here
+
+Wiring is left to the AP layer, which is shared with #111's ground framework, not yet merged
+(`GroundRuleFor`, `PublishGroundRules` and the placement set in `ap/check_recovery.cc`). That
+covers when to name the chest (attached character, its room has the chest check, the evidence
+can be recorded), refusing the chest while that is unknown, and reporting the one chest check from
+a `ChestOpened` with `award_withheld` and a true persistent `State`. A refusal has to happen at the
+chest's own input, before Opening, since the release commits the opening
+([above](#opening-and-cancellation)).
+
+### Live plan (#113)
+
+To run later, only with a fresh clearance. Use a disposable copy of #9's fresh prologue save on
+Steam, Offline, with a development build that temporarily names `BP_ItemBox2_1139` through a
+development command. The command is not in this change. Cap the window at one opening per
+fixture copy and stop at any unexpected state.
+
+1.  `task game-test`: the chests suite checks the award guard at RVA `0x4E3110`.
+2.  Passive `ProcessEvent` observer (no calls into the game): open the chest. Expect the
+    animation, the lid open, no `Heavy Axe` notice (continuous capture over 3 s), Heavy Axe 0
+    carried and 0 stored, `WAF_Hammer_B` false, the journal's `ChestOpened` with
+    `hold_value=1 withheld=1`, and the log line.
+3.  Read the chest's hold `State` through the host. It must be true: the success criterion.
+4.  Native save at the Mistle, quit from the game's menu, cold start, Offline, Continue. The chest
+    must be Opened (not Wait), Heavy Axe still 0 and 0, and no `SpawnContents` at load.
+5.  Controls in the same window: a `give` of the Heavy Axe while the chest is named (given,
+    with its notice), and another chest's opening (vanilla).
+6.  `task host -- perf`: the guard's and the input observer's means against their budgets.
+7.  Restore and hash-check everything as #112 did.
+
+If step 3 or 4 fails, the boundary is wrong. Record it and don't wire the AP layer.
+
 ## Open
 
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
 *   The exact serialized hold identity remains M4 work.
-*   The call that writes the chest's hold `State` in a vanilla opening, the vanilla weapon award
-    path and its notice, and a suppression point that keeps the saved open state (#113).
+*   The call that writes the chest's hold `State` in a vanilla opening.
+*   Whether the [award guard](#award-call) keeps the saved open state, the notice and the flag, live
+    (#113).
+*   The five unidentified direct callers of the award body.

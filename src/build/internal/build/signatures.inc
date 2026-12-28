@@ -107,6 +107,14 @@ CVAP_THUNK(spawn_chest_contents, "Steam 1.53.93354", 0x7E7CA40)
 CVAP_VTABLE(spawn_chest_contents, "Steam 1.53.93354", 0x2D1E6C0)
 CVAP_EXPECT(spawn_chest_contents, "Steam 1.53.93354", 0x6B0D960)
 
+// CharacterHelper:GetItemOrWeaponOrJinkaku(target, ItemArticle, ItemCount, DegenerationType,
+// Grind): the thunk's last call, after it stores Grind on the stack (match at +0x14A, the call at
+// +0x15E; the thunk is 0x16E bytes). The item input override calls the same body directly for the
+// award of a chest's spawned contents (research/chests.md, "Award call").
+CVAP_IMPLEMENTATION(award_article, "CharacterHelper:GetItemOrWeaponOrJinkaku", "48 8B 4C 24 40 48 01 C7 8B 44 24 78 48 89 7B 20 89 44 24 20 E8 ?? ?? ?? ??", 21, kRip32, 0x16E)
+CVAP_THUNK(award_article, "Steam 1.53.93354", 0x7D56610)
+CVAP_EXPECT(award_article, "Steam 1.53.93354", 0x4E3110)
+
 // The typed UDataTable row lookup for STR_TradeItemInfo (research/shops.md).
 CVAP_SIGNATURE(trade_item_row, "trade item row lookup", "48 8D 0D ?? ?? ?? ?? E8 ?? ?? ?? ?? 41 B1 01 4C 8D 44 24 20 48 89 DA 4C 89 E9 E8 ?? ?? ?? ?? 48 89 C6 48 85 FF 74 ?? 48 89 F9 E8 ?? ?? ?? ?? 48 85 F6", 27, kRip32)
 CVAP_EXPECT(trade_item_row, "Steam 1.53.93354", 0x786280)

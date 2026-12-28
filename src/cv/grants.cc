@@ -11,7 +11,10 @@
 #include <string_view>
 #include <utility>
 
+#include "gml/mod.h"
+
 #include "base/error.h"
+#include "base/memory.h"
 #include "cv/article.h"
 #include "cv/flow.h"
 #include "cv/instance.h"
@@ -21,6 +24,7 @@
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/hook.h"
 #include "ue/ue.h"
 
 namespace cvap::cv {
@@ -118,6 +122,27 @@ GrantTypes& Types() {
   return types;
 }
 
+// The mod's own grants (deliveries, development grants) are never a chest's award.
+constinit thread_local bool granting = false;
+struct GrantScope {
+  GrantScope() { granting = true; }
+  ~GrantScope() { granting = false; }
+  GrantScope(const GrantScope&) = delete;
+  GrantScope& operator=(const GrantScope&) = delete;
+  GrantScope(GrantScope&&) = delete;
+  GrantScope& operator=(GrantScope&&) = delete;
+};
+
+// Returns a plain bool and can't throw, so the guarded hook's preparation never fails: a failure
+// there would skip the game's award for every caller (base/entry.h).
+bool GuardAward(ue::Object target, ue::Object article, int32_t count,
+                ArmamentDegenerationBuildType /*build*/, int32_t grind) noexcept {
+  return granting || AllowAward(target, article, count, grind);
+}
+
+using AwardGuard =
+    ue::NativeHook<decltype(GrantTypes::CharacterHelper::grant), &GuardAward, false, true>;
+
 [[nodiscard]] Result<ue::Object> GrantTarget(ue::GameThread game_thread) {
   const GrantTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
@@ -198,10 +223,12 @@ bool IsUnique(ArticleKind kind) {
         return Fail("the game declined to acquire the gift");
       }
       break;
-    default:
+    default: {
+      const GrantScope scope;
       helper.grant.Call(game_thread, target, article.object, count,
                         ArmamentDegenerationBuildType::kNone, level);
       break;
+    }
   }
   return {};
 }
@@ -225,6 +252,17 @@ Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   if (!called) return std::unexpected(called.error());
   return {};
 }
+
+Result<void> InstallAwardGuard(const gml::mod::Host& host) {
+  const auto hooked = AwardGuard::Install(host, Types().helper.grant);
+  if (!hooked) return std::unexpected(hooked.error());
+  host.Info("grants: guarded GetItemOrWeaponOrJinkaku's implementation at {:016X}", *hooked);
+  return {};
+}
+
+void ForgetAwardGuard() { AwardGuard::Forget(); }
+
+memory::Address AwardGuardTarget() { return AwardGuard::Target(); }
 
 Result<void> GrantReady(ue::GameThread game_thread) {
   return GrantTarget(game_thread).transform([](ue::Object) {});

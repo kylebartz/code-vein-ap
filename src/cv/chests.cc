@@ -89,6 +89,7 @@ static ChestTypes& Types() {
 struct ChestOpening {
   memory::Address actor = 0;
   int slot = 0;
+  bool award_withheld = false;
 };
 
 struct ChestBatch {
@@ -114,6 +115,53 @@ static ChestObservations& Observations() {
   return observations;
 }
 
+// The replaced chest's award, armed by its own Opening -> Opened (research/chests.md, "Award
+// call"). In the game the setter's call contains SpawnContents, the spawned contents actor's
+// release and its one award, in that order, before it returns; nothing else in that call reaches
+// the award function (static). Each step checks the one before it and the tick, and any other
+// item release or opening disarms it, so the award withheld is the first one after the contents
+// actor's own release. The game thread's state, touched only by its hooks.
+struct ArmedAward {
+  enum class Stage : uint8_t { kNone, kOpened, kContents };
+  Stage stage = Stage::kNone;
+  uint64_t tick = 0;
+  memory::Address chest = 0;
+  memory::Address article = 0;
+  int32_t count = 0;
+  int32_t grind = 0;
+  memory::Address contents = 0;
+  memory::Address character = 0;
+};
+static constinit thread_local ArmedAward armed;
+
+// Set by the AP layer on the game thread; read by the state hook on it.
+static constinit std::optional<ReplacedChest> replaced;
+
+static bool IsReplaced(ue::Object actor) {
+  if (!replaced) return false;
+  const ue::Object world = ue::Outer(ue::Outer(actor));
+  return ue::ObjectName(actor) == replaced->actor && ue::ObjectName(world) == replaced->level;
+}
+
+// Arms only for the replaced chest with exactly one contents row with an article.
+static void ArmAward(ue::Object actor, uint64_t tick) {
+  armed = {};
+  if (!IsReplaced(actor)) return;
+  const auto contents = Types().item_chest.contents.Read(actor);
+  if (contents.Num() != 1) return;
+  const auto& drop = Types().drop;
+  const ue::Object article = drop.item_article.Read(contents[0]);
+  if (!article) return;
+  armed = {.stage = ArmedAward::Stage::kOpened,
+           .tick = tick,
+           .chest = actor.Address(),
+           .article = article.Address(),
+           .count = drop.item_count.Read(contents[0]),
+           .grind = drop.grind.Read(contents[0]),
+           .contents = 0,
+           .character = 0};
+}
+
 static void RecordOpening(ue::Object actor, ChestState state) {
   if (state != ChestState::kOpened || !ue::IsGameThread() ||
       Types().chest.state.Read(actor) != ChestState::kOpening) {
@@ -121,11 +169,54 @@ static void RecordOpening(ue::Object actor, ChestState state) {
   }
   if (recorded.size == recorded.openings.size()) {
     ++dropped_openings;
+    armed = {};
     return;
   }
-  recorded.openings.at(recorded.size++) = {.actor = actor.Address(),
-                                           .slot = ue::ObjectIndex(actor)};
+  recorded.openings.at(recorded.size++) = {
+      .actor = actor.Address(), .slot = ue::ObjectIndex(actor), .award_withheld = false};
   recorded.tick = ue::TickCount();
+  if (Types().item_chest.Is(actor)) {
+    ArmAward(actor, recorded.tick);
+  } else {
+    armed = {};
+  }
+}
+
+bool ChestAwardArmed() { return armed.stage != ArmedAward::Stage::kNone; }
+
+void NoteChestContentsInput(ue::Object actor, ue::Object character, bool chest_contents,
+                            ue::Object article, int32_t count) {
+  if (!ChestAwardArmed() || !ue::IsGameThread()) return;
+  const bool own = armed.stage == ArmedAward::Stage::kOpened && armed.tick == ue::TickCount() &&
+                   chest_contents && character && article.Address() == armed.article &&
+                   count == armed.count;
+  if (!own) {
+    armed = {};
+    return;
+  }
+  armed.stage = ArmedAward::Stage::kContents;
+  armed.contents = actor.Address();
+  armed.character = character.Address();
+}
+
+bool AllowAward(ue::Object target, ue::Object article, int32_t count, int32_t grind) noexcept {
+  if (armed.stage != ArmedAward::Stage::kContents || !ue::IsGameThread()) return true;
+  const ArmedAward award = std::exchange(armed, {});
+  if (award.tick != ue::TickCount() || target.Address() != award.character ||
+      article.Address() != award.article || count != award.count || grind != award.grind) {
+    return true;
+  }
+  for (std::size_t i = 0; i < recorded.size; ++i) {
+    ChestOpening& opening = recorded.openings.at(i);
+    if (opening.actor == award.chest) opening.award_withheld = true;
+  }
+  return false;
+}
+
+void SetReplacedChest(ue::GameThread game_thread, std::optional<ReplacedChest> chest) {
+  game_thread.Check();
+  replaced = chest;
+  armed = {};
 }
 
 using ChestStateHook =
@@ -138,6 +229,8 @@ static void ObserveChestFlags(ue::GameThread /*game_thread*/, const Event& event
       std::holds_alternative<NewGame>(event.data)) {
     ++observations.save;
     recorded.size = 0;
+    replaced.reset();
+    armed = {};
     return;
   }
   const auto* flag = std::get_if<FlagSet>(&event.data);
@@ -188,16 +281,17 @@ struct ReadChestBatch {
 
   ue::Step operator()(ue::GameThread game_thread) {
     auto& observations = Observations();
+    const ChestOpening& current = batch.openings.at(next);
     if (batch.save != observations.save || !InField(game_thread)) {
       observations.flags.erase(batch.tick);
       return ue::Step::kDone;
     }
     if (ProgressWritesPending(game_thread)) return ue::Step::kMore;
 
-    const ChestOpening& opening = batch.openings.at(next);
-    const ue::Object actor = ue::StillAt(game_thread, opening.slot, ue::Object(opening.actor));
+    const ue::Object actor = ue::StillAt(game_thread, current.slot, ue::Object(current.actor));
     if (actor && Types().item_chest.Is(actor) &&
-        Types().chest.state.Read(actor) == ChestState::kOpened && Read(game_thread, actor)) {
+        Types().chest.state.Read(actor) == ChestState::kOpened &&
+        Read(game_thread, actor, current.award_withheld)) {
       return ue::Step::kMore;
     }
 
@@ -209,13 +303,17 @@ struct ReadChestBatch {
   }
 
   // True while there are more contents to copy.
-  bool Read(ue::GameThread game_thread, ue::Object actor) {
+  bool Read(ue::GameThread game_thread, ue::Object actor, bool award_withheld) {
     const auto contents = Types().item_chest.contents.Read(actor);
     if (row == 0) opened = DescribeChest(game_thread, actor);
     if (row < contents.Num()) opened.contents.push_back(DescribeContent(contents[row++]));
     if (row < contents.Num()) return true;
 
     opened.flags = Observations().flags.at(batch.tick);
+    opened.award_withheld = award_withheld;
+    if (award_withheld) {
+      gml::mod::CurrentHost().Info("chests: withheld the game's award of {}", opened.actor);
+    }
     Emit(game_thread, {.tick = batch.tick, .data = std::move(opened)});
     return false;
   }
@@ -226,6 +324,8 @@ ue::Declarations& ChestDeclarations() { return Types().group; }
 Result<void> InstallChestHooks(const gml::mod::Host& host) {
   recorded.size = 0;
   dropped_openings = 0;
+  armed = {};
+  replaced.reset();
   const auto hooked = ChestStateHook::Install(host, Types().chest.server_set_state);
   if (!hooked) return std::unexpected(hooked.error());
   Subscribe(&ObserveChestFlags);
@@ -237,6 +337,10 @@ void OnChestTick(ue::GameThread game_thread) {
   game_thread.Check();
   if (ChestStateHook::Target() == 0) return;
   ChestObservations& observations = Observations();
+  // The armed steps all run inside the opening's setter call, so none outlives its tick.
+  if (std::exchange(armed, {}).stage != ArmedAward::Stage::kNone) {
+    gml::mod::CurrentHost().Error("chests: the replaced chest's opening made no award of its own");
+  }
   if (dropped_openings != 0) {
     gml::mod::CurrentHost().Error("chests: dropped {} openings from one tick",
                                   std::exchange(dropped_openings, 0));
@@ -263,7 +367,8 @@ Result<ChestFunctions> ResolvedChestFunctions(ue::GameThread game_thread) {
   if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
   const auto spawn = Types().item_chest.spawn_contents.Implementation();
   if (!spawn) return std::unexpected(spawn.error());
-  return ChestFunctions{.set_state = ChestStateHook::Target(), .spawn_contents = *spawn};
+  return ChestFunctions{
+      .set_state = ChestStateHook::Target(), .spawn_contents = *spawn, .award = AwardGuardTarget()};
 }
 
 Result<void> CallChestStateIdle(ue::GameThread game_thread, int calls) {

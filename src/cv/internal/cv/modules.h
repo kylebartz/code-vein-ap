@@ -6,6 +6,7 @@
 #ifndef SRC_CV_INTERNAL_CV_MODULES_H_
 #define SRC_CV_INTERNAL_CV_MODULES_H_
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,6 +14,7 @@
 #include "gml/mod.h"
 
 #include "base/error.h"
+#include "base/memory.h"
 #ifdef CVAP_DEV
 #include "cv/approach.h"
 #endif
@@ -100,6 +102,20 @@ void ForgetRestorationHooks();
 [[nodiscard]] Result<void> InstallChestHooks(const gml::mod::Host& host);
 void OnChestTick(ue::GameThread game_thread);
 void ForgetChestHooks();
+
+// The replaced chest's award (research/chests.md, "Award call"), in three steps on the game thread:
+// its opening arms it (chests.cc), the item input hook names the spawned contents actor whose
+// release follows, and the award guard on CharacterHelper:GetItemOrWeaponOrJinkaku (grants.cc)
+// withholds the first award after that, once, if it is that actor's. Each is cheap while unarmed.
+[[nodiscard]] bool ChestAwardArmed();
+void NoteChestContentsInput(ue::Object actor, ue::Object character, bool chest_contents,
+                            ue::Object article, int32_t count);
+// False to withhold this call. It can't fail: the guard's original must run on any error.
+[[nodiscard]] bool AllowAward(ue::Object target, ue::Object article, int32_t count,
+                              int32_t grind) noexcept;
+[[nodiscard]] Result<void> InstallAwardGuard(const gml::mod::Host& host);
+void ForgetAwardGuard();
+[[nodiscard]] memory::Address AwardGuardTarget();
 
 // pickups.cc: input supplies an actor candidate. The item hook supplies evidence of a gain.
 [[nodiscard]] Result<void> InstallPickupHooks(const gml::mod::Host& host);

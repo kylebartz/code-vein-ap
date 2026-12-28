@@ -78,6 +78,11 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
     }
   }
   if (installed && ChestDeclarations().Ready()) installed = InstallChestHooks(host);
+  // The replaced chest's award needs its opening and its contents' release (research/chests.md).
+  if (installed && ChestDeclarations().Ready() && PickupDeclarations().Ready() &&
+      GrantDeclarations().Ready()) {
+    installed = InstallAwardGuard(host);
+  }
   if (installed && BossDeclarations().Ready()) installed = InstallBossHooks(host);
   if (installed && RestorationDeclarations().Ready() && ItemDeclarations().Ready()) {
     installed = InstallRestorationHooks(host);
@@ -115,6 +120,7 @@ void Stop() {
   ForgetSaveHooks();
   ForgetBossHooks();
   ForgetChestHooks();
+  ForgetAwardGuard();
   ForgetDeathHooks();
   ForgetItemHooks();
   ForgetPickupHooks();

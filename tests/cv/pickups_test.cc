@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -22,6 +23,7 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "base/timing.h"
+#include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
@@ -37,6 +39,7 @@ namespace cvap::cv {
 enum class ChestState : uint8_t;
 enum class FieldTriggerInputType : uint8_t;
 enum class FieldTriggerBindingState : uint8_t;
+enum class ArmamentDegenerationBuildType : uint8_t;
 }  // namespace cvap::cv
 
 namespace cvap {
@@ -78,13 +81,43 @@ void Hold(void* /*component*/, const void* /*name*/, bool /*value*/, bool /*pers
 void Gain(void* /*component*/, void* article, int32_t count) {
   Natives().gains.emplace_back(memory::AddressOf(article), count);
 }
-void ChestRpc(void* /*actor*/, cv::ChestState /*state*/) {}
+
+// What the game does inside the setter's original for this test: its spawned contents and award.
+std::function<void(cv::ChestState)>& DuringSetter() {
+  static std::function<void(cv::ChestState)> during;
+  return during;
+}
+void ChestRpc(void* /*actor*/, cv::ChestState state) {
+  if (DuringSetter()) {
+    DuringSetter()(state);
+  }
+}
+
+// CharacterHelper:GetItemOrWeaponOrJinkaku's implementation (research/chests.md, "Award call"):
+// each call that reaches it is an award the game made.
+struct AwardCall {
+  void* target = nullptr;
+  void* article = nullptr;
+  int32_t count = 0;
+  int32_t grind = 0;
+};
+std::vector<AwardCall>& Awarded() {
+  static std::vector<AwardCall> awarded;
+  return awarded;
+}
+void AwardImplementation(void* target, void* article, int32_t count,
+                         cv::ArmamentDegenerationBuildType /*build*/, int32_t grind) {
+  Awarded().push_back({.target = target, .article = article, .count = count, .grind = grind});
+}
 
 Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address /*vtable*/) {
   if (name == "FieldTriggerItemBase:ProcessInputButtonEvent") return std::bit_cast<Address>(&Input);
   if (name == "HoldStateComponent:SetBooldata") return std::bit_cast<Address>(&Hold);
   if (name == "ItemComponent:RPCServer_GainItem") return std::bit_cast<Address>(&Gain);
   if (name == "ChestBase:Server_SetChestState") return std::bit_cast<Address>(&ChestRpc);
+  if (name == "CharacterHelper:GetItemOrWeaponOrJinkaku") {
+    return std::bit_cast<Address>(&AwardImplementation);
+  }
   return Fail("no pattern");
 }
 
@@ -127,6 +160,8 @@ struct PickupEngine {
   Address engine_object = 0;
   Address flow_object = 0;
   Address chest = 0;
+  Address builds = 0;
+  Address chest_article = 0;
   int field_name = 0;
   int title_name = 0;
 
@@ -140,6 +175,7 @@ struct PickupEngine {
     AddFunctions();
     AddFlow();
     AddChest();
+    AddGrants();
     SetString(article + 0x50, u"IAF_Expendables_NonEssential_9");
     for (const auto actor : {trigger, other_trigger}) {
       SetString(actor + 0x30, u"State");
@@ -233,10 +269,97 @@ struct PickupEngine {
     chest = fake.AddObject("BP_ItemBox_638", item, level);
     SetString(chest + 0x38, u"State");
     const Address data = memory.Allocate(16);
-    memory.Write(data, fake.AddObject("DA_WeaponArticle_LargeSword_A", article_class));
+    chest_article = fake.AddObject("DA_WeaponArticle_LargeSword_A", article_class);
+    memory.Write(data, chest_article);
     memory.Write(data + 8, int32_t{1});
     memory.Write(chest + 0x48, data);
     memory.Write(chest + 0x50, int32_t{1});
+  }
+
+  // The grants group (src/cv/grants.cc), so the award guard can install. Only the award is called.
+  static constexpr uint32_t kStatic = kNative | 0x2000;
+  void AddGrants() {
+    constexpr uint64_t kOut = kParm | 0x100;
+    const Address helper = fake.MakeClass("CharacterHelper", fake.ObjectClass());
+    const auto function = [&](Address owner, std::string_view name,
+                              std::initializer_list<std::pair<std::string_view, Address>> params,
+                              Address returns = 0, uint32_t flags = kStatic) {
+      const Address f = fake.AddFunction(owner, name, flags, 32, returns ? 24 : 0xFFFF, thunk);
+      int offset = 0;
+      for (const auto& [param, type] : params) {
+        if (type == bool_type) {
+          BoolProperty(f, param, offset, kParm);
+        } else {
+          fake.AddProperty(f, param, type, offset, type == int_type ? 4 : 8, kParm);
+        }
+        offset += 8;
+      }
+      if (returns == bool_type) {
+        BoolProperty(f, "ReturnValue", 24, kReturnParm);
+      } else if (returns != 0) {
+        fake.AddProperty(f, "ReturnValue", returns, 24, returns == int_type ? 4 : 8, kReturnParm);
+      }
+      return f;
+    };
+    const Address award =
+        fake.AddFunction(helper, "GetItemOrWeaponOrJinkaku", kStatic, 32, 0xFFFF, thunk);
+    fake.AddProperty(award, "target", object_type, 0, 8, kParm);
+    fake.AddProperty(award, "ItemArticle", object_type, 8, 8, kParm);
+    fake.AddProperty(award, "ItemCount", int_type, 16, 4, kParm);
+    EnumProperty(award, "DegenerationType", 20, builds, kParm);
+    fake.AddProperty(award, "Grind", int_type, 24, 4, kParm);
+    function(helper, "AcquireBloodCode",
+             {{"target", object_type},
+              {"Article", object_type},
+              {"bIsForced", bool_type},
+              {"NoIndication", bool_type}},
+             bool_type);
+    function(helper, "AcquireKetsugi",
+             {{"target", object_type}, {"Article", object_type}, {"bIsForced", bool_type}},
+             bool_type);
+    for (const auto* const name : {"IsDeath", "IsDying", "IsPlayingScenarioSequence"}) {
+      function(helper, name, {{"target", object_type}}, bool_type);
+    }
+    for (const auto* const name :
+         {"GetRegenerationHealValueLevel", "GetRegenerationUsageCountLevel", "GetExp"}) {
+      function(helper, name, {{"target", object_type}}, int_type);
+    }
+    function(helper, "SetRegenerationHealValueLevel",
+             {{"target", object_type}, {"InLevel", int_type}});
+    function(helper, "SetRegenerationUsageCountLevel",
+             {{"target", object_type}, {"InLevel", int_type}});
+    function(helper, "AddExp", {{"target", object_type}, {"Value", int_type}});
+
+    const Address scenario = fake.MakeClass("ScenarioManager", fake.ObjectClass());
+    function(scenario, "IsScenarioPlaying", {{"WorldContextObject", object_type}}, bool_type);
+    function(scenario, "IsDirectSequencePlaying", {{"WorldContextObject", object_type}}, bool_type);
+    const Address input = fake.MakeClass("BaseInputController", fake.ObjectClass());
+    function(input, "GetMouseEventBlockingMenu", {{"WorldContext", object_type}}, object_type);
+    fake.MakeClass("FieldIndicatorUIComponent", fake.ObjectClass());
+    const Address indicator = fake.MakeClass("FieldIndicatorUIComponentIF", fake.ObjectClass());
+    const Address notify = fake.AddFunction(indicator, "NotifyItemGet", kNative, 24, 16, thunk);
+    fake.AddProperty(notify, "Item", object_type, 0, 8, kParm);
+    fake.AddProperty(notify, "Count", int_type, 8, 4, kParm);
+    EnumProperty(notify, "DegenerationType", 12, builds, kParm);
+    fake.AddProperty(notify, "Grind", int_type, 13, 4, kParm);
+    BoolProperty(notify, "ReturnValue", 17, kReturnParm);
+    // research/native-ui.md, "Popup message": an FText (0x18), a float and a bool.
+    const Address popup = fake.AddFunction(indicator, "ShowPopupMessage", kNative, 32, 29, thunk);
+    fake.AddProperty(popup, "Message", fake.PropertyClass("TextProperty"), 0, 0x18, kParm);
+    fake.AddProperty(popup, "Duration", fake.PropertyClass("FloatProperty"), 0x18, 4, kParm);
+    BoolProperty(popup, "bPlaySound", 0x1C, kParm);
+    BoolProperty(popup, "ReturnValue", 0x1D, kReturnParm);
+    const Address ui = fake.MakeClass("UIHelper", fake.ObjectClass());
+    function(ui, "GetUIManager", {{"WorldContextObject", object_type}}, object_type);
+    constexpr std::array<std::pair<std::string_view, int64_t>, 1> kFades = {{{"Unfade", 0}}};
+    const Address fade = fake.AddFunction(ui, "GetFadeState", kStatic, 24, 18, thunk);
+    fake.AddProperty(fade, "WorldContextObject", object_type, 0, 8, kParm);
+    EnumProperty(fade, "FadeType", 8, fake.MakeEnum("EN_FadeType", kFades), kOut);
+    BoolProperty(fade, "IsInTransition", 9, kOut);
+    BoolProperty(fade, "ReturnValue", 18, kReturnParm);
+    const Address manager = fake.MakeClass("UIManagerComponent", fake.ObjectClass());
+    function(manager, "IsAnyExclusiveMenuOpen",
+             {{"CallerMenuName", fake.PropertyClass("NameProperty")}}, bool_type, kNative);
   }
 
   void SetChestState(uint8_t state) {
@@ -262,8 +385,8 @@ struct PickupEngine {
         {"VanishStatusAilmentProperty", 11},
         {"SlowStatusAilmentProperty", 12},
     }};
-    EnumProperty(item_class, "DegenerationType", 0x50,
-                 fake.MakeEnum("EArmamentDegenerationBuildType", kBuilds), 0);
+    builds = fake.MakeEnum("EArmamentDegenerationBuildType", kBuilds);
+    EnumProperty(item_class, "DegenerationType", 0x50, builds, 0);
     fake.AddProperty(item_class, "HoldStateFlagName", string_type, 0x30, 16);
     BoolProperty(item_class, "bIsHoldStateExec", 0x41, 0);
     fake.AddProperty(item_class, "ItemArticle", object_type, 0x48, 8);
@@ -337,6 +460,25 @@ struct PickupEngine {
     Release(actor, input);
     Natives().during_release = nullptr;
   }
+  void Press(Address actor, FieldTriggerInputType type) const { Release(actor, type); }
+  // A spawned chest contents actor holding the chest's own row (research/chests.md).
+  Address AddContents(std::string_view name = "BP_FieldTriggerItemWithin_C_0") {
+    const Address contents = fake.AddObject(name, chest_contents_class, level);
+    memory.Write(contents + 0x48, chest_article);
+    memory.Write(contents + 0x54, int32_t{1});
+    return contents;
+  }
+  // Wait -> Opening -> Opened at `tick`, with `during` run inside the Opened call.
+  void Open(uint64_t tick, std::function<void()> during) {
+    SetChestState(0);
+    SetChestState(1);
+    test::SetTick(tick);
+    DuringSetter() = [during = std::move(during)](cv::ChestState state) {
+      if (state == cv::ChestState{2}) during();
+    };
+    SetChestState(2);
+    DuringSetter() = nullptr;
+  }
   void Give(Address actor) {
     const auto detour = Detour(&Gain);
     detour(memory::Pointer(component), memory::Pointer(article), 1);
@@ -351,6 +493,17 @@ struct PickupEngine {
     detour(memory::Pointer(trigger_hold), memory::Pointer(name), true, true);
   }
 };
+
+// The award call as the item input override makes it, through the guard.
+void CallAward(Address target, Address award_article, int32_t count = 1, int32_t grind = 0) {
+  const auto detour = Detour(&AwardImplementation);
+  detour(memory::Pointer(target), memory::Pointer(award_article), count,
+         cv::ArmamentDegenerationBuildType{0}, grind);
+}
+void Replace(std::optional<cv::ReplacedChest> replaced) {
+  test::OnGameThread(
+      [&](ue::GameThread game_thread) { cv::SetReplacedChest(game_thread, replaced); });
+}
 
 std::vector<cv::Event>& Received() {
   static std::vector<cv::Event> received;
@@ -665,6 +818,166 @@ TEST_CASE("a save unload drops an opening whose job carried over to the next sav
   e.SetFlow(e.field_name);
   Tick(104);
   CHECK(Received().empty());
+}
+
+constexpr cv::ReplacedChest kFirstChest{.level = "St02_Underpass_GameBP",
+                                        .actor = "BP_ItemBox_638"};
+constexpr auto kForce = FieldTriggerInputType{4};
+
+const cv::ChestOpened& OnlyOpening() {
+  REQUIRE_EQ(Received().size(), 1);
+  return std::get<cv::ChestOpened>(Received().front().data);
+}
+
+TEST_CASE("the replaced chest's own spawned award is withheld once, inside its opening") {
+  PickupEngine e;
+  const Journal journal;
+  Awarded().clear();
+  e.SetFlow(e.field_name);
+  Tick(101);
+  Replace(kFirstChest);
+  const Address contents = e.AddContents();
+
+  // The spawned actor's release makes the award; a second identical one in the same call is not
+  // the contents' and stays native.
+  e.Open(103, [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+    CallAward(e.player, e.chest_article);
+  });
+  CHECK_EQ(Awarded().size(), 1);
+  Tick(104);
+  Tick(105);
+  CHECK(OnlyOpening().award_withheld);
+
+  // The chest's next opening (a fresh load re-arms it) and a later identical award: native.
+  Received().clear();
+  Awarded().clear();
+  CallAward(e.player, e.chest_article);
+  CHECK_EQ(Awarded().size(), 1);
+}
+
+TEST_CASE("a chest award is withheld only for its own contents, target, article and tick") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  const Address contents = e.AddContents();
+  const auto opening = [&](uint64_t tick, const std::function<void()>& during) {
+    Awarded().clear();
+    Received().clear();
+    e.Open(tick, during);
+    Tick(tick + 1);
+    Tick(tick + 2);
+    return Awarded().size();
+  };
+  const auto own_award = [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+  };
+
+  SUBCASE("no replaced chest") {
+    CHECK_EQ(opening(110, own_award), 1);
+    CHECK_FALSE(OnlyOpening().award_withheld);
+  }
+  SUBCASE("another chest is replaced") {
+    Replace(cv::ReplacedChest{.level = "St02_Underpass_GameBP", .actor = "BP_ItemBox2_1139"});
+    CHECK_EQ(opening(110, own_award), 1);
+  }
+  SUBCASE("a ground item of the same weapon is released before the award") {
+    Replace(kFirstChest);
+    e.memory.Write(e.trigger + 0x48, e.chest_article);
+    CHECK_EQ(opening(110,
+                     [&] {
+                       e.Press(contents, kForce);
+                       e.Release(e.trigger);
+                       CallAward(e.player, e.chest_article);
+                     }),
+             1);
+    CHECK_FALSE(OnlyOpening().award_withheld);
+  }
+  SUBCASE("the award is not the contents' row") {
+    Replace(kFirstChest);
+    CHECK_EQ(opening(110,
+                     [&] {
+                       e.Press(contents, kForce);
+                       CallAward(e.player, e.article);
+                       CallAward(e.player, e.chest_article);
+                     }),
+             2);
+    CHECK_EQ(opening(120,
+                     [&] {
+                       e.Press(contents, kForce);
+                       CallAward(e.player, e.chest_article, 2);
+                     }),
+             1);
+    CHECK_EQ(opening(130,
+                     [&] {
+                       e.Press(contents, kForce);
+                       CallAward(e.player, e.chest_article, 1, 3);
+                     }),
+             1);
+  }
+  SUBCASE("the award goes to another character") {
+    Replace(kFirstChest);
+    const Address other = e.fake.AddObject("BP_Partner_C_0", e.actor_class, e.level);
+    CHECK_EQ(opening(110,
+                     [&] {
+                       e.Press(contents, kForce);
+                       CallAward(other, e.chest_article);
+                     }),
+             1);
+  }
+  SUBCASE("a placed item, not spawned contents, is released") {
+    Replace(kFirstChest);
+    e.memory.Write(e.trigger + 0x48, e.chest_article);
+    CHECK_EQ(opening(110,
+                     [&] {
+                       e.Release(e.trigger);
+                       CallAward(e.player, e.chest_article);
+                     }),
+             1);
+  }
+  SUBCASE("the award comes without the contents' release, or after the opening's tick") {
+    Replace(kFirstChest);
+    CHECK_EQ(opening(110, [&] { CallAward(e.player, e.chest_article); }), 1);
+    test::Logged().clear();
+    CHECK_EQ(opening(120, [&] { e.Press(contents, kForce); }), 0);
+    bool reported = false;
+    for (const auto& line : test::Logged()) {
+      reported |= line.find("made no award of its own") != std::string::npos;
+    }
+    CHECK(reported);
+    CallAward(e.player, e.chest_article);
+    CHECK_EQ(Awarded().size(), 1);
+  }
+  SUBCASE("a restored chest goes from Wait to Opened") {
+    Replace(kFirstChest);
+    Awarded().clear();
+    e.SetChestState(0);
+    DuringSetter() = [&](cv::ChestState /*state*/) { own_award(); };
+    e.SetChestState(2);
+    DuringSetter() = nullptr;
+    CHECK_EQ(Awarded().size(), 1);
+  }
+}
+
+TEST_CASE("a save load forgets the replaced chest") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  Replace(kFirstChest);
+  test::OnGameThread([](ue::GameThread game_thread) {
+    cv::Emit(game_thread, {.tick = 101, .data = cv::SaveLoaded{.via = {}}});
+  });
+  const Address contents = e.AddContents();
+  Awarded().clear();
+  e.Open(110, [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+  });
+  CHECK_EQ(Awarded().size(), 1);
 }
 
 }  // namespace

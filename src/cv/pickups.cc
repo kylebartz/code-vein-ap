@@ -503,6 +503,10 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
   }
 
   const auto& item = Types().item;
+  if (ChestAwardArmed()) {
+    NoteChestContentsInput(actor, character, IsChestContents(actor), item.item_article.Read(actor),
+                           item.item_count.Read(actor));
+  }
   input = {.tick = ue::TickCount(),
            .target = {.slot = ue::ObjectIndex(actor),
                       .address = actor.Address(),
