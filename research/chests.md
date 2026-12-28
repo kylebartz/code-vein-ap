@@ -297,20 +297,18 @@ armed, and every chest stays vanilla. An accepted opening whose character's save
 recorded when it reaches Opened (a blocked snapshot, or an ineligible character) is logged as an
 error and makes no check; the award stays withheld.
 
-The development `replace-chest` (1 replace, 2 refuse, 0 clear) applies only while the AP layer
-gives the chest no rule, so only without a config. It stays for the live checks below, which have
-no AP room. Window 4 checked the input hook's body, a refused release and the dev `give` control
-while the chest is named; window 5 ran the AP layer's own check in generated rooms, after which the
-override was removed.
+Windows 2 to 4 named the chest through a temporary development command, `replace-chest` (1
+replace, 2 refuse, 0 clear), which applied only while the AP layer gave the chest no rule, so only
+without a config. Window 4 checked the input hook's body, a refused release and the dev `give`
+control while the chest was named; window 5 ran the AP layer's own check in generated rooms, after
+which the command and its rule were removed.
 
 ### Live plan (#113)
 
-To run later, only with a fresh clearance. Use a disposable copy of #9's fresh prologue save on
-Steam, Offline, with a development build that temporarily names `BP_ItemBox2_1139` through a
-development command, `replace-chest 1`, sent after the `teleport` and the `goto` below (a save
-load clears it, and whether the checkpoint spawn's reload does is not known). It is
-temporary: its exception names #113, so `task structure` fails once #113 closes. Cap the window at
-one opening per fixture copy and stop at any unexpected state.
+The plan windows 2 to 4 followed. A disposable copy of #9's fresh prologue save on Steam, Offline,
+with a development build that named `BP_ItemBox2_1139` through the temporary `replace-chest 1`
+(since removed), sent after the `teleport` and the `goto` below (a save load cleared it). The
+window was capped at one opening per fixture copy and stopped at any unexpected state.
 
 **Route: `goto heavy-axe-chest` (#134).** The on-foot route of window 1 ended in a death at the
 first pair of enemies (below), so the plan no longer walks. From the fresh save's prologue, one
@@ -365,7 +363,7 @@ Axe notice or gain and `WAF_Hammer_B` false, `ChestOpened` withheld with a true 
 mod grants Awake MJ018 once (+1). In `d` Vein gets nothing and the server shows Script's 610000
 from 611002. No reload, revisit or second chest; `task game-test` runs once, last, in `d`. A
 binding, setting, baseline, gameplay or count mismatch stops the window. After both, the
-development `replace-chest` is removed with #113.
+development `replace-chest` is removed.
 
 ### Window 1 (2026-12-28): stopped on a death before the chest
 

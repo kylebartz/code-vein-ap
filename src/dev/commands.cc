@@ -24,7 +24,6 @@
 #include "build/build.h"
 #include "cv/approach.h"
 #include "cv/checkpoints.h"
-#include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/death.h"
 #include "cv/flag_journal.h"
@@ -32,7 +31,6 @@
 #include "cv/grants.h"
 #include "cv/inventory.h"
 #include "cv/items.h"
-#include "cv/pickups.h"
 #include "cv/player.h"
 #include "cv/positioning.h"
 #include "cv/progress.h"
@@ -327,33 +325,6 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
-// Gives the first Heavy Axe chest a rule for #113's live windows: 1 replaces it, 2 refuses it,
-// 0 clears it. It applies only while the AP layer gives the chest none, so only without an
-// archipelago.cfg. A save load clears it, so it is sent after Continue.
-// std-exception: game-types until #113 -- the placement belongs in the AP catalog, not dev.
-[[nodiscard]] static Result<void> ReplaceChest(const Call& call) {
-  constexpr std::array<cv::GroundAward, 2> kAwards{cv::GroundAward::kReplace,
-                                                   cv::GroundAward::kRefuse};
-  const int chosen = call.Arguments().Integer(0);
-  const std::optional<cv::GroundRule> rule =
-      chosen == 0 ? std::nullopt
-                  : std::optional{cv::GroundRule{
-                        .level = "St02_Underpass_GameBP",
-                        .actor = "BP_ItemBox2_1139",
-                        .award = kAwards.at(static_cast<std::size_t>(chosen - 1)),
-                        .reason = u"Development: replace-chest 2 refuses this chest."}};
-  const Result<void> set = RunCommand<void>([&](ue::GameThread game_thread) -> Result<void> {
-    cv::SetDevelopmentChestRule(game_thread, rule);
-    return {};
-  });
-  if (!set) return set;
-  constexpr std::array<const char*, 3> kReplies{
-      "no chest rule\n", "replaced chest: St02_Underpass_GameBP BP_ItemBox2_1139\n",
-      "refused chest: St02_Underpass_GameBP BP_ItemBox2_1139\n"};
-  call.Reply().Text(kReplies.at(static_cast<std::size_t>(chosen)));
-  return {};
-}
-
 [[nodiscard]] static Result<void> Kill(const Call& call) {
   const Result<void> killed = RunCommand<void>(&cv::KillPlayer);
   if (!killed) return killed;
@@ -495,8 +466,6 @@ static constexpr std::array kTeleportArguments = {Argument{.name = "FieldID",
 static constexpr std::array kNearestArguments = {
     Argument{.name = "radius", .kind = Argument::Kind::kInteger, .min = 100, .max = 20000}};
 static constexpr std::array kGotoArguments = {Argument{.name = "point"}};
-static constexpr std::array kReplaceChestArguments = {
-    Argument{.name = "0-1-or-2", .kind = Argument::Kind::kInteger, .min = 0, .max = 2}};
 
 static constexpr std::array kCommands = {
     Command{.name = "give",
@@ -561,12 +530,6 @@ static constexpr std::array kCommands = {
                     "oliver-outside) at a safe Offline moment",
             .needs_game_thread = true,
             .run = &Goto},
-    Command{.name = "replace-chest",
-            .arguments = kReplaceChestArguments,
-            .help = "without a config, 1 withholds BP_ItemBox2_1139's own award, 2 refuses its "
-                    "opening, 0 stops (#113's live windows)",
-            .needs_game_thread = true,
-            .run = &ReplaceChest},
     Command{.name = "kill",
             .arguments = {},
             .help = "starts the player character's death sequence",

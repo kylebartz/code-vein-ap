@@ -24,12 +24,6 @@ namespace cvap::cv {
 // vanilla. Without the input hook (cv.cc logs why) the rule changes nothing.
 void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now);
 
-#ifdef CVAP_DEV
-// A development command's rule for the chest, which applies only while the AP layer gives none, so
-// never in configured play; cleared as SetChestRule's is.
-void SetDevelopmentChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now);
-#endif
-
 struct ChestFunctions {
   memory::Address set_state = 0;
   memory::Address spawn_contents = 0;

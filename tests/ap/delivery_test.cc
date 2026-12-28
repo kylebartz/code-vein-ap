@@ -1886,7 +1886,7 @@ TEST_CASE(
   EnterBound(Carrier(kGeneratedSeed));
   for (int tick = 0; tick < 5; ++tick) Tick();
   CHECK_FALSE(game->chest_rule);
-  // A development rule's withheld award is no check and no error.
+  // Without a config a withheld opening is no check and no error.
   test::Logged().clear();
   OpenChest();
   Tick();

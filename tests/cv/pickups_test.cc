@@ -1209,24 +1209,6 @@ TEST_CASE("an accepted opening keeps the rule of its release when the rule chang
   }
 }
 
-TEST_CASE("a development rule applies only while the AP layer gives the chest none") {
-  PickupEngine e;
-  e.SetFlow(e.field_name);
-  Tick(101);
-  test::OnGameThread([](ue::GameThread game_thread) {
-    cv::SetDevelopmentChestRule(game_thread, kRefuseFirstChest);
-  });
-  e.ReleaseChest();
-  Replace(cv::GroundRule{.level = kFirstChest.level,
-                         .actor = kFirstChest.actor,
-                         .award = cv::GroundAward::kVanilla,
-                         .reason = {}});
-  e.ReleaseChest();
-  Replace(std::nullopt);
-  e.ReleaseChest();
-  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{3, 1, 3});
-}
-
 TEST_CASE("a chest input body that is missing or another hook's leaves every chest vanilla") {
   for (const auto body : {ChestInputBody::kMissing, ChestInputBody::kPickup}) {
     CAPTURE(static_cast<int>(body));

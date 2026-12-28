@@ -163,18 +163,6 @@ static constinit thread_local ArmedAward armed;
 
 // Set by the AP layer on the game thread; read by the input hook on it.
 static constinit std::optional<GroundRule> rule;
-#ifdef CVAP_DEV
-// A development command's, which applies only while the AP layer gives none: the AP layer gives
-// one on every field tick in configured play, before any queued command runs.
-static constinit std::optional<GroundRule> development_rule;
-#endif
-
-static const std::optional<GroundRule>& CurrentRule() {
-#ifdef CVAP_DEV
-  if (!rule) return development_rule;
-#endif
-  return rule;
-}
 
 // The ruled chest's release that its rule replaced. The release commits the opening, which
 // follows tens of ticks later (research/chests.md, "Opening and cancellation"), so the opening
@@ -212,22 +200,21 @@ static std::optional<bool> IsRuled(ue::Object actor, const GroundRule& chest) {
 static void RecordChestInput(ue::Object actor, FieldTriggerInputType& input_type,
                              ue::Object& character, bool& /*bound_trigger*/) {
   if (!ue::IsGameThread()) return;  // the rule is the game thread's
-  const std::optional<GroundRule>& chest = CurrentRule();
-  if (!chest || !character ||
+  if (!rule || !character ||
       (input_type != FieldTriggerInputType::kReleaseDecide &&
        input_type != FieldTriggerInputType::kForce) ||
-      !Types().item_chest.Is(actor) || IsRuled(actor, *chest) != true) {
+      !Types().item_chest.Is(actor) || IsRuled(actor, *rule) != true) {
     return;
   }
-  if (chest->award == GroundAward::kRefuse) {
+  if (rule->award == GroundAward::kRefuse) {
     input_type = FieldTriggerInputType::kReleaseCancel;
-    NoteRefusal(chest->reason);
+    NoteRefusal(rule->reason);
     accepted = {};
     refused = {.actor = actor.Address(), .slot = ue::ObjectIndex(actor), .tick = ue::TickCount()};
     return;
   }
   const bool replaced =
-      chest->award == GroundAward::kReplace && Types().chest.state.Read(actor) == ChestState::kWait;
+      rule->award == GroundAward::kReplace && Types().chest.state.Read(actor) == ChestState::kWait;
   accepted = replaced ? AcceptedOpening{.actor = actor.Address(), .slot = ue::ObjectIndex(actor)}
                       : AcceptedOpening{};
 }
@@ -308,13 +295,6 @@ void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now
   rule = rule_now;
 }
 
-#ifdef CVAP_DEV
-void SetDevelopmentChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now) {
-  game_thread.Check();
-  development_rule = rule_now;
-}
-#endif
-
 using ChestStateHook =
     ue::NativeHook<decltype(ChestTypes::ChestBase::server_set_state), &RecordOpening>;
 using ChestInputHook =
@@ -329,9 +309,6 @@ static void ObserveChestFlags(ue::GameThread /*game_thread*/, const Event& event
     ++observations.save;
     recorded.size = 0;
     rule.reset();
-#ifdef CVAP_DEV
-    development_rule.reset();
-#endif
     accepted = {};
     refused = {};
     armed = {};
@@ -431,9 +408,6 @@ Result<void> InstallChestHooks(const gml::mod::Host& host) {
   dropped_openings = 0;
   armed = {};
   rule.reset();
-#ifdef CVAP_DEV
-  development_rule.reset();
-#endif
   accepted = {};
   refused = {};
   const auto hooked = ChestStateHook::Install(host, Types().chest.server_set_state);
