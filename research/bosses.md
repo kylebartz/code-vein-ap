@@ -170,9 +170,10 @@ control did not run. They need a later window.
 
 ## Oliver: the entry path (#119)
 
-**Status: static only.** This comes from `llvm-objdump` of the Steam 1.53.93354 exe, the Dumper-7
-declarations and the cooked Blueprints' Kismet (the story audit's readers). It has not been seen
-live, and no refusal has been tried. The addresses are RVAs on that build. How to find each one
+**Status: static only**, apart from the west wall's position (#134, under "Where" below). This
+comes from `llvm-objdump` of the Steam 1.53.93354 exe, the Dumper-7 declarations and the cooked
+Blueprints' Kismet (the story audit's readers). The entry path has not been seen live, and no
+refusal has been tried. The addresses are RVAs on that build. How to find each one
 is given with it.
 
 The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
@@ -257,16 +258,18 @@ run never crossed a wall. Whether a death from an on-foot entry resets the walls
 
 Where, kept apart by evidence:
 
-*   **Verified live (#134, 653167e).** At Mistle 2, `goto oliver-outside`'s refusal read the
-    west wall `BossWall_Block01_2` at (-17473.0, -10381.0, 40860.0): its level position plus
-    40,000 in z, the frame the arena actor also has. The arena read inactive, undefeated, phase
-    0, and the same after a death in the corridor and the respawn at Mistle 2. That death came
-    before any wall, so it says nothing about a reset after an entry.
-*   **Static only.** #134's dump of the cooked level gives the east and north walls, and
-    `AreaActivate` at (-15900, -10050, 800) with a 1550 × 1650 × 600 box. On these numbers the
-    west wall stands at the trigger's west edge at full scale and about 490 outside it at 0.7,
-    so a player at the wall would fail the hit body's overlap test unless the live scale or
-    origin differ.
+*   **Verified live** (#134, engine.md, "The first walk": Steam 1.53.93354, 2026-12-28, Offline, a
+    disposable copy of the #9 all-items save). At Mistle 2, `goto oliver-outside`'s refusal read the
+    west wall `BossWall_Block01_2` at (-17473.0, -10381.0, 40860.0): its level position plus 40,000
+    in z, the frame the arena actor also has. The arena read inactive, undefeated, phase 0, and the
+    same after a death in the corridor and the respawn at Mistle 2. That death came before any wall,
+    so it says nothing about a reset after an entry.
+*   **Static only.** #134's dump of the cooked level, in level coordinates: the east wall
+    `BossWall_Block02` at (-14340, -9684, 850), the north wall `BossWall_Block03` at (-15593, -8392,
+    840), and `AreaActivate` at (-15900, -10050, 800) with a box of half-extents 1550 × 1650 × 600.
+    On these numbers the west wall stands at the trigger's west edge at full scale and about 490
+    outside it at 0.7, so a player at the wall would fail the hit body's overlap test unless the
+    live scale or origin differ.
 *   **Not seen.** Whether the approach activates the arena, and the ramp west of the wall:
     #134's walk was stopped by a Lost in the corridor north of Mistle 2, so no one has stood
     outside the wall yet.
