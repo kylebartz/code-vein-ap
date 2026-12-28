@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <deque>
 #include <expected>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
@@ -145,8 +146,12 @@ struct FoundName {
 };
 std::array<FoundName, 2 * kMaxGroundRules> found_names;
 
-// CallPickupReleaseIdle's observer time, judged as a hook's (docs/standards/performance.md).
+// CallPickupReleaseIdle's observer times, judged as a hook's (docs/standards/performance.md): a
+// release no rule matches, and one the last rule refuses, its names compared in place as on the
+// first release after a load, then found before as on every later one.
 timing::Timing release_time{std::chrono::microseconds(10)};
+timing::Timing refusal_cold_time{std::chrono::microseconds(10)};
+timing::Timing refusal_warm_time{std::chrono::microseconds(10)};
 
 // A release of a kReplace placement while the game runs it: the gain it makes for the
 // placement's own article and count, to the inputting character, is the one withheld.
@@ -159,10 +164,9 @@ struct Release {
 };
 Release release;
 
-// The last refused pickup's reason, shown by a queued job once the popup is accepted.
+// The last refused pickup's reason, shown once by a queued job.
 struct RefusalNotice {
   std::u16string_view reason;
-  uint64_t tick = 0;
   bool queued = false;
 };
 RefusalNotice refusal;
@@ -175,9 +179,6 @@ struct Changed {
 };
 Changed withheld;
 Changed refused;
-
-// The popup is refused while a prompt is open (research/pickup-ui.md); try for up to 5 s at 60 Hz.
-constexpr uint64_t kNoticeTicks = 300;
 
 // One game text per reason, made once per load of the DLL (ue::FText keeps its reference).
 struct Notice {
@@ -490,8 +491,8 @@ void RecordInput(ue::Object actor, FieldTriggerInputType& input_type, ue::Object
   const GroundAward award = rule == nullptr ? GroundAward::kVanilla : rule->award;
   if (award == GroundAward::kRefuse) {
     input_type = FieldTriggerInputType::kReleaseCancel;
-    refusal = {.reason = rule->reason, .tick = ue::TickCount(), .queued = refusal.queued};
-    refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = refusal.tick};
+    refusal = {.reason = rule->reason, .queued = refusal.queued};
+    refused = {.slot = ue::ObjectIndex(actor), .actor = actor.Address(), .tick = ue::TickCount()};
     return;
   }
 
@@ -630,6 +631,12 @@ Result<void> InstallPickupHooks(const gml::mod::Host& host) {
   timing::Register(
       "hook FieldTriggerItemBase:ProcessInputButtonEvent, releases against randomized rules",
       &release_time);
+  timing::Register(
+      "hook FieldTriggerItemBase:ProcessInputButtonEvent, refusals, names compared in place",
+      &refusal_cold_time);
+  timing::Register(
+      "hook FieldTriggerItemBase:ProcessInputButtonEvent, refusals, names found before",
+      &refusal_warm_time);
   enabled = true;
   host.Info("pickups: hooked input at {:016X}, hold-state bool writes at {:016X}", *input_hook,
             *hold_hook);
@@ -730,6 +737,18 @@ Result<void> CallPickupInputIdle(ue::GameThread game_thread, int calls) {
   return {};
 }
 
+// One release of `item` through the input hook's observers, timed, without the game's original:
+// a real release would pick the item up. The input type the observers left.
+static FieldTriggerInputType ReleaseIdle(ue::Object item, timing::Timing& time) {
+  const timing::Scope scope(time);
+  FieldTriggerInputType type = FieldTriggerInputType::kReleaseDecide;
+  ue::Object character = item;
+  bool bound = false;
+  RecordInput(item, type, character, bound);
+  EndInput(item, type, character, bound);
+  return type;
+}
+
 Result<void> CallPickupReleaseIdle(ue::GameThread game_thread, int calls) {
   game_thread.Check();
   const auto& types = Types();
@@ -738,38 +757,60 @@ Result<void> CallPickupReleaseIdle(ue::GameThread game_thread, int calls) {
   if (!item) return Fail("the field item class has no default object");
 
   // A randomized room's three placements, in the item's own level and named as it is but for one
-  // more character: the level is found once, and each actor is read to its end and isn't it.
-  // Kept for the process and written once, as the rules' texts must be.
-  static auto& texts = *new std::array<std::string, 4>;
+  // more character, so each actor is read to its end and isn't it; then the last one named as it
+  // is, and refused, with no reason to show. Kept for the process and written once, as the rules'
+  // texts must be.
+  static auto& texts = *new std::array<std::string, 5>;
   if (texts[0].empty()) {
     const std::string name = ue::ObjectName(item);
-    texts = {ue::ObjectName(ue::Outer(ue::Outer(item))), name + "0", name + "1", name + "2"};
+    texts = {ue::ObjectName(ue::Outer(ue::Outer(item))), name + "0", name + "1", name + "2", name};
   }
-  const Rules kept = rules;
-  const auto randomized = [](std::string_view actor) {
-    return GroundRule{
-        .level = texts[0], .actor = actor, .award = GroundAward::kReplace, .reason = {}};
+  const auto rule = [](std::string_view actor, GroundAward award) {
+    return GroundRule{.level = texts[0], .actor = actor, .award = award, .reason = {}};
   };
-  rules.entries = {randomized(texts[1]), randomized(texts[2]), randomized(texts[3]), {}};
+
+  // What the hook keeps between calls, put back afterwards: the game's own releases go on as if
+  // the benchmark hadn't run.
+  const Rules kept_rules = rules;
+  const auto kept_names = found_names;
+  const Input kept_input = input;
+  const Release kept_release = release;
+  const RefusalNotice kept_refusal = refusal;
+  const Changed kept_refused = refused;
+  rules.entries = {rule(texts[1], GroundAward::kReplace),
+                   rule(texts[2], GroundAward::kReplace),
+                   rule(texts[3], GroundAward::kReplace),
+                   {}};
   rules.size = 3;
-  const Input before = input;
+  found_names = {};
+  release = {};
+  refused = {};
+  bool matched = false;
   for (int i = 0; i < calls; ++i) {
-    // The observer the input hook runs, without the game's original: a real release would pick
-    // the item up.
-    const timing::Scope scope(release_time);
-    FieldTriggerInputType type = FieldTriggerInputType::kReleaseDecide;
-    const ue::Object actor = item;
-    ue::Object character = item;
-    bool bound = false;
-    RecordInput(actor, type, character, bound);
-    EndInput(actor, type, character, bound);
+    matched = ReleaseIdle(item, release_time) != FieldTriggerInputType::kReleaseDecide || matched;
   }
-  rules = kept;
-  input = before;
-  if (release.actor != 0 || refused.actor != 0) {
-    release = {};
-    refused = {};
-    return Fail("a benchmark release matched or was refused");
+  matched = matched || release.actor != 0 || refused.actor != 0;
+
+  rules.entries[2] = rule(texts[4], GroundAward::kRefuse);
+  int refusals = 0;
+  for (int i = 0; i < calls; ++i) {
+    found_names = {};
+    if (ReleaseIdle(item, refusal_cold_time) == FieldTriggerInputType::kReleaseCancel) ++refusals;
+  }
+  for (int i = 0; i < calls; ++i) {
+    if (ReleaseIdle(item, refusal_warm_time) == FieldTriggerInputType::kReleaseCancel) ++refusals;
+  }
+  const bool refused_item = refused.actor == item.Address();
+
+  rules = kept_rules;
+  found_names = kept_names;
+  input = kept_input;
+  release = kept_release;
+  refusal = kept_refusal;
+  refused = kept_refused;
+  if (matched) return Fail("a benchmark release matched a placement it isn't");
+  if (refusals != 2 * calls || !refused_item) {
+    return Fail(std::format("{} of {} benchmark releases were refused", refusals, 2 * calls));
   }
   return {};
 }
@@ -821,24 +862,17 @@ static Result<ue::FText> NoticeText(ue::GameThread game_thread, std::u16string_v
   return *text;
 }
 
-// Shows the refusal once the popup accepts it, or gives up after kNoticeTicks.
+// Shows the refusal once, while the prompt is still up: the popup gives no answer to retry on
+// (research/native-ui.md, "Popup message").
 static ue::Step ShowRefusalNotice(ue::GameThread game_thread) {
-  refusal.queued = false;
-  if (refusal.reason.empty()) return ue::Step::kDone;
-  Result<bool> shown = false;
-  if (const auto text = NoticeText(game_thread, refusal.reason); text) {
-    shown = ShowFieldPopup(game_thread, *text);
-  } else {
-    shown = std::unexpected(text.error());
-  }
+  const std::u16string_view reason = std::exchange(refusal, {}).reason;
+  if (reason.empty()) return ue::Step::kDone;
+  const auto text = NoticeText(game_thread, reason);
+  const Result<void> shown =
+      text ? ShowFieldPopup(game_thread, *text) : Result<void>(std::unexpected(text.error()));
   if (!shown) {
     gml::mod::CurrentHost().Error("pickups: the refusal notice failed: {}", shown.error().message);
-  } else if (!*shown && ue::TickCount() - refusal.tick < kNoticeTicks) {
-    return ue::Step::kDone;  // the next tick queues it again
-  } else if (!*shown) {
-    gml::mod::CurrentHost().Error("pickups: the field popup refused the refusal notice");
   }
-  refusal = {};
   return ue::Step::kDone;
 }
 

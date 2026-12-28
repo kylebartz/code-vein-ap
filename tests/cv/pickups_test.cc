@@ -3,8 +3,10 @@
 
 #include "cv/pickups.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <initializer_list>
@@ -19,6 +21,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "base/timing.h"
 #include "cv/cv.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
@@ -797,6 +800,79 @@ TEST_CASE("a refused placement's release becomes the game's cancel and leaves no
   for (uint64_t tick = 186; tick < 500; ++tick) Tick(tick);
   CHECK(Evidence().empty());
   CHECK(Received().empty());
+}
+
+namespace {
+
+// How many lines the fake host logged that start with `prefix`.
+std::ptrdiff_t LoggedLines(std::string_view prefix) {
+  return std::ranges::count_if(test::Logged(),
+                               [&](const std::string& line) { return line.starts_with(prefix); });
+}
+
+// How many calls the timing named `name` counted.
+uint64_t Counted(std::string_view name) {
+  for (const timing::Named& named : timing::Registered()) {
+    if (named.name == name) return named.timing->Peek().count;
+  }
+  return 0;
+}
+
+constexpr cv::GroundRule kRefuseCoin{.level = "St02_Underpass_GameBP",
+                                     .actor = "FieldTrigger_Item_C11_12",
+                                     .award = cv::GroundAward::kRefuse,
+                                     .reason = u"unavailable"};
+
+}  // namespace
+
+// The game's popup answers false whether or not it set the text (research/native-ui.md, "Popup
+// message"), so no answer is a reason to try again; in the tests the call fails, which the mod
+// logs. Either way the notice is tried once, while the pickup's prompt is still up.
+TEST_CASE("a refusal's notice is tried once, the tick after the release") {
+  const PickupEngine e;
+  Rules({kRefuseCoin});
+  test::Logged().clear();
+  test::SetTick(185);
+  e.Release(e.trigger);
+  Tick(186);
+  CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 1);
+  for (uint64_t tick = 187; tick < 500; ++tick) Tick(tick);
+  CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 1);
+
+  // A second refusal is told again, once.
+  test::SetTick(500);
+  e.Release(e.trigger);
+  for (uint64_t tick = 501; tick < 800; ++tick) Tick(tick);
+  CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 2);
+  CHECK_EQ(LoggedLines("info: pickups: refused the pickup of FieldTrigger_Item_C11_12"), 2);
+}
+
+TEST_CASE("the release benchmark refuses its own placement and leaves the hook as it was") {
+  const PickupEngine e;
+  Rules({kRefuseCoin});
+  const std::string hook = "hook FieldTriggerItemBase:ProcessInputButtonEvent, ";
+  const std::array<std::string, 3> names = {hook + "releases against randomized rules",
+                                            hook + "refusals, names compared in place",
+                                            hook + "refusals, names found before"};
+  std::array<uint64_t, 3> before{};
+  std::ranges::transform(names, before.begin(), Counted);
+  test::Logged().clear();
+  test::OnGameThread([](ue::GameThread game_thread) {
+    const Result<void> called = cv::CallPickupReleaseIdle(game_thread, 5);
+    CHECK_MESSAGE(called.has_value(), (called ? "" : called.error().message));
+  });
+  for (std::size_t i = 0; i < names.size(); ++i) CHECK_EQ(Counted(names.at(i)) - before.at(i), 5);
+  CHECK(Natives().inputs.empty());  // the game's release never ran
+
+  // The benchmark's refusals left nothing to log or show, and the room's rule still holds.
+  test::SetTick(185);
+  Tick(186);
+  CHECK(test::Logged().empty());
+  e.Release(e.trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
+  Tick(187);
+  CHECK_EQ(LoggedLines("info: pickups: refused the pickup of FieldTrigger_Item_C11_12"), 1);
+  CHECK_EQ(LoggedLines("error: pickups: the refusal notice failed"), 1);
 }
 
 TEST_CASE("a forced finish of a placement is refused or replaced like its release") {

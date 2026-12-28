@@ -133,8 +133,9 @@ rules out for the inventory (#107).
 *   Present outbound items after the native action succeeds, on a passive surface that is not
     the item notice: the composed feed of [native-ui](native-ui.md#the-live-window) or the
     field indicator's popup. The item notice draws only from an article, and a foreign item
-    must not have one in the inventory. The popup is refused while a prompt is open
-    ([below](#the-award-and-its-notice-stay-native)), so it must wait until the prompt closes.
+    must not have one in the inventory. Whether the popup shows while a prompt is open is not
+    settled ([below](#the-award-and-its-notice-stay-native)); its answer is always false
+    ([native-ui](native-ui.md#the-field-huds-native-surfaces)).
 *   For #107, one row per outbound item: icon by classification, item name and recipient, and
     a pending text while names are missing. Timing follows the source row above: after
     release at a ground item, after the opening at a chest, after victory at a boss.
@@ -283,7 +284,9 @@ Showing that item needs nothing in the inventory.
 
 The field indicator's `BP_FieldIndicatorUIComponent_C:ShowPopupMessage(Message, Duration,
 bPlaySound)` returned false (logged) while the prompt was open, and nothing was seen. It is no
-fallback for previews.
+fallback for previews. The false is the popup's only answer
+([native-ui](native-ui.md#the-field-huds-native-surfaces)), so it doesn't say the call was
+refused.
 
 ### The `Lookup` contract
 

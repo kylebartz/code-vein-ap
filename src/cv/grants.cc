@@ -210,16 +210,20 @@ bool IsUnique(ArticleKind kind) {
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
 
-Result<bool> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
+Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   const GrantTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
   const Result<Player> player = Player::Find(game_thread);
   if (!player) return std::unexpected(player.error());
-  if (!*player) return false;
+  if (!*player) return Fail("no player for the field popup");
   const auto indicator = PickupIndicator(game_thread, player->Character());
   if (!indicator) return std::unexpected(indicator.error());
-  // The 3 s the native popup test used (research/native-ui.md, "Popup message").
-  return types.indicator_interface.popup.CallOnReceiver(game_thread, *indicator, text, 3.0F, true);
+  // The 3 s the native popup test used (research/native-ui.md, "Popup message"). Its answer is
+  // WDT_Message_C:SetMessageText's, which is false whether or not the text was set.
+  const Result<bool> called =
+      types.indicator_interface.popup.CallOnReceiver(game_thread, *indicator, text, 3.0F, true);
+  if (!called) return std::unexpected(called.error());
+  return {};
 }
 
 Result<void> GrantReady(ue::GameThread game_thread) {

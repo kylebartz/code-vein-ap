@@ -290,7 +290,9 @@ was called on, for `ReleaseDecide` and `Force`:
     article and count 0, the probe's tested rewrite. The finish, the hide and the persistent hold
     still run. The check is reported from the persistent hold, as before.
 *   **Refuse:** the input becomes `ReleaseCancel`, and a queued job shows the reason in the field
-    popup (`ShowPopupMessage`, 3 s), retried for up to 300 ticks while the popup refuses it.
+    popup (`ShowPopupMessage`, 3 s) once, on the next tick, while the prompt is still up. The
+    popup's answer is always false ([native-ui](native-ui.md#the-field-huds-native-surfaces)), so
+    there is nothing to retry on.
 *   **Vanilla:** the arguments are left as they are.
 
 The rule for a placement, in order:
@@ -411,14 +413,57 @@ placements in the item's own level that compare to the end of its name. That tim
 against the 1 µs mean as its own hook, and the input hook's real calls are judged only on their
 own.
 
+### Second Steam run
+
+**Status:** one bounded window, 2026-12-28, Steam 1.53.93354, Offline (no Online Mode label at
+either title), the mod built from `c97c4cf` (`code-vein-ap.dll` SHA-256 `39BC98E8…0D89E`). It
+stopped after the refusal because the notice did not show.
+
+*   **Fixture.** A hash-checked copy (9 files) of the save the first run left: seed
+    `30521352773226340354`, slot 1 `Vein`, 611000 checked and confirmed, 611004 not, no item
+    received. Room B was served from the same seed and mapping; no forward was opened, so the
+    mod never connected and `extra_pickups` stayed unknown. Antique Coin: 0 carried, 0 stored.
+*   **Placement.** One game-thread placement from the engine tick, as in the first run: exactly
+    one `FieldTrigger_Item_C11_12` and one `BP_Player_C_0`, moved from (-15841, -4969) to
+    (-15899, -3923, 38391), then detached. The vanilla `Pick Up` prompt showed; full health.
+*   **Refusal.** One E press. The observer saw `ProcessInputButtonEvent` with input 0, then 1
+    (it reads the arguments before the detour rewrites them), and no `RPCServer_GainItem`,
+    `ProcessFinish` or `OnDefeated`. The prompt closed and a new one opened about 4 ms later. The
+    mod logged `refused the pickup of FieldTrigger_Item_C11_12`. Antique Coin stayed 0 and 0, the
+    gain hook counted no item, and the save folder hashed equal to the copy before and after the
+    game was quit: no check, no save.
+*   **Notice: not shown.** The job called `ShowPopupMessage` on 300 ticks, each answered false,
+    then logged that the popup refused it. The screenshots show the popup's box, empty, above
+    the prompt. The answer is always false ([native-ui](native-ui.md#the-field-huds-native-surfaces)),
+    so the retries were the fault: each call replayed the box's opening animation. Whether one
+    call shows its text above the prompt is not verified. After Esc, the field menu showed the
+    game's own `You acquired a new voiced phrase.` in the same box.
+*   **Cost before any reload.** The input hook's observer: 2 calls (the press and the refused
+    release, the first after the load), mean 1.4 µs, worst 2.3 µs, over the 1 µs mean. The
+    hold-state hook: 1 call, 800 ns. The benchmark's timing counted nothing: the performance
+    suite was not run in this window.
+
+Not run: the save and cold Continue, the second placement, the local `Found`, the replay and the
+suites. Everything was put back and hash-checked as after the first run (190 files).
+
+**Since the second run** (not yet measured in the game): the notice is shown once, on the tick
+after the release, and a failure to call it is logged; nothing retries. The benchmark also times
+the refused release, the third rule now named as the item's own default object: 1000 runs with
+the found names cleared before each, so every name is compared in place as on the first release
+after a load, and 1000 with the names found. Each is judged against the 1 µs mean as its own
+hook. A cleared list doesn't make the processor's caches cold, so the real first release's cost
+still comes only from real releases. The benchmark puts back the rules, the found names and the
+hook's state.
+
 ### Gaps after the Steam run
 
 Each of these was planned and not run. The character died walking from Add4 toward the Coin and
 respawned in the closed start area, and the window allowed no second placement.
 
-*   The Coin while `extra_pickups` is unknown: the refusal, the popup's text and visibility, and
-    the `ReleaseCancel` (walking away is not proof of it). Also whether the Coin stays across an
-    attempt, an exit and a cold Continue, and that it reports once when the settings resolve.
+*   The Coin while `extra_pickups` is unknown: the refusal and its `ReleaseCancel` were seen in
+    the [second run](#second-steam-run); the notice's text over the prompt was not. Also whether
+    the Coin stays across a save and a cold Continue, and that it reports once when the settings
+    resolve.
 *   The Coin replaced with Vein's own item: the local `Found` reward and its feedback, separate
     from the withheld original.
 *   A disabled Coin staying vanilla (room A), UC4, a revisit of Add4, and the rig's Add4 control.
@@ -445,5 +490,6 @@ as another location.
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
 *   Trace the serialized hold-state identity. #9 owns the location table key decision.
-*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the refusal and its notice, the
-    Coin, UC4, a local `Found` reward, a revisit and the rig.
+*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the refusal's notice, the Coin, UC4,
+    a local `Found` reward, a revisit, the rig, and the refused release's cost (2 real calls over
+    the 1 µs mean; the benchmark not yet run in the game).

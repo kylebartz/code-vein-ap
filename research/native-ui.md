@@ -4,8 +4,9 @@ This study covers the field HUD on Steam 1.53.93354 (#90): passive Archipelago m
 feed of several lines, and an explicit decision. The [scope](../docs/scope.md#ui) asks for
 Code Vein widgets first, then native Unreal Motion Graphics (UMG), and Dear ImGui only where
 those fail. Earlier evidence reused here: the field indicator and its notices
-([granting.md](granting.md)), the prompt study that saw `ShowPopupMessage` refused while a
-prompt was open ([pickup-ui.md](pickup-ui.md#the-award-and-its-notice-stay-native)), the
+([granting.md](granting.md)), the prompt study that saw `ShowPopupMessage` return false, and
+nothing on screen, while a prompt was open
+([pickup-ui.md](pickup-ui.md#the-award-and-its-notice-stay-native)), the
 title label's mount and teardown ([connection-ui.md](connection-ui.md#title-screen-label)) and
 the field menu's empty, single and two edit box probes ([connection-ui.md](connection-ui.md)).
 
@@ -41,6 +42,15 @@ the field menu's empty, single and two edit box probes ([connection-ui.md](conne
     `HidePopupMessage` is `ShowPopupMessage` with empty text and a duration of -1. The game's
     own callers are field triggers (`BP_FieldTriggerMessage_Mask_C`, `BP_LeverBase_C`) and
     base NPC menus. `NotifyFieldTriggerMessage` uses it with 2 s and no sound.
+*   **The popup's answer** (Kismet bytecode of the Steam 1.53.93354 paks, read for #111; static,
+    not exercised). The component's `ShowPopupMessage` passes on only when the menu named by its
+    own `GetTopMenuName` is valid and casts to `IF_FieldIndicator_C`, and returns the widget's
+    result. `WDT_FieldIndicator_C:ShowPopupMessage` calls `SetMessageText` with no condition.
+    `SetMessageText`, for a duration of 0 or more, sets the text, makes the box visible
+    (`SetVisibility(4)`), starts the timer and plays `MessageWindowIn` from the start; for a
+    negative one it hides the message. Its `ReturnValue` is written only as false, so the popup
+    answers false whether or not it showed the text: the answer can't tell a shown message from
+    a refused one, and calling again restarts the window's animation.
 *   **Other passive text.** `UIHelper` also has `ShowNetworkMessage(Message, InDulation)`,
     `ShowActiveUserMessage`, `ExplorationDialogShow(Speaker, Statement, Duration)` and
     `NotifyMissionAchieved(Message, Icon, GroupId)`. The last takes a `Texture2D`, which makes
@@ -88,8 +98,10 @@ game thread (inside the engine tick) and logged the widgets' reflected events. O
     flags.
 *   **Popup over the field menu.** With the field menu open (`WDT_FieldMenu_C`), the popup showed
     above it, `OnTimerFinished` fired 3000 ms after the call, and the menu kept its focus and
-    selected piece. This is the field menu, not a prompt: [pickup-ui.md](pickup-ui.md) saw the
-    popup refused while a pickup prompt was open.
+    selected piece. This is the field menu, not a prompt: with a pickup prompt open,
+    [pickup-ui.md](pickup-ui.md) saw nothing on screen, and #111's run saw only an empty box
+    while the call was repeated every tick ([pickups.md](pickups.md#second-steam-run)). The
+    popup's false answer is not a refusal (above).
 *   **Composed feed.** A `UIBase` made with `WidgetBlueprintLibrary:Create`, a `VerticalBox`
     root and one `TextBlock` per line (font and colour copied from `WDT_Message_C.T_Message`),
     set `HitTestInvisible` and added with `AddToViewport` at Z-order 5, position (80, 360) and
@@ -134,8 +146,9 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 ## What the HUD work should do
 
 *   A single passive message uses the native popup. It shows over the field menu, holds one
-    message at a time and replaces it, so a burst needs a queue on the mod's side; while a pickup
-    prompt is open it is refused ([pickup-ui.md](pickup-ui.md)).
+    message at a time and replaces it, so a burst needs a queue on the mod's side. Call it once
+    per message: its answer is always false, and a repeated call restarts the box's animation.
+    Whether it shows over a pickup prompt is #111's to verify ([pickups.md](pickups.md)).
 *   Several lines use a composed UMG feed, `HitTestInvisible`, placed clear of the field menu's
     shortcut row. It does not need to be hidden for the menu's input, only moved.
 *   The mod owns the feed's lifetime: it removes the feed when the player leaves the field (the
