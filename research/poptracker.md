@@ -87,8 +87,9 @@ Checked on Steam 1.53.93354 with PopTracker 0.36.0 (Linux build, private Xvfb), 
 The map screen draws each area from static meshes named `SM_Radar_AssetLayout_<area>_<n>`,
 placed in world coordinates. The census extractor (`task census-extract`) reads their first
 level of detail as triangles into `local/census/radar.jsonl` (164 meshes), and the placed
-Mistles, doors, ladders and mist walls (`SingleDoorBase`, `LadderBase`, `SlidingLadderBase`,
-`MistWallBase`) into `features.jsonl` (323). The Underground is the six
+doors, ladders and mist walls (`SingleDoorBase`, `LadderBase`, `SlidingLadderBase`,
+`MistWallBase`) into `features.jsonl` (323); the Mistles (`CheckPointBase`) come from its
+`actors.jsonl`. The Underground is the six
 `SM_Radar_AssetLayout_St02_01` to `_06`: 607 triangles. Two extractions were byte for byte
 identical; the extractor's `actors.jsonl` was unchanged by the addition.
 

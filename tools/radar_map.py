@@ -9,6 +9,7 @@ SHA-256, which poptracker/package.py checks and packages on a machine without th
 
 Reads the census (task census-extract: actors.jsonl, radar.jsonl, features.jsonl), an area's
 configuration (poptracker/maps/*.toml) and data/catalog.json; writes only under its output folder.
+Checked on Steam 1.53.93354.
 """
 
 import argparse
