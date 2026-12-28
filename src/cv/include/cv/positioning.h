@@ -40,14 +40,16 @@ struct ApproachResult {
   Vector before;
   Vector destination;
   Vector after;
-  std::optional<PlacementState> target_before;  // none for an anchor that isn't a placement
-  std::optional<PlacementState> target_after;
+  std::optional<TargetReading> target_before;  // none for an anchor that isn't a placement
+  std::optional<TargetReading> target_after;
 };
 
 // Moves the player once to `point`, at a safe point in an Offline field (cv::GrantReady), if its
-// anchor is loaded and the point is verified; then reads the player's location and the target's
-// state again. Fails if the player didn't arrive. A point it refuses gives the anchor's location
-// and the player's offset from it in the error, for a calibration.
+// anchor is loaded, the point is verified and its target reads as CheckTargetBefore wants; then
+// reads the player's location and the target again. Fails, with the locations and both readings,
+// if the player didn't arrive or the target changed or became unreadable: nothing is retried or
+// moved back. A point it refuses before moving gives the anchor's location and the player's
+// offset from it in the error, for a calibration.
 [[nodiscard]] Result<ApproachResult> Approach(ue::GameThread game_thread,
                                               const ApproachPoint& point);
 

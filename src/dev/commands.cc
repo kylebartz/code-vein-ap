@@ -274,10 +274,6 @@ static std::string FormatVector(cv::Vector v) {
   return std::format("({:.1f}, {:.1f}, {:.1f})", v.x, v.y, v.z);
 }
 
-static std::string_view DescribeTarget(const std::optional<cv::PlacementState>& state) {
-  return state ? cv::Describe(*state) : "not a placement";
-}
-
 [[nodiscard]] static Result<void> ShowPosition(const Call& call) {
   const auto position = RunCommand<cv::PlayerPosition>(&cv::ReadPlayerPosition);
   if (!position) return std::unexpected(position.error());
@@ -315,7 +311,7 @@ static constexpr std::size_t kNearestLimit = 10;
       "{}: moved from {} to {} (asked {}); anchor {} at {}; target {} before, {} after\n",
       (*point)->name, FormatVector(moved->before), FormatVector(moved->after),
       FormatVector(moved->destination), moved->anchor, FormatVector(moved->anchor_location),
-      DescribeTarget(moved->target_before), DescribeTarget(moved->target_after));
+      cv::Describe(moved->target_before), cv::Describe(moved->target_after));
   return {};
 }
 

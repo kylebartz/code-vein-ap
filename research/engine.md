@@ -924,8 +924,11 @@ has been checked with the mod's own commands yet.
     calibration is done with a local, uncommitted change to the table. `goto` uses
     `cv::GrantReady`'s guards: a live player in a settled, unfaded Offline field, with no cutscene,
     menu or dialog. It finds the anchor by its placement key in one walk of the object array,
-    moves once and reads the location back within 50 units. It never interacts with the target,
-    spawns at a checkpoint or writes a flag.
+    moves once and reads the location back within 50 units. Before the move, the Coin's and the
+    chest's state must be readable as that kind (taken or opened is fine, for a revisit). After
+    it, the state must read the same. Otherwise `goto` fails with both locations and both
+    readings, and it neither retries nor moves the player back. It never interacts with the
+    target, spawns at a checkpoint or writes a flag.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't

@@ -54,17 +54,26 @@ PositioningTypes& Types() {
   return types;
 }
 
+// The anchor's kind and state, if it is a ground item or a chest.
+std::optional<TargetReading> ReadTarget(ue::GameThread game_thread, ue::Object anchor) {
+  if (const std::optional<PlacementState> ground = PickupPlacement(game_thread, anchor)) {
+    return TargetReading{.kind = PlacementKind::kGround, .state = *ground};
+  }
+  if (const std::optional<PlacementState> chest = ChestPlacement(game_thread, anchor)) {
+    return TargetReading{.kind = PlacementKind::kChest, .state = *chest};
+  }
+  return std::nullopt;
+}
+
 // A placed actor's state, if it is a ground item or a chest.
 std::optional<Placement> DescribePlacement(ue::GameThread game_thread, ue::Object actor) {
-  const std::optional<PlacementState> ground = PickupPlacement(game_thread, actor);
-  const std::optional<PlacementState> state = ground ? ground : ChestPlacement(game_thread, actor);
-  if (!state) return std::nullopt;
-  const PlacementKind kind = ground ? PlacementKind::kGround : PlacementKind::kChest;
+  const std::optional<TargetReading> target = ReadTarget(game_thread, actor);
+  if (!target) return std::nullopt;
   const ue::Object world = ue::Outer(ue::Outer(actor));  // actor -> level -> world
   return Placement{.key = PlacementKey(ue::ObjectName(world), ue::ObjectName(actor)),
-                   .kind = kind,
+                   .kind = target->kind,
                    .location = Types().actor.location.Call(game_thread, actor),
-                   .state = *state,
+                   .state = target->state,
                    .distance = 0};
 }
 
@@ -80,12 +89,6 @@ ue::Object FindAnchor(ue::GameThread game_thread, std::string_view key) {
     return false;
   });
   return found;
-}
-
-// The anchor's state, if it is a ground item or a chest.
-std::optional<PlacementState> TargetState(ue::GameThread game_thread, ue::Object anchor) {
-  if (std::optional<PlacementState> state = PickupPlacement(game_thread, anchor)) return state;
-  return ChestPlacement(game_thread, anchor);
 }
 
 std::string Format(Vector v) { return std::format("({:.1f}, {:.1f}, {:.1f})", v.x, v.y, v.z); }
@@ -165,26 +168,33 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
                             destination.error().message, Format(anchor_location), Format(offset)));
   }
 
-  const std::optional<PlacementState> target_before = TargetState(game_thread, anchor);
+  const std::optional<TargetReading> target_before = ReadTarget(game_thread, anchor);
+  if (const Result<void> target = CheckTargetBefore(point, target_before); !target) {
+    return std::unexpected(target.error());
+  }
   if (!types.actor.set_location.Call(game_thread, *player, *destination, false, {}, true)) {
     return Fail(
         std::format("{}: the game refused the move to {}", point.name, Format(*destination)));
   }
   const Vector after = types.actor.location.Call(game_thread, *player);
-  ApproachResult result{
-      .anchor = ue::Path(anchor),
-      .anchor_location = anchor_location,
-      .before = before,
-      .destination = *destination,
-      .after = after,
-      .target_before = target_before,
-      .target_after = TargetState(game_thread, anchor),
-  };
-  if (!Arrived(*destination, after)) {
-    return Fail(std::format("{}: the player is at {}, not {}", point.name, Format(after),
-                            Format(*destination)));
+  const std::optional<TargetReading> target_after = ReadTarget(game_thread, anchor);
+  // Each failure after the move says where the player went and what the target read as.
+  const std::string evidence = std::format(
+      "moved from {} to {} (asked {}); target {} before, {} after", Format(before), Format(after),
+      Format(*destination), Describe(target_before), Describe(target_after));
+  if (const Result<void> target = CheckTargetAfter(point, target_before, target_after); !target) {
+    return Fail(std::format("{}; {}", target.error().message, evidence));
   }
-  return result;
+  if (!Arrived(*destination, after)) {
+    return Fail(std::format("{}: the player didn't arrive; {}", point.name, evidence));
+  }
+  return ApproachResult{.anchor = ue::Path(anchor),
+                        .anchor_location = anchor_location,
+                        .before = before,
+                        .destination = *destination,
+                        .after = after,
+                        .target_before = target_before,
+                        .target_after = target_after};
 }
 
 }  // namespace cvap::cv

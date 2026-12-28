@@ -38,6 +38,25 @@ struct Rotator {
 
 [[nodiscard]] float Distance(Vector a, Vector b);
 
+enum class PlacementKind : uint8_t { kGround, kChest };
+
+// What `nearest` says of a placement. Unavailable means the state couldn't be read (the actor has
+// no hold component, or the module's declarations aren't resolved), which says nothing about the
+// check. HoldStateComponent:GetBooldata gives false for a record never written, so that reads as
+// untouched.
+enum class PlacementState : uint8_t { kUntouched, kTaken, kOpening, kOpened, kUnavailable };
+
+[[nodiscard]] std::string_view Describe(PlacementState state);
+
+// What a point's anchor read as: its kind and state; absent when the anchor isn't a ground item
+// or a chest (or that module's declarations aren't resolved).
+struct TargetReading {
+  PlacementKind kind = PlacementKind::kGround;
+  PlacementState state = PlacementState::kUnavailable;
+};
+
+[[nodiscard]] std::string Describe(const std::optional<TargetReading>& reading);
+
 // Whether a point has been checked in the game: a verified point was reached from a disposable
 // Offline save, with its target unchanged and normal input afterwards. Only verified points move
 // the player; the others wait for a controlled calibration.
@@ -48,7 +67,10 @@ enum class PointStatus : uint8_t { kUnverified, kVerified };
 // "Positions and approach points"), so a point never holds absolute coordinates.
 struct ApproachPoint {
   std::string_view name;
-  std::string_view anchor;       // placement key: "<world>.<actor>", as research/checks-rcu.md
+  std::string_view anchor;  // placement key: "<world>.<actor>", as research/checks-rcu.md
+  // The anchor's kind when it is a check, whose state must be readable before the move and the
+  // same after it; none for a landmark, which must not read as a placement.
+  std::optional<PlacementKind> target;
   std::optional<Vector> offset;  // none until calibrated
   PointStatus status = PointStatus::kUnverified;
   std::string_view evidence;  // where the offset came from
@@ -70,21 +92,22 @@ inline constexpr float kArrivalTolerance = 50;
 // that isn't verified, has no offset, or whose offset is out of bounds.
 [[nodiscard]] Result<Vector> ApproachDestination(const ApproachPoint& point, Vector anchor);
 
+// Before the move: a check's anchor must read as its kind with a known state (taken or opened is
+// fine, for a revisit); a landmark's must not read as a placement.
+[[nodiscard]] Result<void> CheckTargetBefore(const ApproachPoint& point,
+                                             const std::optional<TargetReading>& before);
+
+// After the move: the anchor must read as it did before. Positioning never interacts, so a
+// change or a state no longer readable is a failure to report, not to repair.
+[[nodiscard]] Result<void> CheckTargetAfter(const ApproachPoint& point,
+                                            const std::optional<TargetReading>& before,
+                                            const std::optional<TargetReading>& after);
+
 // Whether the player at `actual` reached `destination`.
 [[nodiscard]] bool Arrived(Vector destination, Vector actual);
 
 // "<world>.<actor>": the placement key of an actor in a loaded world.
 [[nodiscard]] std::string PlacementKey(std::string_view world, std::string_view actor);
-
-enum class PlacementKind : uint8_t { kGround, kChest };
-
-// What `nearest` says of a placement. Unavailable means the state couldn't be read (the actor has
-// no hold component, or the module's declarations aren't resolved), which says nothing about the
-// check. HoldStateComponent:GetBooldata gives false for a record never written, so that reads as
-// untouched.
-enum class PlacementState : uint8_t { kUntouched, kTaken, kOpening, kOpened, kUnavailable };
-
-[[nodiscard]] std::string_view Describe(PlacementState state);
 
 // A ground item: its hold record (absent if unreadable) and FieldTriggerItemBase.bGetItem.
 [[nodiscard]] PlacementState GroundPlacementState(std::optional<bool> hold, bool got_item);

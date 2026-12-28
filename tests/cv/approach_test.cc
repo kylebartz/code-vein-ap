@@ -31,17 +31,30 @@ constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 // The Coin and the first chest at their live locations (#75's snapshot, research/engine.md).
 constexpr Vector kCoin{.x = -15898.6F, .y = -3923.0F, .z = 38304.4F};
 
+struct Expected {
+  std::string_view name;
+  std::string_view anchor;
+  std::optional<cv::PlacementKind> target;
+};
+
 TEST_CASE("the first points name #134's targets by their placement keys") {
-  // The keys of research/checks-rcu.md and the census's boss arena.
-  const std::array<std::pair<std::string_view, std::string_view>, 3> expected = {{
-      {"coin", "St02_Underpass_GameBP.FieldTrigger_Item_C11_12"},
-      {"heavy-axe-chest", "St02_Underpass_GameBP.BP_ItemBox2_1139"},
-      {"oliver-outside", "St02_Underpass_Enemy.BP_BossArea_St02"},
+  // The keys and kinds of research/checks-rcu.md; Oliver's arena (the census) is a landmark.
+  const std::array<Expected, 3> expected = {{
+      {.name = "coin",
+       .anchor = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
+       .target = cv::PlacementKind::kGround},
+      {.name = "heavy-axe-chest",
+       .anchor = "St02_Underpass_GameBP.BP_ItemBox2_1139",
+       .target = cv::PlacementKind::kChest},
+      {.name = "oliver-outside",
+       .anchor = "St02_Underpass_Enemy.BP_BossArea_St02",
+       .target = std::nullopt},
   }};
-  for (const auto& [name, anchor] : expected) {
-    const Result<const ApproachPoint*> point = cv::FindApproachPoint(name);
+  for (const Expected& want : expected) {
+    const Result<const ApproachPoint*> point = cv::FindApproachPoint(want.name);
     REQUIRE(point);
-    CHECK_EQ((*point)->anchor, anchor);
+    CHECK_EQ((*point)->anchor, want.anchor);
+    CHECK_EQ((*point)->target, want.target);
   }
   CHECK_EQ(cv::ApproachPoints().size(), expected.size());
 }
@@ -61,6 +74,7 @@ TEST_CASE("no point moves the player until it is verified in the game") {
 TEST_CASE("a verified point is its offset from the anchor's live location") {
   const ApproachPoint point{.name = "test",
                             .anchor = "World.Actor",
+                            .target = std::nullopt,
                             .offset = Vector{.x = 99, .y = 0, .z = 103},
                             .status = PointStatus::kVerified,
                             .evidence = ""};
@@ -74,6 +88,7 @@ TEST_CASE("a verified point is its offset from the anchor's live location") {
 TEST_CASE("an offset out of bounds or a location that isn't a number is refused") {
   ApproachPoint point{.name = "test",
                       .anchor = "World.Actor",
+                      .target = std::nullopt,
                       .offset = Vector{.x = 0, .y = 1001, .z = 0},
                       .status = PointStatus::kVerified,
                       .evidence = ""};
@@ -95,6 +110,77 @@ TEST_CASE("an unknown point is refused with the names there are") {
            "no approach point named Coin (there are: coin, heavy-axe-chest, oliver-outside)");
   CHECK_FALSE(cv::FindApproachPoint(""));
   CHECK_FALSE(cv::FindApproachPoint("-15898 -3923 38304"));
+}
+
+using cv::PlacementKind;
+using cv::TargetReading;
+
+constexpr ApproachPoint kGroundPoint{.name = "coin",
+                                     .anchor = "World.Coin",
+                                     .target = PlacementKind::kGround,
+                                     .offset = Vector{.x = 0, .y = 0, .z = 87},
+                                     .status = PointStatus::kVerified,
+                                     .evidence = ""};
+constexpr ApproachPoint kLandmark{.name = "outside",
+                                  .anchor = "World.Arena",
+                                  .target = std::nullopt,
+                                  .offset = Vector{.x = 0, .y = 0, .z = 87},
+                                  .status = PointStatus::kVerified,
+                                  .evidence = ""};
+
+constexpr TargetReading Ground(PlacementState state) {
+  return {.kind = PlacementKind::kGround, .state = state};
+}
+
+TEST_CASE("a check's target must read as its kind with a known state before the move") {
+  CHECK(cv::CheckTargetBefore(kGroundPoint, Ground(PlacementState::kUntouched)));
+  // A taken item or an opened chest can be revisited.
+  CHECK(cv::CheckTargetBefore(kGroundPoint, Ground(PlacementState::kTaken)));
+
+  const Result<void> unavailable =
+      cv::CheckTargetBefore(kGroundPoint, Ground(PlacementState::kUnavailable));
+  REQUIRE_FALSE(unavailable);
+  CHECK_EQ(unavailable.error().message, "coin: the target's state is unavailable");
+
+  const Result<void> absent = cv::CheckTargetBefore(kGroundPoint, std::nullopt);
+  REQUIRE_FALSE(absent);
+  CHECK_EQ(absent.error().message,
+           "coin: the target should be a ground item, it reads as not a placement");
+
+  const TargetReading chest{.kind = PlacementKind::kChest, .state = PlacementState::kUntouched};
+  CHECK_FALSE(cv::CheckTargetBefore(kGroundPoint, chest));
+
+  CHECK(cv::CheckTargetBefore(kLandmark, std::nullopt));
+  CHECK_FALSE(cv::CheckTargetBefore(kLandmark, Ground(PlacementState::kUntouched)));
+}
+
+TEST_CASE("a target that changed or became unreadable after the move is reported, both readings") {
+  CHECK(cv::CheckTargetAfter(kGroundPoint, Ground(PlacementState::kUntouched),
+                             Ground(PlacementState::kUntouched)));
+  CHECK(cv::CheckTargetAfter(kGroundPoint, Ground(PlacementState::kTaken),
+                             Ground(PlacementState::kTaken)));
+  CHECK(cv::CheckTargetAfter(kLandmark, std::nullopt, std::nullopt));
+
+  const Result<void> taken = cv::CheckTargetAfter(kGroundPoint, Ground(PlacementState::kUntouched),
+                                                  Ground(PlacementState::kTaken));
+  REQUIRE_FALSE(taken);
+  CHECK_EQ(taken.error().message,
+           "coin: the target was ground item untouched before the move and is ground item taken "
+           "after it");
+
+  const Result<void> unreadable = cv::CheckTargetAfter(
+      kGroundPoint, Ground(PlacementState::kUntouched), Ground(PlacementState::kUnavailable));
+  REQUIRE_FALSE(unreadable);
+  CHECK_EQ(unreadable.error().message,
+           "coin: the target was ground item untouched before the move and is ground item state "
+           "unavailable after it");
+
+  const Result<void> gone =
+      cv::CheckTargetAfter(kGroundPoint, Ground(PlacementState::kUntouched), std::nullopt);
+  REQUIRE_FALSE(gone);
+  CHECK_EQ(gone.error().message,
+           "coin: the target was ground item untouched before the move and is not a placement "
+           "after it");
 }
 
 TEST_CASE("the player arrived within half a metre of the destination") {
