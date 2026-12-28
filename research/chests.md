@@ -379,12 +379,24 @@ reads.
     (`BP_Player_C_1`). The chest was still Opened in memory, and the Heavy Axe was still 0, 0 and
     false. Resting at the Mistle ran one native `SaveASync`. "Save and Return to Title Screen" ran
     another. The game was then quit from the title.
-*   **Cold Continue.** After a fresh start, Offline and Continue, the game restored the chest
-    through `Server_SetChestState(2)`, which ran `OpenImmediate` and `SpawnContents`. It called
-    `CloseImmediate` on the other five Underground chests. This differs from #112's withheld
-    `SpawnContents` run, where the chest came back Wait with no `SpawnContents`. Here a memory
-    read found `BP_ItemBox2_1139` `ChestState=2` (Opened) and no spawned-contents actor. The Heavy
-    Axe was still 0 and 0, `WAF_Hammer_B` false, and there was no gain. The player wasn't moved.
+*   **Cold Continue.** After a fresh start, Offline and Continue, the passive observer saw the
+    game restore the chest with one `Server_SetChestState(2)` while it still read Wait
+    (`ChestState=0`). That is a direct Wait → Opened, with no Opening and no input. Inside that
+    call it ran `OpenImmediate` and `SpawnContents`. It then called `CloseImmediate` on the other
+    five Underground chests. A player's opening is different: input, then Wait → Opening → Opened,
+    with the spawned contents' release and award inside the Opened write (above). The mod's chest
+    hook records an opening, and arms the guard, only from Opening → Opened. So it emitted no
+    `ChestOpened` for the restore and armed nothing. In the fresh process nothing named the
+    chest anyway. The observer saw no contents election, release, `NotifyItemGet` or
+    `RPCServer_GainItem`. The Heavy Axe was still 0 and 0, `WAF_Hammer_B` false, and the item hook
+    had seen no gains. This differs from #112's `SpawnContents` withholding, where the chest
+    came back Wait, with no `Server_SetChestState` and no `SpawnContents` at load.
+*   **One sample of the contents.** About 60 s after the load, from the Entrance Mistle about
+    44 m away and without moving the player, one memory read found `BP_ItemBox2_1139`
+    `ChestState=2` (Opened) and no live `FieldTriggerItemBase` instance with "Within" in its name.
+    That covers only that moment, that distance and that save. It doesn't show that a restored
+    chest never leaves a contents actor, for example once the player stands at the chest, nor
+    what a release from one would award.
 *   **Stopped there.** The plan had expected no `SpawnContents` at load. Since it ran, the window
     took the mismatch as its stop, and the development `give` control was skipped. A second
     chest was deferred.
@@ -393,8 +405,9 @@ reads.
     too. The lock, the forward and the desktop were released.
 
 **Observed:** the guard keeps the vanilla opening and its saved `State`, and withholds only the
-award, its flag and its notice. The loaded chest stays Opened. Its load-time `SpawnContents`
-left no contents actor and paid nothing, even with the guard disarmed by the load. **Untested:**
+award, its flag and its notice. The loaded chest stays Opened. The game restores it by a direct
+Wait → Opened that runs `SpawnContents`. That made no observed payout and no new `ChestOpened`,
+and the one sample found no contents actor. **Untested:**
 the mod's own grant while a chest is named, and a second chest's vanilla opening in the same
 window.
 
@@ -403,8 +416,9 @@ window.
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
 *   The exact serialized hold identity remains M4 work.
 *   The call that writes the chest's hold `State` in a vanilla opening.
-*   Whether a loaded, opened chest's `SpawnContents` can ever leave a contents actor to take
-    (window 2 found none), and the mod's own grant while a chest is named, live.
+*   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
+    beyond window 2's one sample from the Mistle. Also the mod's own grant while a chest is named,
+    live (the development `give` control, still pending).
 *   The five unidentified direct callers of the award body.
 *   The award guard is timed as a guard, so a call counts as slow only over 2 ms, not the hooks'
     10 µs. Giving it the hook threshold needs a change to `ue/hook.h`, which #111 also changes
