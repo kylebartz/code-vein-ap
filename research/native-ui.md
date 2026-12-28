@@ -148,6 +148,69 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 (no item was acquired, so feed and popup coexistence with them is unknown) and a controller
 (no device on the test machine, as for #97) were not exercised.
 
+## Outbound row (#107)
+
+The row shown once after the player collects another slot's item
+([pickup-ui.md](pickup-ui.md#recommended-path-for-107-and-123)): an icon and `Hookshot for Alice`.
+
+### Selection
+
+**Status:** verified by the portable unit tests (`tests/ap/outbound_row_test.cc`); nothing in the
+game draws it yet. `ap::SelectOutboundRow` (`src/ap/outbound_row.cc`) takes a location's `Lookup`
+contents, for a location the caller has already established holds another slot's item.
+
+| Contents | Text | Icon | Recipient's game |
+|---|---|---|---|
+| this slot's own item | no row: the native acquisition presents it | | |
+| `Hookshot` for Alice, A Link to the Past, flags 1 | `Hookshot for Alice` | progression | another game |
+| `Queen Iron` for Bob, Code Vein, flags 0 | `Queen Iron for Bob` | filler | Code Vein |
+| item name not known yet, for Alice | `Item details pending for Alice` | by the flags | as cached |
+| player name and game not known | `Hookshot for another player` | by the flags | unknown |
+| no contents cached for this seed and slot | `Item details pending` | pending | unknown |
+
+The text never names the game; the row carries it apart, so a Code Vein recipient's item can be
+presented differently from another game's later. Combined flags take Archipelago's own text
+client's precedence (`NetUtils.py`, `JSONtoTextParser._handle_item_name`, checked at upstream
+`54803be`): progression, then useful, then trap, else filler. Nothing is guessed from missing
+data: an unknown recipient is "another player".
+
+### Rendering and the icon
+
+**Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every
+function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none failing). Not run.
+
+*   **The row.** The composed feed of [the live window](#the-live-window), one `HorizontalBox` per
+    row holding an `Image` and a `TextBlock` styled from `WDT_Message_C.T_Message`.
+*   **Placeholder.** `Image:SetColorAndOpacity` tints the `Image`'s default brush, which has no
+    resource. That is a layout placeholder only, not the Archipelago icon, and whether this build
+    draws a brush with no resource as a tinted box is unverified.
+*   **A texture of the mod's own.** Every reflected brush setter takes a `Texture2D`
+    (`Image:SetBrushFromTexture`, `WidgetBlueprintLibrary:MakeBrushFromTexture`,
+    `SetBrushResourceToTexture`) or a `Texture2DDynamic` (`Image:SetBrushFromTextureDynamic`, whose
+    only reflected source is `AsyncTaskDownloadImage:DownloadImage`, an HTTP download). This build
+    reflects no call that makes either from pixels: `KismetRenderingLibrary` has no
+    `ImportFileAsTexture2D` or `ImportBufferAsTexture2D`, and `Texture2D` reflects only
+    `Blueprint_GetSizeX` and `Blueprint_GetSizeY`.
+*   **A render target.** `TextureRenderTarget2D` derives from `TextureRenderTarget` and `Texture`,
+    not `Texture2D` or `Texture2DDynamic`, so no reflected brush setter takes one. The declared way
+    in is a material: `Image:GetDynamicMaterial` (or `SetBrushFromMaterial`) and
+    `MaterialInstanceDynamic:SetTextureParameterValue(Name, Texture)`. The game does exactly this
+    for its radar: `WDT_Radar_C:SetRadarNoiseStrength` and `WDT_FieldMenu_C`'s ubergraph pass
+    `RadarSceneBlueprintLibrary:GetRadarImage` (a `TextureRenderTarget2D`) as `RadarImage`. That
+    material is the radar's (it also takes `NoiseStrength`); no UI material with a plain texture
+    parameter was found: the only other `SetTextureParameterValue` calls are a god-ray actor's
+    `Mask`. Writing a render target into a brush's `ResourceObject` field has no reflected setter
+    and is not pursued. No cooked package calls `CreateRenderTarget2D` or
+    `BeginDrawCanvasToRenderTarget`, and a canvas could only draw shapes, not the mod's image.
+*   **The game's own icons.** The game sets icons with `Image:SetBrushFromTexture` on a `Texture2D`
+    (131 calls, for example `WDT_PageAttachAdvance_C` and the shop menu), so a Code Vein
+    recipient's item could show its own article's icon on the same row.
+
+A recognizable Archipelago icon therefore needs a `Texture2D` the game does not have: either made
+natively at run time (`UTexture2D::CreateTransient` and its mip data, none of it reflected, so new
+signatures in `build/`) or cooked into a pak, which [the scope](../docs/scope.md#native-assets-run-time-first-pak-where-needed)
+allows only where run time can't. That choice is open, together with the art.
+
 ## What the HUD work should do
 
 *   A single passive message uses the native popup. It shows over the field menu, holds one
@@ -173,3 +236,6 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
     a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
 *   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
 *   Controller input on the dialog and the field menu with the feed up.
+*   The outbound row on screen: the placeholder box, placement clear of the field menu, two rows
+    at once, removal at the title and at unload (#107).
+*   The source of the Archipelago icon's `Texture2D`: native creation or a pak (#107).
