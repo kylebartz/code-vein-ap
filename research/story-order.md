@@ -319,24 +319,27 @@ show who set a partner. `e01300` sets Oliver even when its scene fails to play a
 and a failed playback skips the write. A failed `e01500` playback skips its write but still
 releases Oliver. The [flag experiments](progress-flags.md) also saw Oliver stay an ally after a
 flag-only jump made his release symbols read true. `e01700` skips Louis when the clear count is
-not zero or `DecideBuddy` is set. This suggests the fight can run without him, but it is a clue,
-not evidence. The [boss checkpoint spawn](bosses.md#oliver-lost-fight-and-the-boss-checkpoint-114)
-set `DecideBuddy` 0 to 1, which matches `e01700` running there.
+not zero or `DecideBuddy` is set. `DecideBuddy` means Louis was chosen (see
+[Partner choice](#partner-choice)), so that skip says nothing about a fight without him. The
+[boss checkpoint spawn](bosses.md#oliver-lost-fight-and-the-boss-checkpoint-114) set
+`DecideBuddy` 0 to 1, which matches `e01700` running there. A set flag shows that a setter or a
+choice ran. It doesn't show who is the partner now.
 
 These setters show where the story puts a partner. They do not show that the story or the fight
 needs that partner. Nothing here proves a combat partner mandatory or optional.
 
-**The native "no partner" choice.** `UserInterface/CheckPointMenu/BuddySelectMenu/WDT_BuddySelectMenu`
-and `Cinematics/Scenario/Common/Blueprints/Base/BP_ScenarioWithBuddyChangeFunc` use one
-`ChangeBuddy` sequence. It masks input (`ChangeBuddyMask`) and requests a solid fade. For the
-"none" piece (255) it calls `ResetBuddy(player)`. Then `ReserveDestroyBuddy` waits 0.5 s
-(`KismetSystemLibrary:Delay`) and calls `BuddyInstanceDestroy(player)`. Choosing a partner calls
-`SetBuddy(player, type)`. Then `ReserveSpawnBuddy` waits 0.5 s and calls `BuddyInstanceDestroy`,
-`RemoveBuddyVolatileSave` and `BuddySpawn`. The menu outside a game field calls `ResetBuddy` or
-`SetBuddy` alone. Choosing Louis also clears `DecideBuddy`. The menu offers each partner whose
-`NPCHelper:IsEnableActionNPC(type)` is true. Home Base's `BP_Scenario_Base01_Mia_Menu` has its
-own set and reset functions. The death trace saw `ResetBuddy` alone leave Louis's actor in the
-field until respawn. The second call is needed.
+**The native "no partner" choice.**
+`UserInterface/CheckPointMenu/BuddySelectMenu/WDT_BuddySelectMenu` and
+`Cinematics/Scenario/Common/Blueprints/Base/BP_ScenarioWithBuddyChangeFunc` use one `ChangeBuddy`
+sequence. It masks input (`ChangeBuddyMask`) and requests a solid fade. For the "none" piece (255)
+it calls `ResetBuddy(player)`. Then `ReserveDestroyBuddy` waits 0.5 s (`KismetSystemLibrary:Delay`)
+and calls `BuddyInstanceDestroy(player)`. Choosing a partner calls `SetBuddy(player, type)`. Then
+`ReserveSpawnBuddy` waits 0.5 s and calls `BuddyInstanceDestroy`, `RemoveBuddyVolatileSave` and
+`BuddySpawn`. The menu outside a game field calls `ResetBuddy` or `SetBuddy` alone. Choosing Louis
+also sets `DecideBuddy` (see [Partner choice](#partner-choice)). The menu offers each partner whose
+`NPCHelper:IsEnableActionNPC(type)` is true. Home Base's `BP_Scenario_Base01_Mia_Menu` has its own
+set and reset functions. The death trace saw `ResetBuddy` alone leave Louis's actor in the field
+until respawn. The second call is needed.
 
 **Scripted exceptions** (`cv::ClassifyPartner`). With `partner: none`, the mod leaves alone
 any partner an Underground scene may have set. Oliver is always left alone, since only `e01300`
@@ -378,11 +381,98 @@ arrives. Areas outside the Underground keep vanilla partners.
 *   Reset and the delayed destroy remove the partner and its actor like the menu. They also hold
     after a load, travel, a title return and a revisit.
 *   What a first run with `none` looks like, and whether `e02100` is written on the normal path.
-*   Whether the menu offers partners in the Underground before `e02100`.
+*   Whether the menu offers partners in the Underground before `e02100`, as
+    [Partner choice](#partner-choice) predicts. Check the entry, the `Single` piece and the
+    partner pieces separately.
 *   Whether Oliver's and Louis's scenes, dialogue and fight work without them. This would
-    narrow the exceptions, and it is a separate decision.
+    narrow the exceptions, and it is a separate decision. A vanilla control needs no mod action.
+    Two copies of an Underground save from an ordinary Mistle each enter the arena and lose
+    once. One then picks "no partner" at the Mistle. Both re-enter. Compare scenes and progress:
+    `e01803` and its write, `e01806`, `Boss_St02`, the Berserker Core, `e02000`/`e02100`, the
+    Home Base respawn, travel, a cold Continue and the partner after each. Not the combat. This
+    tests a retry, not the first fight.
 
 A hot reload between the reset and the destroy leaves the actor until the next respawn.
+
+### Partner choice
+
+Steam 1.53.93354, static, 2026-12-28 (#118). Read from the paks with the repository's pak reader and
+the pinned `kismetdump.py`, from the exe with `objdump`, and from the sequences with the pinned
+CUE4Parse in an ignored copy of `tools/census`. Nothing here was observed in the game. The addresses
+are this build's.
+
+*   **`DecideBuddy` is set, never cleared.** Its only writers are `e01700`
+    (`SetGameProgress("DecideBuddy", true)` at `Start`) and the menu's Louis choice
+    (`ScenarioActor:SetProgressFlag(self, "DecideBuddy", Guest = false)`). The exe has no
+    `DecideBuddy` string. `SetProgressFlag`'s implementation calls the same setter as
+    `AppSaveManager:SetGameProgress`'s exec function, with the value fixed at 1, and only on the
+    host when `Guest` is false. Its exec function is at `0x140B3F8D0`, the shared setter at
+    `0x1407C88B0`. The Home Base talks `louis_talk_normal29_0010` and `_0020` call
+    `ChangeBuddy(0, "DecideBuddy")` for Louis, or set `RefuseFellow`. `DT_ProgressSymbol` groups
+    the two as `St02_Louis`.
+*   **Whether the menu's partner entry is enabled.** `WDT_CheckpointMenu.SwitchBuddyChange`,
+    retail (`EPackageEdition::None`), disables it in tutorial mode, in hideouts and in fields with
+    a `SpecialNPCType`. It also disables it while `RawClearCount==0&&e01500&&!DecideBuddy`, and
+    enables it otherwise. On a first run it is off from `e01500` until Louis is chosen, the first
+    time being at `e01700`'s `Start`. Which fields count as tutorial mode wasn't traced.
+*   **Which partners the menu offers.** `WDT_BuddySelectMenu.SwitchSelectableBuddy` shows a
+    partner's piece only if `IsEnableActionNPC(type)` is true. That native reads
+    `GEngine.GameSingleton` (offset 0x268), then `AppGameSingleton.ActionNPCBindInfo` (0x38). It
+    calls the evaluator that `AppEvaluationFormulaAnalysis:ExecuteEvaluationFormulaAnalysis`
+    also calls (`0x1404188A0`). `DA_ActionNPCBindInfo` holds one condition per partner, so the
+    native presumably evaluates that string (the only condition string in each row):
+
+    | Partner | Condition |
+    |---|---|
+    | Louis | `ClearCount>0\|\|RawClearCount>0\|\|DecideBuddy\|\|e01700` |
+    | Oliver | `!e01500` |
+    | Yakumo | `ClearCount>0\|\|RawClearCount>0\|\|e02300` |
+    | Io | `ClearCount>0\|\|RawClearCount>0\|\|Buddy_Io` |
+    | Mia | `ClearCount>0\|\|RawClearCount>0\|\|e04900` |
+    | Jack | `ClearCount>0\|\|RawClearCount>0\|\|e09200` |
+    | Eva | `EvaWillAccompany` |
+
+*   **The "no partner" piece** (`Single`). No Blueprint code hides or disables it. Its widget
+    default and whether it can be chosen weren't read.
+*   **Louis absent on a retry.** After the first arena entry, `DecideBuddy` is true and the
+    entry is enabled. A "no partner" choice at a Mistle then calls `ResetBuddy`, and on the next
+    entry `e01700`'s `CheckNeedSetBuddy` is false. So in the paks, Louis stays away on a retry.
+    Whether `e01700`'s `Start` runs again on re-entry wasn't traced: #114's respawn went through
+    `OnStartPhase1BySkipPrePhase1`. This is a retry after a lost fight, not the first fight.
+    `e01806` sets Louis again at its `Start` whatever was chosen.
+
+On a first run, then, the game itself allows "no partner" before `e01500` (Oliver's piece) and
+after `e01700`'s `Start` (Louis's piece), but not between the two. `e01700`'s `Start` puts Louis
+at the arena intro: `BP_BossArea_St02` plays `e01700` and `e01803`, and no Mistle comes between
+the intro and the fight.
+
+### Scene casts
+
+`DT_ScenarioLargePoly` maps each scene to its sequence:
+
+*   `e01700` plays `Sequence_e01700_Master` from 0 to 44.9 s.
+*   `e01800` and `e01803` share `BP_ScenarioSequencePolyActor_e01800`. `e01803` plays
+    `Sequence_e01803_Master`, which is the `e01800` shots from 0 to 59.1 s.
+*   `e01806` plays `Sequence_e01806_Master`, the same shots from 58.4 to 94.1 s.
+
+Every Louis in those shots is a spawnable `BP_Louis_Cinema`, made by the sequence from its own
+template, with his own `BP_TemporaryWeapon_Louis`:
+
+*   `e01700`: shots 0080, 0100, 0120, 0130 and 0170.
+*   `e01803`: 0010, 0020, 0040, 0080, 0085, 0090 and 0120.
+*   `e01806`: 0120 to 0220.
+
+Io and Oliver are spawnables in the same way. The only possessable character is the player's
+`BP_PlayerMale_Cinema`. No binding names an ActionNPC or the partner. The masters' event tracks
+fire only `ResetDynamics` and captions. The table's `Buddy_Louis` is an `AdditionSymbol` of
+`e02300` at Home Base.
+
+The limits of this:
+
+*   Static bindings don't show that a scene plays correctly without a field partner. They show
+    only that its Louis isn't the partner's actor.
+*   The native scene playback, which hides field characters, wasn't traced.
+*   The flows still set Louis as the field partner around the scenes.
 
 ## Open
 
