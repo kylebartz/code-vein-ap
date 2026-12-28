@@ -960,6 +960,28 @@ TEST_CASE("a chest award is withheld only for its own contents, target, article 
     DuringSetter() = nullptr;
     CHECK_EQ(Awarded().size(), 1);
   }
+  SUBCASE("a restored chest with nothing released arms nothing and emits nothing") {
+    // #113's cold Continue: the game set the opened chest straight from Wait to Opened, running
+    // SpawnContents inside, and nothing was released (research/chests.md, window 2).
+    Replace(kFirstChest);
+    Awarded().clear();
+    Received().clear();
+    e.SetChestState(0);
+    test::SetTick(140);
+    e.SetChestState(2);
+
+    // An armed guard left over would be reported by the tick's cleanup.
+    test::Logged().clear();
+    Tick(141);
+    Tick(142);
+    for (const auto& line : test::Logged()) {
+      CHECK_EQ(line.find("made no award of its own"), std::string::npos);
+    }
+    CHECK(Received().empty());
+
+    CallAward(e.player, e.chest_article);
+    CHECK_EQ(Awarded().size(), 1);
+  }
 }
 
 TEST_CASE("a save load forgets the replaced chest") {

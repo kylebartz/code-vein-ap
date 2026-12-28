@@ -411,6 +411,17 @@ and the one sample found no contents actor. **Untested:**
 the mod's own grant while a chest is named, and a second chest's vanilla opening in the same
 window.
 
+**Portable regression.** The subcase "a restored chest with nothing released arms nothing and
+emits nothing" (`tests/cv/pickups_test.cc`) replays the sequence in the fake engine. The chest
+is named. It goes straight from Wait to Opened, and nothing is released. The tick's cleanup
+reports no armed guard, no `ChestOpened` is emitted after the jobs run, and a later matching
+award goes through. With `RecordOpening`'s Opening check removed, the first two checks failed.
+The later award passes either way and is only a control. The existing subcase where the restore
+releases the contents and awards them inside the call stays as it is. This proves the game layer
+makes no new event for a restore. It doesn't prove the end-to-end Archipelago behaviour, which
+needs the AP layer's wiring: no check reported for a restore, and nothing given or refused.
+The development `give` control while a chest is named is still outstanding live.
+
 ## Open
 
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
