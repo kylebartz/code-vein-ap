@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +31,14 @@ struct FName {
   [[nodiscard]] std::string Text() const { return Name(index, number); }
   bool operator==(const FName&) const = default;
 };
+
+// `object`'s name as the engine keeps it (NamePrivate).
+[[nodiscard]] FName NameOf(Object object);
+
+// Whether `name` reads as `text`, as Name prints it (a Number above 0 as its _<Number - 1>
+// suffix). Compared in place, stopping at the first difference, so it copies nothing; nothing if
+// the name can't be read.
+[[nodiscard]] std::optional<bool> NameIs(FName name, std::string_view text);
 
 // An FString: a TArray<TCHAR> of UTF-16 characters whose Num counts the NUL.
 class FString {

@@ -271,15 +271,18 @@ they did here.
 Issue #111 replaces the award of Add4, UC4 and the locker Coin (when the room enables
 `extra_pickups`) at the release found in [Award boundary](#award-boundary).
 
-**Status:** verified live for an outbound Add4 replaced offline on an unbound character, its
-report once after a hot reload and a reconnect, a native save and a cold Continue, and an
-unrelated vanilla pickup. Not verified live: a refusal and its notice, the Coin, UC4, a local
-`Found` reward, a revisit and the rig (see [Gaps](#gaps-after-the-steam-run)).
+**Status:** verified live for an outbound Add4 replaced offline on an unbound character, with
+its item sent once after a hot reload and a reconnect, a native save and a cold Continue that sent
+no second item, and an unrelated vanilla pickup. Not verified live: a refusal and its notice,
+the Coin, UC4, a local `Found` reward, a revisit and the rig (see
+[Gaps](#gaps-after-the-steam-run)).
 
 ### Design
 
 Each tick the AP layer publishes one rule per placement: keep the vanilla award, replace it, or
 refuse the pickup with a reason. A save load, an unload, a new game and a reload clear the rules.
+A rule names its placement by the actor's name and its level's, as `LocationTaken` does, matched
+against the engine's names as described under **Since the run** below.
 The existing `FieldTriggerItemBase:ProcessInputButtonEvent` detour reads the rule for the actor it
 was called on, for `ReleaseDecide` and `Force`:
 
@@ -310,7 +313,7 @@ live. The portable test assumes it awards as a release does.
 
 **Not covered by a portable test:** the refusal while the unbound check log can't be read, and
 the refusal's popup. The fakes have no way to make that log unreadable and have no field HUD, so
-only the code covers them.
+only the code covers them. The release benchmark runs only in the game's performance suite.
 
 ### Steam run
 
@@ -375,8 +378,9 @@ later connections, the reload suite's and the cold Continue's, each sent `Locati
 [611000]` again. Their `Connected` already listed 611000 as checked, and neither made an
 `ItemSend`.
 
-**Cost**, from `task host -- perf` after the death. Observer counts and means are shown separately
-from the worst call, against the 10 µs budget:
+**Cost**, from `task host -- perf` after the death: each observer's real calls, mean and worst
+call. The budget is a 1 µs mean per observer ([performance](../docs/standards/performance.md));
+10 µs is only the slow-call threshold:
 
 | Hook | Calls | Mean | Worst |
 |---|---:|---:|---:|
@@ -386,10 +390,26 @@ from the worst call, against the 10 µs budget:
 | `AppSaveManager:SetGameProgress` | 256 | 216 ns | 3.1 µs |
 | `AIDataManager:OnPlayerDeath` | 1 | 4.8 µs | 4.8 µs |
 
-The four inputs and two gains are C12's and Add4's. Tick work was 25554 ticks, mean 18.5 µs. The
-worst was 56.1 ms, which is the load's first tick (51.5 ms). The queue's worst tick was 4.5 ms.
-Three of its steps, the character save hooks, were over their budget. The game test's own
-1000-call samples stayed at most 4.6 µs per hook.
+The four inputs and two gains are C12's and Add4's: a press and a release each. **The input
+observer was over its budget.** Its 1.9 µs mean, against about 600 ns before #111
+([Replay after integrating #8](#replay-after-integrating-8)), came from the two releases. With the
+character attached, randomized rules were in place, and each release copied the actor's and the
+level's names into new strings to compare them. The performance suite didn't see it: its 1000
+input calls were idle cancels, which return before any rule is read, and they diluted the hook's
+mean to 23 ns. Tick work was 25554 ticks, mean 18.5 µs. The worst was 56.1 ms, which is the
+load's first tick (51.5 ms). The queue's worst tick was 4.5 ms. Three of its steps, the character
+save hooks, were over their budget.
+
+**Since the run** (not yet measured in the game): a release compares the engine's names in place
+(`ue::NameIs`: the name pool's entry, its number as the `_<n>` suffix, and the level's name),
+stopping at the first difference, with no copy. A text found once since the load is kept with its
+engine name, so later releases compare two integers for it. A name that can't be read while a
+placement is randomized refuses the pickup, with no notice, rather than leaving it vanilla. The
+performance suite no longer makes idle cancel calls on the input hook. In their place it times
+1000 runs of the input observer, without the game's original, against three randomized
+placements in the item's own level that compare to the end of its name. That timing is judged
+against the 1 µs mean as its own hook, and the input hook's real calls are judged only on their
+own.
 
 ### Gaps after the Steam run
 

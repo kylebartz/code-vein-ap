@@ -803,6 +803,71 @@ TEST_CASE("a forced finish of a placement is refused or replaced like its releas
   Tick(188);
 }
 
+TEST_CASE("a placement is matched by its engine name, its number and its level") {
+  PickupEngine e;
+  // The engine keeps FieldTrigger_Item_C11_12 as FieldTrigger_Item_C11 with Number 13.
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName,
+                          e.fake.Name("FieldTrigger_Item_C11"));
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName + 4, 13);
+  Rules({kReplaceCoin});
+  test::SetTick(185);
+  e.ReleaseGiving(e.trigger);
+  // Once the Coin's name is found, another trigger isn't it, and the Coin still is.
+  e.ReleaseGiving(e.other_trigger);
+  e.ReleaseGiving(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 3);
+  CHECK_EQ(Natives().gains[0], std::pair<Address, int32_t>{0, 0});
+  CHECK_EQ(Natives().gains[1], std::pair<Address, int32_t>{e.article, 1});
+  CHECK_EQ(Natives().gains[2], std::pair<Address, int32_t>{0, 0});
+  Tick(186);
+
+  // After a load the names are found again: here the same text under another engine name.
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName,
+                          e.fake.Name("FieldTrigger_Item_C11_12"));
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName + 4, 0);
+  test::OnGameThread([](ue::GameThread game_thread) {
+    cv::Emit(game_thread, {.tick = 186, .data = cv::SaveLoaded{.via = {}}});
+  });
+  Rules({kReplaceCoin});
+  test::SetTick(186);
+  e.ReleaseGiving(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 4);
+  CHECK_EQ(Natives().gains[3], std::pair<Address, int32_t>{0, 0});
+  Tick(187);
+
+  // The same actor name in another level is another placement.
+  e.memory.Write<int32_t>(e.world + FakeEngine::kObjectName, e.fake.Name("St03_Other_GameBP"));
+  test::OnGameThread([](ue::GameThread game_thread) {
+    cv::Emit(game_thread, {.tick = 188, .data = cv::SaveLoaded{.via = {}}});
+  });
+  Rules({kReplaceCoin});
+  test::SetTick(188);
+  e.ReleaseGiving(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 5);
+  CHECK_EQ(Natives().gains[4], std::pair<Address, int32_t>{e.article, 1});
+  Tick(189);
+}
+
+TEST_CASE("a pickup whose name can't be read is refused while a placement is randomized") {
+  PickupEngine e;
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName, 100000);
+  Rules({kReplaceCoin});
+  test::SetTick(185);
+  e.Release(e.trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
+  Tick(186);
+
+  // With every placement vanilla, nothing is compared, so nothing is refused.
+  Rules({{.level = kReplaceCoin.level,
+          .actor = kReplaceCoin.actor,
+          .award = cv::GroundAward::kVanilla,
+          .reason = {}}});
+  test::SetTick(187);
+  e.Release(e.trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3, 1});
+  Tick(188);
+}
+
 TEST_CASE("a save load clears the rules, so a stale character's placement is vanilla") {
   PickupEngine e;
   Rules({kReplaceCoin});
