@@ -1361,6 +1361,19 @@ TEST_CASE("ground awards stay vanilla without a config, outside the field and wi
   CHECK(game->ground_rules.empty());
 }
 
+TEST_CASE("an attempt that attached nothing refuses the ground placements") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.Stop();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  // Not Offline: the load is attempted but never reads the save, so nothing says it is vanilla.
+  game->offline = false;
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kBlock);
+  CHECK_EQ(Award(kCoinActor), cv::GroundAward::kBlock);
+}
+
 TEST_CASE("a character bound to another kind of room is refused the ground placements") {
   const RuntimeFixture fixture;
   fake::Server server;
