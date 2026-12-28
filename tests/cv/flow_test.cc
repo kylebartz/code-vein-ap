@@ -3,6 +3,7 @@
 
 #include "cv/flow.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -164,6 +165,58 @@ TEST_CASE("only the native saved-data transition verifies a load from the title"
   CHECK(other_transition.See("Title", ""));
   CHECK_FALSE(other_transition.See("None", "ToFieldAsHost"));
   CHECK_EQ(from_title(other_transition.See("FieldAsHost", "")), false);
+}
+
+// The session states from the SDK's ERescueSignalState and its queries (research/engine.md,
+// "Network mode and sessions"): only Offline, Idle, no co-op and no other player is quiet.
+constexpr cv::SessionReading kQuiet{.online = false,
+                                    .rescue = cv::RescueSignalState::kIdle,
+                                    .multiplay = false,
+                                    .other_players = 0};
+
+TEST_CASE("an Offline session with no rescue signal and no other player is quiet") {
+  CHECK(cv::CheckSession(kQuiet));
+}
+
+TEST_CASE("Online mode is never a quiet session, whatever the rescue state") {
+  auto online = kQuiet;
+  online.online = true;
+  CHECK_FALSE(cv::CheckSession(online));
+}
+
+TEST_CASE("each rescue and co-op state other than Idle stops Archipelago") {
+  using enum cv::RescueSignalState;
+  for (const auto state :
+       {kSendingRescueSignal, kReceivingRescueSignal, kCooperativeMode, kEndOfCooperativeMode}) {
+    auto session = kQuiet;
+    session.rescue = state;
+    CAPTURE(static_cast<int>(state));
+    CHECK_FALSE(cv::CheckSession(session));
+  }
+}
+
+TEST_CASE("a rescue signal state the mod doesn't know stops Archipelago") {
+  auto session = kQuiet;
+  // ERescueSignalState_MAX, then a value past the game's enum.
+  for (const uint8_t raw : {uint8_t{5}, uint8_t{0xFF}}) {
+    session.rescue = static_cast<cv::RescueSignalState>(raw);
+    CAPTURE(raw);
+    CHECK_FALSE(cv::CheckSession(session));
+  }
+}
+
+TEST_CASE("a multiplayer session or another player stops Archipelago") {
+  auto multiplay = kQuiet;
+  multiplay.multiplay = true;
+  CHECK_FALSE(cv::CheckSession(multiplay));
+
+  auto other = kQuiet;
+  other.other_players = 1;
+  CHECK_FALSE(cv::CheckSession(other));
+
+  auto negative = kQuiet;
+  negative.other_players = -1;
+  CHECK_FALSE(cv::CheckSession(negative));
 }
 
 }  // namespace cvap

@@ -43,6 +43,18 @@ bool NeedsTitleLoad(const Saves& state) {
          state.creation->phase != CreationPhase::kNone;
 }
 
+Result<void> RequireAttachedSlot(ue::GameThread game_thread, int32_t slot) {
+  const auto field = cv::InFieldNow(game_thread);
+  if (!field) return std::unexpected(field.error());
+  const auto offline = cv::IsOffline(game_thread);
+  if (!offline) return std::unexpected(offline.error());
+  if (!*field || !*offline) return Fail("outside the Offline field");
+  const auto active = cv::CharacterSlot(game_thread);
+  if (!active) return std::unexpected(active.error());
+  if (*active != slot) return Fail("the active character slot changed");
+  return {};
+}
+
 Result<void> RequireAttachedField(ue::GameThread game_thread, int32_t slot) {
   const auto offline = cv::RequireOfflineField(game_thread);
   if (!offline) return offline;

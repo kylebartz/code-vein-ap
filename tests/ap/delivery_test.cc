@@ -1293,5 +1293,253 @@ TEST_CASE("the rig reports only Add4 among the ground placements") {
   CHECK_FALSE(LoggedCheck(kCoin));
 }
 
+// --- A busy session (a rescue signal, co-op, another player) stops AP effects (docs/scope.md,
+// "Multiplayer"); the Archipelago socket stays connected.
+
+TEST_CASE("a busy session holds deliveries without holding items, then resumes once quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    RigRoom(room);
+    room.items = {Remote(0, 591002)};
+  });
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  game->session_busy = true;
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(game->grants, 0);
+  const auto waiting = Live();
+  CHECK_EQ(waiting.applied_count, 0);
+  CHECK(waiting.held.empty());
+  // The socket is the mod's own and stays up: nothing reconnected.
+  CHECK_EQ(server.Count("Connect"), 1);
+
+  game->session_busy = false;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  CHECK_EQ(Count(kConsumable), 1);
+}
+
+TEST_CASE("a pickup in a busy session reports nothing until the session is quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  game->session_busy = true;
+  TakeAdd4();
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_FALSE(Sent(server, ap::kRigPickup));
+  CHECK_EQ(game->grants, 0);
+
+  game->session_busy = false;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Sent(server, ap::kRigPickup);
+  }));
+  // The rig's own-world reward for the check arrives once.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  CHECK_EQ(Count(kOwnReward), 1);
+}
+
+// How many times the server was told of `location`.
+std::ptrdiff_t Reports(const fake::Server& server, int64_t location) {
+  return std::ranges::count_if(server.Commands("LocationChecks"), [&](const fake::json& command) {
+    return std::ranges::contains(command["locations"], fake::json(location));
+  });
+}
+
+// How many log lines say the library took the check of `location` (ap/check_recovery.cc's).
+std::ptrdiff_t CheckLines(int64_t location) {
+  const auto sending = std::format("info: Archipelago: sending check {}", location);
+  const auto queued = std::format("info: Archipelago: check {} queued for reconnect", location);
+  return std::ranges::count_if(
+      test::Logged(), [&](const std::string& line) { return line == sending || line == queued; });
+}
+
+// The module's stop as OnShutdown runs it: the game thread's part, then the rest.
+void StopMod() {
+  // The engine has ticked in a world where a character has a pending check.
+  test::SetTick(1);
+  ap::FinishChecks();
+  test::SetTick(0);
+  ap::Stop();
+}
+
+// A busy session, or one whose mode the mod can't read: either is unsafe.
+void MakeUnsafe(bool unknown) {
+  game->session_busy = !unknown;
+  game->offline_known = !unknown;
+}
+
+void MakeQuiet() {
+  game->session_busy = false;
+  game->offline_known = true;
+}
+
+void ToTitle() {
+  test::OnGameThread([](ue::GameThread token) {
+    game->field = false;
+    game->title = true;
+    cv::Emit(token,
+             {.data = cv::SaveUnloaded{.via = "ToTitle_FromFieldAsHost_ViaQuitGameNormaly"}});
+  });
+  for (int tick = 0; tick < 50; ++tick) Tick();
+}
+
+// Takes Add4 in a busy session, then leaves the session unsafe as `unknown` says, and checks
+// nothing was reported.
+void TakeAdd4Unsafe(const fake::Server& server, bool unknown) {
+  game->session_busy = true;
+  TakeAdd4();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  MakeUnsafe(unknown);
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+}
+
+// Another save, then the character again: only the character's own return reports, once.
+void ReportsOnlyOnReturn(fake::Server& server, const cv::SaveRecord& carrier) {
+  const auto connects = server.Count("Connect");
+  EnterBound(BoundCarrier());
+  // Connected for the other save, so a report of its own would reach the server.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > connects;
+  }));
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+  ToTitle();
+
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Reports(server, ap::kRigPickup) > 0;
+  }));
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 1);
+}
+
+TEST_CASE("a check pending in an unsafe session leaves with its character and reports on return") {
+  bool unknown = false;
+  SUBCASE("busy") {}
+  SUBCASE("unknown") { unknown = true; }
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  REQUIRE(ap::Start(Install(fixture, server.Url())));
+  const auto carrier = BoundCarrier();
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  TakeAdd4Unsafe(server, unknown);
+
+  // The character leaves for the title while the session is unsafe, and detaches.
+  ToTitle();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+  MakeQuiet();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+
+  ReportsOnlyOnReturn(server, carrier);
+}
+
+TEST_CASE("a stop in an unsafe session reports nothing and the next start reports on return") {
+  bool unknown = false;
+  SUBCASE("busy") {}
+  SUBCASE("unknown") { unknown = true; }
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  const auto carrier = BoundCarrier();
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  TakeAdd4Unsafe(server, unknown);
+
+  // A hot reload's stop runs off the game thread and can't read the session.
+  test::Jobs().clear();
+  test::Logged().clear();
+  StopMod();
+  CHECK_EQ(CheckLines(ap::kRigPickup), 0);
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+  MakeQuiet();
+  REQUIRE(ap::Start(saves));
+  ToTitle();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+
+  ReportsOnlyOnReturn(server, carrier);
+}
+
+TEST_CASE("a stop in a quiet session still reports the pending check once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(BoundCarrier());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  // Taken, then stopped before the pickup job reports it.
+  TakeAdd4();
+  test::Jobs().clear();
+  test::Logged().clear();
+  StopMod();
+  // The library takes the check, for the connection or its log (SPEC Part 1).
+  CHECK_EQ(CheckLines(ap::kRigPickup), 1);
+}
+
+TEST_CASE("a session that turns unsafe after a quiet pickup, before the stop, reports nothing") {
+  bool unknown = false;
+  SUBCASE("busy") {}
+  SUBCASE("unknown") { unknown = true; }
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.WithRoom(RigRoom);
+  const auto saves = Install(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  const auto carrier = BoundCarrier();
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > 0;
+  }));
+  // Taken while quiet, then unsafe before any pickup job runs, and stopped.
+  TakeAdd4();
+  test::Jobs().clear();
+  MakeUnsafe(unknown);
+  test::Logged().clear();
+  StopMod();
+  CHECK_EQ(CheckLines(ap::kRigPickup), 0);
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+
+  MakeQuiet();
+  REQUIRE(ap::Start(saves));
+  ToTitle();
+  CHECK_EQ(Reports(server, ap::kRigPickup), 0);
+  ReportsOnlyOnReturn(server, carrier);
+}
+
 }  // namespace
 }  // namespace cvap

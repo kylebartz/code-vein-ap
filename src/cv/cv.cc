@@ -28,6 +28,7 @@ std::span<ue::Declarations* const> Declarations() {
       &DeathDeclarations(),
       &FlowDeclarations(),
       &OnlineDeclarations(),
+      &SessionDeclarations(),
       &InstanceDeclarations(),
       &HudDeclarations(),
       &InventoryDeclarations(),

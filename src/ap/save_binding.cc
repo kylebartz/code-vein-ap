@@ -243,6 +243,30 @@ Result<void> Start(const std::filesystem::path& saves) {
   return {};
 }
 
+// The game thread's part of the stop: the session read now gives the permission to report.
+static void FinishOnGameThread(ue::GameThread game_thread) {
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  if (!state.client) return;
+  while (state.log_validation) ValidateLogStep(state);
+  if (!cv::RequireQuietSession(game_thread)) return;
+  if (state.departing) {
+    ReportDepartingPickup(state);
+  } else {
+    ReportActivePickup(state);
+  }
+}
+
+void FinishChecks() {
+  if (!ue::Ticked()) return;
+  constexpr std::chrono::seconds kFinishTimeout{2};
+  const auto ran = ue::RunOnGameThread(&FinishOnGameThread, kFinishTimeout);
+  if (!ran) {
+    gml::mod::CurrentHost().Error("Archipelago: pending check kept for the next load: {}",
+                                  ran.error().message);
+  }
+}
+
 void Stop() {
   cv::Unsubscribe(&OnEvent);
   Saves& state = State();
@@ -276,13 +300,9 @@ void Stop() {
     runtime::ResetDelivery(state);
     state.delivery_queued = false;
   });
-  entry::Run("finishing character's Archipelago check", [&] {
+  // The check itself was reported, or kept, by FinishChecks on the game thread.
+  entry::Run("finishing character's Archipelago log validation", [&] {
     while (state.log_validation) ValidateLogStep(state);
-    if (state.departing) {
-      ReportDepartingPickup(state);
-    } else {
-      ReportActivePickup(state);
-    }
   });
   if (state.client) {
     state.client->UnloadSave();

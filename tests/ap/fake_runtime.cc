@@ -49,9 +49,15 @@ Result<bool> IsOffline(ue::GameThread /*game_thread*/) {
   if (!game->offline_known) return Fail("injected Offline lookup failure");
   return game->offline;
 }
-Result<void> RequireOfflineField(ue::GameThread game_thread) {
-  if (!InField(game_thread) || !game->offline) return Fail("outside the Offline field");
+Result<void> RequireQuietSession(ue::GameThread /*game_thread*/) {
+  if (!game->offline_known) return Fail("injected Offline lookup failure");
+  if (!game->offline) return Fail("the game is in Online mode");
+  if (game->session_busy) return Fail("injected busy session");
   return {};
+}
+Result<void> RequireOfflineField(ue::GameThread game_thread) {
+  if (!InField(game_thread)) return Fail("outside the Offline field");
+  return RequireQuietSession(game_thread);
 }
 Result<void> InvalidateSaveRecord(ue::GameThread /*game_thread*/) {
   ++game->invalidations;

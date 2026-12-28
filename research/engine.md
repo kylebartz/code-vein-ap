@@ -979,6 +979,65 @@ with no AP configuration.
 **Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
 and protection open).
 
+## Network mode and sessions
+
+What the mod reads to keep Archipelago's effects to a solo Offline game (#117, docs/scope.md,
+"Multiplayer"). From the Dumper-7 SDK of Steam 1.53.93354 (`Extensions`); **status: third-party
+(SDK), not checked in the live game.**
+
+*   **Network mode**: `AppOnlineWrapper:BPIsOnlineMode(WorldContextObject)`, static, `bool`. The
+    mod's `online` group (`cv/flow.cc`, `cv::IsOffline`), which the grants, the character binding
+    and the check recovery already used. Grants, which require it false, ran on Steam in Offline
+    saves (research/granting.md), so it read false there; it wasn't read in Online mode. The
+    title sets the mode with `TitleMenuUIComponent:SetSelectedAppNetworkMode(EAppNetworkMode)`
+    (`Online = 0`, `Offline = 1`), then `RequestAppNetworkModeDecision` ("Boot path").
+*   **Rescue and co-op**: `AppSessionManager:GetRescueSignalState(WorldContextObject)`, static,
+    returns `ERescueSignalState` (`uint8`): `Idle = 0`, `SendingRescueSignal = 1`,
+    `ReceivingRescueSignal = 2`, `CooperativeMode = 3`, `EndOfCooperativeMode = 4`, `_MAX = 5`.
+    `AppSessionManager` derives from `AppOnlineWrapper`; the instance's `SessionManager` is a
+    weak pointer.
+*   **Other players**: `AppOnlineWrapper:IsOnlineMultiplay(WorldContextObject)` (`bool`) and
+    `GetOnlineOtherPlayerNum(WorldContextObject)` (`int32`), both static.
+*   Not used, listed for the refusals still to do: `AppSessionManager:IsSendRescueSignal`,
+    `IsReceiveRescueSignal`, `IsSearchingSessions`, `IsCreateSession`,
+    `IsSessionOperationProhibition` and `SetIsSessionOperationProhibition`; `AppOnlineWrapper`'s
+    latent `FindAndJoinOnlineSessionsLatent`, `JoinOnlineSessionLatent`,
+    `CreateOnlineSessionLatent` and `OpenOnlineSessionLatent`. The mod calls none of the setters
+    or latent actions: it must never start matchmaking or a rescue.
+
+The mod's `session` group declares the three session queries and the enum, apart from the
+`online` group so that the mode query works if they fail to resolve. `cv::RequireQuietSession`
+reads all four on the game thread and passes them to `cv::CheckSession`, which accepts only
+Offline, `Idle`, no multiplay and no other player; any other value, one past the declared enum
+included, or an unresolved group, refuses. `cv::RequireOfflineField` (the settled host field)
+now requires it, so every grant and binding mutation does (`ap/`'s `RequireAttachedField`);
+pickup reports wait for it on each tick; the evidence of a pickup the game already gave is kept
+whatever the session (`RequireAttachedSlot`, the provisional slot), and reported once quiet. A
+character that leaves for the title in an unsafe session detaches without the report, its
+evidence kept in the host by save ID. At a stop (hot reload, exit), `ap::FinishChecks` reports a
+pending check on the game thread, before it stops, only if the session reads quiet then;
+`ap::Stop`, off the game thread, reports nothing, and without a game thread the evidence stays.
+The Archipelago socket is the library's own and stays connected.
+
+**Evidence** (portable only, `task test`, 2026-12-28): `tests/cv/flow_test.cc` classifies each
+state from the SDK's enum, an unknown value, Online, multiplay and another player;
+`tests/ap/delivery_test.cc` holds a delivery and a rig pickup report while the session is busy,
+with no hold and no reconnect, and resumes both once quiet; `tests/ap/runtime_test.cc` keeps a
+new character's early pickup and an attached one's through a busy session and logs both once
+quiet; with a busy or unreadable session, a return to the title and a stop and start each report
+nothing, another save reports nothing once connected, and the character's return reports once; a
+stop in a quiet session still logs its pending check once; a session that turns unsafe after a
+quiet pickup and before the stop, with no pickup job between, reports nothing and its character's
+return once. Each was shown red by removing the guard it covers. The in-game `declarations` suite fails
+if the `session` group doesn't resolve.
+
+Open (#117): the session queries' values in the live game (cold title, Continue, return to title,
+reload, reconnect, all Offline); whether `IsOnlineMultiplay` and `GetOnlineOtherPlayerNum` read
+false and 0 in Offline, as assumed; their cost per call (one `ProcessEvent` each, from queued jobs
+only); forcing Offline at the title with the cursor overriding keyboard selection; refusing
+rescue signals and joining with a notice before the action (with #99's menus); a session that
+changes during a grant or a pickup's interaction (with #111).
+
 ## Boot path
 
 From the logo screen to the world with no input, by `ProcessEvent` calls on the game thread

@@ -261,6 +261,33 @@ TEST_CASE("a new character keeps a placement taken while its slot was unknown") 
   CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
 }
 
+TEST_CASE("a pickup taken in a busy session keeps its evidence and is reported once quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = StartGenerated(fixture, server);
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    StartNewCharacter(token);
+    game->slot = 0;
+    // Before the first save, with the slot known: the evidence the early recovery keeps.
+    game->session_busy = true;
+    TakeGround(token, "BP_FieldTriggerItem_Add4");
+    game->session_busy = false;
+    saved = FirstSave(token, 0);
+  });
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000});
+
+  // Attached: the game gave UC4 already, so its evidence stays while the report waits.
+  test::OnGameThread([](ue::GameThread token) {
+    game->session_busy = true;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+  });
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000});
+  game->session_busy = false;
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
+}
+
 TEST_CASE("a new character's slot change leaves the earlier slot's placement behind") {
   const RuntimeFixture fixture;
   fake::Server server;

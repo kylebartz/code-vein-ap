@@ -86,7 +86,36 @@ class FlowWatch {
 // Queries the current network mode, including during character creation.
 [[nodiscard]] Result<bool> IsOffline(ue::GameThread game_thread);
 
-// Requires a settled host field and the game's Offline mode.
+// The rescue and co-op state of the game's session manager, as the game names it
+// (`ERescueSignalState`, Dumper-7 SDK, Extensions; research/engine.md, "Network mode and
+// sessions"). Idle is the only state with no other player's world involved.
+enum class RescueSignalState : uint8_t {
+  kIdle = 0,
+  kSendingRescueSignal = 1,
+  kReceivingRescueSignal = 2,
+  kCooperativeMode = 3,
+  kEndOfCooperativeMode = 4,
+};
+
+// The game's network mode and session state, read in one place.
+struct SessionReading {
+  bool online = true;
+  RescueSignalState rescue = RescueSignalState::kIdle;
+  bool multiplay = true;
+  int32_t other_players = 0;
+};
+
+// Succeeds only for a quiet session: Offline mode, no rescue signal sent or received, no co-op and
+// no other player (pure: the unit tests drive it). Any other state, a value the mod doesn't know
+// included, fails with what the player can do about it.
+[[nodiscard]] Result<void> CheckSession(const SessionReading& session);
+
+// Reads the session now and requires it quiet (CheckSession). Fails as well while the game's
+// session queries aren't resolved, so an unknown state stops Archipelago's effects. Separate from
+// the field's readiness: callers that need both use RequireOfflineField.
+[[nodiscard]] Result<void> RequireQuietSession(ue::GameThread game_thread);
+
+// Requires a settled host field, the game's Offline mode and a quiet session.
 [[nodiscard]] Result<void> RequireOfflineField(ue::GameThread game_thread);
 
 }  // namespace cvap::cv

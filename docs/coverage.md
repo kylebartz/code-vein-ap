@@ -80,7 +80,7 @@ Received items reach these grants through the [Archipelago runtime](#archipelago
 | Gift unlock | — | — | — | — | option |
 | Level cap | — | — | — | — | option |
 | Partner off | — | — | n/a | — | |
-| Online off | — | — | n/a | — | |
+| Online off | wip | — | n/a | — | Grants, binding changes and check reports require Offline, rescue state `Idle` and no other player; pickup evidence is kept and reported once quiet (portable tests only, [network](../research/engine.md#network-mode-and-sessions), #117). Forcing Offline at the title and refusing rescue and joining with a notice are not done |
 
 ## Exceptions
 

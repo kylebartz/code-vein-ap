@@ -87,6 +87,7 @@ static void Stop() {
   dev::StopDiagnostics();
 #endif
   cv::RemoveTitleLabel();  // needs the game thread
+  ap::FinishChecks();      // so does this
   ue::StopGameThread();    // then this: it waits for cv/'s tick functions, which may install hooks
   cv::Stop();
   ap::Stop();

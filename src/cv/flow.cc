@@ -3,7 +3,10 @@
 
 #include "cv/flow.h"
 
+#include <array>
+#include <cstdint>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,6 +20,18 @@
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::RescueSignalState> {
+  using State = cv::RescueSignalState;
+  static constexpr auto kName = "ERescueSignalState";
+  static constexpr std::array kValues{
+      ue::EnumValueName{State::kIdle, "Idle"},
+      ue::EnumValueName{State::kSendingRescueSignal, "SendingRescueSignal"},
+      ue::EnumValueName{State::kReceivingRescueSignal, "ReceivingRescueSignal"},
+      ue::EnumValueName{State::kCooperativeMode, "CooperativeMode"},
+      ue::EnumValueName{State::kEndOfCooperativeMode, "EndOfCooperativeMode"}};
+};
 
 namespace cvap::cv {
 
@@ -63,6 +78,32 @@ struct OnlineTypes {
     ue::StaticFunction<bool(ue::Object)> is_online{*this, "BPIsOnlineMode", {"WorldContextObject"}};
   } online{group};
 };
+
+// Its own group, so that the network mode's query keeps working if these fail to resolve.
+struct SessionTypes {
+  ue::Declarations group{"session"};
+
+  // Static Blueprint-visible queries on the online wrapper and its session manager (Dumper-7
+  // SDK, Extensions; research/engine.md, "Network mode and sessions").
+  struct AppOnlineWrapper : ue::Bind {
+    explicit AppOnlineWrapper(ue::Declarations& g) : Bind(g, "AppOnlineWrapper") {}
+    ue::StaticFunction<bool(ue::Object)> multiplay{
+        *this, "IsOnlineMultiplay", {"WorldContextObject"}};
+    ue::StaticFunction<int32_t(ue::Object)> other_players{
+        *this, "GetOnlineOtherPlayerNum", {"WorldContextObject"}};
+  } wrapper{group};
+
+  struct AppSessionManager : ue::Bind {
+    explicit AppSessionManager(ue::Declarations& g) : Bind(g, "AppSessionManager") {}
+    ue::StaticFunction<RescueSignalState(ue::Object)> rescue{
+        *this, "GetRescueSignalState", {"WorldContextObject"}};
+  } manager{group};
+};
+
+SessionTypes& Session() {
+  static auto& types = *new SessionTypes;
+  return types;
+}
 
 OnlineTypes& Online() {
   static auto& types = *new OnlineTypes;
@@ -206,17 +247,55 @@ Result<bool> IsOffline(ue::GameThread game_thread) {
   return *instance && !types.online.is_online.Call(game_thread, *instance);
 }
 
-Result<void> RequireOfflineField(ue::GameThread game_thread) {
-  const OnlineTypes& types = Online();
+ue::Declarations& SessionDeclarations() { return Session().group; }
+
+Result<void> CheckSession(const SessionReading& session) {
+  if (session.online) {
+    return Fail("the game is in Online mode: return to the title, choose Offline");
+  }
+  switch (session.rescue) {
+    case RescueSignalState::kIdle:
+      break;
+    case RescueSignalState::kSendingRescueSignal:
+      return Fail("a rescue signal is being sent: cancel it to resume Archipelago");
+    case RescueSignalState::kReceivingRescueSignal:
+      return Fail("rescue signals are being received: stop receiving them to resume Archipelago");
+    case RescueSignalState::kCooperativeMode:
+    case RescueSignalState::kEndOfCooperativeMode:
+      return Fail("a co-op session is active: Archipelago resumes once it has ended");
+    default:
+      return Fail(std::format("the game's rescue signal state {} is unknown to the mod",
+                              static_cast<int>(session.rescue)));
+  }
+  if (session.multiplay || session.other_players != 0) {
+    return Fail("another player is in the session: Archipelago resumes once they have left");
+  }
+  return {};
+}
+
+Result<void> RequireQuietSession(ue::GameThread game_thread) {
+  const OnlineTypes& online = Online();
+  if (const Result<void> ready = online.group.Ready(); !ready) return ready;
+  const SessionTypes& types = Session();
   if (const Result<void> ready = types.group.Ready(); !ready) return ready;
+  const Result<ue::Object> instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Fail("the game instance is gone");
+  return CheckSession({
+      .online = online.online.is_online.Call(game_thread, *instance),
+      .rescue = types.manager.rescue.Call(game_thread, *instance),
+      .multiplay = types.wrapper.multiplay.Call(game_thread, *instance),
+      .other_players = types.wrapper.other_players.Call(game_thread, *instance),
+  });
+}
+
+Result<void> RequireOfflineField(ue::GameThread game_thread) {
   const Result<ue::Object> instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   const auto field = IsHostField(*instance);
   if (!field) return std::unexpected(field.error());
-  if (!*field || types.online.is_online.Call(game_thread, *instance)) {
-    return Fail("load an offline save first");
-  }
-  return {};
+  if (!*field) return Fail("load an offline save first");
+  return RequireQuietSession(game_thread);
 }
 
 }  // namespace cvap::cv

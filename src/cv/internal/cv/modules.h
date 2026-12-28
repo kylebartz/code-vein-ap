@@ -28,6 +28,7 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& DeathDeclarations();
 [[nodiscard]] ue::Declarations& FlowDeclarations();
 [[nodiscard]] ue::Declarations& OnlineDeclarations();
+[[nodiscard]] ue::Declarations& SessionDeclarations();
 [[nodiscard]] ue::Declarations& InstanceDeclarations();
 [[nodiscard]] ue::Declarations& HudDeclarations();
 [[nodiscard]] ue::Declarations& ItemDeclarations();

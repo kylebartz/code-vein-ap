@@ -446,7 +446,8 @@ Not an option: **online play is disabled while the mod runs on an Archipelago sa
 items and story flags between two saves, and the library binds a save to one slot. The mod
 chooses offline at the title screen (`TitleMenuUIComponent:SetSelectedAppNetworkMode`) and
 refuses distress signals and joining, with a notice. As a guard, it reads `AppSessionManager`'s
-rescue-signal state, and while that isn't idle it applies no items and makes no checks. The
+rescue-signal state, and while that isn't idle it applies no items and makes no checks. A pickup
+the game gave meanwhile keeps its evidence and is reported once the session is quiet. The
 Archipelago connection itself is the mod's own socket and is unaffected.
 
 ### DeathLink

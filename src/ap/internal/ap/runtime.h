@@ -175,6 +175,9 @@ Saves& State();
 // unknown, or drops that evidence when refused.
 [[nodiscard]] bool AdoptNewSlot(Saves& state, int32_t slot);
 [[nodiscard]] Result<void> RequireAttachedField(ue::GameThread game_thread, int32_t slot);
+// The attached slot in a settled Offline field, whatever the session: where the game has already
+// given a pickup whose evidence is kept while its report waits for a quiet session.
+[[nodiscard]] Result<void> RequireAttachedSlot(ue::GameThread game_thread, int32_t slot);
 void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now);
 // An interrupted creation needs a title load before the runtime can attach.
 [[nodiscard]] bool NeedsTitleLoad(const Saves& state);

@@ -34,6 +34,8 @@ struct Game {
   bool field = false;
   bool offline = true;
   bool offline_known = true;
+  // A rescue signal, co-op or another player in the session (cv::RequireQuietSession).
+  bool session_busy = false;
   bool title = false;
   bool fail_write = false;
   bool fail_readback = false;
