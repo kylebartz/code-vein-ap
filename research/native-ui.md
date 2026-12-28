@@ -102,6 +102,11 @@ game thread (inside the engine tick) and logged the widgets' reflected events. O
     [pickup-ui.md](pickup-ui.md) saw nothing on screen, and #111's run saw only an empty box
     while the call was repeated every tick ([pickups.md](pickups.md#second-steam-run)). The
     popup's false answer is not a refusal (above).
+*   **Popup over a pickup prompt** (#111, [notice runs](pickups.md#notice-runs)). A single call,
+    on the tick after a refused release, showed its 93-character text over the reopened prompt
+    for the whole 3 s timer in two runs: one under a passive probe, one at native speed with
+    sampled screenshots. An earlier run showed an empty full-width box instead. The bytecode fits
+    a hide after the show, but the cause is not confirmed.
 *   **Composed feed.** A `UIBase` made with `WidgetBlueprintLibrary:Create`, a `VerticalBox`
     root and one `TextBlock` per line (font and colour copied from `WDT_Message_C.T_Message`),
     set `HitTestInvisible` and added with `AddToViewport` at Z-order 5, position (80, 360) and

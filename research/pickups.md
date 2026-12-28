@@ -273,8 +273,10 @@ Issue #111 replaces the award of Add4, UC4 and the locker Coin (when the room en
 
 **Status:** verified live for an outbound Add4 replaced offline on an unbound character, with
 its item sent once after a hot reload and a reconnect, a native save and a cold Continue that sent
-no second item, and an unrelated vanilla pickup. Not verified live: a refusal and its notice,
-the Coin, UC4, a local `Found` reward, a revisit and the rig (see
+no second item, and an unrelated vanilla pickup; the Coin refused while `extra_pickups` was
+unknown, with its notice shown once over the prompt in two of three runs (the first's empty box is
+unexplained; [Notice runs](#notice-runs)). Not verified live: the Coin across a save, its report
+when the settings resolve, UC4, a local `Found` reward, a revisit and the rig (see
 [Gaps](#gaps-after-the-steam-run)).
 
 ### Design
@@ -446,24 +448,66 @@ stopped after the refusal because the notice did not show.
 Not run: the save and cold Continue, the second placement, the local `Found`, the replay and the
 suites. Everything was put back and hash-checked as after the first run (190 files).
 
-**Since the second run** (not yet measured in the game): the notice is shown once, on the tick
-after the release, and a failure to call it is logged; nothing retries. The benchmark also times
-the refused release, the third rule now named as the item's own default object: 1000 runs with
-the found names cleared before each, so every name is compared in place as on the first release
-after a load, and 1000 with the names found. Each is judged against the 1 µs mean as its own
-hook. A cleared list doesn't make the processor's caches cold, so the real first release's cost
-still comes only from real releases. The benchmark puts back the rules, the found names and the
-hook's state.
+**Since the second run:** the notice is shown once, on the tick after the release, and a failure
+to call it is logged; nothing retries ([Notice runs](#notice-runs)). Not yet run in the game: the
+benchmark that times the refused release, the third rule now named as the item's own default
+object: 1000 runs with the found names cleared before each, so every name is compared in place as
+on the first release after a load, and 1000 with the names found. Each is judged against the
+1 µs mean as its own hook. A cleared list doesn't make the processor's caches cold, so the real
+first release's cost still comes only from real releases. The benchmark puts back the rules, the
+found names and the hook's state.
+
+### Notice runs
+
+**Status:** three bounded windows, 2026-12-28, Steam 1.53.93354, Offline, each on a hash-checked
+copy of the second run's fixture (`extra_pickups` unknown, Antique Coin 0 and 0) with one E press
+at `FieldTrigger_Item_C11_12`. Every press was refused with no gain, and the Coin stayed untouched.
+The text showed over the prompt in E and F. D's empty box is unexplained: the cause is not
+confirmed.
+
+*   **D** (`3f2e78c`: the single call; Frida's engine-tick placement; an observer on
+    `ProcessEvent`). The prompt closed and reopened 5 ms apart. One `ShowPopupMessage` (3 s, with
+    sound) followed 12 ms later and answered false, with no failure logged. About 1 s after the
+    press the screenshots showed a full-width box with no glyphs, gone 3 to 4 s later.
+    *   The box's width fits the 93-character settings reason, so the text reached the widget.
+    *   The widget's bytecode (below) fits a hide after the show. No caller of the hide was found
+        in Blueprint or in the mod, and the observer did not watch the hide's name.
+    *   Real cost: the input hook's observer, 2 calls, mean 1.8 µs, worst 3.1 µs, none over 10 µs.
+        The notice job's step took 647 µs.
+*   **E** (`b4178b2`, rebased on #134: placed by `goto coin`; a passive probe that only read the
+    message widget at every `ProcessEvent`).
+    *   One show of the same text. The widget kept that text until its timer ended at 3.39 s and
+        then closed as usual, with no hide and no second show.
+    *   A screenshot 0.6 s after the press showed the whole sentence.
+    *   The probe slowed the sequence: the prompt reopened in 181 ms against D's 5 ms. So E
+        doesn't rule out a cause that depends on that timing.
+*   **F** (`b4178b2`, no Frida and no probe: `goto coin`).
+    *   Screenshots were timed by their file names against the refusal's log line, on the same
+        clock.
+    *   The four taken between 0.5 and 2.8 s after the refusal (at about 0.6, 1.3, 2.0 and 2.7 s,
+        about 0.7 s apart) all showed the full sentence. The box was gone by 3.45 s.
+    *   An earlier frame at 0.34 s, during the text's fade-in, showed the box without text; the
+        next, at 0.38 s, showed the text.
+    *   One sampled run at native speed: D was not reproduced.
+*   **The widget** (`WDT_Message` bytecode, static). `SetMessageText` with a time of 0 or more
+    sets the text, shows the widget, starts the timer and plays `MessageWindowIn`: the box's
+    width scales from 0.49 to 1 in 0.25 s, and the text's alpha from 0 to 1 in 0.3 s. With a
+    negative time (`HidePopupMessage`) it plays `MessageWindowOut`, which fades only the text.
+    The widget collapses after `Out` only once the timer handle is invalid. So a hide before the
+    timer ends leaves an empty box until the timer does, which is what D showed.
+
+Each window was put back and hash-checked (190 files, and a separate check in E and F). E's and
+F's timings are not cost evidence: E ran under the probe, and F measured nothing.
 
 ### Gaps after the Steam run
 
 Each of these was planned and not run. The character died walking from Add4 toward the Coin and
 respawned in the closed start area, and the window allowed no second placement.
 
-*   The Coin while `extra_pickups` is unknown: the refusal and its `ReleaseCancel` were seen in
-    the [second run](#second-steam-run); the notice's text over the prompt was not. Also whether
-    the Coin stays across a save and a cold Continue, and that it reports once when the settings
-    resolve.
+*   The Coin while `extra_pickups` is unknown: the refusal, its `ReleaseCancel` and the notice's
+    text over the prompt were seen ([Notice runs](#notice-runs); D's empty box unexplained). Not
+    yet seen: whether the Coin stays across a native save and a cold Continue, and that it reports
+    once when the settings resolve.
 *   The Coin replaced with Vein's own item: the local `Found` reward and its feedback, separate
     from the withheld original.
 *   A disabled Coin staying vanilla (room A), UC4, a revisit of Add4, and the rig's Add4 control.
@@ -490,6 +534,7 @@ as another location.
 *   Check vestiges, weapons, interrupted animations and the non-placement uses of field-item
     triggers during #9's playthrough. The four samples used the common ground-item path.
 *   Trace the serialized hold-state identity. #9 owns the location table key decision.
-*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the refusal's notice, the Coin, UC4,
-    a local `Found` reward, a revisit, the rig, and the refused release's cost (2 real calls over
-    the 1 µs mean; the benchmark not yet run in the game).
+*   #111's live gaps ([Gaps](#gaps-after-the-steam-run)): the Coin across a save and its report
+    when the settings resolve, UC4, a local `Found` reward, a revisit, the rig, D's empty box
+    ([Notice runs](#notice-runs)), and the refused release's cost (2 real calls over the 1 µs
+    mean in each of two runs; the benchmark not yet run in the game).
