@@ -185,8 +185,10 @@ block wall's collision profile names before and after. Its only reflected functi
 1.  **Approach.** The native `BossAreaBase:OnActorBeginOverlap` body (RVA `0x6A0E770`, reached
     from its exec thunk through a jump stub at `0x6B2B80`) acts only with authority, with
     `bIsActiveBossArea` (`+0x3E5`) false, the host actor as the other actor and `AreaActivate`
-    (`+0x4D0`) as the overlapped one. It then calls the activation at `0x6BAAD0`. That sets
-    `+0x4E0` while it runs and, if `AreaActivate` overlaps the host, calls `0x69EF40`.
+    (`+0x4D0`) as the overlapped one. It then calls a helper at `0x6BAAD0`, not yet identified,
+    that sets an unnamed byte (`+0x4E0`) while it runs and, if `AreaActivate` overlaps the
+    host, calls another unidentified function (`0x69EF40`). No write to `bIsActiveBossArea` has
+    been traced on this path, so whether approach activates the arena is open.
     `BP_BossArea` binds its own `ActivateAreaBeginOverlap`, which grows `AreaActivate` from
     `PreBattleScale` (0.7 for Oliver) to 1.0 once the host enters, then unbinds itself.
 2.  **The mist.** The native `BossWallBase:OnActorHit` exec thunk has one caller of its body
@@ -222,7 +224,7 @@ block wall's collision profile names before and after. Its only reflected functi
 146a0c33d: movb $0x0, 0x3e7(%rbx)
 146a0c349: jmp  0x1406c0010          ; start helper
 146a0e7a4: cmp  0x4d0(%rbx), %rdi    ; overlap body: the overlapped actor is AreaActivate
-146a0e7b0: call 0x1406baad0          ; activation
+146a0e7b0: call 0x1406baad0          ; unidentified helper (sets +0x4e0)
 ```
 
 `OnAbortByPleyerCharacterDeath`, `OnStartPhase1BySkipPrePhase1`, `OnBeginPolyPlay`, `OnFinish` and
@@ -234,10 +236,11 @@ calling it.
 The earliest candidate for refusal is the wall hit, before the pass-through, where the block
 wall would still hold the player outside. This is a hypothesis, and three things limit it:
 
-*   **Activation can come before the wall.** The approach overlap (1) may activate the arena
-    before any wall hit. In vanilla that happens whenever a player walks up to the mist, so a
-    gate at the wall can't prevent it. The live check has to record the arena's state before and
-    after activation, and then compare refusal against that post-activation state.
+*   **Activation may come before the wall.** The approach overlap (1) calls its helpers
+    before any wall hit, and they may activate the arena. In vanilla that would happen whenever
+    a player walks up to the mist, so a gate at the wall couldn't prevent it. The live check has
+    to record the arena's state before and after the approach, and then compare refusal against
+    the state after the approach.
 *   **There is a second pass-through.** The second wall function (2) can pass a player into the
     arena without a hit. Skipping the `OnActorHit` body alone therefore can't prove refusal. A
     live window has to show that no pass-through comes from that path while refusal is on.
@@ -255,7 +258,7 @@ run never crossed a wall. Whether a death from an on-foot entry resets the walls
 Where: the census gives `BP_BossArea_St02` at (-15260, -10180, 780) in its level's coordinates,
 and `BP_CheckPoint_Boss` at (-15630, -9950, 730). No note records the live world frame. The
 census does not read the walls' own transforms (their `BP_MistWall` children are attached),
-so the probe logs the arena's and walls' world positions when it attaches.
+so the live window has to record the arena's and walls' world positions.
 
 ## Open
 
