@@ -31,11 +31,6 @@
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
-// These fakes replace whole cv/ modules, so the real ones must never come in from cvap_cv's
-// archive. Under TSan, partner.cc's SetBuddy hook makes partner.cc.o the archive's only definition
-// of this member, which the fake server needs: defined here, the linker leaves the real module out.
-template void std::string::resize(std::string::size_type, char);
-
 namespace cvap {
 
 namespace fs = std::filesystem;

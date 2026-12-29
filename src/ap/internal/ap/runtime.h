@@ -272,9 +272,10 @@ void OnDisconnected(Saves& state);
 // Forgets the delivery state of the previous character.
 void ResetDelivery(Saves& state);
 
-// The partner check's part of each tick, with no game call: queues PartnerOnGameThread while a
-// check or a delayed removal is due (ap/partner.h).
-void QueuePartnerCheck(ue::GameThread game_thread, Saves& state);
+// The partner check's part of each tick in a settled field, with no game call: queues
+// PartnerOnGameThread while a check or a delayed removal is due (ap/partner.h). OnTick clears
+// partner_in_field on the frames outside a field, so each settled field is checked once.
+void QueuePartnerCheck(Saves& state);
 ue::Step PartnerOnGameThread(ue::GameThread game_thread);
 
 }  // namespace cvap::ap::runtime

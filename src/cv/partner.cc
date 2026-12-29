@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "gml/mod.h"
 
@@ -117,8 +118,10 @@ Notice& NoticeText() {
 
 }  // namespace
 
-// The hook's observer, on the game thread: counts, nothing more.
-static void RecordSetBuddy(ue::Object /*target*/, Buddy /*type*/) {
+// The hook's observer, on the game thread: counts, nothing more. A call with no target is the
+// performance suite's (CallSetBuddyObserverIdle); the game's calls name the player.
+static void RecordSetBuddy(ue::Object target, Buddy /*type*/) {
+  if (!target) return;
   changes.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -204,5 +207,21 @@ Result<void> InstallPartnerHooks(const gml::mod::Host& host) {
 }
 
 void ForgetPartnerHooks() { SetBuddyHook::Forget(); }
+
+#ifdef CVAP_DEV
+Result<void> CallSetBuddyObserverIdle(ue::GameThread game_thread, int calls) {
+  game_thread.Check();
+  if (SetBuddyHook::Target() == 0) return Fail("CharacterHelper:SetBuddy isn't hooked");
+  const uint64_t counted = PartnerChanges();
+  const auto before = SetBuddyHook::ObserverTime().Peek().count;
+  for (int i = 0; i < calls; ++i) SetBuddyHook::Observers::Typed({}, {});
+  const auto seen = SetBuddyHook::ObserverTime().Peek().count - before;
+  if (std::cmp_not_equal(seen, calls)) {
+    return Fail("idle calls did not reach the SetBuddy observer");
+  }
+  if (PartnerChanges() != counted) return Fail("the idle SetBuddy observer calls were counted");
+  return {};
+}
+#endif
 
 }  // namespace cvap::cv

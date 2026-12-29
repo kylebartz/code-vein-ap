@@ -346,9 +346,11 @@ void OnTick(ue::GameThread game_thread) {
     cv::SetGroundRules(game_thread, {});
     cv::SetChestRule(game_thread, std::nullopt);
   }
-  if (!title && !field) return;
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
+  // The loading frames between two fields: the next settled field is a new one for the partner.
+  if (!field) state.partner_in_field = false;
+  if (!title && !field) return;
   if (field) runtime::PublishGroundRules(game_thread, state);
   if (!state.client_config) return;
   if (title) {
@@ -376,7 +378,7 @@ void OnTick(ue::GameThread game_thread) {
     state.delivery_queued =
         ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
-  QueuePartnerCheck(game_thread, state);
+  QueuePartnerCheck(state);
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||
       !cv::SaveHooksInstalled(game_thread)) {
     return;

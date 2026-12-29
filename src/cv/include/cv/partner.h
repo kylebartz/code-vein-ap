@@ -52,11 +52,11 @@ enum class PartnerRole : uint8_t {
 
 // Who may have set `buddy` (an ECharacterActionNPCType value), given whether the Underground's
 // lane has ended (`lane_ended`, e02100: the transfer to Home Base): where it is uncertain, the
-// story (research/story-order.md, "Partner"). Oliver is only ever set by e01300, and flag-only
-// story jumps have left him an ally after his release (research/progress-flags.md), so he is always
-// the story's. Louis is the story's until e02100: e01700 and e01806 set him at their start, before
-// or without writing their own symbol, so no earlier symbol can tell. Any other partner, or Louis
-// after e02100, is chosen.
+// story (research/story-order.md, "Partner"). Oliver is set by e01300 and offered by the Mistle
+// menu while e01500 is unset ("Partner choice"), and flag-only story jumps have left him an ally
+// after his release (research/progress-flags.md), so he is always the story's. Louis is the story's
+// until e02100: e01700 and e01806 set him at their start, before or without writing their own
+// symbol, so no earlier symbol can tell. Any other partner, or Louis after e02100, is chosen.
 [[nodiscard]] constexpr PartnerRole ClassifyPartner(uint8_t buddy, bool lane_ended) {
   if (buddy == kNoBuddy) return PartnerRole::kNone;
   if (buddy == static_cast<uint8_t>(Buddy::kOliver)) return PartnerRole::kStory;
@@ -92,6 +92,12 @@ struct PartnerReading {
 // How many times the game has called CharacterHelper:SetBuddy since the hook went in: a choice
 // in the menu or a scene. The hook only counts (docs/standards/performance.md).
 [[nodiscard]] uint64_t PartnerChanges();
+
+#ifdef CVAP_DEV
+// For the performance suite: runs the SetBuddy hook's timed observer `calls` times with no target,
+// which it doesn't count, without the game's SetBuddy. Fails if the hook isn't in.
+[[nodiscard]] Result<void> CallSetBuddyObserverIdle(ue::GameThread game_thread, int calls);
+#endif
 
 }  // namespace cvap::cv
 

@@ -2024,6 +2024,25 @@ TEST_CASE("the Underground's story partners stay and a later one is set aside") 
   }
 }
 
+TEST_CASE("travel into the Underground checks the partner again, with no SetBuddy call") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  game->underground = false;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  SettlePartner();
+  REQUIRE_EQ(game->partner_resets, 0);
+
+  // The loading frames between two fields are neither the title nor a field (cv::InField).
+  game->field = false;
+  for (int tick = 0; tick < 10; ++tick) Tick();
+  game->underground = true;
+  game->field = true;
+  SettlePartner();
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->partner_destroys, 1);
+  CHECK_EQ(game->buddy, cv::kNoBuddy);
+}
+
 TEST_CASE("an unknown or other field and an unsafe moment change nothing") {
   SUBCASE("the field did not resolve, or isn't the Underground") {
     for (const std::optional<bool> underground : {std::optional<bool>(), std::optional(false)}) {

@@ -342,8 +342,9 @@ set and reset functions. The death trace saw `ResetBuddy` alone leave Louis's ac
 until respawn. The second call is needed.
 
 **Scripted exceptions** (`cv::ClassifyPartner`). With `partner: none`, the mod leaves alone
-any partner an Underground scene may have set. Oliver is always left alone, since only `e01300`
-sets him and his symbols are unreliable. Louis is left alone until `e02100`, whatever `e01700`
+any partner an Underground scene may have set. Oliver is always left alone: `e01300` sets him,
+the menu offers him until `e01500` ([Partner choice](#partner-choice)), and his symbols are
+unreliable. Louis is left alone until `e02100`, whatever `e01700`
 and `e01806` read. These exceptions keep the vanilla state wherever the partner's source is
 uncertain. They are not a finding that the scenes need these partners.
 

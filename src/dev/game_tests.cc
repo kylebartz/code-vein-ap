@@ -38,6 +38,7 @@
 #include "cv/flow.h"
 #include "cv/grants.h"
 #include "cv/items.h"
+#include "cv/partner.h"
 #include "cv/pickups.h"
 #include "cv/player.h"
 #include "cv/progress.h"
@@ -280,6 +281,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!boss) return boss;
   const auto save = cv::CallSaveTaskObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!save) return save;
+  const auto partner = cv::CallSetBuddyObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!partner) return partner;
   return cv::CallShopPurchaseIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 

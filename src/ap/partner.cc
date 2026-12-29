@@ -13,7 +13,6 @@
 #include "ap/runtime.h"
 #include "base/entry.h"
 #include "base/error.h"
-#include "cv/flow.h"
 #include "cv/grants.h"
 #include "cv/partner.h"
 #include "ue/game_thread.h"
@@ -84,15 +83,13 @@ Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
 
 }  // namespace
 
-void QueuePartnerCheck(ue::GameThread game_thread, Saves& state) {
+void QueuePartnerCheck(Saves& state) {
   if (!Enforced(state)) {
     state.partner_due = false;
     state.partner_removal.reset();
     return;
   }
-  const bool in_field = cv::InField(game_thread);
-  if (in_field && !std::exchange(state.partner_in_field, true)) state.partner_due = true;
-  if (!in_field) state.partner_in_field = false;
+  if (!std::exchange(state.partner_in_field, true)) state.partner_due = true;
   if (const uint64_t changes = cv::PartnerChanges(); changes != state.partner_changes) {
     state.partner_changes = changes;
     state.partner_due = true;

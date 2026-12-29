@@ -185,7 +185,13 @@ class NativeHook<StaticFunction<R(A...)>, Observe, After, Guarded, AfterGuard>
     : public detail::NativeHookOn<StaticFunction<R(A...)>,
                                   detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R,
                                                            After, Guarded, AfterGuard, A...>,
-                                  Guarded> {};
+                                  Guarded> {
+ public:
+  // The detour's observer on raw arguments, without the original and inside ObserverTime:
+  // Typed(raw...), for a benchmark of the observer alone.
+  using Observers = detail::DirectNativeCall<StaticFunction<R(A...)>, Observe, R, After, Guarded,
+                                             AfterGuard, A...>;
+};
 
 // A member function's: Observe(Object self, A...), `self` the object it was called on (`this`,
 // which the x64 convention passes first).
