@@ -933,9 +933,11 @@ Portable tests, the first run red against a stub that always answered open
 
 ## Oliver: the Seal gate in the game (#121)
 
-**Status: partial.** Tested on fakes and in one live window (W1, below): the first entry
-without the Seal is blocked, the Seal opens it, and the gate stays open across a loss. The retry
-after a loss, a victory and a cold Continue aren't proved, so `oliver_seal` stays off by default.
+**Status: partial.** Tested on fakes and in two live windows on one approach (below). In W1 the
+first entry without the Seal was blocked, the Seal opened it, and the gate stayed open across a
+loss. In W2 the save written after that loss was continued cold and offline, reconnected, and
+the retry was won with an assist. Only the west approach was proved closed while the Seal is
+missing, so `oliver_seal` stays off by default.
 
 The gate uses #119's window B2 mechanism. While the arena is idle, it sets the `AreaActivate`
 brush's Pawn response to Block, and it opens by `SetCollisionProfileName` with the profile name
@@ -1123,14 +1125,52 @@ W1 proves:
 *   the open on the Seal's receipt, then the entry;
 *   a loss that leaves the gate open.
 
+**In the game (W2, 2026-12-29): persistence, the retry and a win.** The same Steam build and
+the same DLL as W1 (4d0a25ad…; `src/`, `cmake/` and the build files are the same trees in
+0a3ddfb and 677d70b), host generation 0. The save was a copy of W1's used T, its SaveGames
+exactly as W1 hashed it after the loss (CommonData 664771AC…, GameData F82C79DF…, written at
+08:37:11.399, with W1's `character binding: snapshot slot 1` at 08:37:11.356, and the item list
+cache `0 610004 611000 2 1`); a copy script refused any other content. The room was served
+fresh with the same seed, since its server keeps no state. Script checked 611000 once, and a
+tracker read showed Vein's receipt 0 as W1's (610004 from 611000, player 2, flags 1) with nothing
+checked, all before the game could reach the server. Times are the mod log's. Evidence:
+`local/121r/run/` (ignored).
+
+1.  A cold start, Offline, Continue with the forward down: `SaveLoaded` at 09:47:32.878,
+    `character binding: restored slot 1 (128 bytes)`, then `connecting`. There was no gate line,
+    no notice in a burst over the load, and no error. T stood at the Mistle (-15840.7, -4968.5,
+    38371.8), where W1's loss had woken it, with HP 845/845 and Haze 0.
+2.  With the forward up, `connected as slot 1` at 09:48:54.035. The server's Connected had
+    nothing checked and its `ReceivedItems` index 0 was W1's item. There was no rollback, no
+    `received` line, no binding flag write and no gate line; Vein sent no check or status.
+3.  One `goto oliver-outside`, as W1. #115's unchanged assist (`d06bfa72…`) read
+    `BP_BossArea_St02` at phase 0, inactive and undefeated, and T at 844.21 of 844.21.
+4.  The retry. A 200 ms `w` gave x -18116.8, so `s` was +X. Three 600 ms taps reached -17816.0,
+    -17487.5 and -17152.3; a 350 ms tap reached -16946.7, past B2's stop at -17040.1 with no
+    block, and the arena activated. There was no input after that.
+5.  The assist prepared phase 1 (`BP_DevilOliver_C`) and was done about 5 s later. The journal
+    logged `BossRewards` at 09:50:31.162 with `award_withheld=1`. The mod logged `sending check
+    611003` (.166), `goal reached` (.168) and `confirmed check 611003` (.178), and showed
+    "Juggernaut Sledgehammer for Script". The server had one `LocationChecks [611003]`, one
+    ItemSend of 610002 to Script, one `StatusUpdate` 30 and one goal notice. The intro wasn't
+    seen: no burst ran during the fight, and the shot after the tap already showed the win.
+6.  No native save followed: the save files kept the copy's hashes up to the close, and the
+    slot's check log holds `check 611003`, `goal` and `confirmed 611003`. After the cutscene the
+    field had no HUD next to the red vestige, and one Esc opened no menu, as in #115 and #116.
+    With no save icon and no save line, one `CloseMainWindow` closed the game within 60 s, with
+    no crash report. The restore and an independent rehash matched all 190 entries.
+
+W2 proves, on the west approach: the Seal's receipt kept by the native save after a loss, the
+gate open after a cold Continue offline and after the reconnect, with no second receipt, and a
+retry that starts the fight and can be won. The game's own `St02_NewPosition23_FirstTime` was
+set after the goto.
+
 **Still unknown, live:**
 
-*   the retry after a loss without the Seal, and a victory;
-*   a cold Continue into a gated field;
+*   the arena's other approaches closed while the Seal is missing (#119's walls);
+*   an unassisted win, and the Core and travel after a win;
 *   the notice after a reload;
 *   whether a level reload restores the cooked profile.
-
-These are for a later window.
 
 ## Open
 

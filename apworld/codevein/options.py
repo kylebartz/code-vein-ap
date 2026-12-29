@@ -20,7 +20,7 @@ class OliverSeal(Toggle):
     """Oliver Collins's arena needs his Seal, an item in the pool in place of one Awake MJ018.
 
     The mod keeps the arena closed until the Seal arrives (#121). Off by default: a partial preview,
-    until a retry and the other paths into the arena are proved in the game.
+    until the other paths into the arena are proved closed in the game.
     """
 
     display_name = "Oliver Seal"

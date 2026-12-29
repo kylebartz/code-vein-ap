@@ -12,8 +12,10 @@ Set `extra_pickups: true` to add an Antique Coin to the pool and the check betwe
 Set `oliver_seal: true` to require Seal: Oliver Collins for Oliver's fight and his reward check.
 The Seal takes one Awake MJ018's place in the pool. It is never an inventory item: the mod
 reads it from the items the save has received. The mod keeps Oliver's arena closed until the
-Seal arrives, with a notice. The setting is off by default while this is a partial preview: a
-retry after a loss and the other ways into the arena aren't proved in the game yet.
+Seal arrives, with a notice. In the game, the arena stayed closed on its usual approach until the
+Seal arrived. With the Seal it opened, stayed open after a loss, a reload of the save offline and
+a reconnect, and the next attempt was won. The setting is off by default while this is a partial
+preview: the other ways into the arena aren't proved closed yet.
 `partner: none` (the default) sets aside a partner you pick at an Underground Mistle, or bring
 back into the Underground after its story ends, with a notice. The partners the Underground's
 story sets, Oliver and then Louis, stay, so a first run plays as vanilla. `partner: vanilla`

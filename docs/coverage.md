@@ -73,7 +73,7 @@ Received items reach these grants through the [Archipelago runtime](#archipelago
 
 | Gate | Block | Notice | Unblocks live | Can't trap | Notes |
 |---|---|---|---|---|---|
-| Boss Seal | — | — | — | — | Oliver's Seal in the generator's logic and the tracker under `oliver_seal`, off by default (#120); the mod's entry policy from the setting and the save's receipt (open, missing or unknown), and the arena gate that enforces it (the `AreaActivate` brush blocked to pawns until the Seal), proved in one live window: the first entry blocked, the Seal opening it, the gate open after a loss; the retry, a victory and a cold Continue not yet, so off by default (#121) |
+| Boss Seal | — | — | — | — | Oliver's Seal in the generator's logic and the tracker under `oliver_seal`, off by default (#120); the mod's entry policy from the setting and the save's receipt (open, missing or unknown), and the arena gate that enforces it (the `AreaActivate` brush blocked to pawns until the Seal), proved live on one approach: the first entry blocked, the Seal opening it, the gate open after a loss (W1); then a cold Continue offline of the save written after that loss, a reconnect and the retry, won with an assist (W2). The arena's other approaches aren't proved closed, so off by default (#121) |
 | Area access | — | — | — | — | [Static area graph](../research/story-order.md#static-area-graph) (#12); live classification #13 |
 | Mistle item | — | — | — | — | if R1 allows |
 | Shop tier | — | — | — | — | option |
