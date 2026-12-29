@@ -94,10 +94,11 @@ static void Unload(Saves& state, bool new_game) {
   if (state.client && !state.departing) {
     // Finish validation and any pending check before reusing this client for another save.
     state.departing =
-        state.log_validation.has_value() || HasUnreportedPickup(state) || state.goal_pending;
+        state.log_validation.has_value() || HasUnreportedPickup(state) || GoalPending(state);
     if (state.snapshot_blocked) state.attached_pickup = nullptr;
     if (!state.departing) {
       state.attached_pickup = nullptr;
+      state.attached_goal = nullptr;
       Detach(state, state.slot.has_value());
     }
   }
@@ -298,9 +299,11 @@ void Stop() {
     state.at_title = false;
     state.connection.reset();
     state.attached_pickup = nullptr;
+    state.attached_goal = nullptr;
     state.blocked_pickup.reset();
     state.creation = nullptr;
     state.local_pickups.clear();
+    state.local_goals.clear();
     state.provisional_slot.reset();
     state.unresolved_pickups = 0;
     state.provisional_pickups = 0;
@@ -370,7 +373,7 @@ void OnTick(ue::GameThread game_thread) {
             .has_value();
   }
   if (state.client && !state.log_validation &&
-      (state.departing || HasUnreportedPickup(state) || state.goal_pending) &&
+      (state.departing || HasUnreportedPickup(state) || GoalPending(state)) &&
       !state.pickup_queued) {
     state.pickup_queued =
         ue::QueueOnGameThread("Archipelago pickup check", &SendPickupOnGameThread).has_value();

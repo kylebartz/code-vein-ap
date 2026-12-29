@@ -57,6 +57,20 @@ GroundSet& PickupForBinding(Saves& state, std::string_view save_id) {
   return state.local_pickups[name];
 }
 
+bool& GoalForBinding(Saves& state, std::string_view save_id) {
+  const std::string_view kind = RigChecks(state) ? "rig" : "generated";
+  const auto name = std::format("cvap.{}-goal.binding.v1.{}", kind,
+                                archipelago::CheckLog::UnboundFileName(save_id));
+  if (auto* pending = gml::mod::CurrentHost().State<bool>(name.c_str()); pending != nullptr) {
+    return *pending;
+  }
+  return state.local_goals[name];
+}
+
+bool GoalPending(const Saves& state) {
+  return state.attached_goal != nullptr && *state.attached_goal;
+}
+
 bool OwnsPickup(const Saves& state) {
   return state.slot && state.attached_pickup != nullptr && *state.attached_pickup != 0;
 }
@@ -148,6 +162,10 @@ static bool KeepOliverCheck(ue::GameThread game_thread) noexcept {
       return;
     }
     *state.attached_pickup |= Bit(Ground::kOliver);
+    // The proven final win, kept with its check; the queued BossRewards job skips it.
+    if (state.attached_goal != nullptr && IsGoal(BossRuleOf(Ground::kOliver).defeat_symbol)) {
+      *state.attached_goal = true;
+    }
     kept = true;
   });
   return ran && kept;
@@ -258,8 +276,11 @@ Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards) 
 }
 
 Result<void> RecordGoal(ue::GameThread game_thread, Saves& state, const cv::BossRewards& rewards) {
-  if (!IsGoal(rewards.defeat_symbol) || !state.connection || RigChecks(state)) return {};
-  const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
+  if (rewards.award_withheld || !IsGoal(rewards.defeat_symbol) || !state.connection ||
+      RigChecks(state)) {
+    return {};
+  }
+  const bool unattached = !state.client || !state.slot || state.attached_goal == nullptr;
   if (unattached) {
     if (UnattachedAward(state) == cv::GroundAward::kVanilla) return {};
     return Fail(
@@ -272,20 +293,20 @@ Result<void> RecordGoal(ue::GameThread game_thread, Saves& state, const cv::Boss
     return Fail(std::format("{} was defeated, but the goal is not recorded: {}", rewards.actor,
                             field.error().message));
   }
-  state.goal_pending = true;
+  *state.attached_goal = true;
   return {};
 }
 
 // Gives the kept victory to the library. Goal() returns nothing, so the log says only that.
 static void ReportGoal(Saves& state) {
-  if (!state.goal_pending || !state.client) return;
-  state.goal_pending = false;
+  if (!GoalPending(state) || !state.client) return;
+  *state.attached_goal = false;
   state.client->Goal();
   gml::mod::CurrentHost().Info("Archipelago: goal reached; reported to the client library");
 }
 
 void ReportActiveGoal(ue::GameThread game_thread, Saves& state) {
-  if (state.goal_pending && state.slot && RequireAttachedField(game_thread, *state.slot)) {
+  if (GoalPending(state) && state.slot && RequireAttachedField(game_thread, *state.slot)) {
     ReportGoal(state);
   }
 }
@@ -400,18 +421,14 @@ void ReportDepartingPickup(Saves& state) {
 }
 
 void FinishDeparture(ue::GameThread game_thread, Saves& state) {
-  // A busy session detaches without the report: the pickup evidence stays in the host, by
-  // character, for that character's next attachment. A pending goal is lost (research/bosses.md,
-  // "Oliver: the goal").
+  // A busy session detaches without the report: the evidence and a pending goal stay in the
+  // host, by character, for that character's next attachment.
   if (cv::RequireQuietSession(game_thread)) {
     ReportDepartingPickup(state);
     ReportGoal(state);
   }
-  if (std::exchange(state.goal_pending, false)) {
-    gml::mod::CurrentHost().Error(
-        "Archipelago: the character left during a busy session; its goal is not reported");
-  }
   state.attached_pickup = nullptr;
+  state.attached_goal = nullptr;
   state.departing = false;
   Detach(state, true);
 }

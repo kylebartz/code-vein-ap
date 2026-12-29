@@ -442,9 +442,19 @@ so none can claim the goal: 611003 already checked on the server (a release or `
 `Collected()`, a received Sledgehammer, `Boss_St02` or any other flag, a grant, or another
 arena's reward.
 
-**Recording and reporting.** No new hook or store. At the event the AP layer keeps the victory
-(`goal_pending`) only for the attached character of a generated room, in its Offline field,
-with the same active slot (`RequireAttachedSlotForEvidence`). Otherwise:
+**Recording and reporting.** No new hook or store. The victory is kept as a pending flag in the
+host's state beside the character's pickup evidence. It has the same key form, by character and
+kind of room (`cvap.<kind>-goal.binding.v1.<save>`), and is separate from Oliver's numbered
+placement. It is kept in one of two places, never both:
+
+*   **The withheld award.** The award guard (`KeepOliverCheck`) sets the flag together with
+    611003, inside the reward call that it has proved final. The queued `BossRewards` job then
+    skips it (`award_withheld`), so the win is reported once.
+*   **The game's own award.** The `BossRewards` event sets it, for example when the guard
+    couldn't keep the check. It does so only for the attached character of a generated room, in
+    its Offline field and with the same active slot (`RequireAttachedSlotForEvidence`).
+
+Otherwise:
 
 *   no config, the rig, or a character proven to have no binding: nothing is recorded, as for the
     check;
@@ -453,9 +463,10 @@ with the same active slot (`RequireAttachedSlotForEvidence`). Otherwise:
 
 The report waits on the existing pickup job. It runs in the field once the session is quiet and
 the slot is unchanged (`RequireAttachedField`). A busy session or a time out of the field, such
-as a cutscene, only delays it.
-It then calls the library's `Goal()` once and logs `goal reached; reported to the client
-library`.
+as a cutscene, only delays it. The flag survives a hot reload. A busy departure leaves it in the
+host for the character's next attachment, as it leaves the pickup evidence. Another character
+never reports it. The pickup job then calls the library's `Goal()` once, clears the flag and logs
+`goal reached; reported to the client library`.
 
 `Goal()` returns nothing, so the mod says no more than that. The library writes the `goal` line to
 the slot's check log and sends `StatusUpdate` (`CLIENT_GOAL`) if connected. It sends both again on
@@ -465,17 +476,13 @@ character's goal goes in its unbound log, which is merged when it binds. A repla
 reports again, and the server treats that as idempotent. Log warnings come out through the existing
 diagnostics, and chat can show the log line. There is no popup.
 
-**Where it can be lost.**
+**Where it can be lost.** The host's state ends with the game process, as the pickup evidence's
+does. If the game exits while the session is busy or outside the field, before the report, the
+victory is gone. A quiet shutdown reports it first (`FinishChecks`).
 
-*   A character that leaves while the session is busy logs
-    `the character left during a busy session; its goal is not reported`.
-*   `goal_pending` isn't host state. A development hot reload in the short window before the
-    report loses it: after the reward call and before its queued `BossRewards` job, or while the
-    session is busy. A normal shutdown reports it if the session is quiet. Release builds have no
-    reload. The same win replayed after a reload reports it.
-
-Portable tests (`tests/ap/delivery_test.cc`), proved red once (`local/116/red-goal.log`,
-`local/116/red-busy.log`, ignored):
+Portable tests (`tests/ap/delivery_test.cc`), each proved red once (`local/116/red-goal.log`,
+`local/116/red-busy.log`, `local/116/red-host-state.log`, `local/116/red-host-reload.log`,
+ignored):
 
 *   only the goal arena's call reports it, with the award withheld or the game's; 611003 already
     on the server, a received Sledgehammer, another arena or no win send no `StatusUpdate`;
@@ -484,6 +491,9 @@ Portable tests (`tests/ap/delivery_test.cc`), proved red once (`local/116/red-go
 *   offline, then the game exits with the host's state wiped: the goal reaches the server from
     the check log alone, and a replayed win only repeats it;
 *   a changed slot logs one error for the check and one for the goal, and sends neither.
+*   a busy win then a hot reload: the goal is sent once in the quiet field;
+*   a busy win, then the title: another character of the same room sends nothing, and the
+    winner's return in a quiet session sends the goal once.
 
 Not run in the game: a real win's goal on the server, a loss before a later win, disconnect and
 cold Continue, and the outro's timing.

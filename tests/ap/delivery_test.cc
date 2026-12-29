@@ -2667,6 +2667,61 @@ TEST_CASE("Oliver won in a busy session or before the outro ends reports the goa
   CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
 }
 
+TEST_CASE("Oliver won in a busy session keeps the goal across a reload and reports it quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && OliverReplaced();
+  }));
+  game->session_busy = true;
+  WinOliver();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+
+  HotReload(saves);
+  game->session_busy = false;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
+TEST_CASE("Oliver won before a busy departure reports the goal only when that save returns") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2);
+  const auto carrier = game->table;
+  game->session_busy = true;
+  WinOliver();
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  ToTitle();
+  game->session_busy = false;
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+
+  // Another character of the same room, quiet: the victory isn't its own.
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 50; ++tick) Tick();
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  ToTitle();
+
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
 TEST_CASE("Oliver won offline reaches the server as the goal after the game exits") {
   RuntimeFixture fixture;
   fake::Server server;

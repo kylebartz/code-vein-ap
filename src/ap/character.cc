@@ -499,6 +499,9 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!attached) return attached;
   state.slot = slot;
   state.attached_pickup = &pending;
+  bool& goal = GoalForBinding(state, binding.save_id);
+  goal = goal && state.pickup_eligible;
+  state.attached_goal = &goal;
   state.attachment_error.reset();
   if (state.pickup_eligible && (first_attachment || !binding.Bound())) {
     ReconcilePickup(state, *state.client, binding.Bound());

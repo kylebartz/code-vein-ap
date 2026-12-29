@@ -107,6 +107,10 @@ struct Saves {
   // across a reload, here when the host has none. Lost when the game exits.
   std::map<std::string, GroundSet> local_pickups;
   GroundSet* attached_pickup = nullptr;
+  // The goal boss's victory not yet given to Goal(), kept the same way beside the pickup
+  // evidence: by character and kind of room, across a reload and a busy departure.
+  std::map<std::string, bool> local_goals;
+  bool* attached_goal = nullptr;
   // Evidence taken in provisional_slot before the character's save ID was known.
   GroundSet provisional_pickups = 0;
   // Evidence taken while the slot lookup failed: given to the next adopted slot, dropped by a
@@ -168,9 +172,6 @@ struct Saves {
   // The character is unbound or bound to a room of the configured kind of checks.
   bool pickup_eligible = true;
   bool pickup_queued = false;
-  // The goal boss's victory, kept for the attached character until a quiet session reports it.
-  // Not in host state: a reload before then loses it (research/bosses.md, "Oliver: the goal").
-  bool goal_pending = false;
   bool departing = false;
   bool retiring_queued = false;
   bool polling_queued = false;
@@ -228,6 +229,10 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
 // Returns the pending placements for this save ID and the configured kind of room, using host
 // state across reload.
 GroundSet& PickupForBinding(Saves& state, std::string_view save_id);
+// The same character's pending victory, beside its pickup evidence.
+bool& GoalForBinding(Saves& state, std::string_view save_id);
+// Whether the attached character has a victory not yet given to Goal().
+[[nodiscard]] bool GoalPending(const Saves& state);
 bool OwnsPickup(const Saves& state);
 // Whether a pending placement can be reported now: the Coin waits for its room's setting.
 bool HasUnreportedPickup(const Saves& state);
@@ -241,9 +246,10 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
                                        const cv::ChestOpened& opened);
 // Report unexpected vanilla awards. A withheld reward was recorded in the guard itself.
 [[nodiscard]] Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards);
-// Keeps the victory of the goal boss's final-phase reward call (IsGoal), withheld or not, for
-// the attached character in its Offline field; never from its check, a flag, a grant or the
-// server. A win the mod can't attribute is an error: no goal is recorded.
+// Keeps the victory of the goal boss's final-phase reward call (IsGoal) when the game gave the
+// award, for the attached character in its Offline field; a withheld award's victory was kept in
+// the guard (KeepOliverCheck). Never from a check, a flag, a grant or the server. A win the mod
+// can't attribute is an error: no goal is recorded.
 [[nodiscard]] Result<void> RecordGoal(ue::GameThread game_thread, Saves& state,
                                       const cv::BossRewards& rewards);
 // Reports the kept victory once the attached character's Offline field is quiet.

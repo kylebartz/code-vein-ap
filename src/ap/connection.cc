@@ -182,6 +182,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
   if (!restored) {
     state.slot.reset();
     state.attached_pickup = nullptr;
+    state.attached_goal = nullptr;
     state.attempted = false;
     state.retried_attachment = false;
   }
