@@ -2286,6 +2286,26 @@ TEST_CASE("Oliver's evidence taken while a report blocks the snapshot waits and 
   CHECK_EQ(Count(kSledgehammer), 1);
 }
 
+TEST_CASE("a changed character slot leaves Oliver vanilla and reports the missed check once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2);
+  REQUIRE(OliverReplaced());
+  const auto keep = game->boss_rule.value_or(cv::BossRule{}).keep_check;
+  REQUIRE(keep != nullptr);
+  test::Logged().clear();
+  game->slot = kSlot + 1;
+  test::OnGameThread([keep](ue::GameThread token) { CHECK_FALSE(keep(token)); });
+  WinOliver(false);
+  game->slot = kSlot;
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(std::ranges::count_if(
+               test::Logged(), [](const std::string& line) { return line.starts_with("error:"); }),
+           1);
+  CHECK_EQ(SentChecks(kOliverCheck), 0);
+  CHECK_FALSE(Sent(server, kOliverCheck));
+}
+
 TEST_CASE("Oliver's check survives a reload before the arena event runs") {
   const RuntimeFixture fixture;
   fake::Server server;

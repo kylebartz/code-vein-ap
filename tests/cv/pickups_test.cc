@@ -1814,6 +1814,13 @@ TEST_CASE("a boss award stays the game's unless it is the rule's row to the loca
   };
   const auto own_award = [&] { CallAward(e.player, e.hammer); };
 
+  SUBCASE("the character can no longer keep this check") {
+    auto rule = kOliver;
+    rule.keep_check = [](ue::GameThread) noexcept { return false; };
+    ReplaceBoss(rule);
+    CHECK_EQ(awards(own_award), 1);
+    CHECK_FALSE(OnlyBossRewards().award_withheld);
+  }
   SUBCASE("no rule") {
     ReplaceBoss(std::nullopt);
     CHECK_EQ(awards(own_award), 1);

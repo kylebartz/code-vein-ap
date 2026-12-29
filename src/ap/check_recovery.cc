@@ -134,17 +134,19 @@ static bool AttachedEligible(const Saves& state) {
 // std-exception: performance -- check the slot here, once at the matching award, so a
 // character switch cannot transfer a win. No server or disk access inside the guard.
 static bool KeepOliverCheck(ue::GameThread game_thread) noexcept {
-  return entry::Run("keeping Oliver's check", [&]() -> Result<void> {
+  bool kept = false;
+  const bool ran = entry::Run("keeping Oliver's check", [&] {
     Saves& state = State();
     const std::scoped_lock lock(state.mutex);
-    if (!AttachedEligible(state) || !state.connection || !PickupLocation(state, Ground::kOliver)) {
-      return Fail("Oliver's character is no longer attached to a randomized room");
+    // A changed slot leaves the award vanilla. CheckBossAward reports the missed check once.
+    if (!AttachedEligible(state) || !state.connection || !PickupLocation(state, Ground::kOliver) ||
+        !RequireAttachedSlotForEvidence(game_thread, *state.slot)) {
+      return;
     }
-    const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
-    if (!field) return field;
     *state.attached_pickup |= Bit(Ground::kOliver);
-    return {};
+    kept = true;
   });
+  return ran && kept;
 }
 
 std::optional<cv::BossRule> BossRuleFor(const Saves& state) {
