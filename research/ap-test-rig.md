@@ -549,7 +549,9 @@ left only Add4 and the chest DONE, including on
 reconnect. The disabled Coin stayed inactive. The server saw the two checks again
 after the reload with no second item send. The restore matched all 190 manifest entries.
 
-**Still to check.** In this local room, take UC4 and beat Oliver. Confirm that UC4 gives
+**Still to check.** We did not read `IAF_BuildUp_EnhanceBc_1` after opening the chest.
+On a fresh run, read it just after that first Awake, before another receipt.
+In this local room, take UC4 and beat Oliver. Confirm that UC4 gives
 only the Sledgehammer and that Oliver gives the second Awake, with a distinct index,
 the goal and no vanilla hammer. Keep the scripted Berserker Core separate. Check
 cancellation, re-entry, cold Continue and PopTracker itself. Keep these assisted checks
