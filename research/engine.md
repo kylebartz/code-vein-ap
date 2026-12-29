@@ -990,6 +990,14 @@ with no AP configuration.
     same there and after the respawn, which was at Mistle 2 as a new `BP_Player_C_1`. So walking
     alone doesn't get past that corridor on this save, and the ramp stays unwalked: no standing
     offset and no 10-second reading.
+*   **Walking by readings, not by keys.** A replayed key sequence didn't repeat the walk: the
+    camera, which the movement keys follow, differs from load to load. `position`'s yaw is the
+    character's own (`K2_GetActorRotation` on the pawn), and the character faces where it walks.
+    So the route is walked by tapping a key for about 300 ms, reading `position` to get that key's
+    world heading from the XY change, then holding it for at most 1.5 s per reading toward the
+    next point. A 1.5 s hold covered about 720 units, including the drift after release. That way
+    the second walk (2026-12-28) reached the corridor and the same pull door, and the Lost engaged
+    at `(-24554, -5450)`.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't
@@ -1020,7 +1028,17 @@ with no AP configuration.
     character with no flag or owner to read, and Begin/End go through a dispatcher whose target
     static reading doesn't resolve. `AppApplyDamage`'s native body asks `ShouldTakeDamage` for the
     damaged actor and skips the damage when it says no; a forced death, direct `SetHealth` writes
-    and falls don't pass there. A read-only trace of that path is the next step (#134).
+    and falls don't pass there.
+*   **The Lost's hits pass that gate (#134 P1, read-only).** A Frida trace hooked `AppApplyDamage`'s
+    body (0x14040CA10) and `ShouldTakeDamage` (0x140435C50), reading only each call's own target,
+    caller and result. During the second walk's encounter (HP from 845 to 0, then the death the
+    mod's journal recorded), it saw 14 `AppApplyDamage` calls in 18.7 s, all on `BP_Player_C_0`,
+    the same object each time. They came from the native caller at 0x145DC99B0, and each was
+    paired with a `ShouldTakeDamage` call from inside `AppApplyDamage` that returned true. No
+    `CharacterHelper` HP writer was called. The trace removed its hooks and the bytes read as
+    before. The calls aren't matched one to one with the HUD's HP drops (screenshots were sparse,
+    and a combo may make several calls). This shows neither that refusing there prevents the hit
+    nor that no other path lowers HP.
 
 **Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
 open: its west approach read statically and its arena guarded, the walk there blocked by a Lost;
