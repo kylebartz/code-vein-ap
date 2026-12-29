@@ -432,8 +432,8 @@ Sledgehammer; `bGetAchievementAtPhase1End` on Oliver's arena.
 Dumper-7 declarations and the cooked Blueprints' Kismet (the story audit's readers). The addresses
 are RVAs on that build, and how to find each one is given with it. Live, under "Where" below: the
 west wall's position and a standing point outside it (#134), a first on-foot approach that stopped
-short (#114, window 3), and the first recorded activation, in #114's window 4. No refusal has been
-tried.
+short (#114, window 3), the first recorded activation in #114's window 4, and #119's passive trace
+of a first activation (window A). No refusal has been tried.
 
 The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
 (`BP_BossWall01` to `03`). Each has a `BP_MistWall` attached. `AreaActivate` is the trigger volume
@@ -448,7 +448,8 @@ block wall's collision profile names before and after. Its only reflected functi
     (`+0x4D0`) as the overlapped one. It then calls a helper at `0x6BAAD0`, not yet identified,
     that sets an unnamed byte (`+0x4E0`) while it runs and, if `AreaActivate` overlaps the
     host, calls another unidentified function (`0x69EF40`). No write to `bIsActiveBossArea` has
-    been traced on this path, so whether approach activates the arena is open.
+    been traced statically on this path; live, it was set during the `0x69EF40` call (window A,
+    under "Where").
     `BP_BossArea` binds its own `ActivateAreaBeginOverlap`, which grows `AreaActivate` from
     `PreBattleScale` (0.7 for Oliver) to 1.0 once the host enters, then unbinds itself.
 2.  **The mist.** The native `BossWallBase:OnActorHit` exec thunk has one caller of its body
@@ -497,9 +498,9 @@ The static path suggested the wall hit, before the pass-through, as the earliest
 assuming the block wall holds a player outside until then. The live approaches don't support that
 for a first encounter: on foot, the player went past the west wall's position without being stopped,
 and in window 4 the intro followed an arena overlap callback instead (under "Where"). The leading
-hypothesis is now that a first entry starts at the `AreaActivate` overlap (1). The trace doesn't
-show which volume or actor overlapped, whether a wall was hit, or what first set
-`bIsActiveBossArea`. Three things limit a gate at the wall in any case:
+hypothesis was that a first entry starts at the `AreaActivate` overlap (1), and window A supports
+it for one first entry: the player's overlap of `AreaActivate` activated the arena, with no wall
+hit or pass-through before the intro. Three things limit a gate at the wall in any case:
 
 *   **Activation may come before the wall.** The approach overlap (1) calls its helpers
     before any wall hit, and they may activate the arena. In vanilla that would happen whenever
@@ -556,6 +557,46 @@ Where, kept apart by evidence:
     the next status. The trace's filter named only `BossAreaBase:` functions, so it shows no wall
     function either way; it doesn't log the overlap's actors, `MulticastTryStartBossBattle` or the
     pending byte.
+*   **Live, a passive trace of a first activation** (#119, window A: Steam 1.53.93354, 2026-12-28,
+    the mod at c505fa9, Offline, the same fixture and one `goto`, which landed at (-17973.0,
+    -10341.0, 40800.2), the arena unchanged 10 s later). An attach-only Frida probe logged the arena's
+    bytes at the entry and return of the overlap path's native functions, the reflected overlap and
+    wall-hit parameters, and the player's position every 250 ms. Taps east read -17777.3, -17581.6,
+    -17385.9 and -17190.3; then the pawn drifted to -16989.
+    *   **The overlap.** Between position samples at x -17054 and -17010 (y -10345), the reflected
+        `OnActorBeginOverlap` came with `BossArea_ActivateVolume_2` as the overlapped actor (the
+        arena's `AreaActivate`) and `BP_Player_C_0`, the player, as the other, beside
+        `ActivateAreaBeginOverlap`. The arena's bytes were all 0. Nested inside it: the body's stub
+        (`0x6B2B80`), the helper `0x6BAAD0`, then `0x69EF40`, at whose entry `+0x4E0` was already 1.
+        `MulticastExecuteFlowDiagramWithCallback` ran during `0x69EF40`, and at its return
+        `bIsActiveBossArea` was 1; at `0x6BAAD0`'s return `+0x4E0` was 0 again. So the arena became
+        active within the `0x69EF40` call; which instruction, there or in a function it calls, wrote
+        it isn't traced. `DecideBuddy` was written 7 ms later.
+    *   **Walls.** Before the intro, no wall hit (native body or reflected `OnActorHit`) and no
+        pass-through call was logged. The walls' block profiles read `GEZ_BossWallBefore` until the
+        fight.
+    *   **The intro and the start.** A new pawn (`BP_Player_C_1`) appeared at the scenario start,
+        overlapped `AreaActivate` twice with the arena already active (the overlap body ran, its
+        helpers didn't), and the intro ran 45 s. When it ended (`OnPolyFinished`) the three mist
+        walls activated, and with `MulticastOnEnemySpawned` the predicate (`0x6AF470`) first ran
+        with the pending byte (`+0x3E7`) at 1; `e01700` came 6 ms later. The probe's last reading of
+        0 was at a 250-ms sample shortly before. Neither the TryStart stub nor a reflected
+        `MulticastTryStartBossBattle` was logged. The stub (`0x6B20D0`) is a lone `jmp` to the body
+        (`0x6A0C300`); the exe holds one pointer to it, presumably the vtable slot, and no other
+        rel32 `call`/`jmp` to the body. So no call of the body was seen, and what set the pending
+        byte is open: no other writer of `+0x3E7` has been traced.
+        The fight pawn (`BP_Player_C_2`) appeared at (-17038, -10345, 40899) and overlapped
+        `AreaActivate`, and so did Oliver and Louis, with no change. The predicate then ran about
+        every frame from one caller, and 0.6 s after the intro the start helper (`0x6C0010`) was
+        called from the call site at `0x6A302A6`, with the pending byte already 0, followed by
+        `MulticastStartBossBattle` and phase 1. The block profiles then read `GEZ_BossWallAfter`.
+    *   **The loss.** The player stood idle. The native wall-hit body ran at least 60 times in the
+        fight (the probe logged its 1st and 60th call, no 120th), with no pass-through and no
+        reflected `OnActorHit` for Oliver's walls. On the death came
+        `OnAbortByPleyerCharacterDeath`, the mist walls deactivated, and the `Boss_PDFixed*` and
+        `Boss_Tower*` flags were written 0; `Boss_St02` and `WAF_Hammer_A*` weren't written. The
+        probe stopped by design when the arena went stale on the reload, and the player respawned at
+        Mistle 2. The arena's state after the respawn wasn't read.
 *   **Static only.** #134's dump of the cooked level, in level coordinates: the east wall
     `BossWall_Block02` at (-14340, -9684, 850), the north wall `BossWall_Block03` at (-15593, -8392,
     840), and `AreaActivate` at (-15900, -10050, 800) with a box of half-extents 1550 × 1650 × 600.
@@ -567,11 +608,35 @@ Where, kept apart by evidence:
     capsule's) and where the contact is, so these numbers don't predict the overlap test or say what
     starts the fight. Window 4's last reading before its overlap call (-17190.4) is 205 west of that
     0.7 edge, and a tap moved about 200: consistent with an `AreaActivate` contact on those
-    assumptions, not a measurement of it.
-*   **Not seen.** Which volume and actor the activating overlap was, what wrote `bIsActiveBossArea`,
-    any wall hit or pass-through, a pending start, and any retry on foot. #134's own walk from
+    assumptions, not a measurement of it. Window A's overlap came between samples 69 and 25 west of
+    that edge, and the capsule's radius is 55 (#134): consistent with a contact at the 0.7 box, and
+    again not a measurement.
+*   **Not seen.** The instruction that wrote `bIsActiveBossArea`, what set the pending byte, a
+    wall hit or pass-through before a start, the arena after a loss, and any retry on foot. #134's
+    own walk from
     Mistle 2 was stopped by a Lost in the corridor north of it, so the corridor-to-ramp route is
     unwalked.
+
+Refusing a first entry, a proposal only: nothing is implemented and no probe is planned. Window A
+puts activation inside the native overlap body for the player with the arena inactive, so the
+narrowest point is that body: not running it while the gate is closed should leave the arena
+inactive. Oliver appeared only after `MulticastOnEnemySpawned`, and the TryStart body needs
+`bIsActiveBossArea`, so no fight should start. Four limits, all unchecked:
+
+*   **It doesn't keep the player out.** The overlap came about 440 past the west wall's centre,
+    and before activation the walls blocked nothing. A refused player stands in an inactive arena
+    and can walk on. Containment would need the blocking walls, a different change.
+*   **The Blueprint side fires too.** `ActivateAreaBeginOverlap` grows `AreaActivate` to full
+    scale on the same overlap and unbinds itself. Refusing only the native body leaves the next
+    entry with the grown box and no Blueprint binding.
+*   **One overlap per entry.** A refused player would have to leave the box and come back to
+    trigger it again.
+*   **Retry.** The level reloaded after the loss. Whether a retry goes through the same overlap
+    isn't known.
+
+Before any implementation, one assessment window would have to show two things: whether a refused
+overlap leaves the arena, walls and flags unchanged while the player walks to the centre, and
+whether the next entry after the gate opens runs the vanilla intro.
 
 ## Open
 
@@ -588,12 +653,12 @@ Where, kept apart by evidence:
     unchanged; the armed hook's cost without Frida; what an unsuppressed win gives a player who
     already owns a Sledgehammer; whether `bGetAchievementAtPhase1End` is false on Oliver's arena.
 
-*   Which overlap starts a first entry (is it `AreaActivate` and the player), what sets
-    `bIsActiveBossArea`, does a wall hit or pass-through take part, and does a retry after an
-    on-foot death follow the same path (#119)?
+*   What inside `0x69EF40` sets `bIsActiveBossArea`, what sets the pending byte at the intro's
+    end, and does a retry after an on-foot death go through the same `AreaActivate` overlap
+    (#119)?
 *   Is there a point where refusal keeps the player out of the fight with no defeat, story or arena
-    change, and the next entry works normally? The wall hit is not shown to be one, and a refused
-    overlap would also have to keep a player who walks on inside from starting the fight (#119).
+    change, and the next entry works normally? In window A no wall hit came before activation,
+    and a refused overlap would leave the player inside an inactive arena (#119).
 
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
