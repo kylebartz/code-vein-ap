@@ -107,9 +107,11 @@ seen live. A new collection of another slot's item shows its item and recipient 
 native popup ([outbound notice](../research/pickup-ui.md#outbound-notice-123)). On Steam it
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
-([live window](../research/pickup-ui.md#live-window-room-d-2026-12-29)). Randomized local
-feedback, and the outbound notice for another game, delayed names and a queued collection, still
-need verification in the game (#127, #123).
+([live window](../research/pickup-ui.md#live-window-room-d-2026-12-29)). For another game it
+showed once as `Map Height for Script`, a ChecksFinder item, with one `ItemSend` and nothing for
+Vein ([mixed room](../research/pickup-ui.md#live-window-mixed-room-2026-12-29)). Randomized local
+feedback, and the outbound notice with delayed names and a queued collection, still need
+verification in the game (#127, #123).
 
 ## PopTracker
 

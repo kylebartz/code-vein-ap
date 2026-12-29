@@ -147,8 +147,9 @@ rules out for the inventory (#107).
 
 **Status:** the mod's code and portable tests (`tests/ap/delivery_test.cc`, "The outbound
 notice"; `tests/ap/outbound_row_test.cc`), against the fake server and the pinned library
-(game-mod-libs `5aa6765`). Seen once in the game for a sent check to another Code Vein slot
-([live window](#live-window-room-d-2026-12-29)); the other cases are tests only.
+(game-mod-libs `5aa6765`). Seen in the game for a sent check to another Code Vein slot
+([room d](#live-window-room-d-2026-12-29)) and to another game
+([mixed room](#live-window-mixed-room-2026-12-29)); the other cases are tests only.
 
 When the player collects another slot's item, the mod shows the item and recipient once in the
 field indicator's native popup ([native-ui](native-ui.md#the-field-huds-native-surfaces)), for
@@ -232,9 +233,39 @@ press.
 Everything was put back and hash-checked (190 files, from the shell and the desktop session).
 The screenshots and logs are private.
 
-Live checks still to run: an item for another game (a mixed room is prepared, not served),
-delayed names, a queued collection and its reconnect, a collected location, a long recipient
-name, a seed switch and an incoming local item, on a disposable Offline save.
+#### Live window, mixed room (2026-12-29)
+
+**Status:** one bounded window on Steam 1.53.93354, Offline at every title, the same disposable
+fixture. The build was candidate `0bd1cc4`: this notice with #116's goal report, whose
+pickup-check step calls the pickup's report, the goal's, then the notice. It was deployed from a
+read-only copy of its development stage, unchanged, and the deployed files matched the candidate's
+hashes (`code-vein-ap.dll` SHA-256 `87ec7082…920d`); #116 ran `task game-test` on that DLL, so
+the suites didn't run again. The room was generated seed `59010807195084800806`: Vein plays Code
+Vein, Script plays ChecksFinder (bundled with Archipelago 0.6.8), and Vein's `first_chest`
+(611002) holds Script's Map Height, a progression item. Before the press: bound to slot 1 with 0
+offline checks merged, the session quiet, and the cache held
+`611002 80001 2 1 Map%20Height Script ChecksFinder` beside `datapackage-ChecksFinder.json`, so the
+names were known.
+
+*   **Chest.** One `teleport 1 0`, one `goto heavy-axe-chest`, the generic `Open` prompt, full
+    HP, Heavy Axe 0 and 0, `WAF_Hammer_B` false, one E. The award: withheld
+    (`ChestOpened … withheld=1`), `sending check 611002` 20 ms later and `confirmed` 13 ms after
+    that; no gain, the counts and the flag unchanged, the chest opened, no later line about the
+    check. The server logged exactly one `LocationChecks` for 611002 and one `ItemSend` of Map
+    Height (80001, flags 1) from Vein to Script.
+*   **Notice.** From a capture every ~400 ms: nothing 0.2 s before the send. At 0.19 s after it
+    the popup's frame was opening, its text not drawn yet. From 0.6 s to 2.6 s it read
+    `Map Height for Script` in full, and by 3.4 s it was gone. It was the only popup, with no
+    native item notice. Room d's capture had no frame inside the opening.
+*   **Cost.** After the press the queue's longest job step was 3.8 ms ("Archipelago pickup
+    check"), 1 over its budget, against 3.6 ms in room d; the chest input hook, 2 calls, mean
+    1.7 µs.
+
+Everything was put back and hash-checked (190 files, from the shell and the desktop session).
+
+Live checks still to run: delayed names, a queued collection and its reconnect, a collected
+location, a long recipient name, a seed switch and an incoming local item, on a disposable
+Offline save.
 
 ### Live window (#126)
 
