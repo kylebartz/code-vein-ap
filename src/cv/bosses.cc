@@ -106,6 +106,21 @@ BossTypes& Types() {
   return types;
 }
 
+// The trigger volume whose overlap activates an arena (#119's window A), for the arena gate: a
+// group of its own, so that the rewards don't depend on it.
+struct BossTriggerTypes {
+  ue::Declarations group{"boss trigger"};
+  struct BossAreaBase : ue::Bind {
+    explicit BossAreaBase(ue::Declarations& group) : Bind(group, "BossAreaBase") {}
+    ue::Field<ue::Object> trigger{*this, "AreaActivate"};
+  } area{group};
+};
+
+BossTriggerTypes& Triggers() {
+  static auto& types = *new BossTriggerTypes;
+  return types;
+}
+
 std::vector<BossReward> ReadRewards(Rewards rows) {
   const BossAreaReward& fields = Types().reward;
   std::vector<BossReward> rewards;
@@ -319,6 +334,14 @@ bool IsBossArena(ue::Object actor, std::string_view defeat_symbol) {
   const auto& types = Types();
   return types.group.Ready() && types.area.Is(actor) &&
          types.area.defeat_symbol.Read(actor).Is(defeat_symbol);
+}
+
+ue::Declarations& BossTriggerDeclarations() { return Triggers().group; }
+
+ue::Object BossArenaTrigger(ue::Object actor) {
+  const auto& types = Triggers();
+  if (!types.group.Ready() || !types.area.Is(actor)) return {};
+  return types.area.trigger.Read(actor);
 }
 
 std::optional<bool> BossArenaIdle(ue::Object actor) {

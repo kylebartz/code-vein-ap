@@ -133,6 +133,9 @@ inline constexpr int kPrefetchAhead = 16;  // 16, 32 and 64 measured the same in
 // array isn't sane, so a wrong layout reads nothing past it.
 [[nodiscard]] Result<Object> FindLevelActor(GameThread game_thread, Object level, int max_actors,
                                             const std::function<bool(Object)>& match);
+// The number of entries in `level`'s actor array as FindLevelActor reads it, for a log; nothing
+// if it can't be read.
+[[nodiscard]] std::optional<int32_t> LevelActorCount(Object level);
 
 // Calls fn(object) for every object the load guard lets through, in array order; fn returns false
 // to stop. Returns the number of objects it left out.

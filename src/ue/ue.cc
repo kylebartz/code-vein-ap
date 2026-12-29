@@ -339,6 +339,11 @@ Result<Object> FindLevelActor(GameThread game_thread, Object level, int max_acto
   return Object();
 }
 
+std::optional<int32_t> LevelActorCount(Object level) {
+  if (!level) return std::nullopt;
+  return memory::TryRead<int32_t>(level.Address() + kLevelActors + layout::kArrayNum);
+}
+
 Object StillAt(GameThread game_thread, int index, Object object) {
   game_thread.Check();
   if (!object) return {};

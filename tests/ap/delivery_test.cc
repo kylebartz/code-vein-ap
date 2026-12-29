@@ -2965,6 +2965,25 @@ TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens
   CHECK_EQ(game->arena_closes, 1);
   CHECK_EQ(game->notices, std::vector<std::string>{
                               "Oliver's arena is closed until you receive Seal: Oliver Collins."});
+  // A reconnect in the same field asks again: still closed, and not told again.
+  const auto connects = server.Count("Connect");
+  const int attempts = game->arena_attempts;
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("Connect") > connects;
+  }));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return game->arena_attempts > attempts;
+  }));
+  CHECK(game->arena_closed);
+  CHECK_EQ(game->notices.size(), 1U);
 
   // The Seal arrives while the player waits: open at the next tick once delivered, no reload.
   server.Give({Remote(1, 611002, kSealItem)});
@@ -3086,6 +3105,18 @@ TEST_CASE("a gate that can't close yet waits a retry, then closes, and opens bef
   StopMod();
   CHECK_FALSE(game->arena_closed);
   CHECK_EQ(game->arena_opens, 1);
+}
+
+TEST_CASE("a field whose loaded level has no arena is tried once, not retried") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  game->arena = cv::ArenaGate::kAbsent;
+  ConnectSeal(fixture, server, kSealSlotData, {});
+  const int attempts = game->arena_attempts;
+  CHECK_GE(attempts, 1);
+  for (int tick = 0; tick < 100; ++tick) Tick();
+  CHECK_EQ(game->arena_attempts, attempts);
+  CHECK_FALSE(game->arena_closed);
 }
 
 }  // namespace

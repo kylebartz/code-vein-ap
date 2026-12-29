@@ -8,6 +8,7 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -15,6 +16,8 @@
 #include "gml/mod.h"
 
 #include "base/error.h"
+#include "base/memory.h"
+#include "base/timing.h"
 #include "cv/instance.h"
 #include "cv/modules.h"
 #include "cv/partner.h"
@@ -61,7 +64,7 @@ namespace cvap::cv {
 namespace {
 
 // The cooked profile of Oliver's AreaActivate brush (St02_Underpass_Enemy.umap's BrushComponent0,
-// read live as the name before the block in #119's windows B and B2).
+// read live as the name before the block in #119's window B2).
 constexpr std::string_view kCookedProfile = "GEZ_BossWall_OverlapPawn";
 // The name a brush's profile reads after SetCollisionResponseToChannel (UCollisionProfile's
 // CustomCollisionProfileName; read live after the block in B2).
@@ -69,7 +72,7 @@ constexpr std::string_view kCustomProfile = "Custom";
 
 // The most entries the level's actor array may have before the lookup refuses it: each entry is
 // checked as a live object (ue::FindLevelActor), about a microsecond each. Not yet measured
-// against St02_Underpass_Enemy's count in the game (#121).
+// against St02_Underpass_Enemy's count in the game (#121); dev builds log the count and the time.
 constexpr int kMaxLevelActors = 8192;
 
 // Made on first use and never destroyed (ue/declare.h).
@@ -86,13 +89,6 @@ struct GateTypes {
     ue::Field<ue::Object> loaded_level{*this, "LoadedLevel"};
     ue::MemberFunction<ue::FName()> package{*this, "GetWorldAssetPackageFName", {}};
   } streaming{group};
-
-  // The arena's trigger: the one BossAreaBase member only the gate reads (cv/bosses.cc has the
-  // others).
-  struct BossAreaBase : ue::Bind {
-    explicit BossAreaBase(ue::Declarations& g) : Bind(g, "BossAreaBase") {}
-    ue::Field<ue::Object> trigger{*this, "AreaActivate"};
-  } area{group};
 
   struct Actor : ue::Bind {
     explicit Actor(ue::Declarations& g) : Bind(g, "Actor") {}
@@ -122,16 +118,35 @@ GateTypes& Types() {
   return types;
 }
 
-// The brush this module closed, by slot, with the arena it gates and the profile it had: plain
-// data for this load of the DLL. ReleaseArenaGate opens it before an unload.
-struct Held {
-  int area_slot = -1;
-  ue::Object area;
-  int brush_slot = -1;
-  ue::Object brush;
+// The brush this module closed, by slot, with the arena it gates and the profile it had. Plain
+// data in the host's state, so a later load of the DLL still opens a brush an earlier one closed
+// (docs/standards/hot-reload.md); it is checked against the game before any use (HeldNow), and
+// cleared once opened or gone. One record, whatever the fields.
+struct HeldGate {
+  bool held = false;
+  int32_t area_slot = -1;
+  memory::Address area = 0;
+  int32_t brush_slot = -1;
+  memory::Address brush = 0;
   ue::FName original;
 };
-std::optional<Held> held;
+
+HeldGate& Held() {
+  if (auto* held = gml::mod::CurrentHost().State<HeldGate>("cvap.arena-gate.held.v1");
+      held != nullptr) {
+    return *held;
+  }
+  static HeldGate local;  // no host state (the tests' host): this load only
+  return local;
+}
+
+// The last arena found, by slot, so a deferred attempt in the same level doesn't walk it again.
+// A cache only: checked with StillAt and the rule before use.
+struct CachedArena {
+  int32_t slot = -1;
+  ue::Object area;
+};
+CachedArena cached;
 bool release_queued = false;
 
 }  // namespace
@@ -140,11 +155,47 @@ bool release_queued = false;
 // put the folder-dependent namespace's name in the release DLL (cmake/package.cmake).
 static Result<ue::Object> FindArenaActor(ue::GameThread game_thread, ue::Object level,
                                          std::string_view defeat_symbol) {
-  return ue::FindLevelActor(game_thread, level, kMaxLevelActors,
-                            [&](ue::Object actor) { return IsBossArena(actor, defeat_symbol); });
+#ifdef CVAP_DEV
+  const timing::Clock::time_point start = timing::Clock::now();
+#endif
+  const Result<ue::Object> found =
+      ue::FindLevelActor(game_thread, level, kMaxLevelActors,
+                         [&](ue::Object actor) { return IsBossArena(actor, defeat_symbol); });
+#ifdef CVAP_DEV
+  gml::mod::CurrentHost().Info("arena gate: walked {} ({} actors) in {}", ue::Path(level),
+                               ue::LevelActorCount(level).value_or(-1),
+                               timing::Describe(timing::Clock::now() - start));
+#endif
+  return found;
 }
 
 namespace {
+
+// The arena of `rule` in `level`: the cached one if it is still there, else from a walk.
+Result<ue::Object> ArenaIn(ue::GameThread game_thread, ue::Object level,
+                           std::string_view defeat_symbol) {
+  const ue::Object area = ue::StillAt(game_thread, cached.slot, cached.area);
+  if (area && ue::Outer(area) == level && IsBossArena(area, defeat_symbol)) return area;
+  cached = {};
+  const Result<ue::Object> found = FindArenaActor(game_thread, level, defeat_symbol);
+  if (found && *found) cached = {.slot = ue::ObjectIndex(*found), .area = *found};
+  return found;
+}
+
+// The rule's arena's brush: its AreaActivate volume, in the arena's level, and the volume's root.
+Result<ue::Object> ArenaBrush(ue::GameThread game_thread, ue::Object area) {
+  const GateTypes& types = Types();
+  const ue::Object volume = BossArenaTrigger(area);
+  if (!types.trigger_volume.Is(volume) || ue::Outer(volume) != ue::Outer(area)) {
+    return Fail(
+        std::format("{}'s AreaActivate isn't a trigger volume of its level", ue::Path(area)));
+  }
+  const ue::Object brush = types.actor.root.Call(game_thread, volume);
+  if (!types.brush_component.Is(brush) || ue::Outer(brush) != volume) {
+    return Fail(std::format("{}'s root isn't its own brush component", ue::Path(volume)));
+  }
+  return brush;
+}
 
 // The rule's arena in the loaded world, or why there is none.
 struct Found {
@@ -170,23 +221,14 @@ Result<std::variant<Found, ArenaGate>> FindArena(ue::GameThread game_thread,
     break;
   }
   if (!listed) return ArenaGate::kNoLevel;
-  if (!level) return ArenaGate::kNotLoaded;
+  if (!level) return ArenaGate::kNotLoaded;  // no walk: the level isn't there yet
 
-  const Result<ue::Object> area = FindArenaActor(game_thread, level, rule.defeat_symbol);
+  const Result<ue::Object> area = ArenaIn(game_thread, level, rule.defeat_symbol);
   if (!area) return std::unexpected(area.error());
-  if (!*area) return ArenaGate::kNotLoaded;
-
-  // The trigger is the arena's AreaActivate volume in the same level, and the brush its root.
-  const ue::Object volume = types.area.trigger.Read(*area);
-  if (!types.trigger_volume.Is(volume) || ue::Outer(volume) != level) {
-    return Fail(
-        std::format("{}'s AreaActivate isn't a trigger volume of its level", ue::Path(*area)));
-  }
-  const ue::Object brush = types.actor.root.Call(game_thread, volume);
-  if (!types.brush_component.Is(brush) || ue::Outer(brush) != volume) {
-    return Fail(std::format("{}'s root isn't its own brush component", ue::Path(volume)));
-  }
-  return Found{.area = *area, .brush = brush};
+  if (!*area) return ArenaGate::kAbsent;  // a loaded level without it: not walked again
+  const Result<ue::Object> brush = ArenaBrush(game_thread, *area);
+  if (!brush) return std::unexpected(brush.error());
+  return Found{.area = *area, .brush = *brush};
 }
 
 // The pawns the gate can see: the player, and the partner if one is spawned.
@@ -202,82 +244,122 @@ Result<bool> Occupied(ue::GameThread game_thread, ue::Object volume) {
          types.actor.overlapping.Call(game_thread, volume, (*partner)->instance);
 }
 
-bool AsCooked(ue::GameThread game_thread, ue::Object brush) {
-  const auto& primitive = Types().primitive;
-  return ue::NameIs(primitive.profile.Call(game_thread, brush), kCookedProfile) == true &&
-         primitive.object_type.Call(game_thread, brush) == CollisionChannel::kWorldStatic &&
-         primitive.enabled.Call(game_thread, brush) == CollisionEnabled::kQueryOnly &&
-         primitive.response.Call(game_thread, brush, CollisionChannel::kPawn) ==
-             CollisionResponse::kOverlap;
-}
+// A brush's collision as the gate reads it: its profile's name, object type, collision kind and
+// Pawn response.
+struct Collision {
+  ue::FName profile;
+  CollisionChannel type{};
+  CollisionEnabled enabled{};
+  CollisionResponse pawn{};
 
-// Whether the brush reads as Close left it: the engine's Custom profile a per-channel change
-// gives (#119's B2), Pawn Block, and the cooked object type and collision kind. Anything else
-// (another profile that blocks pawns, say) is someone else's.
-bool AsClosed(ue::GameThread game_thread, ue::Object brush) {
-  const auto& primitive = Types().primitive;
-  return ue::NameIs(primitive.profile.Call(game_thread, brush), kCustomProfile) == true &&
-         primitive.object_type.Call(game_thread, brush) == CollisionChannel::kWorldStatic &&
-         primitive.enabled.Call(game_thread, brush) == CollisionEnabled::kQueryOnly &&
-         primitive.response.Call(game_thread, brush, CollisionChannel::kPawn) ==
-             CollisionResponse::kBlock;
-}
-
-// Puts back the profile the brush had, and checks it: its name and Pawn's Overlap again.
-Result<void> PutBack(ue::GameThread game_thread, ue::Object brush, ue::FName original) {
-  const auto& primitive = Types().primitive;
-  primitive.set_profile.Call(game_thread, brush, original);
-  if (!AsCooked(game_thread, brush)) {
-    return Fail(
-        std::format("{} didn't read as cooked after its profile was put back", ue::Path(brush)));
+  [[nodiscard]] bool Is(std::string_view name, CollisionResponse response) const {
+    return ue::NameIs(profile, name) == true && type == CollisionChannel::kWorldStatic &&
+           enabled == CollisionEnabled::kQueryOnly && pawn == response;
   }
-  return {};
+  [[nodiscard]] bool Cooked() const { return Is(kCookedProfile, CollisionResponse::kOverlap); }
+  // As Close leaves it: the engine's Custom profile a per-channel change gives (#119's B2), Pawn
+  // Block, the cooked type and kind. Anything else (another profile that blocks pawns, say) is
+  // someone else's.
+  [[nodiscard]] bool Closed() const { return Is(kCustomProfile, CollisionResponse::kBlock); }
+  [[nodiscard]] std::string Describe() const {
+    return std::format("profile {}, type {}, enabled {}, Pawn {}", profile.Text(),
+                       static_cast<int>(type), static_cast<int>(enabled), static_cast<int>(pawn));
+  }
+};
+
+Collision ReadCollision(ue::GameThread game_thread, ue::Object brush) {
+  const auto& primitive = Types().primitive;
+  return {.profile = primitive.profile.Call(game_thread, brush),
+          .type = primitive.object_type.Call(game_thread, brush),
+          .enabled = primitive.enabled.Call(game_thread, brush),
+          .pawn = primitive.response.Call(game_thread, brush, CollisionChannel::kPawn)};
+}
+
+// Puts back the profile the brush had, and checks it reads as cooked again.
+Result<Collision> PutBack(ue::GameThread game_thread, ue::Object brush, ue::FName original) {
+  Types().primitive.set_profile.Call(game_thread, brush, original);
+  const Collision after = ReadCollision(game_thread, brush);
+  if (!after.Cooked()) {
+    return Fail(std::format("{} read {} after its profile was put back", ue::Path(brush),
+                            after.Describe()));
+  }
+  return after;
+}
+
+// The held brush, if the record still describes the game: both slots still hold their objects,
+// the arena is a boss arena whose trigger's root is the brush, the original name is the cooked
+// one, and the brush reads as Close left it. Otherwise the record is dropped, touching nothing.
+ue::Object HeldNow(ue::GameThread game_thread) {
+  HeldGate& held = Held();
+  if (!held.held) return {};
+  const ue::Object area = ue::StillAt(game_thread, held.area_slot, ue::Object(held.area));
+  const ue::Object brush = ue::StillAt(game_thread, held.brush_slot, ue::Object(held.brush));
+  const Result<ue::Object> own = area ? ArenaBrush(game_thread, area) : Fail("no arena");
+  if (!brush || BossArenaIdle(area) == std::nullopt || !own || *own != brush ||
+      ue::NameIs(held.original, kCookedProfile) != true) {
+    held = {};  // gone with its level, whose next load is cooked
+    return {};
+  }
+  return brush;
 }
 
 Result<ArenaGate> Close(ue::GameThread game_thread, const Found& found) {
   const auto& primitive = Types().primitive;
-  if (held) {
-    if (held->brush == found.brush) return ArenaGate::kClosed;
-    return Fail("another arena's trigger is still closed");
+  if (const ue::Object brush = HeldNow(game_thread)) {
+    if (brush != found.brush) return Fail("another arena's trigger is still closed");
+    if (const Collision now = ReadCollision(game_thread, brush); !now.Closed()) {
+      Held() = {};
+      return Fail(std::format("{} reads {}, changed by something else, so it is left alone",
+                              ue::Path(brush), now.Describe()));
+    }
+    return ArenaGate::kClosed;
   }
   if (BossArenaIdle(found.area) != true) return ArenaGate::kInFight;
-  const ue::Object volume = ue::Outer(found.brush);
   // Something else's change (another mod, a custom response) is left alone.
-  if (!AsCooked(game_thread, found.brush)) {
-    return Fail(std::format("{} isn't as cooked, so it is left alone", ue::Path(found.brush)));
+  const Collision before = ReadCollision(game_thread, found.brush);
+  if (!before.Cooked()) {
+    return Fail(std::format("{} reads {}, not as cooked, so it is left alone",
+                            ue::Path(found.brush), before.Describe()));
   }
-  const Result<bool> occupied = Occupied(game_thread, volume);
+  const Result<bool> occupied = Occupied(game_thread, ue::Outer(found.brush));
   if (!occupied) return std::unexpected(occupied.error());
   if (*occupied) return ArenaGate::kOccupied;
 
-  const ue::FName original = primitive.profile.Call(game_thread, found.brush);
   primitive.set_response.Call(game_thread, found.brush, CollisionChannel::kPawn,
                               CollisionResponse::kBlock);
-  if (!AsClosed(game_thread, found.brush)) {
-    const Result<void> back = PutBack(game_thread, found.brush, original);
+  const Collision after = ReadCollision(game_thread, found.brush);
+  if (!after.Closed()) {
+    const Result<Collision> back = PutBack(game_thread, found.brush, before.profile);
     if (!back) return std::unexpected(back.error());
-    return Fail(std::format("{} didn't block pawns after the change, so it was put back",
-                            ue::Path(found.brush)));
+    return Fail(std::format("{} read {} after the block, so it was put back", ue::Path(found.brush),
+                            after.Describe()));
   }
-  held = Held{.area_slot = ue::ObjectIndex(found.area),
-              .area = found.area,
-              .brush_slot = ue::ObjectIndex(found.brush),
-              .brush = found.brush,
-              .original = original};
+  Held() = {.held = true,
+            .area_slot = ue::ObjectIndex(found.area),
+            .area = found.area.Address(),
+            .brush_slot = ue::ObjectIndex(found.brush),
+            .brush = found.brush.Address(),
+            .original = before.profile};
+  gml::mod::CurrentHost().Info("arena gate: closed {}: {} -> {}", ue::Path(found.brush),
+                               before.Describe(), after.Describe());
   return ArenaGate::kClosed;
 }
 
 // Opens what this module closed, if it is still there and still as left.
 Result<void> Open(ue::GameThread game_thread) {
-  if (!held) return {};
-  const Held was = *std::exchange(held, std::nullopt);
-  const ue::Object brush = ue::StillAt(game_thread, was.brush_slot, was.brush);
-  if (!brush) return {};  // gone with its level, and the level's next load is cooked
-  if (!AsClosed(game_thread, brush)) {
-    return Fail(
-        std::format("{} was changed by something else, so it is left alone", ue::Path(brush)));
+  const ue::Object brush = HeldNow(game_thread);
+  if (!brush) return {};
+  const ue::FName original = std::exchange(Held(), {}).original;
+  const Collision before = ReadCollision(game_thread, brush);
+  if (!before.Closed()) {
+    return Fail(std::format("{} reads {}, changed by something else, so it is left alone",
+                            ue::Path(brush), before.Describe()));
   }
-  return PutBack(game_thread, brush, was.original);
+  const Result<Collision> after = PutBack(game_thread, brush, original);
+  if (!after) return std::unexpected(after.error());
+  gml::mod::CurrentHost().Info("arena gate: opened {}: {} -> {}", ue::Path(brush),
+                               before.Describe(), after->Describe());
+  return {};
 }
 
 }  // namespace
@@ -286,13 +368,13 @@ ue::Declarations& ArenaGateDeclarations() { return Types().group; }
 
 Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& rule, bool closed) {
   game_thread.Check();
+  if (const Result<void> ready = Types().group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
   if (!closed) {
     const Result<void> opened = Open(game_thread);
     if (!opened) return std::unexpected(opened.error());
     return ArenaGate::kOpen;
-  }
-  if (const Result<void> ready = Types().group.Ready(); !ready) {
-    return std::unexpected(ready.error());
   }
   const auto found = FindArena(game_thread, rule);
   if (!found) return std::unexpected(found.error());
@@ -300,10 +382,11 @@ Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& 
   return Close(game_thread, std::get<Found>(*found));
 }
 
-bool ArenaGateHeld() { return held.has_value(); }
+bool ArenaGateHeld() { return Held().held; }
 
 void ReleaseArenaGate(ue::GameThread game_thread) {
   game_thread.Check();
+  if (!Types().group.Ready()) return;  // nothing was closed
   if (const Result<void> opened = Open(game_thread); !opened) {
     gml::mod::CurrentHost().Error("arena gate: {}", opened.error().message);
   }
@@ -311,22 +394,25 @@ void ReleaseArenaGate(ue::GameThread game_thread) {
 
 #ifdef CVAP_DEV
 Result<int> CheckLevelActorLookup(ue::GameThread game_thread) {
-  const GateTypes& types = Types();
-  if (const Result<void> ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  if (const Result<void> ready = Types().group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
   int checked = 0;
   Result<void> result;
   // std-exception: performance -- the bosses suite's walk, the reference the lookup is checked
   // against.
   ue::ForEachObject(game_thread, [&](ue::Object object) {
-    if (!types.area.Is(object) || ue::IsDefaultObject(object)) return true;
-    const Result<ue::Object> found =
-        ue::FindLevelActor(game_thread, ue::Outer(object), kMaxLevelActors,
-                           [&](ue::Object actor) { return actor == object; });
+    if (BossArenaIdle(object) == std::nullopt || ue::IsDefaultObject(object)) return true;
+    const ue::Object level = ue::Outer(object);
+    const Result<ue::Object> found = ue::FindLevelActor(
+        game_thread, level, kMaxLevelActors, [&](ue::Object actor) { return actor == object; });
     if (!found || *found != object) {
       result = Fail(std::format("{} isn't found in its level's actors: {}", ue::Path(object),
                                 found ? "not listed" : found.error().message));
       return false;
     }
+    gml::mod::CurrentHost().Info("bosses: {} found in {} ({} actors)", ue::Path(object),
+                                 ue::Path(level), ue::LevelActorCount(level).value_or(-1));
     ++checked;
     return true;
   });
@@ -336,14 +422,13 @@ Result<int> CheckLevelActorLookup(ue::GameThread game_thread) {
 #endif
 
 void OnArenaGateTick(ue::GameThread game_thread) {
-  if (!held || release_queued) return;
-  // O(1): the held arena's slot and three fields. Its level gone takes the brush with it.
-  const ue::Object area = ue::StillAt(game_thread, held->area_slot, held->area);
-  if (!area || !ue::StillAt(game_thread, held->brush_slot, held->brush)) {
-    held.reset();
-    return;
-  }
-  if (BossArenaIdle(area) == true) return;
+  const HeldGate& held = Held();
+  if (!held.held || release_queued) return;
+  // O(1): the held arena's and brush's slots and the arena's three fields. A record gone from
+  // the game is dropped by the next HeldNow, at an open or a close.
+  const ue::Object area = ue::StillAt(game_thread, held.area_slot, ue::Object(held.area));
+  if (!area || !ue::StillAt(game_thread, held.brush_slot, ue::Object(held.brush))) return;
+  if (BossArenaIdle(area) != false) return;
   // A fight began behind a closed trigger, which B2 never saw: the trigger goes back to vanilla.
   release_queued = ue::QueueOnGameThread("arena gate: release", [](ue::GameThread thread) {
                      release_queued = false;

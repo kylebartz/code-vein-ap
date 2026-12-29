@@ -176,6 +176,7 @@ Result<ArenaGate> SetArenaGate(ue::GameThread /*game_thread*/, const ArenaGateRu
     if (std::exchange(game->arena_closed, false)) ++game->arena_opens;
     return ArenaGate::kOpen;
   }
+  ++game->arena_attempts;
   if (game->arena != ArenaGate::kClosed) return game->arena;
   if (!std::exchange(game->arena_closed, true)) ++game->arena_closes;
   return ArenaGate::kClosed;

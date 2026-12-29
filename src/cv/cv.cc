@@ -45,6 +45,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ShopDeclarations(),
       &TitleDeclarations(),
       &WorldDeclarations(),
+      &BossTriggerDeclarations(),
       &ArenaGateDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),

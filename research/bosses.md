@@ -971,6 +971,10 @@ returns early when there is no client.
     `/Game/Environment/St02_Underpass/Maps/St02_Underpass_Enemy`, then its `LoadedLevel`.
 3.  It reads that level's `Actors` in place (`ue::FindLevelActor`). Before the walk, it checks
     that the count is between 0 and Max, that Max is at most 8192, and that the data can be read.
+    There is no walk while the level is listed but not loaded (kNotLoaded). A loaded level without
+    the arena (kAbsent) is not tried again in that field. A deferred retry in the same level
+    reuses the arena found before, checked with `StillAt` and the rule, so it doesn't walk again.
+    Dev builds log each walk's level, actor count and time.
 4.  It skips holes and dead or foreign entries: each one is checked to be live in its slot and
     outered to the level.
 5.  It takes the `BossAreaBase` whose `BossDefeatSymbol` is `Boss_St02`.
@@ -996,9 +1000,28 @@ the profile is put back.
 QueryOnly. A replacement profile that blocks pawns is someone else's and is left alone. After
 the restore, the original name, WorldStatic, QueryOnly and Pawn Overlap are checked.
 
-**Each tick.** While the gate is held, each tick costs O(1). A brush or arena gone from its slot
-drops the record, since the level's next load is cooked. An arena that becomes non-idle behind
-the block queues an open.
+**The record.** What was closed is kept in the host's state as plain data, so a later load of
+the DLL can still open it after a reload whose release didn't run:
+
+*   the arena's and brush's slots and addresses;
+*   the original profile name.
+
+Before any use, the record is checked against the game:
+
+*   both slots still hold their objects;
+*   the arena is a boss arena whose trigger's root is the brush;
+*   the original name is `GEZ_BossWall_OverlapPawn`;
+*   for an open or a repeated close, the brush reads Custom, Pawn Block, WorldStatic and QueryOnly.
+
+Otherwise the record is dropped and nothing is touched. There is only ever one record.
+
+**Log lines.** A close logs `arena gate: closed <brush>: <before> -> <after>`, and an open logs
+`arena gate: opened ...`. Each gives the profile name, object type, collision kind and Pawn
+response read back. Only those four values are read, not all 32 responses.
+
+**Each tick.** While the gate is held, each tick costs O(1): two slots and the arena's three
+fields. An arena that becomes non-idle behind the block queues an open. A record whose objects
+are gone is dropped at the next open or close.
 
 **Limits:**
 
@@ -1013,8 +1036,9 @@ the block queues an open.
 
 **Tests on fakes:**
 
-*   The gate closes once, with one notice, and opens at the next tick after the Seal is
-    delivered.
+*   The gate closes once, with one notice (not repeated on a reconnect in the same field), and
+    opens at the next tick after the Seal is delivered.
+*   A loaded level without the arena is tried once, not retried.
 *   No config, the rig and a room with the gate off end open.
 *   Unknown and a first bind close.
 *   In a busy session, then with an occupied trigger, the gate doesn't close; it closes once
@@ -1026,13 +1050,22 @@ Each of these went red under a mutation (`local/121/red-gate-*.log`):
 *   the earlier 30-tick throttle before every attempt;
 *   no release before unload;
 *   no due after a recorded Seal;
-*   closing without a quiet field.
+*   closing without a quiet field;
+*   closing whatever the entry (`red-gate-open`: no config, the rig, the setting off, the Seal's
+    arrival);
+*   unknown treated as open (`red-gate-unknown`: the rig's character, no connection, the first
+    bind);
+*   the notice on every close (`red-gate-notice`, the reconnect);
+*   a kAbsent retried (`red-gate-absent`).
+
+The line numbers in the logs taken before the reconnect step was added are off by its length.
 
 The level lookup's checks are in `tests/ue/ue_test.cc` (`local/121/red-level-actors.log`).
 
 **Not tested portably:** the cv collision checks themselves (the cooked, Custom and foreign-state
-guards, and the read-backs). Faking the streaming level, the level's actors and six collision
-functions was out of proportion; the live proof covers them.
+guards, and the read-backs), the host-state record's checks, and the arena cache. Faking the
+streaming level, the level's actors and six collision functions was out of proportion; the live
+proof covers them.
 
 **Still unknown, live:**
 

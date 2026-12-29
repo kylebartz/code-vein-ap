@@ -96,6 +96,10 @@ void OnBossTick(ue::GameThread game_thread);
 // object or while the boss declarations aren't resolved. Both O(1), copying nothing.
 [[nodiscard]] bool IsBossArena(ue::Object actor, std::string_view defeat_symbol);
 [[nodiscard]] std::optional<bool> BossArenaIdle(ue::Object actor);
+// The arena's AreaActivate trigger volume, empty for any other object or while its own group
+// ("boss trigger") isn't resolved.
+[[nodiscard]] ue::Declarations& BossTriggerDeclarations();
+[[nodiscard]] ue::Object BossArenaTrigger(ue::Object actor);
 // arena_gate.cc: its declarations, and its part of each tick: O(1) while it holds an arena
 // closed, nothing otherwise.
 [[nodiscard]] ue::Declarations& ArenaGateDeclarations();

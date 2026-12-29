@@ -64,6 +64,7 @@ Result<bool> ApplyGate(ue::GameThread game_thread, Saves& state, OliverEntry ent
       return true;  // the level streams in, or the player steps out of the trigger
     case cv::ArenaGate::kOpen:
     case cv::ArenaGate::kNoLevel:
+    case cv::ArenaGate::kAbsent:
     case cv::ArenaGate::kInFight:
       return false;  // nothing to gate in this field
   }

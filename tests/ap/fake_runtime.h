@@ -78,6 +78,7 @@ struct Game {
   // the calls that closed or opened it.
   cv::ArenaGate arena = cv::ArenaGate::kClosed;
   bool arena_closed = false;
+  int arena_attempts = 0;  // closes asked for, whatever they found
   int arena_closes = 0;
   int arena_opens = 0;
 };

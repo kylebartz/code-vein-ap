@@ -29,7 +29,8 @@ enum class ArenaGate : uint8_t {
   kClosed,     // its trigger blocks pawns, as this module set it
   kOpen,       // its trigger is as cooked: never changed here, or put back
   kNoLevel,    // the world has no streaming level of that package: nothing to gate in this field
-  kNotLoaded,  // the level isn't loaded, or holds no such arena yet
+  kNotLoaded,  // the level is listed but not loaded yet: nothing read, try again
+  kAbsent,     // the loaded level holds no such arena: nothing to gate in this field
   kOccupied,   // the player or the partner overlaps the trigger: nothing written, try again
   kInFight,    // the arena is active, won, or past its first phase: nothing written this field
 };
@@ -48,7 +49,8 @@ enum class ArenaGate : uint8_t {
 [[nodiscard]] Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& rule,
                                              bool closed);
 
-// Whether this module holds an arena closed.
+// Whether this module holds an arena closed, by its record in the host's state: also one an
+// earlier load of the DLL closed, which SetArenaGate checks against the game before it opens it.
 [[nodiscard]] bool ArenaGateHeld();
 
 // On the game thread, before the mod unloads: opens an arena this module closed, as SetArenaGate
