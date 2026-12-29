@@ -487,3 +487,37 @@ is unknown (offline with no connection this session, or slot data the mod can't 
 resolved before the game exits is never reported. Add4, UC4 and a Coin taken after the setting was
 known are in the library's check log and survive an exit. #111's pre-interaction guard closes it:
 a randomized Coin must not be consumed while its availability is unknown.
+
+## Reward swaps (#108)
+
+**Partial.** Two [generated rooms](../tools/README.md#reward-swaps-108) for testing the
+Underground rewards. Each uses a fresh Vein slot 1, data version 2, partner none, no extra
+pickups and no Seal. The generator's normal item pool and rules are unchanged. In `swaps`
+both slots keep the three item types local. In `foreign` Script (slot 2) plays ChecksFinder.
+The fixed delivery rig (#19) and rooms A to D keep their original player settings.
+
+| Room | Generator seed | Seed name | Source in Vein | Expected receipt | Recipient |
+|---|---|---|---|---|---|
+| swaps | 108009 | 81884490062645558975 | Add4 611000 | Heavy Axe 610001 | Vein |
+| swaps | 108009 | 81884490062645558975 | UC4 611001 | Juggernaut Sledgehammer 610002 | Vein |
+| swaps | 108009 | 81884490062645558975 | First chest 611002 | Awake MJ018 610000 | Vein |
+| swaps | 108009 | 81884490062645558975 | Oliver 611003 | Awake MJ018 610000 | Vein |
+| foreign | 123002 | 59010807195084800806 | First chest 611002 | Map Height 80001 | Script |
+
+**Loopback, 2026-12-29.** Archipelago 0.6.8 at the rig pin, packaged world from
+`a1e81e1`. Two generations per room gave identical names, slot data and placements. A scripted
+Vein client submitted the checks in table order to a fresh MultiServer for each room.
+The four local receipts arrived at indices 0 to 3, including the two Awake receipts at
+distinct indices. In the other room the ChecksFinder client received Map Height from
+slot 1 at index 0. After reconnecting and resending the same locations, the recipient's
+full list and the rig's `status` still had exactly those entries. This ordering follows the
+test actions. In a player run compare each receipt to its source in actual pickup order.
+
+**Steam checks still needed.** Use [the earlier Add4 run](#generated-rooms) as the control
+for an extra vanilla award. Before each action record inventory, storage, ownership flags,
+the checked set and the last receipt index. Confirm the generic prompt and cancel without
+a gain. On collection compare the new receipt, the one expected gain and its native notice.
+A foreign chest gives Vein nothing. Check both Awake locations independently. Record the
+opened chest, the actual victory and goal, and the separate scripted Berserker Core.
+Compare the tracker, server and game after reconnect, re-entry and a cold Continue.
+Keep assisted setup separate from the small manual playthrough and the full demo (#125).

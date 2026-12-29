@@ -120,7 +120,7 @@ task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- serve --ro
 `generate` copies the apworld into the checkout's `custom_worlds`, writes both player files and
 runs the pinned generator with the room's `--seed` (room `a`: defaults; room `b`: Vein's
 `extra_pickups`; rooms `c` and `d`, for #113, defaults with Vein's first chest giving Awake MJ018
-to Vein and to Script; every room has the template's `partner: none`, which changes no
+to Vein and to Script; each Code Vein slot has the template's `partner: none`, which changes no
 placement). It prints the seed name, every placement and whether the room still fits #79's
 scenarios: two identical receipts for Vein from Script, Add4 sending Script an item, and checks
 `!collect` can take from Vein. The same seed gives the same room, under
@@ -133,6 +133,25 @@ The mod needs no `checks=` line for these rooms: a character binds to a room who
 reads (data/README.md), and then gets the catalog's articles and reports Add4, UC4 and, in room
 `b`, the locker Coin. See [the
 runs](../research/ap-test-rig.md#generated-rooms).
+
+#### Reward swaps (#108)
+
+Use a fresh room and a separate disposable save for each run. Use the generated-room setup
+above, with `slot=Vein` and no `checks=` line. Select Offline at the game title. Substitute
+`swaps` or `foreign` for `a` in the commands above. Both `generate` and `serve` check all four
+placements and recipients against [the expected rewards](../research/ap-test-rig.md#reward-swaps-108)
+before reporting success. A mismatch stops `serve` before it starts MultiServer.
+
+*   `swaps` (seed 108009) uses Archipelago's `local_items` for both slots. The normal pool and
+    access rules apply. Verify each award as it happens. The final inventory alone could also
+    match the original game.
+*   `foreign` (seed 123002) puts Script in ChecksFinder. Use the first chest for this run.
+    Read Script's receipts with the command below. The rig's `check` and `collect` commands
+    expect a Code Vein slot and do not apply to this room.
+
+```sh
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- status Script --game ChecksFinder
+```
 
 ## Frida scripts
 

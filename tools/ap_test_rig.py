@@ -239,18 +239,18 @@ def _connect(port, slot):
 
 
 @contextlib.contextmanager
-def connect_player(port, name, seed=None, tags=("AP",), uuid=""):
+def connect_player(port, name, seed=None, tags=("AP",), uuid="", *, game=_GAME):
     """Connect to a room on the loopback port as `name`; `seed`, if given, must be the room's."""
     connect = importlib.import_module("websockets.sync.client").connect
     websocket_error = importlib.import_module("websockets.exceptions").WebSocketException
     try:
         with connect(f"ws://{_HOST}:{port}", open_timeout=_TIMEOUT, close_timeout=2) as socket:
-            yield _handshake(socket, name, seed, tags, uuid)
+            yield _handshake(socket, name, seed, tags, uuid, game=game)
     except websocket_error as error:
         raise RuntimeError(f"WebSocket error for {name}: {error}") from error
 
 
-def _handshake(socket, name, seed, tags, uuid):
+def _handshake(socket, name, seed, tags, uuid, *, game):
     """Connect as a real player, with the same receipt stream as gml::archipelago::Client."""
     client = Client(socket)
     room = client.receive("RoomInfo")
@@ -261,7 +261,7 @@ def _handshake(socket, name, seed, tags, uuid):
     client.send(
         "Connect",
         name=name,
-        game=_GAME,
+        game=game,
         password=None,
         uuid=uuid or f"code-vein-room-{name}",
         tags=list(tags),

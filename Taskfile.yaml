@@ -265,7 +265,7 @@ tasks:
     cmd: '{{shellQuote (.AP_PYTHON | default (eq OS "windows" | ternary "python" "python3"))}} -E -s "{{.ROOT_DIR}}/tools/ap_test_rig.py" {{.CLI_ARGS}}'
 
   ap-generated-room:
-    desc: Generate and drive #79's two-slot rooms from the packaged apworld (generate, serve, check, collect, status)
+    desc: Generate and drive two-slot test rooms from the packaged apworld (generate, serve, check, collect, status)
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{shellQuote (.AP_PYTHON | default (eq OS "windows" | ternary "python" "python3"))}} -E -s "{{.ROOT_DIR}}/tools/ap_generated_room.py" {{.CLI_ARGS}}'
 

@@ -2,7 +2,10 @@
 
 from pathlib import Path
 import unittest
+from unittest import mock
 
+import ap_generated_room as rooms
+from ap_generated_room import check_rewards
 from ap_generated_room import fits
 from ap_generated_room import player_yaml
 from ap_generated_room import scenario
@@ -39,6 +42,65 @@ class PlayerYamlTest(unittest.TestCase):
 
     def test_sets_extra_pickups(self):
         self.assertIn("  extra_pickups: true\n", player_yaml("Vein", True))
+
+
+class RewardTest(unittest.TestCase):
+    """#108's swaps and the ChecksFinder spoiler for seed 123002."""
+
+    def test_serve_refuses_an_unexpected_room_before_launch(self):
+        with (
+            mock.patch.object(rooms, "_generate", return_value=Path("wrong.archipelago")),
+            mock.patch.object(
+                rooms, "read_room", return_value=("wrong", _NAMES, _ROOM_A, {1: {}, 2: {}})
+            ),
+            mock.patch.object(rooms.ap_test_rig, "serve_room") as serve,
+            mock.patch.object(rooms.tempfile, "mkdtemp", return_value="."),
+            mock.patch("sys.stderr"),
+            mock.patch("sys.argv", ["room", "serve", "--room", "swaps", "--apworld", "test"]),
+        ):
+            self.assertEqual(rooms.main(), 1)
+            serve.assert_not_called()
+
+    def test_player_files(self):
+        self.assertIn(
+            "  local_items: [Heavy Axe, Juggernaut Sledgehammer, Awake MJ018]\n",
+            player_yaml("Vein", False, "swaps"),
+        )
+        self.assertEqual(player_yaml("Vein", False, "foreign"), player_yaml("Vein", False))
+        self.assertEqual(
+            player_yaml("Script", False, "foreign"),
+            "name: Script\ngame: ChecksFinder\nChecksFinder: {}\n",
+        )
+
+    def test_swaps(self):
+        placements = {
+            611000: (610001, 1, 2),
+            611001: (610002, 1, 2),
+            611002: (610000, 1, 0),
+            611003: (610000, 1, 0),
+        }
+        check_rewards("swaps", _NAMES, placements)
+        for change in (
+            {611000: placements[611001], 611001: placements[611000]},
+            {611002: (610000, 2, 0)},
+            {611003: (610002, 1, 2)},
+            {611004: (610003, 1, 0)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                check_rewards("swaps", _NAMES, placements | change)
+
+    def test_foreign(self):
+        placements = {
+            611000: (80002, 2, 1),
+            611001: (80002, 2, 1),
+            611002: (80001, 2, 1),
+            611003: (80002, 2, 1),
+        }
+        check_rewards("foreign", _NAMES, placements)
+        with self.assertRaises(ValueError):
+            check_rewards("foreign", _NAMES, placements | {611002: (80001, 1, 1)})
+        with self.assertRaises(ValueError):
+            check_rewards("foreign", {1: "Script", 2: "Vein"}, placements)
 
 
 class ScenarioTest(unittest.TestCase):

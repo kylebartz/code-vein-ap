@@ -18,6 +18,10 @@ Awake pickups, the first chest and Oliver, with an optional fifth check for the 
 Oliver's completion event is separate from his reward check. This covers offline generation
 (#77). In-game delivery and played-seed verification are tracked in #76 and #79.
 
+The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local
+recipient and a ChecksFinder recipient on the server. Per-action inventory and feedback in
+these rooms remain unverified on Steam (#108, #127).
+
 ## Location kinds
 
 | Kind | Detect | Block vanilla | Mark taken (collected) | Hint (shops) | Notes |
