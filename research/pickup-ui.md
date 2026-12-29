@@ -147,7 +147,8 @@ rules out for the inventory (#107).
 
 **Status:** the mod's code and portable tests (`tests/ap/delivery_test.cc`, "The outbound
 notice"; `tests/ap/outbound_row_test.cc`), against the fake server and the pinned library
-(game-mod-libs `5aa6765`). Not seen in the game yet.
+(game-mod-libs `5aa6765`). Seen once in the game for a sent check to another Code Vein slot
+([live window](#live-window-room-d-2026-12-29)); the other cases are tests only.
 
 When the player collects another slot's item, the mod shows the item and recipient once in the
 field indicator's native popup ([native-ui](native-ui.md#the-field-huds-native-surfaces)), for
@@ -193,9 +194,47 @@ Limits, by the code (not seen):
 *   One #111 run showed an empty box over a prompt instead of the popup's text
     ([pickups](pickups.md#notice-runs)), unexplained.
 
-Live checks still to run: an item for another game and for another Code Vein slot, delayed names,
-a reconnect, a collected location, a long recipient name, a seed switch, an incoming local item
-and a vanilla control, with the native notice beside it, on a disposable Offline save.
+#### Live window, room d (2026-12-29)
+
+**Status:** one bounded window on Steam 1.53.93354, Offline at every title, the mod built from
+`e4adb67` with game-mod-libs `5aa6765` (`code-vein-ap.dll` SHA-256 `203188a8…206b`), on #113's
+disposable copy of the fixture. Generated room d (seed `58101706869025490448`) had Vein's
+`first_chest` (611002) hold Awake MJ018 for Script, the other Code Vein slot, and
+`extra_pickups` false in both slots. Before any input the character was bound to slot 1 with
+0 offline checks merged, the session was quiet, and the cache
+`locations-58101706869025490448-1.txt` held, under its `seed 58101706869025490448 slot 1 count 4`
+line, `611002 610000 2 0 Awake%20MJ018 Script Code%20Vein`: the names were known before the
+press.
+
+*   **Chest (outbound).** One `teleport 1 0`, one `goto heavy-axe-chest`, the generic `Open`
+    prompt, full HP, Heavy Axe and Awake MJ018 0 and 0, `WAF_Hammer_B` false, one E. The award:
+    the game's award withheld, `ChestOpened … hold_value=1 … withheld=1`, `sending check 611002`
+    19 ms later and `confirmed check 611002` 14 ms after that. No gain, the counts and the flag
+    unchanged, the chest opened. The server logged one `LocationChecks` for 611002 and an
+    `ItemSend` of Awake MJ018 from Vein to Script, and Script received it. The notice, from a
+    capture every ~400 ms: one popup `Awake MJ018 for Script`, first in the frame about 0.4 s
+    after the send, fading out about 3 s later, none in the frame before. There was no native item
+    notice, and no second popup in the rest of the capture (about 4 s after the send). The mod
+    logged nothing more about the check, and no `the notice for check … failed` line.
+*   **Coin (vanilla control).** One `goto coin`, the trigger untouched, generic `Pick Up`, one E.
+    The award: one `ItemGained` and `LocationTaken … gained=1 … hold_persistent=1`, Antique Coin 0
+    and 0 → 1 and 0, no withheld, refused, `Found`, sending or queued line, and nothing new in the
+    server's log. The notice: the game's own `Antique Coin x 1` row showed in the frames looked
+    at, about 0.9 s and 2.4 s after the gain, with no popup. #111's
+    [disabled Coin run](pickups.md#disabled-coin-run) had not seen it.
+*   **Cost.** Before the chest, the queue's longest job step was 8.0 ms (Archipelago events) and
+    the load's first tick 64.9 ms. After both presses, the longest step was 3.6 ms ("Archipelago
+    pickup check", the step that shows the notice; #113's window 5 measured 3.1 ms for the same
+    step without one), 1 over its budget. The chest input hook: 2 calls, mean 1.6 µs. `task
+    game-test` ran once, last: 15 of 16, with only `performance` failing on the first tick
+    (55.9 ms over 50 ms, #89; window 5 measured 52.5 ms).
+
+Everything was put back and hash-checked (190 files, from the shell and the desktop session).
+The screenshots and logs are private.
+
+Live checks still to run: an item for another game (a mixed room is prepared, not served),
+delayed names, a queued collection and its reconnect, a collected location, a long recipient
+name, a seed switch and an incoming local item, on a disposable Offline save.
 
 ### Live window (#126)
 
