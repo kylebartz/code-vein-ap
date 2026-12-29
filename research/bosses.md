@@ -811,6 +811,17 @@ next approach. Static reasoning, unchecked live:
 *   **The block wall as a fallback.** It can't serve: its responses already block before the fight
     and it doesn't, so it would need a position or enable change.
 
+Live, the first attempt stopped before any change (#119, window B: Steam 1.53.93354, 2026-12-29,
+the mod at 876f52f's source, Offline, the same fixture). The precheck matched window A's, and one
+`goto oliver-outside` landed at (-17973.0, -10341.0, 40800.2). A 200 ms w+d tap moved the player
+to x -17836 at yaw 0. The probe attached with the arena at S0. On the block command its check of
+the player's root class (`CapsuleComponent` by exact name) failed before the setter, so nothing
+was written and there was no entry. The game exited normally from the menu, the saves came back
+identical to the window's backup, and the disposable saves were unchanged. The SDK dump names
+`BP_Player_C`'s `CollisionCylinder` an `AppCharacterCapsuleComponent`, a `CapsuleComponent`
+subclass, which explains the failure; the next probe checks the player's
+`Character.CapsuleComponent` (+0x3F8) by `isA` instead.
+
 The comparable state is in memory only: the arena's six bytes, the walls' mist bytes, `+0x3B9`
 and block profile, `AreaActivate`'s scale and overlap state, the arena's reflected calls, every
 `SetGameProgress` write (the mod's journal; `DecideBuddy` and `e01700` come with a real entry),
