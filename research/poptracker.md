@@ -92,7 +92,8 @@ a reconnect starts from no Seal until the replayed receipt arrives, and a data v
 a missing or non-boolean `oliver_seal` show unknown and count no Seal. Oliver's map section
 names the rule and its setting. Making the pack always require the Seal, or never, failed the
 test. Counting receipts without the slot-compatibility check failed the incompatible-room
-assertion (`callbacks.lua:421`) in both variants. Not yet run in PopTracker itself.
+assertion (`callbacks.lua:421`) in both variants.
+See [the release pack](#release-pack-80) for the live run.
 
 ## Release pack (#80)
 
@@ -106,6 +107,18 @@ ZIP in `packs`, loaded `checks/layout.json` and the tracker ("Tracker loaded!"),
 "PopTracker - Code Vein-Checks Only". Its community pack list request failed ("Network is
 unreachable"). Not seen: the rows themselves (no capture tool offline), and a room connection;
 the pack's Lua tests drive the same Checks Only bindings from the public ZIP.
+
+On 2026-12-29 the integrated preview (`dev-b59900753877`) ran in clean PopTracker 0.36.0
+profiles on private Xvfb displays. In manual mode all four rows read OPEN. With only
+loopback up, the scripted room sequence showed 1/4 cleared, then 2/4, still 2/4 on
+reconnect, then 1/5 with the Coin, five UNKNOWN rows for incompatible data and 1/5
+again on recovery.
+
+A separate run used MultiServer 0.6.8 and a solo room generated with the preview's
+apworld (seed 77, Oliver Seal on). PopTracker connected as CodeVein. At 0/4, Oliver was
+LOCKED and the other three rows were OPEN. A scripted player checked Lower cavern
+(611001) and received the Seal (610004) at index 0. The next capture showed Lower
+cavern DONE, one Seal, Oliver OPEN and 1/4 cleared. No game client ran in this test.
 
 ## Map (#129)
 

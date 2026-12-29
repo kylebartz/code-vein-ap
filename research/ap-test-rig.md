@@ -556,3 +556,31 @@ only the Sledgehammer and that Oliver gives the second Awake, with a distinct in
 the goal and no vanilla hammer. Keep the scripted Berserker Core separate. Check
 cancellation, re-entry, cold Continue and PopTracker itself. Keep these assisted checks
 separate from the small manual playthrough and the full demo (#125).
+
+**Steam, ChecksFinder (2026-12-29).** Fresh T clone, Steam Offline, development
+build `6d22d65` (DLL SHA-256 prefix `337711e7`), connected as Vein in `foreign`.
+Both slots started empty. The first chest withheld its native reward and confirmed
+611002. Script received Map Height at index 0. Vein's inventory did not change.
+The capture showed "Map Height for Script" and no native item row.
+
+A scripted ChecksFinder player then sent four items to Vein. Each receipt came from
+slot 2. Counts below are carried items.
+
+| Index | Script check | Item | Observation on Steam |
+|---|---|---|---|
+| 0 | 81013 | Heavy Axe | 0 to 1 while connected, one native row despite the "while away" log |
+| 1 | 81000 | Juggernaut Sledgehammer | 0 to 1 on reconnect |
+| 2 | 81015 | Awake MJ018 | 0 to 1 on the same reconnect, both rows visible together |
+| 3 | 81018 | Awake MJ018 | Still 1 while the menu was open, then 2 with one row after closing it |
+
+Storage stayed at zero for both weapons, Awake and the Coin. The journal recorded
+`WAF_Hammer_B` on receipt 0, then `WAF_Hammer_A_Col2` and `IAF_BuildUp_EnhanceBc_1`
+on reconnect. These flags each changed from false to true.
+
+Only the forward was down for the two delayed checks. Neither item arrived in the
+game before reconnect. The disabled Coin still gave one Antique Coin with its native
+row. The ledger after the one `task game-test` reload still showed only 611002 for
+Vein and the same receipt lists for both slots. Fifteen suites passed. Performance
+failed on the 53.4 ms first tick against 50 ms (#89). Replaying Vein's snapshots and
+updates through the two tracker variants again marked only the chest DONE. This
+replay excluded checks in Script's world and did not run the desktop application.

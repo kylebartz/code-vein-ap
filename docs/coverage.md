@@ -20,8 +20,10 @@ Oliver's completion event is separate from his reward check. This covers offline
 
 The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local
 recipient and a ChecksFinder recipient on the server. On Steam, Add4 gave one Heavy Axe
-and the first chest one Awake MJ018 with matching native notices in the local room. UC4,
-Oliver and the foreign room still need Steam checks in these seeds (#108, #127).
+and the first chest one Awake MJ018 with matching native notices in the local room. In
+the other room the chest sent Map Height to ChecksFinder. Vein received four items from
+ChecksFinder, including two on reconnect. UC4 and Oliver still need Steam checks in the
+local room (#108, #127).
 
 ## Location kinds
 
