@@ -782,8 +782,9 @@ story audit's package reader) and the pak's `DefaultEngine.ini`:
     collision enabled, not traced) keeps it from blocking.
 *   **Walls against the box.** The walls sit on the full-scale box's faces (west -17473, east
     -14340, north y -8392, against the centre (-15900, -10050) and half-extents 1550 × 1650). At
-    0.7 every wall is 470 to 500 outside the box, on the fixed-centre assumption, so no player at a
-    wall can meet either wall path's `AreaActivate` precondition while the box is at 0.7.
+    0.7 every wall is 475 to 503 outside the box (west 488, east 475, north 503), on the
+    fixed-centre assumption, so no player at a wall can meet either wall path's `AreaActivate`
+    precondition while the box is at 0.7.
 *   **Past the arena.** `FieldTrigger_Item_UC7` ("Near tunnel to City Center", census
     (-11931, -8433, 792)) is at the arena's height, east of the east wall.
 
