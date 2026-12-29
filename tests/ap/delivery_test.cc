@@ -1588,8 +1588,7 @@ TEST_CASE("a character of another seed shows its own seed's contents, never the 
   Take("BP_FieldTriggerItem_Add4");
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return std::ranges::contains(test::Logged(),
-                                 std::string("info: Archipelago: confirmed check 611000"));
+    return Checked(server).contains(kAdd4) && !game->notices.empty();
   }));
   Settle();
   CHECK_EQ(game->notices, std::vector<std::string>{"Bow · Sent to Script"});
