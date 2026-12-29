@@ -31,6 +31,7 @@
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
 #include "base/error.h"
+#include "cv/arena_gate.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
@@ -2913,6 +2914,7 @@ TEST_CASE("Oliver's entry is open without a config, in the rig and in a room wit
     EnterBound(Carrier(kGeneratedSeed));
     for (int tick = 0; tick < 5; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+    CHECK_FALSE(game->arena_closed);
   }
   SUBCASE("the rig, which has no Seal") {
     const RuntimeFixture fixture;
@@ -2926,12 +2928,14 @@ TEST_CASE("Oliver's entry is open without a config, in the rig and in a room wit
     }));
     Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+    CHECK_FALSE(game->arena_closed);
   }
   SUBCASE("a generated room with oliver_seal off") {
     const RuntimeFixture fixture;
     fake::Server server;
     ConnectSeal(fixture, server, kGeneratedSlotData, {});
     CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+    CHECK_FALSE(game->arena_closed);
   }
   SUBCASE("the rig's character under a generated-room config is not known to be ungated") {
     const RuntimeFixture fixture;
@@ -2941,6 +2945,7 @@ TEST_CASE("Oliver's entry is open without a config, in the rig and in a room wit
     EnterBound(BoundCarrier());
     for (int tick = 0; tick < 5; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+    CHECK(game->arena_closed);
   }
 }
 
@@ -2952,17 +2957,25 @@ TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens
   ConnectSeal(fixture, server, kSealSlotData, {Remote(0, 611001, kSledgehammerItem)}, true);
   CHECK_EQ(Count(kSledgehammer), 1);
   CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
-  for (int tick = 0; tick < 20; ++tick) Tick();
+  for (int tick = 0; tick < 40; ++tick) Tick();
   CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
   CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  // Closed once, told once, and not asked again while nothing changes.
+  CHECK(game->arena_closed);
+  CHECK_EQ(game->arena_closes, 1);
+  CHECK_EQ(game->notices, std::vector<std::string>{
+                              "Oliver's arena is closed until you receive Seal: Oliver Collins."});
 
-  // The Seal arrives while the player waits: open once delivered, with no reload.
+  // The Seal arrives while the player waits: open at the next tick once delivered, no reload.
   server.Give({Remote(1, 611002, kSealItem)});
   REQUIRE(fake::WaitUntil([] {
     Tick();
     return Applied(2);
   }));
+  Tick();
   CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  CHECK_FALSE(game->arena_closed);
+  CHECK_EQ(game->arena_opens, 1);
   CHECK_EQ(server.Count("StatusUpdate"), 0U);
 }
 
@@ -3010,6 +3023,7 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
     EnterBound(Carrier(kGeneratedSeed));
     for (int tick = 0; tick < 20; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+    CHECK(game->arena_closed);
   }
   SUBCASE("an incompatible room after an open one keeps neither its setting nor the receipt") {
     const RuntimeFixture fixture;
@@ -3028,6 +3042,7 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
     }));
     for (int tick = 0; tick < 20; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+    CHECK(game->arena_closed);
   }
 }
 
@@ -3049,6 +3064,28 @@ TEST_CASE("a new character's first bind to a gated room is missing its Seal, who
   }));
   Tick();
   CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
+  CHECK(game->arena_closed);
+}
+
+TEST_CASE("a gate that can't close yet waits a retry, then closes, and opens before unload") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  game->session_busy = true;
+  ConnectSeal(fixture, server, kSealSlotData, {});
+  CHECK_FALSE(game->arena_closed);  // no effect in a busy session
+
+  game->session_busy = false;
+  game->arena = cv::ArenaGate::kOccupied;  // the player stands in the trigger
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_FALSE(game->arena_closed);
+
+  game->arena = cv::ArenaGate::kClosed;
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK(game->arena_closed);
+
+  StopMod();
+  CHECK_FALSE(game->arena_closed);
+  CHECK_EQ(game->arena_opens, 1);
 }
 
 }  // namespace

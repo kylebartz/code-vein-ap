@@ -44,10 +44,11 @@ std::span<ue::Declarations* const> Declarations() {
       &RestorationDeclarations(),
       &ShopDeclarations(),
       &TitleDeclarations(),
+      &WorldDeclarations(),
+      &ArenaGateDeclarations(),
 #ifdef CVAP_DEV
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
-      &WorldDeclarations(),
       &PositioningDeclarations(),
 #endif
   };
@@ -119,6 +120,7 @@ static void WatchProgress(ue::GameThread game_thread) {
 
 void OnEveryTick(ue::GameThread game_thread) {
   OnBossTick(game_thread);
+  OnArenaGateTick(game_thread);
   OnItemTick(game_thread);
   OnRestorationTick(game_thread);
   WatchProgress(game_thread);

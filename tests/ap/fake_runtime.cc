@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 #include "gml/archipelago/items.h"
@@ -19,6 +20,7 @@
 
 #include "ap/save_binding.h"
 #include "base/error.h"
+#include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/events.h"
@@ -165,6 +167,26 @@ Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_vi
 Result<void> ShowFieldNotice(ue::GameThread /*game_thread*/, std::u16string_view message) {
   game->notices.push_back(ue::ToUtf8(message));
   return {};
+}
+
+Result<ArenaGate> SetArenaGate(ue::GameThread /*game_thread*/, const ArenaGateRule& rule,
+                               bool closed) {
+  if (rule.defeat_symbol != "Boss_St02") return Fail("gate for another arena");
+  if (!closed) {
+    if (std::exchange(game->arena_closed, false)) ++game->arena_opens;
+    return ArenaGate::kOpen;
+  }
+  if (game->arena != ArenaGate::kClosed) return game->arena;
+  if (!std::exchange(game->arena_closed, true)) ++game->arena_closes;
+  return ArenaGate::kClosed;
+}
+
+bool ArenaGateHeld() { return game != nullptr && game->arena_closed; }
+
+void ReleaseArenaGate(ue::GameThread game_thread) {
+  if (game != nullptr) {
+    std::ignore = SetArenaGate(game_thread, {.package = "", .defeat_symbol = "Boss_St02"}, false);
+  }
 }
 
 uint64_t PartnerChanges() { return game == nullptr ? 0 : game->partner_changes; }

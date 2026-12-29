@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -93,12 +94,10 @@ struct BossTypes {
     ue::Field<CooperativeRewards> co_op_guest{*this, "CooperativePlayRewardToGuest"};
     ue::MemberFunction<bool()> is_last_phase{*this, "IsLastPhase", {}};
     ue::MemberFunction<void()> multicast_gain_rewards{*this, "MulticastGainRewards", {}};
-#ifdef CVAP_DEV
-    // Whether the arena's battle runs and whether its boss is down, for `goto`'s arena guard
-    // (research/engine.md, "Positions and approach points").
+    // Whether the arena's battle runs and whether its boss is down, for the arena gate and
+    // `goto`'s arena guard (research/engine.md, "Positions and approach points").
     ue::Field<bool> active{*this, "bIsActiveBossArea"};
     ue::Field<bool> defeated{*this, "bIsBossDefeated"};
-#endif
   } area{group};
 };
 
@@ -315,6 +314,19 @@ Result<void> InstallBossHooks(const gml::mod::Host& host) {
 }
 
 void ForgetBossHooks() { RewardHook::Forget(); }
+
+bool IsBossArena(ue::Object actor, std::string_view defeat_symbol) {
+  const auto& types = Types();
+  return types.group.Ready() && types.area.Is(actor) &&
+         types.area.defeat_symbol.Read(actor).Is(defeat_symbol);
+}
+
+std::optional<bool> BossArenaIdle(ue::Object actor) {
+  const auto& types = Types();
+  if (!types.group.Ready() || !types.area.Is(actor)) return std::nullopt;
+  return !types.area.active.Read(actor) && !types.area.defeated.Read(actor) &&
+         types.area.current_phase.Read(actor) == BossAreaPhase::kPrePhase1;
+}
 
 memory::Address BossRewardImplementation() { return RewardHook::Target(); }
 

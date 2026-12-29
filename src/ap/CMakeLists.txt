@@ -11,6 +11,7 @@ if(TARGET gml::archipelago)
       delivery_policy.cc
       outbound_row.cc
       generated.cc
+      oliver_gate.cc
       partner.cc
   )
   target_include_directories(cvap_ap PRIVATE internal)

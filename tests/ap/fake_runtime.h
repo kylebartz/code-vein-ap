@@ -17,6 +17,7 @@
 
 #include "gml/mod.h"
 
+#include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/partner.h"
 #include "cv/pickups.h"
@@ -73,6 +74,12 @@ struct Game {
   int partner_notices = 0;
   // The field notices the AP layer showed (cv::ShowFieldNotice), as UTF-8.
   std::vector<std::string> notices;
+  // Oliver's arena gate (cv/arena_gate.h): what the next close finds, whether it is closed, and
+  // the calls that closed or opened it.
+  cv::ArenaGate arena = cv::ArenaGate::kClosed;
+  bool arena_closed = false;
+  int arena_closes = 0;
+  int arena_opens = 0;
 };
 
 extern Game* game;

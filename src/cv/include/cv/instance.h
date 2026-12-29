@@ -25,10 +25,8 @@ namespace cvap::cv {
 // The HUD from the current world context, or an empty handle while it is unavailable.
 [[nodiscard]] Result<ue::Object> GameHud(ue::GameThread game_thread, ue::Object world_context);
 
-#ifdef CVAP_DEV
 // The game viewport's active World, or an empty value if the viewport has no world.
 [[nodiscard]] Result<ue::Object> GameWorld(ue::GameThread game_thread);
-#endif
 
 }  // namespace cvap::cv
 

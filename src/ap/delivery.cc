@@ -156,6 +156,8 @@ static Outcome Apply(ue::GameThread game_thread, const Saves& state,
     if (report.applied && !RigChecks(state) &&
         GeneratedDelivery(report.item.item).value_or(Delivery{}).kind == GrantKind::kSeal) {
       state.seal_received.reset();
+      state.gate_due = true;
+      state.gate_wait_ticks = 0;
     }
     return {};
   }
@@ -305,6 +307,8 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   }
   state.partner = state.room_partner;
   state.partner_due = true;
+  state.gate_due = true;
+  state.gate_wait_ticks = 0;
   if (state.regen_mode == RegenMode::kUnknown) {
     gml::mod::CurrentHost().Error("Archipelago: could not read the room's Regen setting");
   }
@@ -332,6 +336,8 @@ void ResetDelivery(Saves& state) {
   state.partner_due = true;
   state.partner_in_field = false;
   state.partner_removal.reset();
+  state.gate_due = true;
+  state.gate_wait_ticks = 0;
   state.catch_up_applied = 0;
   state.delivery_ready = false;
   state.temporary_holds = false;

@@ -873,10 +873,9 @@ plans, probes and logs are local (`local/119/b/`, `local/119/b2/`).
 
 ## Oliver: the Seal gate policy (#121)
 
-**Status: partial.** This is a portable policy only, tested on fakes (`tests/ap/delivery_test.cc`).
-Nothing calls it in the game, nothing enforces it and no flag is written. Containment and the
-retry belong to [#119](#oliver-the-entry-path-119), which is investigating a gate through
-`AreaActivate`. The policy doesn't depend on how that gate is built.
+**Status: partial.** A portable policy, tested on fakes (`tests/ap/delivery_test.cc`). The gate
+that enforces it in the game is [below](#oliver-the-seal-gate-in-the-game-121). The containment
+mechanism is #119's ([entry path](#oliver-the-entry-path-119)); the policy doesn't depend on it.
 
 `ap::OliverEntryFor(game_thread)` gives `kOpen`, `kSealMissing` or `kUnknown` for the current
 character, in this order:
@@ -932,6 +931,116 @@ Portable tests, the first run red against a stub that always answered open
     (`local/121/red-attach.log`). In the same run the no-connection case also failed, from the
     previous test case's cached receipt: the test harness keeps the module's state between cases.
 
+## Oliver: the Seal gate in the game (#121)
+
+**Status: partial.** Written and tested on fakes only. Not run in the game, and not for release
+until it is proved live.
+
+The gate uses #119's window B2 mechanism. While the arena is idle, it sets the `AreaActivate`
+brush's Pawn response to Block, and it opens by `SetCollisionProfileName` with the profile name
+read before the block. The work is split in two:
+
+*   `ap/oliver_gate.cc` asks the policy and decides.
+*   `cv/arena_gate.cc` does the collision work.
+
+No flag, position or arena field is written. Only the Pawn channel changes.
+
+**When the gate is checked.** It is checked on a new settled field, a Connected, a new character
+(`ResetDelivery`) and a recorded Seal. Each of these is tried at the next tick. A deferred
+attempt waits 30 ticks before the next one. A deferred attempt is one with:
+
+*   no quiet Offline field or grant safe point;
+*   the arena's level not loaded;
+*   or the player or partner in the trigger.
+
+Nothing runs while the gate isn't due.
+
+**Closing.** The arena closes unless the policy says open, and kUnknown closes too. Closing needs
+a quiet Offline field and `GrantReady`, but not an attachment. So an unknown answer while waiting
+for the first binding still closes, and a stale block can't be stranded. An open answer while
+the native slot isn't the attached save's counts as unknown.
+
+**Opening.** The arena opens at once, with no field or session condition, and only if this module
+holds it. The release before unload runs in `FinishChecks`' game-thread step, before the step
+returns early when there is no client.
+
+**Finding the arena.** The lookup is bounded and runs only at a due job:
+
+1.  The world comes from `GameViewportClient.World`.
+2.  In `World.StreamingLevels`, the lookup takes the entry whose `GetWorldAssetPackageFName` is
+    `/Game/Environment/St02_Underpass/Maps/St02_Underpass_Enemy`, then its `LoadedLevel`.
+3.  It reads that level's `Actors` in place (`ue::FindLevelActor`). Before the walk, it checks
+    that the count is between 0 and Max, that Max is at most 8192, and that the data can be read.
+4.  It skips holes and dead or foreign entries: each one is checked to be live in its slot and
+    outered to the level.
+5.  It takes the `BossAreaBase` whose `BossDefeatSymbol` is `Boss_St02`.
+
+`ULevel::Actors` at +0xA0 isn't reflected. It is sourced from the Dumper-7 SDK (Steam
+1.53.93354) and is not yet confirmed live. The bosses suite now checks it: every arena the
+object walk finds must be found by the lookup in its own level.
+
+**Identity checks.** The arena's `AreaActivate` must be a `TriggerVolume` outered to the level.
+Its `K2_GetRootComponent` must be a `BrushComponent` outered to the volume.
+
+**What a close requires.** All of these must hold before the write:
+
+*   The arena is idle: not active, not defeated, `PrePhase1`.
+*   The brush reads `GEZ_BossWall_OverlapPawn`, WorldStatic, QueryOnly and Pawn Overlap.
+    Anything else is left alone, as someone else's change.
+*   `IsOverlappingActor` is false for the player character and for the partner's actor.
+
+After the write, the brush must read `Custom`, Pawn Block, WorldStatic and QueryOnly. Otherwise
+the profile is put back.
+
+**What an open requires.** The brush must still read `Custom`, Pawn Block, WorldStatic and
+QueryOnly. A replacement profile that blocks pawns is someone else's and is left alone. After
+the restore, the original name, WorldStatic, QueryOnly and Pawn Overlap are checked.
+
+**Each tick.** While the gate is held, each tick costs O(1). A brush or arena gone from its slot
+drops the record, since the level's next load is cooked. An arena that becomes non-idle behind
+the block queues an open.
+
+**Limits:**
+
+*   Only the player and the partner are checked for overlap. Listing a trigger's overlaps
+    allocates in the game, so another pawn in the trigger (an enemy or a co-op player) isn't
+    checked.
+*   A busy or online session doesn't close the gate; the close stays due until the session is
+    quiet.
+*   The notice "Oliver's arena is closed until you receive Seal: Oliver Collins." shows once per
+    field, and only for a missing Seal. An unknown answer closes silently, because it is the wait
+    for the room's answer at every connection.
+
+**Tests on fakes:**
+
+*   The gate closes once, with one notice, and opens at the next tick after the Seal is
+    delivered.
+*   No config, the rig and a room with the gate off end open.
+*   Unknown and a first bind close.
+*   In a busy session, then with an occupied trigger, the gate doesn't close; it closes once
+    cleared.
+*   The unload opens it.
+
+Each of these went red under a mutation (`local/121/red-gate-*.log`):
+
+*   the earlier 30-tick throttle before every attempt;
+*   no release before unload;
+*   no due after a recorded Seal;
+*   closing without a quiet field.
+
+The level lookup's checks are in `tests/ue/ue_test.cc` (`local/121/red-level-actors.log`).
+
+**Not tested portably:** the cv collision checks themselves (the cooked, Custom and foreign-state
+guards, and the read-backs). Faking the streaming level, the level's actors and six collision
+functions was out of proportion; the live proof covers them.
+
+**Still unknown, live:**
+
+*   +0xA0 and the actor count against the cap;
+*   whether the package FName compares as written;
+*   whether a level reload restores the cooked profile;
+*   the close and open in the v2 room `local/handoff/wave9/room121/12001/`.
+
 ## Open
 
 *   After a withheld win (above), are the Berserker Core, travel and a cold Continue unchanged,
@@ -954,8 +1063,8 @@ Portable tests, the first run red against a stub that always answered open
     for Lost and NPCs, and does it behave the same behind the mod's real Seal gate (#119)? A
     simulated closed gate in one first approach kept the player out and restored cleanly
     (window B2).
-*   Where does #119's gate ask the Seal policy (#121), and does a missing or unknown answer keep a
-    first entry and a retry out of the fight, with the gate opening as soon as the Seal arrives?
+*   Does #121's gate (above) keep a first entry and a retry out of the fight in the game, with
+    the arena opening as soon as the Seal arrives? Is `ULevel::Actors` at +0xA0 (bosses suite)?
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server

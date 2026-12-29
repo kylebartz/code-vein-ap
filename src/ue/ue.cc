@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -56,6 +57,11 @@ constexpr std::size_t kEnumNames = 0x40;  // TArray<TPair<FName, int64>>
 // UClass::ClassDefaultObject: found in the live game, where all 4,255 classes with a default
 // object held it there and the 6 without held null (research/engine.md, "Reflection layouts").
 constexpr std::size_t kClassDefaultObject = 0xF8;
+// ULevel::Actors, the level's TArray<AActor*>, which reflection doesn't list: at +0xA0 in
+// Dumper-7's SDK of Steam 1.53.93354 (Engine_classes.hpp, ULevel, "not auto-generated"). Not yet
+// confirmed in the live game: the bosses suite compares a lookup through it with a walk (#121), and
+// FindLevelActor checks the array before it reads an entry.
+constexpr std::size_t kLevelActors = 0xA0;
 // UFunction, not stock: found with tools/frida/inspect.js and checked against known signatures.
 constexpr std::size_t kFunctionFlags = 0x88;
 constexpr std::size_t kFunctionParmsSize = 0x8E;
@@ -300,6 +306,38 @@ bool Busy(Object object, int32_t internal_flags) {
 }
 
 int ObjectIndex(Object object) { return Read<int32_t>(object.Address() + kObjectIndex); }
+
+Object LiveObject(GameThread game_thread, Address address) {
+  if (address == 0) return {};
+  const std::optional<int32_t> index = memory::TryRead<int32_t>(address + kObjectIndex);
+  if (!index) return {};
+  return StillAt(game_thread, *index, Object(address));
+}
+
+Result<Object> FindLevelActor(GameThread game_thread, Object level, int max_actors,
+                              const std::function<bool(Object)>& match) {
+  game_thread.Check();
+  if (!level) return Fail("no level");
+  const Address actors = level.Address() + kLevelActors;
+  const auto data = memory::TryRead<Address>(actors + layout::kArrayData);
+  const auto num = memory::TryRead<int32_t>(actors + layout::kArrayNum);
+  const auto max = memory::TryRead<int32_t>(actors + layout::kArrayMax);
+  if (!data || !num || !max) return Fail("the level's actor array can't be read");
+  if (*num < 0 || *num > *max || *max > max_actors || (*num > 0 && *data == 0)) {
+    return Fail(std::format("the level's actor array isn't sane: {} of {} (at most {})", *num, *max,
+                            max_actors));
+  }
+  const std::size_t bytes = static_cast<std::size_t>(*num) * sizeof(Address);
+  if (*num > 0 && memory::CheckedView(*data, bytes).size() != bytes) {
+    return Fail("the level's actor array's data can't be read");
+  }
+  for (int i = 0; i < *num; ++i) {
+    const Object actor = LiveObject(game_thread, Read<Address>(*data + Scaled(i, sizeof(Address))));
+    if (!actor || Outer(actor) != level) continue;
+    if (match(actor)) return actor;
+  }
+  return Object();
+}
 
 Object StillAt(GameThread game_thread, int index, Object object) {
   game_thread.Check();

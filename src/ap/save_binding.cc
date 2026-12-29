@@ -38,6 +38,7 @@
 #include "base/win32.h"
 #endif
 #include "ap/runtime.h"
+#include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/events.h"
@@ -267,6 +268,7 @@ Result<void> Start(const std::filesystem::path& saves) {
 static void FinishOnGameThread(ue::GameThread game_thread) {
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
+  cv::ReleaseArenaGate(game_thread);  // whatever the client: nothing the mod closed stays closed
   if (!state.client) return;
   while (state.log_validation) ValidateLogStep(state);
   if (state.departing) {
@@ -374,7 +376,10 @@ void OnTick(ue::GameThread game_thread) {
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
   // The loading frames between two fields: the next settled field is a new one for the partner.
-  if (!field) state.partner_in_field = false;
+  if (!field) {
+    state.partner_in_field = false;
+    state.gate_in_field = false;
+  }
   if (!title && !field) return;
   if (field) runtime::PublishGroundRules(game_thread, state);
   if (!state.client_config) return;
@@ -405,6 +410,7 @@ void OnTick(ue::GameThread game_thread) {
         ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
   QueuePartnerCheck(state);
+  runtime::QueueOliverGate(state);
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||
       !cv::SaveHooksInstalled(game_thread)) {
     return;

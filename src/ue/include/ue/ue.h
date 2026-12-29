@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -120,6 +121,18 @@ inline constexpr int kPrefetchAhead = 16;  // 16, 32 and 64 measured the same in
 // `object`, seen earlier in slot `index`, if the slot still holds it and the load guard lets it
 // through; otherwise empty, as the engine may have destroyed it since (and its memory isn't read).
 [[nodiscard]] Object StillAt(GameThread game_thread, int index, Object object);
+
+// The object at `address` if it is a live object: its slot, read guarded since the address may
+// not hold an object at all, holds it and the load guard lets it through. Empty otherwise.
+[[nodiscard]] Object LiveObject(GameThread game_thread, memory::Address address);
+
+// The first actor of `level` (a ULevel) that `match` accepts, from its Actors array read in place:
+// no walk of the object array, and at most `max_actors` entries. The array is checked first (a
+// readable header, 0 <= Num <= Max <= max_actors, its data readable); null entries are skipped,
+// and so is any entry that isn't a live object (LiveObject) whose outer is `level`. Fails if the
+// array isn't sane, so a wrong layout reads nothing past it.
+[[nodiscard]] Result<Object> FindLevelActor(GameThread game_thread, Object level, int max_actors,
+                                            const std::function<bool(Object)>& match);
 
 // Calls fn(object) for every object the load guard lets through, in array order; fn returns false
 // to stop. Returns the number of objects it left out.

@@ -43,6 +43,7 @@ namespace cvap::cv {
 [[nodiscard]] ue::Declarations& RestorationDeclarations();
 [[nodiscard]] ue::Declarations& GrantDeclarations();
 [[nodiscard]] ue::Declarations& NameDeclarations();
+[[nodiscard]] ue::Declarations& WorldDeclarations();
 // Interns the game object path for article lookup.
 [[nodiscard]] Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view text);
 // The game's text for `text`; the caller keeps it for the process (ue::FText).
@@ -55,7 +56,6 @@ namespace cvap::cv {
 void ForgetSyntheticRefusal();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
-[[nodiscard]] ue::Declarations& WorldDeclarations();
 [[nodiscard]] ue::Declarations& PositioningDeclarations();
 // pickups.cc, chests.cc: what `nearest` and `goto` say of a ground item or a chest, read with
 // the module's declarations; absent for any other object or while they aren't resolved.
@@ -91,6 +91,15 @@ void OnShopTick(ue::GameThread game_thread);
 [[nodiscard]] Result<void> InstallBossHooks(const gml::mod::Host& host);
 void ForgetBossHooks();
 void OnBossTick(ue::GameThread game_thread);
+// bosses.cc, for the arena gate: whether `actor` is a boss arena with that BossDefeatSymbol, and
+// whether an arena is idle (not active, not won, before its first phase); absent for any other
+// object or while the boss declarations aren't resolved. Both O(1), copying nothing.
+[[nodiscard]] bool IsBossArena(ue::Object actor, std::string_view defeat_symbol);
+[[nodiscard]] std::optional<bool> BossArenaIdle(ue::Object actor);
+// arena_gate.cc: its declarations, and its part of each tick: O(1) while it holds an arena
+// closed, nothing otherwise.
+[[nodiscard]] ue::Declarations& ArenaGateDeclarations();
+void OnArenaGateTick(ue::GameThread game_thread);
 
 // death.cc: the hook on AIDataManager::OnPlayerDeath, once its declarations resolved; and
 // forgetting it in OnShutdown.

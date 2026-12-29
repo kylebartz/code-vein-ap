@@ -4,6 +4,7 @@
 #include "ue/ue.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -211,6 +213,67 @@ TEST_CASE("an object seen earlier is still there only while its slot holds it, l
     CHECK_FALSE(ue::StillAt(game_thread, dying_index, ue::Object(dying)));  // being destroyed
     CHECK_FALSE(ue::StillAt(game_thread, 100000, ue::Object(live)));        // past the array
     CHECK_FALSE(ue::StillAt(game_thread, -1, ue::Object(live)));
+  });
+}
+
+TEST_CASE("a level's actors are read in place, checked, skipping holes and dead entries") {
+  Classes c;
+  FakeEngine& f = c.fake;
+  // Dumper-7's SDK of Steam 1.53.93354 (Engine_classes.hpp): ULevel::Actors, a TArray at +0xA0.
+  constexpr Address kActors = 0xA0;
+  const Address level_class = f.MakeClass("Level", f.ObjectClass(), 0xB0);
+  const Address level = f.AddObject("PersistentLevel", level_class);
+  const Address other_level = f.AddObject("OtherLevel", level_class);
+  const Address outside = f.AddObject("Outside", c.game_engine, other_level);
+  const Address dying = f.AddObject("Dying", c.game_engine, level, 0, FakeEngine::kIfPendingKill);
+  const Address wanted = f.AddObject("Wanted", c.game_engine, level);
+  const Address not_an_object = c.memory.Allocate(0x40);  // its "slot" holds something else
+  c.memory.Write<int32_t>(not_an_object + FakeEngine::kObjectIndex,
+                          ue::ObjectIndex(ue::Object(wanted)));
+  const std::array<Address, 6> entries = {0, outside, dying, not_an_object, 0x10, wanted};
+  const Address data = c.memory.Allocate(entries.size() * sizeof(Address));
+  for (std::size_t i = 0; i < entries.size(); ++i) c.memory.Write(data + (i * 8), entries.at(i));
+  const auto set = [&](Address array, int32_t num, int32_t max) {
+    c.memory.Write(level + kActors, array);
+    c.memory.Write(level + kActors + 8, num);
+    c.memory.Write(level + kActors + 12, max);
+  };
+  std::vector<Address> seen;
+  const auto match = [&](ue::Object actor) {
+    seen.push_back(actor.Address());
+    return actor.Address() == wanted;
+  };
+
+  OnGameThread([&](ue::GameThread game_thread) {
+    set(data, 6, 8);
+    const auto found = ue::FindLevelActor(game_thread, ue::Object(level), 64, match);
+    REQUIRE(found.has_value());
+    CHECK_EQ(found.value_or(ue::Object()).Address(), wanted);
+    // Only the live entry of this level reached the match: no hole, other level, dying object,
+    // non-object or unreadable address.
+    CHECK_EQ(seen, std::vector<Address>{wanted});
+
+    // A count over the capacity or the cap, a negative one, or data missing: nothing is read.
+    for (const auto& [num, max, cap] :
+         {std::tuple{9, 8, 64}, std::tuple{6, 100, 64}, std::tuple{-1, 8, 64}}) {
+      CAPTURE(num);
+      CAPTURE(max);
+      set(data, num, max);
+      seen.clear();
+      CHECK_FALSE(ue::FindLevelActor(game_thread, ue::Object(level), cap, match).has_value());
+      CHECK(seen.empty());
+    }
+    set(0, 6, 8);
+    CHECK_FALSE(ue::FindLevelActor(game_thread, ue::Object(level), 64, match).has_value());
+    set(0x10, 6, 8);  // unreadable data
+    CHECK_FALSE(ue::FindLevelActor(game_thread, ue::Object(level), 64, match).has_value());
+    CHECK(seen.empty());
+
+    // An empty level finds nothing, without failing.
+    set(0, 0, 0);
+    const auto none = ue::FindLevelActor(game_thread, ue::Object(level), 64, match);
+    REQUIRE(none.has_value());
+    CHECK_FALSE(none.value_or(ue::Object(1)));
   });
 }
 

@@ -170,6 +170,15 @@ struct Saves {
   uint32_t partner_wait_ticks = 0;
   uint64_t partner_changes = 0;
   std::optional<PartnerRemoval> partner_removal;
+  // Oliver's arena gate (cv/arena_gate.h): due on a new settled field, a new connection or
+  // character, and a recorded Seal, each tried at the next tick; a deferred attempt (no quiet
+  // field yet, the arena's level not loaded, the trigger occupied) waits gate_wait_ticks before
+  // the next, and the notice shows once per field.
+  bool gate_due = false;
+  bool gate_queued = false;
+  bool gate_in_field = false;
+  bool gate_noticed = false;
+  uint32_t gate_wait_ticks = 0;
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
@@ -327,6 +336,12 @@ void ResetDelivery(Saves& state);
 // partner_in_field on the frames outside a field, so each settled field is checked once.
 void QueuePartnerCheck(Saves& state);
 ue::Step PartnerOnGameThread(ue::GameThread game_thread);
+
+// The Oliver gate's part of each tick in a settled field, with no game call: queues
+// OliverGateOnGameThread while the gate is due. OnTick clears gate_in_field outside a field.
+// The job closes the arena unless OliverEntryOf says open, and opens only what it closed.
+void QueueOliverGate(Saves& state);
+ue::Step OliverGateOnGameThread(ue::GameThread game_thread);
 
 }  // namespace cvap::ap::runtime
 

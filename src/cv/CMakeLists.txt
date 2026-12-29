@@ -2,6 +2,7 @@
 cvap_layer(
   cv
   SOURCES
+    arena_gate.cc
     bosses.cc
     chests.cc
     cv.cc

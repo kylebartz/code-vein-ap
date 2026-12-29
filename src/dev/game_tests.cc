@@ -28,6 +28,7 @@
 #include "base/memory.h"
 #include "base/timing.h"
 #include "build/build.h"
+#include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/cv.h"
@@ -449,10 +450,15 @@ static Outcome Bosses(const Call& /*call*/) {
       CVAP_REQUIRE("MulticastGainRewards's implementation RVA", memory::Address{0x6A0B170},
                    implementation - image);
     }
-    const auto checked = cv::CheckBossRewardDispatch(game_thread);
-    if (!checked) return std::unexpected(checked.error());
-    if (*checked == 0) return Skipped("no boss arena loaded (load a save near an arena)");
-    gml::mod::CurrentHost().Info("bosses: verified reward dispatch for {} loaded arenas", *checked);
+    const auto dispatched = cv::CheckBossRewardDispatch(game_thread);
+    if (!dispatched) return std::unexpected(dispatched.error());
+    if (*dispatched == 0) return Skipped("no boss arena loaded (load a save near an arena)");
+    gml::mod::CurrentHost().Info("bosses: verified reward dispatch for {} loaded arenas",
+                                 *dispatched);
+    // The arena gate's bounded lookup (cv/arena_gate.h) finds each of them in its level.
+    const auto listed = cv::CheckLevelActorLookup(game_thread);
+    if (!listed) return std::unexpected(listed.error());
+    CVAP_REQUIRE("arenas found in their levels' actors", *dispatched, *listed);
     return Passed();
   });
 }

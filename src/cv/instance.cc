@@ -61,7 +61,6 @@ HudTypes& Hud() {
   return types;
 }
 
-#ifdef CVAP_DEV
 struct WorldTypes {
   ue::Declarations group{"world"};
 
@@ -82,7 +81,6 @@ WorldTypes& World() {
   static auto& types = *new WorldTypes;
   return types;
 }
-#endif
 
 InstanceTypes& Types() {
   static auto& types = *new InstanceTypes;
@@ -129,7 +127,6 @@ Result<ue::Object> GameHud(ue::GameThread game_thread, ue::Object world_context)
   return types.hud.Call(game_thread, world_context);
 }
 
-#ifdef CVAP_DEV
 ue::Declarations& WorldDeclarations() { return World().group; }
 
 Result<ue::Object> GameWorld(ue::GameThread game_thread) {
@@ -143,6 +140,5 @@ Result<ue::Object> GameWorld(ue::GameThread game_thread) {
   if (!types.viewport.Is(viewport)) return ue::Object();
   return types.viewport.world.Read(viewport);
 }
-#endif
 
 }  // namespace cvap::cv
