@@ -3222,9 +3222,10 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   CHECK(game->notices.empty());
   CHECK_EQ(game->grants, 0);
   CHECK_EQ(Checked(server), collected);
-  // The collected ground item and chest are hidden; Oliver's arena and UC4 aren't touched, and the
-  // placements keep their rules.
-  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kAdd4Actor), std::string(kChestActor)});
+  // The collected ground item and chest are hidden, by the update or the reconnect's Connected,
+  // whichever the client saw (each reaches the job at its next poll); Oliver's arena and UC4 aren't
+  // touched, and the placements keep their rules.
+  SettleHidden({std::string(kAdd4Actor), std::string(kChestActor)});
   CHECK_EQ(game->triggers_shown, 0);
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
@@ -3269,13 +3270,22 @@ TEST_CASE("an unreadable character slot hides nothing and is logged once") {
   game->slot_known = false;
   test::Logged().clear();
   CheckRemotely(server, {kAdd4});
-  for (int tick = 0; tick < 120; ++tick) Tick();
+
+  // The update arrives on the client's thread: wait for the failure it leads to, then tick through
+  // several of the job's 30-tick polls, which must neither log it again nor hide anything.
+  const auto failures = [] {
+    return std::ranges::count(
+        test::Logged(),
+        std::string("error: hiding collected triggers: injected slot lookup failure"));
+  };
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return failures() > 0;
+  }));
+  for (int tick = 0; tick < 150; ++tick) Tick();
   Settle();
   CHECK(Hidden().empty());
-  CHECK_EQ(std::ranges::count(test::Logged(),
-                              std::string("error: hiding collected triggers: injected slot lookup "
-                                          "failure")),
-           1);
+  CHECK_EQ(failures(), 1);
   game->slot_known = true;
 }
 
