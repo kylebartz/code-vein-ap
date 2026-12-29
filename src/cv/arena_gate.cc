@@ -225,7 +225,9 @@ Result<std::variant<Found, ArenaGate>> FindArena(ue::GameThread game_thread,
 
   const Result<ue::Object> area = ArenaIn(game_thread, level, rule.defeat_symbol);
   if (!area) return std::unexpected(area.error());
-  if (!*area) return ArenaGate::kAbsent;  // a loaded level without it: not walked again
+  // A loaded level without it: the AP layer doesn't retry, though a new connection or character
+  // asks once more.
+  if (!*area) return ArenaGate::kAbsent;
   const Result<ue::Object> brush = ArenaBrush(game_thread, *area);
   if (!brush) return std::unexpected(brush.error());
   return Found{.area = *area, .brush = *brush};

@@ -972,7 +972,8 @@ returns early when there is no client.
 3.  It reads that level's `Actors` in place (`ue::FindLevelActor`). Before the walk, it checks
     that the count is between 0 and Max, that Max is at most 8192, and that the data can be read.
     There is no walk while the level is listed but not loaded (kNotLoaded). A loaded level without
-    the arena (kAbsent) is not tried again in that field. A deferred retry in the same level
+    the arena (kAbsent) is not retried; a new connection or character in that field walks it once
+    more. A deferred retry in the same level
     reuses the arena found before, checked with `StillAt` and the rule, so it doesn't walk again.
     Dev builds log each walk's level, actor count and time.
 4.  It skips holes and dead or foreign entries: each one is checked to be live in its slot and
