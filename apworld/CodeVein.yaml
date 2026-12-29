@@ -4,8 +4,8 @@ Code Vein:
   # Enable the Antique Coin check and add one Coin to the item pool.
   extra_pickups: false
   # Oliver's arena needs his Seal; the Seal replaces one Awake MJ018 in the pool. The mod keeps the
-  # arena closed until the Seal arrives; a partial preview, off until the arena's other ways in are
-  # proved closed (#121).
+  # arena closed until the Seal arrives; a partial preview, off until it is proved closed without
+  # the Seal after a cold Continue and a loss, and on its other ways in (#121).
   oliver_seal: false
   # none: no AI partner in the Underground (the story's own partners stay). vanilla: the game's.
   partner: none

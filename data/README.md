@@ -114,7 +114,8 @@ other seed-selected logic requirements. If their representation changes, version
 contract. With extra pickups disabled, hide the Antique Coin check. With `oliver_seal`, Oliver
 needs the Seal; without it, his rule is empty. Both default to false. The mod's gate keeps
 Oliver's arena closed until the Seal arrives (#121), but `oliver_seal` stays off, short of
-scope's default (on), until the arena's other approaches are proved closed in the game. A check
+scope's default (on), until the game shows the arena closed without the Seal after a cold
+Continue and a loss, and on its other approaches. A check
 excluded from progression placement is still active and visible. Slot data carries no item
 placements.
 

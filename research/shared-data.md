@@ -29,7 +29,8 @@ produced four checks solo and nine across two Code Vein players with different o
 Data version 2 adds Seal: Oliver Collins (610004, kind `seal`, no article) and the
 `oliver_seal` setting. The mod's gate keeps Oliver's arena closed until the Seal arrives (#121);
 a retry after a loss with the Seal was won in the game, but the setting stays off by default
-until the arena's other approaches are proved closed while the Seal is missing.
+until the arena is proved closed while the Seal is missing after a cold Continue and a loss, and
+on its other approaches.
 Oliver's rule requires the Seal, and a requirement on an item whose feature is off is dropped,
 so the ungated rule is the earlier empty one. The pool gives the Seal one Awake MJ018's place.
 Verified offline on 2026-12-28 with Archipelago 0.6.8 (54803be) in an isolated headless

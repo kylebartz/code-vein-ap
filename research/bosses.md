@@ -935,9 +935,10 @@ Portable tests, the first run red against a stub that always answered open
 
 **Status: partial.** Tested on fakes and in two live windows on one approach (below). In W1 the
 first entry without the Seal was blocked, the Seal opened it, and the gate stayed open across a
-loss. In W2 the save written after that loss was continued cold and offline, reconnected, and
-the retry was won with an assist. Only the west approach was proved closed while the Seal is
-missing, so `oliver_seal` stays off by default.
+loss. In W2 the save written after that loss, which held the Seal, was continued cold and
+offline, reconnected, and the retry was won with an assist. The closed gate was seen only after a
+teleport and after a hot reload, on the west approach: not after a cold Continue or a loss while
+the Seal is missing, nor on the other approaches. So `oliver_seal` stays off by default.
 
 The gate uses #119's window B2 mechanism. While the arena is idle, it sets the `AreaActivate`
 brush's Pawn response to Block, and it opens by `SetCollisionProfileName` with the profile name
@@ -1161,13 +1162,15 @@ checked, all before the game could reach the server. Times are the mod log's. Ev
     With no save icon and no save line, one `CloseMainWindow` closed the game within 60 s, with
     no crash report. The restore and an independent rehash matched all 190 entries.
 
-W2 proves, on the west approach: the Seal's receipt kept by the native save after a loss, the
-gate open after a cold Continue offline and after the reconnect, with no second receipt, and a
-retry that starts the fight and can be won. The game's own `St02_NewPosition23_FirstTime` was
-set after the goto.
+W2 proves, on the west approach and with the Seal received: the Seal's receipt kept by the
+native save after a loss, the gate open after a cold Continue offline and after the reconnect,
+with no second receipt, and a retry that starts the fight and can be won. The game's own
+`St02_NewPosition23_FirstTime` was set after the goto.
 
 **Still unknown, live:**
 
+*   the gate closed after a cold Continue into the field while the Seal is missing, and after a
+    loss while it is missing (the retry it must refuse);
 *   the arena's other approaches closed while the Seal is missing (#119's walls);
 *   an unassisted win, and the Core and travel after a win;
 *   the notice after a reload;
@@ -1195,8 +1198,10 @@ set after the goto.
     for Lost and NPCs, and does it behave the same behind the mod's real Seal gate (#119)? A
     simulated closed gate in one first approach kept the player out and restored cleanly
     (window B2).
-*   Does #121's gate (above) keep a retry after a loss out of the fight, and does it hold after a
-    cold Continue? W1 proved the first entry, the opening on the Seal's arrival and +0xA0.
+*   Does #121's gate (above) keep a retry after a loss out of the fight while the Seal is
+    missing, close after a cold Continue without it, and hold on the arena's other approaches? W1
+    proved the first entry, the opening on the Seal's arrival and +0xA0; W2 showed the open gate
+    surviving a loss and a cold Continue with the Seal, and the retry won.
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server

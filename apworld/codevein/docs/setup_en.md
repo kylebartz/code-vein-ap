@@ -15,7 +15,8 @@ reads it from the items the save has received. The mod keeps Oliver's arena clos
 Seal arrives, with a notice. In the game, the arena stayed closed on its usual approach until the
 Seal arrived. With the Seal it opened, stayed open after a loss, a reload of the save offline and
 a reconnect, and the next attempt was won. The setting is off by default while this is a partial
-preview: the other ways into the arena aren't proved closed yet.
+preview: the arena isn't yet proved closed after a reload of the save or a loss while the Seal is
+missing, nor on its other ways in.
 `partner: none` (the default) sets aside a partner you pick at an Underground Mistle, or bring
 back into the Underground after its story ends, with a notice. The partners the Underground's
 story sets, Oliver and then Louis, stay, so a first run plays as vanilla. `partner: vanilla`
