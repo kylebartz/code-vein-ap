@@ -221,6 +221,42 @@ investigation is parked. Until the icon's source is decided (a pak, as
 can't, or a later native path), the row is text only, and a Code Vein recipient's item may show
 its article's own icon.
 
+### On screen (live, text only)
+
+**Status:** verified live on Steam 1.53.93354, stock game (mod loader disabled), Offline, on a
+disposable copy of #9's fresh save in the prologue's first field, by a Frida probe that made
+every call from the game thread. One window, 2026-12-28; keyboard only. The rows were fixtures
+(layout evidence, not Archipelago output), mounted on an operator command, with no pickup,
+grant or notice.
+
+*   **Six rows** as [the live window](#the-live-window)'s composed feed, at (80, 160), styled
+    from the field indicator's own `WDT_Message.T_Message` (read by reflection, the popup not
+    shown): `Hookshot for Alice`, `Queen Iron for Bob`, the 64-character
+    `Progressive Bow of Light and Shadow Upgrade for Bartholomew_1234`,
+    `Item details pending for Alice`, `Item details pending`, and a sample alternative with the
+    game, `Hookshot for Alice (A Link to the Past)`. All were legible on one line each.
+*   **Telling them apart.** The long row and both pending rows read differently from the
+    others; the row for another game and the row for a Code Vein player look alike, as the
+    default text is meant to (the game is in the row's data, and the icon is parked). The text
+    stays short for now.
+*   **Play and the field menu.** Walking forward with the rows up was normal, and they never
+    took focus (sampled every tick). The field menu opened on Stats and closed with its own
+    Escape; the rows stayed, but at (80, 160) they lie under the menu's tab bar and icon row,
+    which cover part of the long row.
+*   **The quit to the title.** The rows stayed on "Press Any Key" and the Online/Offline choice,
+    as the feed did. `WDT_TitleMenu_C:OnOpen` fires only after Offline is chosen, so it is too
+    late to remove them by. There, `RemoveFromParent` cleared them from the screen, but
+    `IsInViewport` read true in the same call, so the probe stopped; whether the widget had
+    left the viewport is inconclusive, and the probe's unload did not run.
+
+Next, for the probe (not run): hide the rows while the field menu is open, show them again in
+play, and remove them when the flow leaves the field: `AppFlowManager`'s `CurrentFlowState`
+leaves `FieldAsHost` or a transition starts. The return to the title goes `FieldAsHost`, `None`,
+`Title` ([engine.md](engine.md), "Loads: the flow"), so this should come before the title
+screens, but it hasn't been timed against them. The probe checks the removal a tick later,
+only while the widget is still a live object. Not tested: real pickup timing and the native
+notice beside the row, checkpoint travel, cutscenes, death, a DLL hot reload and a controller.
+
 ## What the HUD work should do
 
 *   A single passive message uses the native popup. It shows over the field menu, holds one
@@ -246,8 +282,8 @@ its article's own icon.
     a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
 *   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
 *   Controller input on the dialog and the field menu with the feed up.
-*   The outbound row on screen as text: same-game, foreign, long and missing names after a real
-    pickup's native notice, placement clear of the field menu, removal at the title and at unload
-    (#107).
+*   The outbound row on screen as text: shown live with fixtures, legible, no focus taken
+    ([above](#on-screen-live-text-only)); still open: after a real pickup's native notice, hidden
+    under the field menu and removed at field exit before the title, and at unload (#107).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
     identified in the inspected build; a pak or a later native path (#107).
