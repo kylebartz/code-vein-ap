@@ -19,7 +19,8 @@ class ExtraPickups(Toggle):
 class OliverSeal(Toggle):
     """Oliver Collins's arena needs his Seal, an item in the pool in place of one Awake MJ018.
 
-    The generator's logic only: until the game's gate is in the mod (#121), the arena stays open.
+    The mod keeps the arena closed until the Seal arrives (#121). Off by default: a partial preview,
+    until a retry and the other paths into the arena are proved in the game.
     """
 
     display_name = "Oliver Seal"

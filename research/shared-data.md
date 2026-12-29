@@ -27,7 +27,7 @@ produced four checks solo and nine across two Code Vein players with different o
 ## Oliver's Seal (#120)
 
 Data version 2 adds Seal: Oliver Collins (610004, kind `seal`, no article) and the
-`oliver_seal` setting, off by default until the game's gate exists (#121). Oliver's rule
+`oliver_seal` setting, off by default until the mod's gate is proved in the game (#121). Oliver's rule
 requires the Seal, and a requirement on an item whose feature is off is dropped, so the
 ungated rule is the earlier empty one. The pool gives the Seal one Awake MJ018's place.
 Verified offline on 2026-12-28 with Archipelago 0.6.8 (54803be) in an isolated headless
@@ -63,8 +63,8 @@ absorbs that entry. A runtime test gives a generated room's Seal with no game gr
 hold. Requiring both an applied receipt and a Found pickup (`&&` for `||` in the query)
 failed the applied and the Found checks, before and after the reload; holding the Seal as
 unknown failed the runtime test.
-The tracker uses the same rule ([PopTracker](poptracker.md#oliver-seal-120)). Gating in the
-game is #121's.
+The tracker uses the same rule ([PopTracker](poptracker.md#oliver-seal-120)). The mod's gate in
+the game is #121's ([bosses.md](bosses.md#oliver-the-seal-gate-in-the-game-121)).
 
 Each new test was seen failing once, with a focused mutation, then restored and passing:
 

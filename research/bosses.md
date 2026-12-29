@@ -933,8 +933,9 @@ Portable tests, the first run red against a stub that always answered open
 
 ## Oliver: the Seal gate in the game (#121)
 
-**Status: partial.** Written and tested on fakes only. Not run in the game, and not for release
-until it is proved live.
+**Status: partial.** Tested on fakes and in one live window (W1, below): the first entry
+without the Seal is blocked, the Seal opens it, and the gate stays open across a loss. The retry
+after a loss, a victory and a cold Continue aren't proved, so `oliver_seal` stays off by default.
 
 The gate uses #119's window B2 mechanism. While the arena is idle, it sets the `AreaActivate`
 brush's Pawn response to Block, and it opens by `SetCollisionProfileName` with the profile name
@@ -981,8 +982,9 @@ returns early when there is no client.
 5.  It takes the `BossAreaBase` whose `BossDefeatSymbol` is `Boss_St02`.
 
 `ULevel::Actors` at +0xA0 isn't reflected. It is sourced from the Dumper-7 SDK (Steam
-1.53.93354) and is not yet confirmed live. The bosses suite now checks it: every arena the
-object walk finds must be found by the lookup in its own level.
+1.53.93354) and confirmed live in W1: the bosses suite requires every arena the object walk finds
+to be found by the lookup in its own level, and it found `BP_BossArea_St02` in
+`St02_Underpass_Enemy`'s PersistentLevel (278 actors).
 
 **Identity checks.** The arena's `AreaActivate` must be a `TriggerVolume` outered to the level.
 Its `K2_GetRootComponent` must be a `BrushComponent` outered to the volume.
@@ -1068,12 +1070,67 @@ guards, and the read-backs), the host-state record's checks, and the arena cache
 streaming level, the level's actors and six collision functions was out of proportion; the live
 proof covers them.
 
+**In the game (W1, 2026-12-29).** Steam 1.53.93354, commit 0a3ddfb, `code-vein-ap.dll` SHA-256
+4d0a25ad… (dev build). It ran on a disposable clone of test character T in slot 1, in the isolated
+v2 room (seed 30997681394277782889, slot Vein). The server's Connected gave slot data version 2
+with `oliver_seal` true and `partner` none, missing 611000 to 611003 and nothing checked; its log
+had no earlier connection. Times are the mod log's (Babylon's clock). There was no Frida and no
+assist. Evidence: `local/121/live/run/`.
+
+1.  At the Underground Entrance Mistle, after one `teleport`, at 08:31:19.745. The lookup walked
+    the PersistentLevel (278 actors) in 145.8 µs and closed the gate: `profile
+    GEZ_BossWall_OverlapPawn, type 0, enabled 1, Pawn 1 -> profile Custom, type 0, enabled 1,
+    Pawn 2`. The notice showed in a screenshot burst at 08:31:20.8, and was gone by 08:31:47.
+2.  `perf`, before the suite: first tick 71.0 ms, worst tick 78.1 ms. The queue's longest step
+    was 8.5 ms, for Archipelago events, which went over its budget 3 times; there were 35 walks.
+3.  `task game-test`: 15 of 16 suites passed, bosses included. Only performance failed, with a
+    first tick of 54.0 ms over its 50 ms budget (#89, not retried). Its reload:
+    1.  The gate opened before the unload, at 08:32:25.231: `Custom, type 0, enabled 1, Pawn 2
+        -> GEZ_BossWall_OverlapPawn, type 0, enabled 1, Pawn 1`.
+    2.  Generation 1 walked 278 actors in 143.8 µs and closed again at 08:32:25.660, with the
+        same read-back. This was before its "connected" line, at 08:32:25.676, on the unknown
+        answer.
+    3.  After that, `perf` gave a worst frame of 16.7 ms, a worst tick of 383.6 µs and a
+        longest queue step of 102.9 µs, with 13 walks.
+
+    No burst ran during the suite, so the notice after the reload wasn't observed.
+4.  One `goto oliver-outside` put T at (-17973.0, -10341.0, 40800.2), outside the west wall.
+    A 200 ms `w` gave x -18103.6, so `s` is +X. Two 600 ms taps reached -17782.5, then -17454.7.
+    A 2 s push stopped at x -17040.1, with y unchanged: the same point as #119's B2 stop. There
+    was no activation, intro, journal or gate line, and no notice; HP was 845/845.
+5.  The Seal was sent once (`fixture.py send`). The server shows the Script slot's one
+    `LocationChecks [611000]` and one ItemSend of 610004 to Vein, with no StatusUpdate and no
+    611003. The mod logged `received 1 items while away` at 08:35:31.271, although it was
+    connected. It logged `opened … Custom, type 0, enabled 1, Pawn 2 -> GEZ_BossWall_OverlapPawn,
+    type 0, enabled 1, Pawn 1` at 08:35:31.286, 15 ms later. The burst started for the receipt
+    produced no frames, so its notice on screen wasn't captured.
+6.  One 600 ms `s` from the stop started the intro and the fight, as in B2. The journal logged
+    `DecideBuddy` 0 -> 1.
+7.  T died with no input at 08:37:06.682 and woke at the Mistle (-15840.7, -4968.5, 38371.8),
+    with a "Stranger" partner shown. There was no close line, no notice and no gate error.
+8.  The game was left by the in-game exit: the field menu's Quit Game, Yes, the title (Offline),
+    Quit Game. A mouse resting on the menu moved the tab selection; that cost one extra left and
+    right in the menu, with no input to the character. The restore and an independent rehash
+    matched all 190 entries of the manifest taken before, the deployment included, and Steam
+    Cloud was still off for the game.
+
+W1 proves:
+
+*   the lookup, +0xA0 and the package name;
+*   the close and open read-backs and the release before an unload, then the close again after
+    the reload;
+*   the blocked stop;
+*   the open on the Seal's receipt, then the entry;
+*   a loss that leaves the gate open.
+
 **Still unknown, live:**
 
-*   +0xA0 and the actor count against the cap;
-*   whether the package FName compares as written;
-*   whether a level reload restores the cooked profile;
-*   the close and open in the v2 room `local/handoff/wave9/room121/12001/`.
+*   the retry after a loss without the Seal, and a victory;
+*   a cold Continue into a gated field;
+*   the notice after a reload;
+*   whether a level reload restores the cooked profile.
+
+These are for a later window.
 
 ## Open
 
@@ -1097,8 +1154,8 @@ proof covers them.
     for Lost and NPCs, and does it behave the same behind the mod's real Seal gate (#119)? A
     simulated closed gate in one first approach kept the player out and restored cleanly
     (window B2).
-*   Does #121's gate (above) keep a first entry and a retry out of the fight in the game, with
-    the arena opening as soon as the Seal arrives? Is `ULevel::Actors` at +0xA0 (bosses suite)?
+*   Does #121's gate (above) keep a retry after a loss out of the fight, and does it hold after a
+    cold Continue? W1 proved the first entry, the opening on the Seal's arrival and +0xA0.
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server
