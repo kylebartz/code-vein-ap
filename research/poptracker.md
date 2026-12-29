@@ -94,6 +94,19 @@ names the rule and its setting. Making the pack always require the Seal, or neve
 test. Counting receipts without the slot-compatibility check failed the incompatible-room
 assertion (`callbacks.lua:421`) in both variants. Not yet run in PopTracker itself.
 
+## Release pack (#80)
+
+A release ships `poptracker/package.py --public`: Checks Only alone, without the map variant, its
+route, the placeholder image or a bundle's map, so no drawn or placeholder art leaves the
+repository. The ZIP of a release set (`0.1.0-preview.1`, commit `ed297a5`) was put, from the set
+alone, in the `packs` folder of a clean PopTracker 0.36.0 profile (own home, its update check
+off) on its own Xvfb display inside a network namespace with no interface up, with no Wayland
+display, and loaded with `--load-pack code-vein-underground --pack-variant checks`. It found the
+ZIP in `packs`, loaded `checks/layout.json` and the tracker ("Tracker loaded!"), and its window was
+"PopTracker - Code Vein-Checks Only". Its community pack list request failed ("Network is
+unreachable"). Not seen: the rows themselves (no capture tool offline), and a room connection;
+the pack's Lua tests drive the same Checks Only bindings from the public ZIP.
+
 ## Map (#129)
 
 Checked on Steam 1.53.93354 with PopTracker 0.36.0 (Linux build, private Xvfb), December 2026.

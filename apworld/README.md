@@ -48,8 +48,8 @@ that copy. From the install directory on Linux:
 ./ArchipelagoGenerate --player_files_path duo-players --outputpath duo-output --seed 77 --spoiler 2
 ```
 
-The `oliver_seal` option (#120) was built and tested with Archipelago 0.6.8 only
-([evidence](../research/shared-data.md#olivers-seal-120)).
+The `oliver_seal` option (#120) was built and tested with Archipelago 0.6.8
+([evidence](../research/shared-data.md#olivers-seal-120)); 0.6.7 has generated with it on (below).
 
 The solo output has four randomized checks. The two-player output has nine across both
 players. Each player has a local Oliver completion event and slot metadata that follows
@@ -62,3 +62,10 @@ Archipelago 0.6.8 MultiServer also hosted its generated two-player room over loo
 to the two slots reported four and five unchecked locations respectively and returned the exact
 slot metadata from the generator. This is the version used by the
 [fixed #19 test rig](../research/ap-test-rig.md).
+
+For #80 the `codevein.apworld` of a release set (`task package VERSION=0.1.0-preview.1`, commit
+`ed297a5`) was installed, from the set alone, into a fresh copy of an Archipelago 0.6.8 source
+checkout (commit `54803be`) and of the 0.6.7 Linux distribution, each with its own home folder
+and no desktop. 0.6.8's framework tests passed (45). Both generated seed 77 solo, two-player
+(the second with `extra_pickups: true`) and solo with `oliver_seal: true`, with the same
+placements in each version: four checks, nine, and four with the Seal at UC4, not Oliver's.

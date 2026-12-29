@@ -36,9 +36,9 @@ downloads below come from that one commit.
 
 Made for: Code Vein on Steam, build 1.53.93354, the only build the mod supports (README,
 "Requirements"). The apworld was installed into clean Archipelago 0.6.8 and 0.6.7 and generated
-seeds there (apworld/README.md, "Generate with a clean install"). The pack needs PopTracker
-0.36.0 or newer, the version it was verified in (research/poptracker.md); it has no map until
-the map's redistribution is verified (docs/scope.md, "PopTracker pack").
+seeds there (apworld/README.md, "Generate with a clean install"). The pack asks for PopTracker
+0.36.0 or newer (its manifest's minimum) and was verified in 0.36.0 (research/poptracker.md); it
+has no map until the map's redistribution is verified (docs/scope.md, "PopTracker pack").
 
 Check the downloads: README, "Releases" (`sha256sum -c SHA256SUMS`, `gh attestation verify`).
 """
