@@ -238,6 +238,12 @@ full settle, slot 1 was quiet with extra pickups enabled and no offline checks m
     `LocationChecks` packets in total, each containing only 611002 (opening, reconnect and
     reload). There was no second award to Script, item to Vein or goal update.
 
+**Independent tracker replay.** After shutdown, a separate offline replay fed Vein's
+recorded snapshots and both checked `RoomUpdate` packets to PopTracker 0.36.0 under Xvfb
+with the published Wave 11 Checks Only ZIP. The count went from 0/5 to 3/5 and stayed
+3/5 on reconnect. First chest, Locker passage end and Between lockers showed DONE.
+PopTracker never connected to the live game.
+
 The first tick took 63.7 ms on startup and 55.3 ms on reload. The latter failed
 `performance` against 50 ms (#89). We ran the suites once and 15 of 16 passed. The interaction sample
 had six ticks over 2 ms (worst 50.2 ms), a longest queue step of 3.4 ms (Archipelago pickup
