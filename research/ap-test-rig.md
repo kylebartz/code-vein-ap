@@ -128,9 +128,11 @@ Babylon's (caprica's run about 23 s behind, so the two line up to about a second
     mod then restored slot 1 and logged "character bound to slot 1, 0 offline checks merged"; the
     server's `Connected` had the seed, `extra_pickups` true and no checks, and the mod sent no
     `LocationChecks`. Session quiet.
-2.  `teleport 1 0`, then the baseline `perf`: first tick of the load 62.5 ms (#89's 50 ms budget,
-    recorded), the queue's longest job step 10.1 ms in "Archipelago events" (at the binding,
-    before any collect), no collected-trigger line. `goto coin`: untouched before and after,
+2.  `teleport 1 0`, then the first `perf` (this build, nothing collected yet): first tick of the
+    load 62.5 ms (#89's 50 ms budget, recorded), tick work mean 33.5 µs over 7178 ticks from the
+    title through the field's load, the queue's longest job step 10.1 ms in "Archipelago events"
+    (at the binding, before any collect; over the 10 ms step ceiling, a job older than this
+    change), no collected-trigger line. `goto coin`: untouched before and after,
     `Pick Up` on screen.
 3.  One `collect` at the Coin. At 11:46:35.111 the mod logged one walk of
     `St02_Underpass_GameBP` (359 actors) in 237.3 µs, then "hid" for exactly
@@ -141,8 +143,11 @@ Babylon's (caprica's run about 23 s behind, so the two line up to about a second
 4.  One `goto heavy-axe-chest` while hidden: untouched before and after, no `Open` on screen.
 5.  The forward alone was dropped and put back: "disconnected", then "connected as slot 1" once.
     The server's `Connected` listed `[611000, 611002, 611004]` checked once; no "hid" or
-    "showed" line followed, the chest stayed untouched with no `Open`. The collected-trigger
-    job's longest step since the last `perf` was 1.2 ms (the 10 ms step budget, 0 over).
+    "showed" line followed, the chest stayed untouched with no `Open`. `perf` over the 5319
+    ticks since the first one (the collect, both moves, the drop and the reconnect): tick work
+    mean 78.4 µs, the collected-trigger job's longest step 1.2 ms (0 steps over the 10 ms
+    ceiling), the queue's worst tick 50.3 ms with 6 ticks over its 2 ms budget. Which work made
+    that worst tick isn't shown: it is not the collected-trigger job's 1.2 ms step.
 6.  `task game-test` once, its reload the window's only one: 15 of 16 suites; `performance`
     failed only on the first tick, 56.2 ms against 50 ms (#89, not retried; the load's own was
     62.5 ms). The queue's longest step after it was 3.8 ms. At 11:47:52.809 the unload "showed"
@@ -155,9 +160,18 @@ Babylon's (caprica's run about 23 s behind, so the two line up to about a second
     or rest); restoration 190 of 190, diff 0 from both channels, Steam Cloud off, the lock
     released.
 
-The walk is the job's cost: 237 to 242 µs a level, once per change, against the 1.2 ms step and
-the 10 ms budget. Visual evidence covers only the Coin (the capture) and the chest (screenshots);
-Add4's hide is shown only by its log line, as nothing positioned there. Not run: a cold field
+The walk is part of the job: 237 to 242 µs a level, once per change, within the job's longest
+step of 1.2 ms. The queue starts no new step once a tick has used 2 ms, and one step may take at
+most 10 ms (performance.md); the job's step was within both. The polled read every 30 ticks and
+the per-tick check are not timed on their own. As context, not a measured difference: #113's
+window 5 (room `c`, a build without this change) ran the same Continue, binding and
+`teleport 1 0` with tick work mean 33.1 µs over 10812 ticks
+(`local/session-scripts/chest-rewards/live113/host5.log` in the main checkout), against 33.5 µs
+here. After the run, review changed the code: an unreadable character slot now fails the job and
+is logged once instead of retrying silently, and `HideCollectedTriggers` became
+`SetCollectedTriggers`. These changes have portable tests only. Visual evidence covers only the
+Coin (the capture) and the chest (screenshots); Add4's hide is shown only by its log line, as
+nothing positioned there. Not run: a cold field
 load with a collected placement, input while hidden, the 1 s between the shows at unload and the
 hides after the reload (the screenshot came after). Evidence:
 `local/remote-checks/ap/run/` (host log, mod logs, server transcript under
