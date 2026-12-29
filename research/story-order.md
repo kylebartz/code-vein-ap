@@ -440,15 +440,63 @@ The rest set only the game's own flags (`St02_Underpass_GameBP.BP_CheckPoint_Sta
 `JAF_Gauntlet8`). The server saw no checks or items. W3 did not test travel, a revisit, setting a
 partner aside, or `none` against `vanilla`.
 
-**Status:** partial. W2 and W3 showed the hook installed and reinstalled, the Underground detected
-and not detected before it, no partner and no calls in a first-run start, and one menu pick of
-Oliver counted once and left alone. Live checks are still needed for these points:
+**Live window W4** (Steam 1.53.93354, 2026-12-28, the same cross build as W3, #118). Two
+matched rooms, run one after the other. Both came from seed 79012, so they share the seed name
+60093394692345760402 and the placements; the generated YAML differed only in `partner`. Each
+room started from its own fresh copy of the same save. Each copy was hash-checked and chosen
+Offline. Each start had the same reads as W3: in the prologue and after one `teleport 1 0`, both
+gave partner 255, 0 calls and `underground no`, then `yes`. The `Connected` packet in each server's
+transcript carried the room's `partner` (`vanilla`, then `none`). Each character bound to slot 1
+with 0 offline checks merged, and neither server saw checks or items. In each room, a native rest
+at the first Underground Mistle opened Switch Partner, which listed Oliver, "Mia: White Ver." and
+None. "Mia: White Ver." was picked once.
+
+| | `vanilla` | `none` |
+|---|---|---|
+| `SetBuddy` calls | 1 | 1 |
+| Type and role | 7 (`MiaAngel`), chosen | 7, chosen, with the menu open; 255 (none) about 5 s and 20 s after it closed |
+| Actor | `BP_ActionNPC_MiaAngel_C_0`, at about 5 s and 20 s | the same actor with the menu open; none after it closed, and gone from the screen and the HUD at about 20 s |
+| Notice | none seen | not observed (see below) |
+| Real call in `perf` | 300 ns | 400 ns |
+
+*   **What this shows.** Mia's entry is type 7, `MiaAngel`. Her pick goes through `SetBuddy` and
+    is counted. The `none` room set her aside and the `vanilla` room kept her, from the same
+    start. In `none`, the outcome came only after the menu closed, which matches the check
+    waiting for the grant's safe point (no menu). That is the code's design, not a timing that
+    was measured.
+*   **What it doesn't show.** The set-aside path logs nothing, and nothing traced the game's
+    calls. So the window shows the outcome (type 255, no actor), not that `ResetBuddy` and then
+    the delayed `BuddyInstanceDestroy` ran in that order. Whether the destroy ran, or the game
+    removed the actor after the reset by itself, is also unknown.
+*   **The notice, not observed.** Two screenshots taken right after the menus closed still showed
+    Mia, with no popup. The next look was the read at about 5 s, and the popup lasts 3 s. The
+    planned burst of one screenshot a second for 10 s was not taken. The popup's absence is not
+    evidence, and its presence is unverified. After the pick in `none`, the field menu showed the
+    game's own "You acquired a new voiced phrase." No screenshot shows whether `vanilla` showed it too.
+*   **First tick and queue (#89).** At the title, R1 logged types 21.9, members 4.5 and hooks
+    35.3 ms over 331427 objects, and R2 logged 20.9, 5.8 and 35.5 ms. `perf` gave 62.3 ms
+    (`vanilla`) and 62.9 ms (`none`) for the load. The queue's worst tick was 9.0 and 9.5 ms, with
+    3 and 4 job steps over the budget, the longest 8.3 and 8.9 ms (Archipelago events). They are
+    recorded as measured, under #89, with no cause assigned. There was no game-test, since W3 ran
+    it on the same binary, and no retry.
+
+W4 did not test travel or a revisit with a chosen partner, a load or title return after the
+set-aside, or Louis. The travel fix (above) is still covered only by its unit test.
+
+**Status:** partial. W2 to W4 showed the hook installed and reinstalled, the Underground
+detected and not detected before it, no partner and no calls in a first-run start, one menu pick
+of Oliver counted once and left alone, and "Mia: White Ver." (type 7) counted once, kept in
+`vanilla` and set aside in `none` once the menu closed. Live checks are still needed for these
+points:
 
 *   The field names match at Home Base and in the City.
-*   A chosen partner is counted and set aside with a notice in `none`, and kept in `vanilla`.
-*   What "Mia: White Ver." is: her type, and whether her pick goes through `SetBuddy`.
-*   Reset and the delayed destroy remove the partner and its actor like the menu. They also hold
-    after a load, travel, a title return and a revisit.
+*   The notice is shown when a partner is set aside (not observed in W4).
+*   Which calls removed Mia's actor: the reset, then the delayed destroy, or the game after the
+    reset. W4 saw only the outcome.
+*   Why the menu offers "Mia: White Ver." on this save, which [Partner choice](#partner-choice)
+    doesn't explain.
+*   The set-aside holds after a load, travel, a title return and a revisit. Travel into the
+    Underground with a chosen partner is covered only by a unit test.
 *   What a first run with `none` looks like, and whether `e02100` is written on the normal path.
 *   Whether the menu offers partners in the Underground before `e02100`, as
     [Partner choice](#partner-choice) predicts. Check the entry, the `Single` piece and the
