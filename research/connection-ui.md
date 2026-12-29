@@ -369,7 +369,8 @@ through SSH and independent Windows-MCP checks. The lock was released afterwards
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
 mounted in the title background's own widget tree. With a room configured it reads
-`Archipelago <mod version> · Choose Offline` (#117; not yet seen in the game; width in
+`Archipelago <mod version> · Choose Offline` (#117; seen on Steam on 2026-12-29, at the cold
+title and after a return, clear of the footer, the choice and the menu:
 [engine.md](engine.md#network-mode-and-sessions)). It takes no input, opens no menu or overlay
 and claims no connection.
 

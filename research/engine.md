@@ -1200,15 +1200,39 @@ be Archipelago's (its creation already writes no binding). A mode that can't be 
 the general reason. Without a config nothing is said and the placements stay vanilla.
 
 **Before play:** with a room configured, the title label (connection-ui.md, "Title screen
-label"), up from Press Any Key through the Online and Offline choice, reads `Archipelago <version>
-· Choose Offline` instead of `· Mod loaded`; `ap::Configured()` gives the configuration `ap::Start`
-already read, and without a config the label is as before. Its width is estimated, not seen: in a
-2026-12-29 title screenshot the 30-character label spans x 66 to 390 of 1920, so 34 characters end
-near x 436, and that row is empty up to the right edge.
+label") reads `Archipelago <version> · Choose Offline` instead of `· Mod loaded`; `ap::Configured()`
+gives the configuration `ap::Start` already read, and without a config the label is as before
+(portable; the no-config label wasn't run again). Seen in the game on 2026-12-29 (below).
 
-**The player-facing gap:** the label asks but doesn't explain, and isn't seen in the game yet; the
-log isn't on screen. In Online, nothing on screen says the character is off before a pickup's
-refusal, and nothing before a boss fight.
+**The player-facing gap:** the label asks but doesn't explain; the log isn't on screen. In Online,
+nothing on screen says the character is off before a pickup's refusal, and nothing before a boss
+fight. The Online texts were never shown in the game: Online is never selected for this work.
+
+**Live, 2026-12-29** (#127's window on Babylon, Steam 1.53.93354, Offline, a configured room, the
+dev cross stage of 6d22d65; read afterwards from that window's screenshots, `host-full.log`,
+`host.log` and `game-test.log` only; the deployed hashes weren't compared here). Kept apart:
+
+*   **The label, seen** in eight 3840 by 2160 screenshots: `Archipelago 0.1.0 · Choose Offline` at
+    Press Any Key, at the Online and Offline choice with Online preselected, with Offline
+    highlighted, on the title menu, and again after the return to the title at Press Any Key, the
+    choice and the menu (Quit Game selected). It spans about x 66 to 423 of 1920 (the estimate
+    was 436), on its own row above the footer, clear of the copyright, the client version, the
+    choice, the menu and the DLC list at the lower right. The log shows the cold mount once
+    (13:53:11, `replaced 0`); the logs read end before the return, so its remount there is seen
+    only in the screenshots.
+*   **Offline, as chosen by hand:** three `session` readings, each `online false`, `Idle (0)`,
+    multiplay false, 0 other players, quiet: at the title before Continue (13:53:52), in the field
+    after it (13:54:14) and before the reload (14:03:05). No line containing `Online mode` and no
+    Online reason appear in the logs read.
+*   **Continue, reconnect, reload:** Continue restored slot 1 and connected at 13:54:03; the
+    connection dropped at 13:59:13 and reconnected at 13:59:49; the hot reload at 14:03:06
+    (generation 1) restored slot 1 and connected again 0.38 s after its load line. `game-test`
+    passed 15 of 16 suites, `reload` and `declarations` included; `performance` failed only on the
+    first tick after the reload, 53.4 ms against its 50 ms budget, the known overrun (#89), not
+    something this change adds; 5 session reads since the reload, mean 6.2 us, worst 9.7 us.
+*   **The return and exit:** the return to the Offline title and Quit Game are seen in the
+    screenshots only (no log line read covers them); the normal exit was reported by the window's coordinator, not read here.
+*   **Not #117 evidence:** the chest, receipts, live item and Coin in the same logs are #127's.
 
 The development command `session` prints the four real readings and their verdict;
 `session-refuse 1` makes the guards refuse a session that reads quiet, with a refusal named
@@ -1285,8 +1309,7 @@ room B, seed 79003, with #111's bound clone; evidence in the window's local note
 Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
 forcing Offline at the title, which the window chose by hand with the cursor parked aside;
 refusing rescue signals and joining with a notice before the action (with #99's menus), and a
-notice for a held check; the label's text seen in the game, and a warning in the field before a
-fight in Online (above); a native change of
+notice for a held check; a warning in the field before a fight in Online (above); a native change of
 the mode inside the field; with #111, a session that changes during a grant or a pickup's
 interaction.
 
