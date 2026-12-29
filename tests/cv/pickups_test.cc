@@ -1600,10 +1600,10 @@ constexpr std::array kCoinAndChest{
     cv::CollectedPlacement{.level = "St02_Underpass_GameBP", .actor = "FieldTrigger_Item_C11_12"},
     cv::CollectedPlacement{.level = "St02_Underpass_GameBP", .actor = "BP_ItemBox_638"}};
 
-Result<cv::CollectedTriggers> HideCollected(std::span<const cv::CollectedPlacement> collected) {
+Result<cv::CollectedTriggers> SetCollected(std::span<const cv::CollectedPlacement> collected) {
   Result<cv::CollectedTriggers> result = Fail("not run");
   test::OnGameThread([&](ue::GameThread game_thread) {
-    result = cv::HideCollectedTriggers(game_thread, collected);
+    result = cv::SetCollectedTriggers(game_thread, collected);
   });
   return result;
 }
@@ -1616,7 +1616,7 @@ TEST_CASE("a collected ground item and chest are hidden once and shown again onl
   const int active = Triggers().active;
   const int hidden = Triggers().hidden;
 
-  CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(SetCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
   CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "SetState"});
   for (const Address actor : {engine.trigger, engine.chest}) {
     CHECK_EQ(PickupEngine::TriggerState(actor), 0);
@@ -1626,11 +1626,11 @@ TEST_CASE("a collected ground item and chest are hidden once and shown again onl
   CHECK_EQ(PickupEngine::TriggerState(engine.other_trigger), 1);
   CHECK_EQ(PickupEngine::TriggerState(engine.other_chest), 1);
   CHECK(cv::CollectedTriggersHeld());
-  CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(SetCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
   CHECK(TriggerCalls().empty());
 
   // Only the chest listed: the Coin is shown again.
-  CHECK_EQ(HideCollected(std::span(kCoinAndChest).last(1)), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(SetCollected(std::span(kCoinAndChest).last(1)), cv::CollectedTriggers::kSettled);
   CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
   CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
   CHECK(PickupEngine::Shape(engine.trigger, active));
@@ -1650,43 +1650,43 @@ TEST_CASE("a taken, opened or busy trigger, or one not as the game made it, is n
 
   SUBCASE("a taken item: its hold") {
     PickupEngine::SetHold(engine.trigger, true);
-    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("a taken item: bGetItem") {
     engine.memory.Write<uint8_t>(engine.trigger + 0x58, 1);
-    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("an opened chest") {
     engine.memory.Write<uint8_t>(engine.chest + 0x30, 2);
-    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(chest), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("a chest's hold") {
     PickupEngine::SetHold(engine.chest, true);
-    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(chest), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("a chest opening: tried again") {
     engine.memory.Write<uint8_t>(engine.chest + 0x30, 1);
-    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kRetry);
+    CHECK_EQ(SetCollected(chest), cv::CollectedTriggers::kRetry);
   }
   SUBCASE("a release under way: tried again") {
     engine.Release(engine.trigger);
-    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kRetry);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kRetry);
   }
   SUBCASE("hidden by something else") {
     engine.memory.Write<uint8_t>(engine.trigger + PickupEngine::kTriggerState, 0);
     Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().hidden;
-    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
     // And never shown by this module.
-    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
     CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
   }
   SUBCASE("another profile") {
     Triggers().profile[Triggers().area.at(engine.trigger)] = engine.fake.Name("BlockAll");
-    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("the level not loaded yet: nothing read, tried again") {
     engine.memory.Write(engine.streaming + 0x28, Address{0});
-    CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kRetry);
+    CHECK_EQ(SetCollected(kCoinAndChest), cv::CollectedTriggers::kRetry);
   }
   CHECK(TriggerCalls().empty());
   CHECK_FALSE(cv::CollectedTriggersHeld());
@@ -1696,7 +1696,7 @@ TEST_CASE("a hide that doesn't read back is put back at once, and the next is st
   PickupEngine engine;
   engine.UseTriggerEvents();
   Triggers().keep_profile = true;
-  CHECK_FALSE(HideCollected(kCoinAndChest));
+  CHECK_FALSE(SetCollected(kCoinAndChest));
   CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "ActivateAndUpdateOverlaps",
                                                     "SetState", "ActivateAndUpdateOverlaps"});
   CHECK_EQ(PickupEngine::TriggerState(engine.chest), 1);
@@ -1708,19 +1708,19 @@ TEST_CASE("a hidden trigger used, changed or gone is left as it is") {
   PickupEngine engine;
   engine.UseTriggerEvents();
   const auto coin = std::span(kCoinAndChest).first(1);
-  REQUIRE_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+  REQUIRE_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
   REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
   SUBCASE("taken while hidden") {
     PickupEngine::SetHold(engine.trigger, true);
-    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("changed by something else while hidden") {
     Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().active;
-    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("going with its level: BeginDestroyed") {
     engine.memory.Write<int32_t>(engine.trigger + FakeEngine::kObjectFlags, 0x8000);
-    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
   }
   CHECK(TriggerCalls().empty());
   CHECK_FALSE(cv::CollectedTriggersHeld());

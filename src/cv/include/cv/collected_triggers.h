@@ -46,7 +46,7 @@ enum class CollectedTriggers : uint8_t {
 // and the trigger left as it is. A trigger left as it is is no failure; past a failure the rest
 // are still handled, and the first is returned. Nothing is listed for a stale character or
 // outside a room: the AP layer passes none.
-[[nodiscard]] Result<CollectedTriggers> HideCollectedTriggers(
+[[nodiscard]] Result<CollectedTriggers> SetCollectedTriggers(
     ue::GameThread game_thread, std::span<const CollectedPlacement> collected);
 
 // Whether this module holds a trigger hidden, by its record in the host's state: also one an
@@ -54,7 +54,7 @@ enum class CollectedTriggers : uint8_t {
 [[nodiscard]] bool CollectedTriggersHeld();
 
 // On the game thread, before the mod unloads: shows again every trigger this module hid, as
-// HideCollectedTriggers does for an unlisted one. Logs a failure, as nothing after it can.
+// SetCollectedTriggers does for an unlisted one. Logs a failure, as nothing after it can.
 void ReleaseCollectedTriggers(ue::GameThread game_thread);
 
 }  // namespace cvap::cv

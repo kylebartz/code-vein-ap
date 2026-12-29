@@ -192,8 +192,8 @@ void ReleaseArenaGate(ue::GameThread game_thread) {
   }
 }
 
-Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread /*game_thread*/,
-                                                std::span<const CollectedPlacement> collected) {
+Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread /*game_thread*/,
+                                               std::span<const CollectedPlacement> collected) {
   ++game->trigger_attempts;
   const auto listed = [&](const std::string& actor) {
     return std::ranges::contains(collected, actor, &CollectedPlacement::actor);
@@ -211,7 +211,7 @@ Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread /*game_thread*/,
 bool CollectedTriggersHeld() { return game != nullptr && !game->hidden_triggers.empty(); }
 
 void ReleaseCollectedTriggers(ue::GameThread game_thread) {
-  if (game != nullptr) std::ignore = HideCollectedTriggers(game_thread, {});
+  if (game != nullptr) std::ignore = SetCollectedTriggers(game_thread, {});
 }
 
 uint64_t PartnerChanges() { return game == nullptr ? 0 : game->partner_changes; }

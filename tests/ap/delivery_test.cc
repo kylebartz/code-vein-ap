@@ -3261,6 +3261,24 @@ TEST_CASE("a collected trigger is hidden only for the attached character's slot"
   SettleHidden({std::string(kAdd4Actor), std::string(kChestActor)});
 }
 
+TEST_CASE("an unreadable character slot hides nothing and is logged once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  game->slot_known = false;
+  test::Logged().clear();
+  CheckRemotely(server, {kAdd4});
+  for (int tick = 0; tick < 120; ++tick) Tick();
+  Settle();
+  CHECK(Hidden().empty());
+  CHECK_EQ(std::ranges::count(test::Logged(),
+                              std::string("error: hiding collected triggers: injected slot lookup "
+                                          "failure")),
+           1);
+  game->slot_known = true;
+}
+
 TEST_CASE("a disabled Coin and a placement taken here are never hidden") {
   const RuntimeFixture fixture;
   fake::Server server;

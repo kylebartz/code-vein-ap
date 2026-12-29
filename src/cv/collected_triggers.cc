@@ -300,8 +300,8 @@ Result<void> HideInLevel(ue::GameThread game_thread, std::span<const CollectedPl
 
 }  // namespace
 
-Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread game_thread,
-                                                std::span<const CollectedPlacement> collected) {
+Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread game_thread,
+                                               std::span<const CollectedPlacement> collected) {
   game_thread.Check();
   for (const ue::Declarations* group :
        {&Types().group, &ArenaGateDeclarations(), &PickupDeclarations()}) {

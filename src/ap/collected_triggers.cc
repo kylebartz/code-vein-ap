@@ -40,7 +40,7 @@ Result<bool> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet 
     // Hiding waits for a quiet Offline field, as the mod's other effects; showing never waits.
     if (!cv::RequireOfflineField(game_thread)) return true;
     const Result<int32_t> slot = cv::CharacterSlot(game_thread);
-    if (!slot) return true;
+    if (!slot) return std::unexpected(slot.error());
     // Another character's slot: nothing is hidden for it, what was is shown, and the attempt is
     // due again, so a mismatch that passes hides the attached character's set after all.
     stale = *slot != *state.slot;
@@ -55,7 +55,7 @@ Result<bool> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet 
     placements.at(count++) = {.level = level, .actor = actor};
   }
   const Result<cv::CollectedTriggers> result =
-      cv::HideCollectedTriggers(game_thread, std::span(placements).first(count));
+      cv::SetCollectedTriggers(game_thread, std::span(placements).first(count));
   if (!result) return std::unexpected(result.error());
   return stale || *result == cv::CollectedTriggers::kRetry;
 }
