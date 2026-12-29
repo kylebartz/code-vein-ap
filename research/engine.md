@@ -1212,10 +1212,11 @@ fight. The Online texts were never shown in the game: Online is never selected f
 dev cross stage of 6d22d65; read afterwards from that window's screenshots, `host-full.log`,
 `host.log` and `game-test.log` only; the deployed hashes weren't compared here). Kept apart:
 
-*   **The label, seen** in eight 3840 by 2160 screenshots: `Archipelago 0.1.0 · Choose Offline` at
-    Press Any Key, at the Online and Offline choice with Online preselected, with Offline
-    highlighted, on the title menu, and again after the return to the title at Press Any Key, the
-    choice and the menu (Quit Game selected). It spans about x 66 to 423 of 1920 (the estimate
+*   **The label, seen** in all seven title screenshots of the eight (3840 by 2160, each opened):
+    `Archipelago 0.1.0 · Choose Offline` at Press Any Key, at the Online and Offline choice with
+    Online preselected, with Offline highlighted, on the title menu, and again after the return to
+    the title at Press Any Key, with Offline highlighted and on the menu (Quit Game selected). The
+    eighth, the field menu after Continue, shows no label. It spans about x 66 to 423 of 1920 (the estimate
     was 436), on its own row above the footer, clear of the copyright, the client version, the
     choice, the menu and the DLC list at the lower right. The log shows the cold mount once
     (13:53:11, `replaced 0`); the logs read end before the return, so its remount there is seen
