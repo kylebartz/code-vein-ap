@@ -143,6 +143,142 @@ rules out for the inventory (#107).
     nothing for an acknowledgment or a remote check. A chest or pickup that yields an outbound
     item shows the AP row only, never an empty native notice.
 
+### Acquisition feedback (#127)
+
+**Status:** a static audit of the mod's code at `a1e81e1` and the recorded windows, and one live
+window in #108's [swaps room](#live-window-swaps-room-2026-12-29). Add4's swapped Heavy Axe
+and the first chest's Awake MJ018 each showed one native row and no vanilla row. The audit found
+no defect in how the mod presents a local or incoming item. Some paths have not been seen on
+screen yet. A plan for the foreign room is ready, but it hasn't been cleared.
+
+**The path that exists.** Every item the library offers goes through one call: Found, Retry,
+CatchUp and Live alike. `DeliverOnGameThread` pulls one item per tick (`PendingItems(1)`), and
+`Deliver` applies it through `cv::Give` ([`src/ap/delivery.cc`](../src/ap/delivery.cc),
+[`src/cv/grants.cc`](../src/cv/grants.cc)). The game then shows the item itself:
+
+*   An article, weapon or veil goes through the game's `GetItemOrWeaponOrJinkaku`, inside the
+    mod's `GrantScope`. The game raises its own `NotifyItemGet`, with a weapon's level (seen for
+    dev grants, #126).
+*   A Blood Code goes through `AcquireBloodCode(bIsForced, NoIndication=false)`, which opens
+    its acquisition dialog.
+*   The mod adds a notice of its own only for a Gift and a Regen level, and only when the count
+    rose.
+
+Nothing is shown in these cases:
+
+*   A grant that adds nothing.
+*   A grant refused while a menu or the Blood Code dialog is open. It is held and retried.
+*   The server's receipt for a Found item, which the library absorbs.
+*   A remote check.
+
+The withheld award shows nothing: the ground replacement nulls its `RPCServer_GainItem`, and the
+chest and Oliver guard withhold their vanilla call. An outbound item gets only the
+[outbound notice](#outbound-notice-123). So #127 needs no new presentation path.
+
+**What a mode means.** The library's modes are labels; nothing in it depends on how the mod
+presents them (SPEC.md, "Items"). In the pinned `items.cc` (`ItemTracker::OnReceived`), every
+item of a `ReceivedItems` packet with index 0 is offered as CatchUp. The library can't tell a
+slot's first live item from a full sync at connection. The mod counts CatchUp items only for its
+log line `received N items while away`. Two earlier runs logged that line for a slot's first receipt:
+
+*   [Game delivery](ap-test-rig.md#game-delivery): the rig's first Inducer.
+*   [Chests, window 5](chests.md#window-5-2026-12-28-the-generated-rooms) room `c`: the chest's
+    own Awake MJ018 while online. The server's receipt came before the delivery job pulled the
+    Found offer, which the library allows ("gives way to the server's entry"). The game's
+    `Awake MJ018 x 1` notice followed three ticks after the confirmation, once.
+
+The [swaps window](#live-window-swaps-room-2026-12-29) logged the same line for Add4's Heavy
+Axe, the slot's first receipt, and `gave live item` for the chest's, its second. The line is the
+observed log, not the grant's mode: no window logged the batch's mode. The
+scope's "only Live and Found items equip" ([auto-equip](../docs/scope.md#auto-equip), not built)
+would read the label. That question belongs to auto-equip, not to #127.
+
+**Not seen on screen yet** (logged or untested, not shown to be wrong):
+
+*   the `Found` reward's notice offline at a ground pickup (the
+    [acceptance run](pickups.md#acceptance-run) logged one gain; online, the
+    [swaps window](#live-window-swaps-room-2026-12-29) got the server's receipt first);
+*   UC4's weapon (#108's Sledgehammer);
+*   Oliver's local Awake MJ018 beside the scripted Berserker sequence;
+*   an incoming item from another game, live, delayed by a reconnect, and held behind a menu;
+*   a catch-up burst of true deliveries (dev-grant bursts of 8 and 12 all showed);
+*   a pickup or opening cancelled before its release.
+
+**Setup points.** `goto` has three verified points: `coin`, `heavy-axe-chest` and
+`oliver-outside` ([engine](engine.md#positions-and-approach-points)). Add4 and UC4 have none.
+Earlier windows reached both with a one-off Frida move 87 units above the live actor. Add4 was
+reached several times. UC4 is unsafe: enemies there killed the character twice in #109's room B
+and once in #110's control. A point for either needs its own cleared calibration, as #134's
+were made.
+
+**The foreign window's plan.** One window in #108's foreign room on a T clone, not cleared yet.
+Script plays ChecksFinder. Vein's first chest holds Script's Map Height, and Script's tiles hold
+Vein's Heavy Axe, Sledgehammer and two Awake MJ018. The window covers the chest as an outbound
+control, a first incoming item, two delayed by a dropped forward, one held behind the field
+menu, and the vanilla Coin. Each step has an exact server-side gate: both slots' full receipt
+lists and the server's ordered `ItemSend` lines. Map Height must reach Script exactly once, and
+Vein must have no receipt before the first incoming check. The gates passed a loopback rehearsal
+with a scripted Vein. Each failed once on purpose: on a wrong state, and on a doubled send.
+
+#### Live window, swaps room (2026-12-29)
+
+**Status:** one bounded window on Steam 1.53.93354, Offline at both titles (Offline highlighted
+before Enter, no Online Mode label). The build was `a1e81e1` plus a local, uncommitted
+calibration that adds a `goto add4` point at +87 z (`code-vein-ap.dll` SHA-256 `e0595e80…fd44`).
+The deployed files matched the candidate's hashes. The character was a fresh T clone (#111's
+unbound character). Steam Cloud was off and no Frida was attached. The room was #108's swaps room
+(seed name `81884490062645558975`, `extra_pickups` and `oliver_seal` off), served fresh, with
+Vein's four checks all local. #108's record is in [ap-test-rig](ap-test-rig.md). This section
+covers what was shown.
+
+*   **Before.** The server had no check for Vein, and generation 0 was loaded. The log read
+    `character bound to slot 1, 0 offline checks merged`, and the session was quiet. After
+    `teleport 1 0`: Heavy Axe, Juggernaut Sledgehammer and Awake MJ018 were each 0 and 0, and
+    `WAF_Hammer_B` and `IAF_BuildUp_EnhanceBc_1` were false.
+*   **Add4 (611000 → Heavy Axe).** One `goto add4` reached its point exactly, with the trigger
+    untouched, the generic `Pick Up` and 845 of 845 HP. A Lost stood far down the corridor and
+    never engaged. Then one E. The log read in order:
+    *   the game's award withheld;
+    *   `LocationTaken` with `gained=0`;
+    *   `sending check 611000`;
+    *   `received 1 items while away`;
+    *   `confirmed check 611000`;
+    *   `WAF_Hammer_B` 0 → 1, 30 ms after the withheld line.
+
+    The Heavy Axe went 0 → 1, with Awake MJ018 and the Sledgehammer unchanged at 0. A capture
+    every ~400 ms showed one native row, `Heavy Axe x 1` with its weapon icon. It was opening
+    about 0.5 s after the flag write, in full from about 0.9 s, and gone by about 5.2 s. No row
+    for the vanilla Awake MJ018 showed, and no empty notice.
+*   **First chest (611002 → Awake MJ018).** One `goto heavy-axe-chest`: the chest untouched,
+    the generic `Open`, full HP. One E. The log read:
+    *   the game's award withheld (`ChestOpened … withheld=1`);
+    *   `sending check 611002`;
+    *   `gave live item 610000 from location 611002`;
+    *   `confirmed check 611002`;
+    *   one `ItemGained` of Awake MJ018 and `IAF_BuildUp_EnhanceBc_1` 0 → 1, 16 ms after.
+
+    Awake MJ018 went 0 → 1, the Heavy Axe stayed at 1, and the chest read opened. The capture
+    showed one row, `Awake MJ018 x 1`, opening about 0.25 s after the gain and still up when the
+    capture ended about 5.5 s later. No Heavy Axe row showed.
+*   **Server.** After the game exited, Vein had checked exactly 611000 and 611002. Its
+    receipts were index 0, the Heavy Axe from 611000, and index 1, Awake MJ018 from 611002, each
+    sent once. The only other `LocationChecks` was the reconnect's resend of both after the
+    suites' reload.
+*   **Cost.**
+    *   The ground input hook had 3 real calls, mean 121 µs and worst 202.6 µs (2 over 10 µs).
+        It is recorded as measured, with no cause assumed; earlier windows measured 2.7 to
+        12.7 µs.
+    *   The load's first tick was 64.3 ms. The queue's longest job step was 9.5 ms
+        (Archipelago events).
+    *   No save ran.
+    *   `task game-test` ran once, last: 15 of 16. Only `performance` failed, on the first tick:
+        57.1 ms against 50 ms (#89).
+*   **Also seen.** Opening the field menu at the end showed the native popup `You acquired a new
+    voiced phrase.` again, as in [#126's window](#live-window-126).
+
+Everything was put back and hash-checked: 190 of 190 from the shell and from the desktop
+session, and Steam Cloud stayed off. The captures, contact sheets, logs and manifests are private.
+
 ### Outbound notice (#123)
 
 **Status:** the mod's code and portable tests (`tests/ap/delivery_test.cc`, "The outbound
@@ -479,6 +615,7 @@ aside with the run's save. The tunnel, lock and desktop were released.
 *   Sound for every surface: no audio was captured.
 *   The trigger of the `You acquired a new voiced phrase.` popup seen in the #126 window.
 *   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
-    restorations, and of true deliveries and randomized local rewards (#127). The
+    restorations, and of true deliveries and randomized local rewards on screen
+    ([#127's list](#acquisition-feedback-127)). The
     [outbound notice](#outbound-notice-123) has portable tests only (#123).
 *   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).
