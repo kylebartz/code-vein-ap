@@ -225,9 +225,9 @@ its article's own icon.
 
 **Status:** verified live on Steam 1.53.93354, stock game (mod loader disabled), Offline, on a
 disposable copy of #9's fresh save in the prologue's first field, by a Frida probe that made
-every call from the game thread. One window, 2026-12-28; keyboard only. The rows were fixtures
+every call from the game thread. Two windows, 2026-12-28; keyboard only. The rows were fixtures
 (layout evidence, not Archipelago output), mounted on an operator command, with no pickup,
-grant or notice.
+grant or notice. The first window's findings are kept below; the retest after them.
 
 *   **Six rows** as [the live window](#the-live-window)'s composed feed, at (80, 160), styled
     from the field indicator's own `WDT_Message.T_Message` (read by reflection, the popup not
@@ -249,13 +249,18 @@ grant or notice.
     `IsInViewport` read true in the same call, so the probe stopped; whether the widget had
     left the viewport is inconclusive, and the probe's unload did not run.
 
-Next, for the probe (not run): hide the rows while the field menu is open, show them again in
-play, and remove them when the flow leaves the field: `AppFlowManager`'s `CurrentFlowState`
-leaves `FieldAsHost` or a transition starts. The return to the title goes `FieldAsHost`, `None`,
-`Title` ([engine.md](engine.md), "Loads: the flow"), so this should come before the title
-screens, but it hasn't been timed against them. The probe checks the removal a tick later,
-only while the widget is still a live object. Not tested: real pickup timing and the native
-notice beside the row, checkpoint travel, cutscenes, death, a DLL hot reload and a controller.
+**The retest** (same save and rows, second window). The probe now follows the field menu and the
+flow. It hid the rows at `WDT_FieldMenu_C`'s `OnActivate`, before the menu was drawn, so none
+showed over it, and showed them again after `Destruct`. On the quit it removed them on the
+first tick the flow left `FieldAsHost` ([engine.md](engine.md), "Loads: the flow"). The removal
+was confirmed a tick later, while the widget was still a live object: not in the viewport,
+no focus. That was before "Press Any Key", which showed no rows. The probe's unload ran
+cleanly. A first attempt at this retest stopped before attaching, because the title had come
+up in Online Mode: the pointer was resting over Online.
+
+This is fixture layout only. Nothing in the mod shows the row yet. Not tested: rows from
+Archipelago contents after a real pickup, the native notice beside the row, checkpoint travel,
+cutscenes, death, a DLL hot reload and a controller.
 
 ## What the HUD work should do
 
@@ -282,8 +287,10 @@ notice beside the row, checkpoint travel, cutscenes, death, a DLL hot reload and
     a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
 *   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
 *   Controller input on the dialog and the field menu with the feed up.
-*   The outbound row on screen as text: shown live with fixtures, legible, no focus taken
-    ([above](#on-screen-live-text-only)); still open: after a real pickup's native notice, hidden
-    under the field menu and removed at field exit before the title, and at unload (#107).
+*   The outbound row on screen as text: shown live with fixtures, legible and never focused,
+    hidden under the field menu and removed at field exit before the title
+    ([above](#on-screen-live-text-only)). Still open: the mod's own row, wired to Archipelago
+    contents and shown after a real pickup beside its native notice, and its removal at unload
+    and hot reload (#107).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
     identified in the inspected build; a pak or a later native path (#107).
