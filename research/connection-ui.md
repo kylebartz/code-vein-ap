@@ -298,6 +298,37 @@ and independent Windows-MCP checks. The deployment, `winmm.log`, `deployed.json`
 and the executable hash also matched, and `archipelago.cfg` was absent. The game and Frida
 were stopped, and the tunnel, desktop and lock released.
 
+## Escape key state with a box focused
+
+On 2026-12-29 the same fixture, an Offline Continue to the Mistle and one 240 s Frida
+attachment checked one route for a cancel signal: the owning controller's key state, read on
+the engine Tick with the field menu (`WDT_FieldMenu_C_0`) left active. The probe built FName
+`Escape` once with `KismetStringLibrary:Conv_StringToName` and read the name back. It then read
+`PlayerController:IsInputKeyDown`, `WasInputKeyJustPressed` and `WasInputKeyJustReleased` for
+that key each tick. Before the form existed, the controller came from the field menu's
+`UserWidget:GetOwningPlayer` on the first tick after the menu opened. The form was created with
+that same player. Every object kept across ticks was checked against its object-array slot
+before use. Each Escape and Down was held for 100 ms.
+
+| Step | Live result |
+|---|---|
+| Control | The Escape from play that opened the menu read as down and just pressed 6 ms after `OnActivate`. It then read as up for 1.6 s before the trial was armed. |
+| Focused trial | The two-box form was mounted and box 0's keyboard focus verified. After one Escape, only `WasInputKeyJustReleased` read true, on one tick. `IsInputKeyDown` and `WasInputKeyJustPressed` read false on every tick. Box 0 kept focus, and the menu emitted no `InpActEvt_` callback. The form was removed on that tick, and the menu's sampled pieces and focus flag matched. |
+| Restore | The 8 s wait for a Down ran out before the operator's single Down arrived, so the planned `SetFocusToGameViewport` ran first. That Down then produced `InpActEvt_Direction_Down` on the same menu. |
+
+After the attachment ended, one stock Escape returned to play, so one field menu was open.
+Field Quit, the title, Offline and Quit Game followed, and the game exited with code 0. The
+saves, deployment, loader, executable hash and absent `archipelago.cfg` matched under the lock,
+through SSH and independent Windows-MCP checks.
+
+**Reading:** with a box focused, the controller saw Escape's release but not its press. Where
+the press went was not observed. A release-edge read while the form is mounted reported one
+Escape without hooks, delegates or Deactivate/Activate. It is a cancel candidate, not a decided
+design. Not established: whether the release reads every time, with other hold times or with
+text in the box; whether removing the form alone restores native input in this run (the
+fallback ran first, but the 2026-12-28 run restored without it); and any controller button.
+Each step ran once.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -416,7 +447,7 @@ first.
 
 For a future isolated Offline run, reproduce the forward Tab result, then test reverse
 navigation under a fixture where the Steam overlay leaves the key available. Check
-controller navigation. Find a cancel signal the mod can receive while a box has focus
-(above). Test native menu closure
-before testing travel or hot reload. Record the last successful operation, process exit
-status and game diagnostics on any failure before proceeding.
+controller navigation. Repeat the Escape release read (above) before relying on it as the
+form's cancel, with and without text, and find the controller's equivalent. Test native menu
+closure before testing travel or hot reload. Record the last successful operation, process
+exit status and game diagnostics on any failure before proceeding.
