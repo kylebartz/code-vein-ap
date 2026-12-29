@@ -920,6 +920,10 @@ Portable tests, the first run red against a stub that always answered open
     incompatible exception removed);
 *   with the invalidation after a recorded Seal removed, the arrival-while-waiting case failed
     (`local/121/red-record.log`).
+*   against a stub that always answered unknown, every assertion that expects open failed (no
+    config, the rig, the setting off, the Seal's arrival, the disconnect, the cold Continue before
+    and after the room is read, and the open start of the incompatible and first-bind cases), as
+    did both missing checks (`local/121/red-open.log`, from the standards review of 6067f56).
 
 *   a new, unbound character loaded after one with the Seal, binding on its first connection to
     the same seed and slot, whose server history is then empty, so it receives no Seal: missing
