@@ -618,6 +618,75 @@ were checked stopped. The parked saves, configuration, deployment, `winmm.log` a
 as did the copy set aside, and no `.cfg` was left. Logs, screenshots and the scripts stay in the
 developer's ignored `local/`.
 
+## Trigger state (#95)
+
+A remotely collected placement still shows its item and `Pick Up` (or a closed chest with
+`Open`) until the player takes it ([Remote checks](ap-test-rig.md#remote-checks)). The native
+trigger state is the candidate for removing the prompt without touching what the game saves.
+
+**Static** (Steam 1.53.93354, disassembly; the kismet of `BP_FieldTriggerItemBase`,
+`BP_FieldTriggerItem`, `BP_ItemChestBase` and `BP_ItemBox` adds nothing here):
+
+*   `/Script/Extensions.FieldTriggerBase:SetState(InState)`, of type `EFieldTriggerState`
+    (`Hidden` 0, `Active` 1), is one implementation for items and chests. It writes
+    `FieldTriggerBase.State`. For every owned `ShapeComponent` that isn't pending kill, it calls
+    `SetCollisionProfileName`: `NoCollision` for Hidden, `OverlapAllDynamic` for Active. It
+    touches no hold component, no save and no mesh.
+*   `FieldTriggerBase:ActivateAndUpdateOverlaps()` is `SetState(Active)` followed by a second
+    walk of the owned components, presumably their overlaps.
+*   The item's `InitState` reads `HoldStateComponent:GetBooldata(HoldStateFlagName)`. When that
+    is true and `bIsHoldStateExec` is set, it destroys the actor. So the hold is not a way to
+    hide an item.
+*   `IsActionButtonActive` doesn't read `State`. `OnBasicBoolIsTrue` and `OnBasicBoolIsFalse` are
+    empty.
+
+**Live, one window** (Steam 1.53.93354, Offline). Setup:
+
+*   the disposable T clone of #111's unbound save, with no `archipelago.cfg`, no server, no hot
+    reload and no input to the trigger;
+*   `teleport 1 0`, then `goto coin`;
+*   one Frida attach of a read-and-restore probe (`local/remote-checks/trigger_state.js`). It
+    finds `FieldTrigger_Item_C11_12` on the game thread, checks its class, owner, single
+    `BindingArea` shape and state, and waits for the prompt.
+
+**Result**: verified live on Steam 1.53.93354, in that one window, on the Coin
+(`BP_FieldTriggerItem_C`).
+
+*   **Write.** `SetState(Hidden)` read back as `State` 0, the shape `NoCollision`,
+    `IsOverlappingActor` false, and `CharacterHelper:GetTargetFieldTrigger` no longer this
+    trigger. It left `bHidden`, `bGetItem` and the hold (`State`, false) unchanged.
+*   **Burst capture.** The open `Pick Up` prompt was on every frame up to the write. It was gone
+    on the eleven frames of the 4 s that followed (0.4 s apart), and the item stayed visible.
+*   **Restore.** `ActivateAndUpdateOverlaps()` read back `State` 1, `OverlapAllDynamic` and an
+    overlap. The trigger was elected again: the target's `OnElected`, then
+    `WDT_FieldTriggerMenu_C:OnOpen`, 6 ms later. The prompt was back on the next frame, and the
+    game log created its `Decide` key style as at the first prompt.
+*   **Afterwards.** The final state equalled the first. The Coin was still untouched (`nearest`),
+    and the T save files kept their hashes until the exit.
+
+**Not shown:**
+
+*   How the open prompt was closed. No menu event went through `ProcessEvent` at the write;
+    calls nested inside the probe's own call aren't seen.
+*   That input is refused while Hidden. No input was sent.
+*   The prompt's state after a level reload: the probe restored the trigger itself.
+*   Anything about a chest. `SetState` would apply to every `ShapeComponent` the chest owns;
+    whether that is only its `BindingArea` is unverified. Engine notes on `BP_ItemChestBase_C`
+    name meshes and a hinge, not shapes.
+
+Evidence is private, in the worktree's ignored `local/remote-checks/`:
+
+*   `static.md` and `triggers.txt`;
+*   the probe and its bundle;
+*   `live/run/`: `frida.log`, the burst frames f68–f96 and samples from f00 to f56, the host log,
+    the manifests and the restore log.
+
+Restoration after the normal quit:
+
+*   190 of 190 entries, diff 0, checked from both channels;
+*   Steam Cloud off for 678960;
+*   the lock released.
+
 ## Chest contents
 
 [Chests](chests.md) are a separate location kind. A chest can run the field-item interaction
