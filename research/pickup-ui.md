@@ -145,11 +145,18 @@ rules out for the inventory (#107).
 
 ### Acquisition feedback (#127)
 
-**Status:** a static audit of the mod's code at `a1e81e1` and the recorded windows, and one live
-window in #108's [swaps room](#live-window-swaps-room-2026-12-29). Add4's swapped Heavy Axe
-and the first chest's Awake MJ018 each showed one native row and no vanilla row. The audit found
-no defect in how the mod presents a local or incoming item. Some paths have not been seen on
-screen yet. A plan for the foreign room is ready, but it hasn't been cleared.
+**Status:** a static audit of the mod's code at `a1e81e1` and the recorded windows, and two live
+windows in #108's rooms. In the [swaps room](#live-window-swaps-room-2026-12-29), Add4's swapped
+Heavy Axe and the first chest's Awake MJ018 each showed one native row and no vanilla row. In the
+[foreign room](#live-window-foreign-room-2026-12-29), items from a ChecksFinder slot showed one
+native row each:
+
+*   live;
+*   delayed by a dropped connection, as two stacked rows;
+*   held while the field menu was open, then shown when it closed.
+
+The chest's outbound item showed only its popup. The audit found no defect in how the mod
+presents a local or incoming item. Some paths have not been seen on screen yet.
 
 **The path that exists.** Every item the library offers goes through one call: Found, Retry,
 CatchUp and Live alike. `DeliverOnGameThread` pulls one item per tick (`PendingItems(1)`), and
@@ -188,8 +195,12 @@ log line `received N items while away`. Two earlier runs logged that line for a 
     `Awake MJ018 x 1` notice followed three ticks after the confirmation, once.
 
 The [swaps window](#live-window-swaps-room-2026-12-29) logged the same line for Add4's Heavy
-Axe, the slot's first receipt, and `gave live item` for the chest's, its second. The line is the
-observed log, not the grant's mode: no window logged the batch's mode. The
+Axe, the slot's first receipt, and `gave live item` for the chest's, its second. The
+[foreign window](#live-window-foreign-room-2026-12-29) logged it for the first item from
+Script, sent while Vein played. It logged it again for the two sent while Vein was
+disconnected, which the reconnect's packet brought together. The item held behind the menu came
+in a later packet and logged `gave live item`. The line is the observed log, not the grant's
+mode: no window logged the batch's mode. The
 scope's "only Live and Found items equip" ([auto-equip](../docs/scope.md#auto-equip), not built)
 would read the label. That question belongs to auto-equip, not to #127.
 
@@ -200,7 +211,8 @@ would read the label. That question belongs to auto-equip, not to #127.
     [swaps window](#live-window-swaps-room-2026-12-29) got the server's receipt first);
 *   UC4's weapon (#108's Sledgehammer);
 *   Oliver's local Awake MJ018 beside the scripted Berserker sequence;
-*   an incoming item from another game, live, delayed by a reconnect, and held behind a menu;
+*   an incoming item held behind the Blood Code dialog, or for a load (the
+    [foreign window](#live-window-foreign-room-2026-12-29) held one behind the field menu);
 *   a catch-up burst of true deliveries (dev-grant bursts of 8 and 12 all showed);
 *   a pickup or opening cancelled before its release.
 
@@ -211,9 +223,10 @@ reached several times. UC4 is unsafe: enemies there killed the character twice i
 and once in #110's control. A point for either needs its own cleared calibration, as #134's
 were made.
 
-**The foreign window's plan.** One window in #108's foreign room on a T clone, not cleared yet.
-Script plays ChecksFinder. Vein's first chest holds Script's Map Height, and Script's tiles hold
-Vein's Heavy Axe, Sledgehammer and two Awake MJ018. The window covers the chest as an outbound
+**The foreign window's plan.** One window in #108's foreign room on a T clone, run as
+[below](#live-window-foreign-room-2026-12-29). Script plays ChecksFinder. Vein's first chest
+holds Script's Map Height, and Script's tiles hold Vein's Heavy Axe, Sledgehammer and two Awake
+MJ018. The window covers the chest as an outbound
 control, a first incoming item, two delayed by a dropped forward, one held behind the field
 menu, and the vanilla Coin. Each step has an exact server-side gate: both slots' full receipt
 lists and the server's ordered `ItemSend` lines. Map Height must reach Script exactly once, and
@@ -278,6 +291,93 @@ covers what was shown.
 
 Everything was put back and hash-checked: 190 of 190 from the shell and from the desktop
 session, and Steam Cloud stayed off. The captures, contact sheets, logs and manifests are private.
+
+#### Live window, foreign room (2026-12-29)
+
+**Status:** one bounded window on Steam 1.53.93354, Offline at both titles. The build was #117's
+`6d22d65` stage (`code-vein-ap.dll` SHA-256 `337711e7…9cc4`), whose deployed files matched the
+candidate's hashes. The character was a fresh T clone. Steam Cloud was off and no Frida was
+attached. The room was #108's foreign room (seed name `59010807195084800806`, features off),
+served fresh, with Script playing ChecksFinder. #108's record of the server's side is in
+[ap-test-rig](ap-test-rig.md), and #117 owns the title label. This section covers what was
+shown. The scripted gates read the server after each step. They are in the
+[plan](#acquisition-feedback-127), and all seven passed.
+
+*   **Before.** The server had no check and no receipt for either slot, and generation 0 was
+    loaded. The log read `character bound to slot 1, 0 offline checks merged`. `session` read
+    online false, Idle, multiplay false, no other player, quiet. After `teleport 1 0`, the four
+    items were each 0 and 0, and `WAF_Hammer_B` and `IAF_BuildUp_EnhanceBc_1` were false:
+    *   Heavy Axe;
+    *   Juggernaut Sledgehammer;
+    *   Awake MJ018;
+    *   Antique Coin.
+
+    The title showed `Archipelago 0.1.0 · Choose Offline` at the bottom left. It sat above the
+    footer and clear of the choice, at Press Any Key, at the Online/Offline choice and on the
+    main menu. Online was preselected, and Offline was highlighted before Enter.
+*   **First chest (611002 → Script's Map Height).** One `goto heavy-axe-chest`: the chest
+    untouched, the generic `Open`, 845 of 845 HP. Then one E. The log read in order:
+    *   the game's award withheld (`ChestOpened … withheld=1`, contents the Heavy Axe);
+    *   `sending check 611002`;
+    *   `confirmed check 611002`, 13 ms later.
+
+    The capture showed the native popup `Map Height for Script` within about 1.2 s of the
+    confirmation, gone by about 4.5 s. No item row showed. All four items and both flags
+    were unchanged. Script received Map Height once.
+*   **Live incoming (Script's 81013 → Heavy Axe).** The log read:
+    *   `received 1 items while away`;
+    *   `WAF_Hammer_B` 0 → 1, 15 ms later.
+
+    The Heavy Axe went 0 → 1. The capture showed one native row, `Heavy Axe x 1` with its weapon
+    icon, within about 0.7 s of the flag write and gone by about 10 s.
+*   **Delayed (81000 and 81015 while Vein was away).** Dropping the forward logged
+    `disconnected`. Script's two checks then changed nothing in the game. The restored forward
+    reconnected 36 s after the drop:
+    *   `connected as slot 1`;
+    *   `received 2 items while away`;
+    *   one `ItemGained` of Awake MJ018 and `WAF_Hammer_A_Col2` 0 → 1 in the same tick.
+
+    The Sledgehammer and Awake MJ018 each went 0 → 1. The capture showed two stacked rows,
+    `Juggernaut Sledgehammer x 1` above `Awake MJ018 x 1`, within about 0.6 s of the grant and
+    together for about 4 s.
+*   **Held behind the field menu (81018).** The field menu was opened before the check. It
+    showed the native popup `You acquired a new voiced phrase.` (`CountedVoiceNum` 0 → 15), as
+    in the [swaps window](#live-window-swaps-room-2026-12-29). Script's check reached the
+    server. For more than a minute with the menu open, the log had no grant, two reads left Awake MJ018
+    at 1, and no row showed. Closing the menu logged `gave live item 610000 from location
+    81018` and one `ItemGained`, 16 ms apart. Awake MJ018 went 1 → 2, and one `Awake MJ018 x 1`
+    row showed within about 0.5 s of the grant, as the menu closed.
+*   **Vanilla Coin.** One `goto coin`: the trigger untouched, the generic `Pick Up`. Then one E.
+    The log read `PickupEvidence`, one `ItemGained` of the Coin and `LocationTaken` with
+    `gained=1`. Nothing was sent, and the Coin went 0 → 1. The capture showed one native row,
+    `Antique Coin x 1`. No `not a check` line was logged.
+*   **Server.** After the game exited, Vein had checked only 611002. Its receipts were indexes 0
+    to 3, each sent once:
+    *   the Heavy Axe from 81013;
+    *   the Sledgehammer from 81000;
+    *   Awake MJ018 from 81015;
+    *   Awake MJ018 from 81018.
+
+    Script had Map Height once. The gates' Tracker connections didn't displace Vein's.
+*   **Cost and reload.**
+    *   The ground input hook had 3 calls, mean 70.5 µs and worst 209.0 µs. The chest input hook
+        had 2 calls, mean 82.5 µs and worst 161.9 µs. Both are recorded as measured.
+    *   The load's first tick was 68.5 ms. The queue's longest job step was 8.6 ms (Archipelago
+        events).
+    *   No save ran.
+    *   `task game-test` ran once, last: 15 of 16. Only `performance` failed, on the first tick:
+        53.4 ms against 50 ms (#89).
+    *   The reload reconnected as slot 1 and granted nothing again. The items, flags and
+        receipts were unchanged, and the session was still quiet.
+*   **Quit.** The normal in-game quit returned to the title, where the label was unchanged and
+    clear of the footer and the choice. Offline was highlighted before Enter, then Quit Game.
+    The mod's log had no warning and no Online line. The game's log had one `LogOnline` line,
+    Steam's `No game present to join` at engine start, before the title. An earlier cold-title
+    run also logged it.
+
+Everything was put back and hash-checked: 190 of 190 from the shell and from the desktop
+session, and Steam Cloud stayed off. The full-screen title captures, the captures at each step,
+the logs and the manifests are private.
 
 ### Outbound notice (#123)
 
