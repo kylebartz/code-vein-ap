@@ -641,6 +641,71 @@ first tick's log line, Steam 1.53.93354, 2026-12-24). With #63's pickups group a
 groups), 33.5 ms after a hot reload: types 24.8 ms, members 0.33 ms, hooks 8.1 ms (501,131
 objects); after a start, types 23.9 ms, members 0.46 ms, hooks 11.1 ms.
 
+**Over the budget (#89).** By the end of 2026-12 (25 groups, about 13 hooks), the first
+tick's log line on Steam 1.53.93354 showed these ranges over the live windows of issues 111,
+113, 114, 117, 118 and 134:
+
+| | Objects | Types | Members | Hooks | Whole |
+|---|---|---|---|---|---|
+| Start (cold title) | 331,426 | 20.0 to 23.6 ms | 3.7 to 5.8 ms | 26.2 to 37.4 ms | about 50 to 64 ms |
+| Hot reload at a Mistle | 497,000 to 501,000 | 22.6 to 25.8 ms | 2.2 to 2.6 ms | 20.3 to 27.0 ms | about 45 to 54 ms |
+
+The walk is no slower than after #66. Installing the hooks grew with their number: 2.2 to 3.4 ms
+with one hook, 8 to 11 ms with four, and now 20 to 37 ms, about 2 to 3 ms per hook. The log's
+timestamps give the same 2 to 4 ms between one module's `hooked` line and the next. A hook costs
+more after a start than after a reload.
+
+That much is observed. What follows is a hypothesis from reading the code, not yet timed or
+counted in the game.
+
+*   **Hypothesis: where a hook's time goes.** The hooks are written by the hot-reload host
+    (`hot-reload-host.asi`), not the mod. Each `host.Hook` writes its jump with every other
+    thread of the process suspended (game-mod-libs 5aa6765, `hot-reload/host/hooks.cc`,
+    `WriteSuspended`). It walks the threads with `NtGetNextThread` at least twice, suspends
+    each one and reads its context, then resumes it and closes its handle. That is a few system
+    calls per thread, per hook. The list of threads starts with room for 64 on every call. A
+    process with more threads fills it (`kFull`), lets every thread go, and suspends them all
+    again with room for 128. So the cost would be the number of hooks times the number of threads.
+    The retries could double it past 64 threads, and more threads during a start's load would
+    explain the larger cost there. Each walk counts every thread of the process. So the retries
+    follow from the thread count: none up to 64, one up to 128, two up to 256.
+*   **The test of it.** The game's thread count (`Get-Process`'s `Threads.Count` for the
+    game's PID) was read at the title and at a Mistle. Then the pinned host was compared with
+    one whose list starts with room for 256. That host was built from the same source with
+    that one constant changed, and its growth and safety were unchanged. The counts are context
+    only: one read at the title or a Mistle can't prove the count during the install. A count
+    over 80 at either was the reason to try the larger list; a lower one wouldn't have ruled out
+    retries during the install.
+*   **Measured (2026-12-28, one window).** One start, one manual reload and one `task
+    game-test` reload with each host, on a fresh copy of the #9 all-items save at Mistle 2,
+    Offline. The mod DLL was the same byte for byte, and 16 hooks went on. Thread counts (by
+    the game's PID, context only): 93 and 92 just after the first tick, 89 and 88 at the
+    title, 84 and 84 at the Mistle. Hooks, then the whole first tick (`perf`):
+
+    | | Pinned (room for 64) | Room for 256 |
+    |---|---|---|
+    | Start (331,426 objects) | 38.1 ms, 65.6 ms | 29.2 ms, 54.8 ms |
+    | Manual reload (about 497,190) | 26.4 ms, 53.8 ms | 23.6 ms, 51.7 ms |
+    | `game-test` reload | 26.9 ms, 54.6 ms | 23.9 ms, 51.3 ms |
+
+    Types (20.6 to 24.7 ms) and members (2.8 to 4.4 ms) stayed within their earlier ranges.
+    The larger list took 3 ms off each reload's hooks and 9 ms off the start's. Each of its
+    hook samples still lies inside the pinned host's earlier spread of hook times (start 26 to
+    37 ms, reloads 20 to 27 ms), so one window suggests the effect but doesn't settle it. All
+    six first ticks took more than the 50 ms budget. Only the two `game-test` reloads were
+    judged by the `performance` suite, which failed both (54.6 and 51.3 ms); the other four are
+    `perf` readings. So the larger list alone doesn't bring the first tick under the budget.
+*   **Deferred (#89, 2026-12-28).** Kyle deferred further work on the first tick's cost. Writing
+    every jump of the first tick under one suspension would cut more, but it changes the host's
+    interface to the mod, and it hasn't been made or measured. The mod keeps the pinned host
+    (game-mod-libs 5aa6765, its list starting with room for 64), and the 50 ms budget
+    (docs/standards/performance.md) stays as it is, so the `performance` suite still fails on
+    the first tick on this build.
+*   **What wouldn't help.** Spreading the hooks over ticks would leave events unseen for those
+    ticks after a reload. It would also split hooks that must go on together, such as the
+    chests' award guard and input. Installing them from another thread would still suspend the
+    game thread once per hook.
+
 *   **What the walk cost.** Before, the types walk built every object's class name as a
     `std::string` to tell script structs apart, and checked every object against the class
     `Class` through its whole chain of supers. Whether an object is a class, a struct or neither
@@ -661,7 +726,8 @@ objects); after a start, types 23.9 ms, members 0.46 ms, hooks 11.1 ms.
     or two long frames. #102 contradicts this: the stock game's engine ticked at the cold Offline
     title menu, and the mod's logs put its first tick (47 to 48 ms) before `SaveLoaded`. Which
     screen that tick lands on, and whether players see it as a hitch, is unproven (#104).
-*   **Spreading the resolving over ticks wasn't needed:** at 28 ms at most, the first tick is well under
+*   **Spreading the resolving over ticks wasn't needed** (2026-12-24; no longer under the
+    budget since then, "Over the budget" above): at 28 ms at most, the first tick was well under
     its budget of 50 ms (docs/standards/performance.md). The walk cost 63 to 69 ns per object
     after a start (331,429 objects) and 48 to 50 ns after a reload (about 501,000): at the
     costlier rate, the budget holds up to about 680,000 objects, and #6's and #7's declarations
