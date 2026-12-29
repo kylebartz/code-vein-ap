@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 PACK = Path(__file__).resolve().parent
@@ -17,6 +18,11 @@ ROOT = PACK.parent
 MAPS_FORMAT = 1
 # Each packaged feature's toggle: its name and images (images/<prefix>_on.png and _off.png).
 FEATURES = {"extra_pickups": ("Extra pickups", "extra"), "oliver_seal": ("Oliver Seal", "seal")}
+# The map variant's files, which the public pack leaves out: it ships no map art, neither the
+# placeholder nor one drawn from the game (docs/scope.md, "PopTracker pack").
+MAP_FILES = ("route.json", "images/underground.png", "map/layout.json", "data/map_locations.json")
+# The earliest date a ZIP member can carry (1980-01-01), the members' date by default.
+ZIP_EPOCH = 315532800
 
 
 def lua(value):
@@ -212,12 +218,17 @@ def map_location_rows(locations, data):
         }
 
 
-def build(output, projection=None, maps=None):
+def build(output, projection=None, maps=None, public=False, version=None, mtime=ZIP_EPOCH):
     """Generate pack resources and write a root-level PopTracker manifest.
 
     maps: a map bundle (tools/radar_map.py) whose map and markers replace the pack's own artwork;
-    an invalid or missing one raises ValueError.
+    an invalid or missing one raises ValueError. public: Checks Only alone, without the map
+    variant's files (the release's pack). version: the manifest's package_version. Every member
+    is dated mtime (seconds since 1970) and the members are sorted, so the same sources give the
+    same bytes.
     """
+    if public and maps is not None:
+        raise ValueError("the public pack has no map: --public and --maps exclude each other")
     if projection is None:
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(
@@ -285,18 +296,36 @@ def build(output, projection=None, maps=None):
         "checks/layout.json": layout(data, with_map=False),
     }
 
+    manifest = json.loads((PACK / "pack/manifest.json").read_text(encoding="utf-8"))
+    if version is not None:
+        manifest["package_version"] = version
+    if public:
+        manifest["variants"] = {"checks": manifest["variants"]["checks"]}
+
+    contents = {
+        path.relative_to(PACK / "pack").as_posix(): path.read_bytes()
+        for path in (PACK / "pack").rglob("*")
+        if path.is_file()
+    }
+    contents.update(replaced)
+    contents.update(
+        {path: json.dumps(value, ensure_ascii=False).encode() for path, value in generated.items()}
+    )
+    contents["manifest.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
+    contents["tracker.json"] = projection
+    contents["scripts/catalog.lua"] = ("return " + lua(data) + "\n").encode()
+    if public:
+        for name in MAP_FILES:
+            contents.pop(name, None)
+
+    date = time.gmtime(max(mtime, ZIP_EPOCH))[:6]
     output.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted((PACK / "pack").rglob("*")):
-            name = path.relative_to(PACK / "pack").as_posix()
-            if path.is_file() and name not in replaced:
-                archive.write(path, name)
-        for name, value in replaced.items():
-            archive.writestr(name, value)
-        for path, value in generated.items():
-            archive.writestr(path, json.dumps(value, ensure_ascii=False))
-        archive.writestr("tracker.json", projection)
-        archive.writestr("scripts/catalog.lua", "return " + lua(data) + "\n")
+    with zipfile.ZipFile(output, "w") as archive:
+        for name in sorted(contents):
+            info = zipfile.ZipInfo(name, date)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, contents[name])
 
 
 if __name__ == "__main__":
@@ -315,9 +344,28 @@ if __name__ == "__main__":
         help="package the maps of this bundle (tools/radar_map.py); fails if it is missing or "
         "invalid. Without it the pack keeps its own placeholder artwork: never distribute that",
     )
+    parser.add_argument(
+        "--public",
+        action="store_true",
+        help="Checks Only alone, with no map art: the pack a release ships",
+    )
+    parser.add_argument("--version", help="the manifest's package_version (the release's version)")
+    parser.add_argument(
+        "--mtime",
+        type=int,
+        default=ZIP_EPOCH,
+        help="the members' date in seconds since 1970 (the commit's time for a release)",
+    )
     args = parser.parse_args()
     try:
-        build(args.output, args.projection.read_bytes() if args.projection else None, args.maps)
+        build(
+            args.output,
+            args.projection.read_bytes() if args.projection else None,
+            args.maps,
+            public=args.public,
+            version=args.version,
+            mtime=args.mtime,
+        )
     except ValueError as error:
         sys.exit(f"package.py: {error}")
     print(args.output)

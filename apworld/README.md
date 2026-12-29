@@ -1,30 +1,40 @@
 # Code Vein AP World
 
 The [setup guide](codevein/docs/setup_en.md) explains how to install the archive and generate a
-seed with the [sample player YAML](CodeVein.yaml). Build and framework tests use
-Archipelago 0.6.7. The resulting archive has been tested with the 0.6.7 and 0.6.8 generators.
+seed with the [sample player YAML](CodeVein.yaml). The archive is built without Archipelago and
+has been tested with the 0.6.7 and 0.6.8 generators; framework tests use an Archipelago source
+checkout.
 
 ## Build and test
 
-Use a dedicated [Archipelago 0.6.7 source checkout](https://github.com/ArchipelagoMW/Archipelago/tree/0.6.7)
-outside this repository and follow its [source setup guide](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.7/docs/running%20from%20source.md)
-to install dependencies into a virtual environment. Set `AP_SOURCE` to that checkout's absolute
-path and `AP_PYTHON` to its virtual environment's absolute Python executable path.
-
-From the Code Vein repository root:
+From the Code Vein repository root, with Python 3.11 or newer:
 
 ```sh
-task -d apworld package
+task -d apworld package    # build/apworld/codevein.apworld
+```
+
+`package.py` writes what Archipelago 0.6.8's **Build APWorlds** component writes for this world:
+the files of `codevein/`, the `world.json` generated from the shared catalog and the
+`archipelago.json` manifest (`game`, `version` 7, `compatible_version` 7), with the members sorted
+and dated `--mtime` (the commit's time in a release), so the same sources give the same bytes. Its
+archive held the same members, byte for byte, as Build APWorlds' from the same commit (#80).
+A release builds it with the other two downloads (README, "Releases").
+
+The framework tests need a dedicated
+[Archipelago source checkout](https://github.com/ArchipelagoMW/Archipelago/tree/0.6.8) outside
+this repository, with its dependencies in a virtual environment (its
+[source setup guide](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/docs/running%20from%20source.md)).
+Set `AP_SOURCE` to that checkout's absolute path and `AP_PYTHON` to its virtual environment's
+absolute Python executable path, then:
+
+```sh
 mkdir -p "$AP_SOURCE/custom_worlds"
 cp build/apworld/codevein.apworld "$AP_SOURCE/custom_worlds/"
 task -d apworld test
 ```
 
-Build before installing. The package task stages the world in the clean source checkout's
-`worlds/codevein`, generates `world.json` from the shared catalog, and invokes Archipelago's
-**Build APWorlds** component with `--skip_open_folder`, so it opens no file manager. The task
-removes its staging folder on exit. The test task
-exercises the installed ZIP through Archipelago's world test framework with both option values.
+The test task exercises the installed ZIP through Archipelago's world test framework with both
+option values.
 
 ## Generate with a clean install
 

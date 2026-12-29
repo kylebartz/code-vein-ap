@@ -556,7 +556,8 @@ Draw each area's map from the game's own map-screen meshes, as its map screen sh
 walls, overlapping levels, Mistles, doors and ladders, no third-party artwork (#129). A
 maintainer with the game renders a versioned, checksummed bundle. A ZIP for anyone else is
 built with `--maps`, which takes only the bundle and fails on a missing or invalid one; without
-it the pack keeps placeholder art, for tests and development only.
+it the pack keeps placeholder art, for tests and development only. A release ships neither:
+`--public` packs Checks Only alone (#80).
 Redistributing the drawn maps is a planning assumption, recorded as such with their
 provenance, not a verified permission. Show only what is verified: no locks, directions or
 requirements without evidence. Calibrate markers against census coordinates and observed
@@ -896,7 +897,10 @@ Each ends with something that runs in the game or answers a question.
 
 Build all three downloads from one revision, with checksums, provenance and compatibility
 notes. Keep the mod-only dev release until all three pass installation tests. Publish complete
-sets as previews until playable. See [Releases](../README.md#releases).
+sets as previews until playable. A release's pack is Checks Only, with no map: neither the
+placeholder nor one drawn from the game, until the drawn map's redistribution is verified (#80).
+The apworld is written by our own stdlib packager, member for member what Archipelago 0.6.8's
+Build APWorlds writes, so CI needs no Archipelago checkout. See [Releases](../README.md#releases).
 
 R1 can run beside M2–M5: it needs only M1's dev commands.
 

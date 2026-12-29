@@ -17,13 +17,14 @@ ROOT = PACK.parent
 LUA = os.environ.get("LUA", "lua")
 
 
-def package(scratch, name, projection=None, maps=None):
+def package(scratch, name, projection=None, maps=None, options=()):
     """Build a ZIP and extract it.
 
-    From the shared projection or a synthetic one, with a map bundle if given.
+    From the shared projection or a synthetic one, with a map bundle if given, and the
+    packager's other options.
     """
     archive = scratch / f"{name}.zip"
-    command = [sys.executable, str(PACK / "package.py"), "--output", str(archive)]
+    command = [sys.executable, str(PACK / "package.py"), "--output", str(archive), *options]
     if projection is not None:
         path = scratch / f"{name}.json"
         path.write_text(json.dumps(projection), encoding="utf-8")
@@ -212,6 +213,69 @@ class PackTest(unittest.TestCase):
 
     def test_unknown_rule_callbacks(self):
         self.run_lua(self.synthetic("unknown", {"999999": 1}), "unknown")
+
+
+class PublicPackTest(unittest.TestCase):
+    """The release's pack: Checks Only alone, with no map art, the same bytes from each build."""
+
+    def setUp(self):
+        self.assertIsNotNone(shutil.which(LUA), "Install Lua or set LUA to its executable")
+        self.scratch = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.scratch)
+        self.options = ["--public", "--version", "1.2.3-preview.1", "--mtime", "1767225600"]
+        self.public = package(self.scratch, "public", options=self.options)
+        self.full = package(self.scratch, "full")
+
+    def test_checks_only_without_map_files(self):
+        manifest = read(self.public, "manifest.json")
+        self.assertEqual(set(manifest["variants"]), {"checks"})
+        self.assertEqual(manifest["package_version"], "1.2.3-preview.1")
+        files = {path.relative_to(self.public).as_posix() for path in self.public.rglob("*")}
+        for name in ("route.json", "images/underground.png", "map/layout.json", "maps.json"):
+            self.assertNotIn(name, files)
+        self.assertNotIn("data/map_locations.json", files)
+        for name in (
+            "tracker.json",
+            "data/items.json",
+            "data/locations.json",
+            "checks/layout.json",
+        ):
+            self.assertEqual(read(self.public, name), read(self.full, name))
+
+    def test_same_bytes_each_build(self):
+        again = self.scratch / "again.zip"
+        command = [sys.executable, str(PACK / "package.py"), "--output", str(again)]
+        subprocess.run([*command, *self.options], check=True, stdout=subprocess.DEVNULL)
+        self.assertEqual(again.read_bytes(), (self.scratch / "public.zip").read_bytes())
+        with zipfile.ZipFile(again) as archive:
+            names = archive.namelist()
+            self.assertEqual(names, sorted(names))
+            self.assertEqual(
+                {info.date_time for info in archive.infolist()}, {(2026, 1, 1, 0, 0, 0)}
+            )
+
+    def test_refuses_a_map(self):
+        bundle = map_bundle(self.scratch / "maps.zip", [])
+        command = [
+            sys.executable,
+            str(PACK / "package.py"),
+            "--output",
+            str(self.scratch / "x.zip"),
+        ]
+        result = subprocess.run(
+            [*command, "--public", "--maps", str(bundle)], capture_output=True, check=False
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse((self.scratch / "x.zip").exists())
+
+    def test_checks_callbacks(self):
+        write_bindings(self.full)
+        for name in ("test-items.tsv", "test-bindings.tsv"):
+            shutil.copy(self.full / name, self.public / name)
+        subprocess.run(
+            [LUA, str(PACK / "tests/callbacks.lua"), str(self.public), "checks", "shipped"],
+            check=True,
+        )
 
 
 class MapBundleTest(unittest.TestCase):

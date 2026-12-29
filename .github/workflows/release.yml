@@ -1,8 +1,14 @@
-# Builds the release preset in the Nix dev shell (the reproducible build: README, "Releases") and
-# publishes it: a version tag (v1.2.3) makes a GitHub release, a push to main replaces the rolling
-# `dev` pre-release. The zip holds the release stage and SHA256SUMS its checksums, with a build
-# provenance attestation (GitHub offers them for public repositories only, hence the condition).
-# Actions are pinned to a commit, with the release in a comment.
+# Builds the release's three downloads in the Nix dev shell (the reproducible build: README,
+# "Releases") and publishes them: a version tag (v1.2.3-preview.1) makes a GitHub release, a push
+# to main replaces the rolling `dev` pre-release. Nothing is uploaded unless the preflight
+# (tools/release.py check) passes and each download's build provenance attestation verifies
+# (GitHub offers them for public repositories only, hence the condition). The set is uploaded to a
+# draft of this run, checked again as downloaded, and only then published. Every failure before
+# Publish keeps the old `dev`. Publishing isn't atomic: GitHub can't move a release onto a tag that
+# another release holds, so `dev` is deleted and the draft published in two requests, and a stop
+# between them leaves no `dev` but the verified draft (Publish says how to finish). Every release
+# is a pre-release marked as a preview until a seed is playable (README, "Releases"). Actions are
+# pinned to a commit, with the release in a comment.
 name: Release
 
 on:
@@ -11,10 +17,12 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-# One publish at a time per ref; a newer push to main makes an older dev build pointless.
+# One publish at a time per ref. A run is never cancelled for a newer push (it would leave its
+# draft, or stop between dev's deletion and publication): the newer one waits, and replaces any
+# run still waiting.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -26,7 +34,7 @@ jobs:
     permissions:
       contents: write # the release
       id-token: write # the attestation's signing certificate
-      attestations: write
+      attestations: write # making them, and (write includes read) gh attestation verify's read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
@@ -36,38 +44,144 @@ jobs:
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
+      # Inputs checked before anything uses them; later steps take them from the environment. A
+      # tag must look like v1.2.3 or v1.2.3-preview.1; a branch run (push or dispatch) only
+      # publishes dev from main.
       - name: Version
-        id: version
         run: |
+          set -euo pipefail
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$ ]] ||
+              { echo "not a release tag: $GITHUB_REF_NAME" >&2; exit 1; }
+            echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+            echo "TAG=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
           else
-            echo "version=dev-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
-            echo "tag=dev" >> "$GITHUB_OUTPUT"
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "dev is published from main only" >&2; exit 1; }
+            echo "VERSION=dev-${GITHUB_SHA::12}" >> "$GITHUB_ENV"
+            echo "TAG=dev" >> "$GITHUB_ENV"
           fi
       - name: Build and package
-        run: nix develop -c task package VERSION="${{ steps.version.outputs.version }}"
+        run: nix develop -c task package VERSION="$VERSION"
+      # Against the commit this run is for, not only the checkout's HEAD.
+      - name: Preflight
+        run: nix develop -c task release-check VERSION="$VERSION" COMMIT="$GITHUB_SHA"
       - name: Attest build provenance
         if: github.event.repository.visibility == 'public'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             build/cross-release/dist/*.zip
+            build/cross-release/dist/*.apworld
             build/cross-release/stage/CodeVein/Binaries/Win64/scripts/code-vein-ap.dll
-      - name: Publish
+      # Each download and the DLL: signed by this workflow on a hosted runner, from this commit and ref.
+      - name: Verify the attestations
+        if: github.event.repository.visibility == 'public'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          notes="Built from $GITHUB_SHA by the Release workflow. Check it: README, \"Releases\"."
-          if [ "$TAG" = dev ]; then
-            gh release delete dev --cleanup-tag --yes || true
-            gh release create dev build/cross-release/dist/* --prerelease --target "$GITHUB_SHA" \
-              --title "Development build $VERSION" --notes "$notes The latest commit on main; replaced on every push."
-          else
-            prerelease=$([[ "$VERSION" == *-* ]] && echo --prerelease || true)
-            gh release create "$TAG" build/cross-release/dist/* $prerelease --verify-tag \
-              --title "$VERSION" --notes "$notes"
+          set -euo pipefail
+          for file in build/cross-release/dist/*.zip build/cross-release/dist/*.apworld \
+            build/cross-release/stage/CodeVein/Binaries/Win64/scripts/code-vein-ap.dll; do
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --deny-self-hosted-runners
+          done
+      # A tag release is made once: a rerun after it was published stops here, before uploading.
+      - name: Check the tag has no release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$TAG^{commit}")" = "$GITHUB_SHA"
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq ".[] | select(.tag_name == \"$TAG\") | .id")
+          if [ -n "$existing" ]; then echo "$TAG already has release $existing" >&2; exit 1; fi
+      # A draft of this run attempt alone, under a tag name no release uses (a draft creates no
+      # tag); the steps below and the cleanup touch it by its ID and nothing else.
+      - name: Upload to a draft
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING: staging-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          title=$([ "$TAG" = dev ] && echo "Development preview $VERSION" || echo "Preview $VERSION")
+          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" -f tag_name="$STAGING" \
+            -f target_commitish="$GITHUB_SHA" -f name="$title" -F body=@build/cross-release/dist/NOTES.md \
+            -F draft=true -F prerelease=true --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          for file in build/cross-release/dist/*; do
+            name=$(basename "$file")
+            [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "unsafe asset name: $name" >&2; exit 1; }
+            curl --fail-with-body --silent --show-error -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" \
+              --data-binary "@$file" -o "$RUNNER_TEMP/asset.json" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$id/assets?name=$name"
+            test "$(jq -r .name "$RUNNER_TEMP/asset.json")" = "$name"
+          done
+      - name: Check the uploaded set
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/uploaded"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq '.assets[] | "\(.id) \(.name) \(.digest)"' > "$RUNNER_TEMP/assets"
+          diff <(cut -d' ' -f2 "$RUNNER_TEMP/assets" | sort) <(find build/cross-release/dist -maxdepth 1 -type f -printf "%f\n" | sort)
+          while read -r asset name digest; do
+            test "$digest" = "sha256:$(sha256sum "build/cross-release/dist/$name" | cut -d' ' -f1)"
+            gh api -H "Accept: application/octet-stream" "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$RUNNER_TEMP/uploaded/$name"
+          done < "$RUNNER_TEMP/assets"
+          nix develop -c python3 -E -s tools/release.py check "$RUNNER_TEMP/uploaded" \
+            --version "$VERSION" --commit "$GITHUB_SHA" --mtime "$(git log -1 --format=%ct)"
+      # Before anything is deleted: this commit is still main's tip (an older run or rerun never
+      # replaces a newer dev), and no dev release is immutable (its tag couldn't be deleted).
+      - name: Check dev can be replaced
+        if: github.ref_type != 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          [ "$tip" = "$GITHUB_SHA" ] || { echo "main is at $tip now: its own run publishes dev" >&2; exit 1; }
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.tag_name == "dev" and (.draft | not)) | "\(.id) \(.immutable)"' > "$RUNNER_TEMP/old-dev"
+          if grep -q ' true$' "$RUNNER_TEMP/old-dev"; then
+            echo "an immutable dev release: $(cat "$RUNNER_TEMP/old-dev")" >&2; exit 1
           fi
+          dev_ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/dev" --jq '.[] | select(.ref == "refs/tags/dev") | .ref')
+          echo "$dev_ref" > "$RUNNER_TEMP/dev-ref"
+      # dev: the old release and tag go, by ID, then the draft takes the tag. Should this stop
+      # between the two (an error, or a run cancelled by hand), dev is missing and the verified
+      # draft stays: publish it with
+      # `gh api -X PATCH repos/<repo>/releases/<id> -f tag_name=dev -F draft=false`.
+      - name: Publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          if [ "$TAG" = dev ]; then
+            while read -r release _; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$release"
+            done < "$RUNNER_TEMP/old-dev"
+            if [ -s "$RUNNER_TEMP/dev-ref" ] && [ "$(cat "$RUNNER_TEMP/dev-ref")" = refs/tags/dev ]; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/dev"
+            fi
+          fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$ID" -f tag_name="$TAG" -F draft=false --silent
+          # What was published: this draft, no longer a draft, on the tag, which names this commit.
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq '"\(.tag_name) \(.draft)"')
+          test "$published" = "$TAG false"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
+      # This run's own draft, by its ID, if publishing never began.
+      - name: Remove the draft
+        if: failure() && steps.draft.outputs.id != '' && steps.publish.outcome == 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.draft.outputs.id }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/$ID" --jq .draft)" = true
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$ID"

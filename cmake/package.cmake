@@ -1,9 +1,9 @@
 # cmake -DSTAGE=<stage folder> -DDIST=<output folder> -DNAME=<zip name without .zip>
 #       -DMTIME=@<seconds since 1970> -P cmake/package.cmake
 # Zips everything in a release stage (laid out like the game folder) into <DIST>/<NAME>.zip, with
-# the files in a fixed order and dated MTIME (the commit's time), and writes <DIST>/SHA256SUMS for
-# the zip and each file in it, as `sha256sum -c` reads it. Run by `task package` (README,
-# "Releases").
+# the files in a fixed order and dated MTIME (the commit's time), in an emptied DIST. Run by `task
+# package`, which adds the apworld and the PopTracker pack, and tools/release.py the checksums
+# (README, "Releases").
 foreach(var STAGE DIST NAME MTIME)
   if(NOT DEFINED ${var})
     message(FATAL_ERROR "package.cmake needs -D${var}=")
@@ -55,11 +55,4 @@ execute_process(
   COMMAND_ERROR_IS_FATAL ANY
 )
 
-file(SHA256 "${zip}" hash)
-set(sums "${hash}  ${NAME}.zip\n")
-foreach(file IN LISTS files)
-  file(SHA256 "${STAGE}/${file}" hash)
-  string(APPEND sums "${hash}  ${file}\n")
-endforeach()
-file(WRITE "${DIST}/SHA256SUMS" "${sums}")
 message(STATUS "Packaged ${zip}")

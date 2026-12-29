@@ -48,7 +48,8 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 |---|---|
 | `task build` | development build (preset `cross`, or `msvc` on Windows; override with `PRESET=`) |
 | `task release` | release build: the mod alone, without the hot-reload host and its command port (`VERSION=` sets the version it reports) |
-| `task package VERSION=<version>` | the release build zipped with its checksums into `build/<preset>-release/dist/` (below, "Releases") |
+| `task package VERSION=<version>` | the release's three downloads (mod ZIP, `codevein.apworld`, PopTracker ZIP) with `SHA256SUMS`, `provenance.json` and `NOTES.md` in `build/<preset>-release/dist/`, then `task release-check` on them (below, "Releases") |
+| `task release-check VERSION=<version> COMMIT=<commit>` | the preflight on a staged set: the three downloads, their checksums, provenance and contents against the checkout (`tools/release.py`) |
 | `task deploy GAME_DIR=<install folder>` | builds, then copies the stage into a Code Vein install |
 | `task fmt` | formats C++ (clang-format), CMake (gersemi), Nix (alejandra), Python (ruff) and JavaScript (Prettier); needs Nix |
 | `task verify` | the gate CI runs as is: format check and the linters (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
@@ -288,41 +289,62 @@ Working on the game itself (signatures, static analysis, exploration tools): see
 
 ## Releases
 
-The Release workflow (`.github/workflows/release.yml`) builds the release preset in the Nix dev
-shell and publishes it:
+Each release has three downloads built from one commit, with `SHA256SUMS`, `provenance.json`
+(version, commit, its time, each download's SHA-256) and the notes:
 
-*   a **version tag** (`git tag v1.2.3 && git push origin v1.2.3`) makes a GitHub release
-    `1.2.3` (a pre-release if the version has a `-`, like `1.2.3-rc.1`); the mod reports the
-    version in its log;
-*   every **push to `main`** replaces the `dev` pre-release with a build of that commit
-    (`dev-<commit>`).
+| Download | For | Install |
+|---|---|---|
+| `code-vein-ap-<version>.zip` | players | unzip into the Code Vein folder: it holds `CodeVein/Binaries/Win64/scripts/code-vein-ap.dll`. Until the loader is chosen ([scope.md](docs/scope.md#decide)) it needs a loader that provides the hot-reload contract (for now, the development setup above) |
+| `codevein.apworld` | seed generators | Archipelago's `custom_worlds` folder ([setup guide](apworld/codevein/docs/setup_en.md)) |
+| `code-vein-poptracker-<version>.zip` | tracker users | PopTracker's `packs` folder, not unpacked ([pack](poptracker/README.md)); Checks Only, with no map |
 
-Once [all three packages pass installation tests](https://github.com/kylebartz/code-vein-ap/issues/80),
-each release will offer separate downloads built from the same commit. Players install the mod,
-seed generators put `codevein.apworld` in Archipelago's custom worlds directory, and tracker users
-put `code-vein-poptracker-<version>.zip` in PopTracker's packs directory without unpacking it.
-The release notes will list compatible versions. Previews will be marked until a seed is playable.
+Every release is a **preview**, a GitHub pre-release, until a seed is playable: there is nothing to
+play yet. The notes list what each download was made for and tested with.
 
-Today each release has `code-vein-ap-<version>.zip` with the game folder layout and `SHA256SUMS` for
-the zip and each file in it. Until the loader is chosen ([scope.md](docs/scope.md#decide)), the
-zip holds the mod alone: it needs a loader that provides the hot-reload contract (for now, the
-development setup above), and there is nothing to play yet.
+The Release workflow (`.github/workflows/release.yml`) builds them in the Nix dev shell (`task
+package`) and publishes them:
 
-**Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the zip, and
-`gh attestation verify code-vein-ap-<version>.zip --repo kylebartz/code-vein-ap` checks its build
-provenance attestation: that the Release workflow built it from the tag. Builds are reproducible, so
-anyone can rebuild a tag and compare:
+*   a **version tag** makes a GitHub release of that version, once: `v0.1.0-preview.1` now,
+    `git tag v0.1.0-preview.1 && git push origin v0.1.0-preview.1`. A tag that already has a
+    release fails before uploading;
+*   every **push to `main`** (or a run started by hand on `main`) replaces the `dev` pre-release
+    with a build of that commit (`dev-<commit>`), only while that commit is still `main`'s tip.
+
+Before uploading anything it runs the preflight (`task release-check`, `tools/release.py check`) and
+checks each download's and the DLL's build provenance attestation. It uploads to a draft of its own,
+downloads that and runs the preflight again, and only then publishes. A failure before publishing
+keeps the old `dev` and removes the draft. Publishing `dev` isn't atomic: the old release and its tag
+are deleted, then the draft takes the tag. A stop between the two leaves no `dev` but the verified
+draft, which the workflow's Publish step says how to publish. A rolling `dev` needs GitHub's release
+immutability off; the workflow fails before deleting anything if `dev` is immutable.
+
+The preflight fails on a missing, extra, damaged or mismatched file: each ZIP's members must be
+sorted and dated the commit's time; the DLL must report the version and hold no development command;
+the apworld must hold exactly the checkout's `apworld/codevein`, the generated `world.json` and Build
+APWorlds' manifest; the pack must be Checks Only alone, with the checkout's whole tracker projection
+and its own files, no map; `SHA256SUMS`, `provenance.json` and the notes must match.
+
+**The v1 path.** Releases are tagged `v<major>.<minor>.<patch>-preview.<n>` while they are
+previews. Once a seed is playable (M5, [scope.md](docs/scope.md#milestones)), the change that
+makes it so removes the workflow's `--prerelease` and the notes' preview line; `v1.0.0` is then the
+v1 milestone's release.
+
+**Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the downloads, and
+`gh attestation verify <download> --repo kylebartz/code-vein-ap` checks each one's build provenance
+attestation: that the Release workflow built it from the tag. Builds are reproducible, so anyone can
+rebuild a tag and compare:
 
 ```sh
-git checkout v1.2.3
-nix develop -c task package VERSION=1.2.3   # the version without the v
-cat build/cross-release/dist/SHA256SUMS     # the DLL's line matches the release's
+git checkout v0.1.0-preview.1
+nix develop -c task package VERSION=0.1.0-preview.1   # the version without the v
+cat build/cross-release/dist/SHA256SUMS               # the DLL's, the apworld's and the pack's lines match
 ```
 
-The same commit and version give the same DLL in any folder, on any machine with Nix (the dev shell
-pins the compiler and the Windows SDK in `flake.lock`). `task package` fails if the DLL holds a name
-from an anonymous namespace, which would carry a hash of the build folder. An MSVC build differs:
-compare cross builds only. Compare the DLL rather than the zip, which records who owned the files
+The same commit and version give the same files in any folder, on any machine with Nix (the dev
+shell pins the compiler and the Windows SDK in `flake.lock`; the apworld and the pack are written
+with sorted members dated the commit's time). `task package` fails if the DLL holds a name from an
+anonymous namespace, which would carry a hash of the build folder. An MSVC build differs: compare
+cross builds only. Compare the DLL rather than the mod's ZIP, which records who owned the files
 when it was made.
 
 ## Contributing

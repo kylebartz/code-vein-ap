@@ -1,0 +1,165 @@
+"""Tests of release.py: a complete set passes, a missing, corrupt or mismatched one fails."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+import release
+
+ROOT = Path(__file__).resolve().parent.parent
+VERSION = "1.2.3-preview.1"
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+MTIME = 1767225600  # 2026-01-01 00:00:00 UTC
+
+
+def run(*command):
+    subprocess.run(
+        [sys.executable, "-E", "-s", *map(str, command)], check=True, stdout=subprocess.DEVNULL
+    )
+
+
+def write_mod(path, dll):
+    """A mod ZIP as cmake/package.cmake writes it, holding a made-up DLL."""
+    with zipfile.ZipFile(path, "w") as archive:
+        info = zipfile.ZipInfo(release.DLL, (2026, 1, 1, 0, 0, 0))
+        archive.writestr(info, dll)
+
+
+def pack(path, version=VERSION, options=()):
+    run(
+        ROOT / "poptracker/package.py",
+        "--output",
+        path,
+        "--version",
+        version,
+        "--mtime",
+        MTIME,
+        *options,
+    )
+
+
+class ReleaseCheckTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = Path(tempfile.mkdtemp())
+        cls.good = cls.folder / "good"
+        cls.good.mkdir()
+        names = release.names(VERSION)
+        write_mod(cls.good / names["mod"], b"MZ code-vein-ap " + VERSION.encode() + b" loaded")
+        run(ROOT / "apworld/package.py", "--output", cls.good / names["apworld"], "--mtime", MTIME)
+        pack(cls.good / names["pack"], options=["--public"])
+        release.assemble(cls.good, VERSION, COMMIT, MTIME)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder)
+
+    def setUp(self):
+        self.dist = Path(tempfile.mkdtemp()) / "dist"
+        self.addCleanup(shutil.rmtree, self.dist.parent)
+        shutil.copytree(self.good, self.dist)
+        self.names = release.names(VERSION)
+
+    def check(self):
+        return release.check(self.dist, VERSION, COMMIT, MTIME)
+
+    def assertFails(self, text):
+        found = self.check()
+        self.assertTrue(any(text in line for line in found), found)
+
+    def reassemble(self):
+        """Checksums and provenance rewritten for the changed set: the check must still fail."""
+        release.assemble(self.dist, VERSION, COMMIT, MTIME)
+
+    def test_a_complete_set_passes(self):
+        self.assertEqual(self.check(), [])
+        sums = (self.dist / "SHA256SUMS").read_text(encoding="utf-8")
+        for name in [*self.names.values(), release.DLL]:
+            self.assertIn(f"  {name}\n", sums)
+
+    def test_a_missing_download_fails(self):
+        for name in [*self.names.values(), "SHA256SUMS", "provenance.json", "NOTES.md"]:
+            with self.subTest(name=name):
+                shutil.copytree(self.good, self.dist, dirs_exist_ok=True)
+                (self.dist / name).unlink()
+                self.assertEqual(self.check(), [f"missing: {name}"])
+
+    def test_a_corrupt_download_fails(self):
+        for key in self.names.values():
+            with self.subTest(name=key):
+                shutil.copytree(self.good, self.dist, dirs_exist_ok=True)
+                path = self.dist / key
+                data = bytearray(path.read_bytes())
+                data[40] ^= 0xFF
+                path.write_bytes(bytes(data))
+                self.assertNotEqual(self.check(), [])
+
+    def test_changed_checksums_or_provenance_fail(self):
+        sums = self.dist / "SHA256SUMS"
+        sums.write_text(sums.read_text(encoding="utf-8").replace("a", "b", 1), encoding="utf-8")
+        self.assertFails("SHA256SUMS doesn't match")
+        shutil.copy(self.good / "SHA256SUMS", sums)
+        self.assertEqual(
+            release.check(self.dist, VERSION, "f" * 40, MTIME)[0][:23], "provenance.json: commit"
+        )
+
+    def test_a_mod_of_another_version_fails(self):
+        write_mod(self.dist / self.names["mod"], b"MZ code-vein-ap 1.2.2 loaded")
+        self.reassemble()
+        self.assertFails("doesn't report version")
+
+    def test_a_pack_of_another_version_fails(self):
+        pack(self.dist / self.names["pack"], version="1.2.2", options=["--public"])
+        self.reassemble()
+        self.assertFails("package_version 1.2.2")
+
+    def test_a_pack_with_the_map_variant_fails(self):
+        pack(self.dist / self.names["pack"])
+        self.reassemble()
+        self.assertFails("not checks alone")
+        self.assertFails("leaves out")
+
+    def test_a_pack_with_another_tracker_payload_fails(self):
+        """Same data version, one check renamed: the whole payload is compared."""
+        tracker = json.loads(release.shared_data()["tracker.json"])
+        tracker["locations"][0]["name"] += " (old)"
+        projection = self.dist.parent / "tracker.json"
+        projection.write_text(json.dumps(tracker), encoding="utf-8")
+        pack(self.dist / self.names["pack"], options=["--public", "--projection", projection])
+        self.reassemble()
+        self.assertFails("isn't the checkout's tracker projection")
+
+    def test_a_stale_apworld_fails(self):
+        path = self.dist / self.names["apworld"]
+        with zipfile.ZipFile(path) as archive:
+            members = [(info, archive.read(info)) for info in archive.infolist()]
+        with zipfile.ZipFile(path, "w") as archive:
+            for info, data in members:
+                if info.filename == "codevein/world.json":
+                    data = data.replace(b'"data_version": ', b'"data_version": 9', 1)
+                archive.writestr(info, data)
+        self.reassemble()
+        self.assertFails("codevein/world.json differs")
+
+    def test_an_undated_member_fails(self):
+        write_mod(self.dist / self.names["mod"], b"")
+        with zipfile.ZipFile(self.dist / self.names["mod"], "w") as archive:
+            archive.writestr(
+                zipfile.ZipInfo(release.DLL, (2025, 5, 5, 0, 0, 0)),
+                b"code-vein-ap " + VERSION.encode() + b" loaded",
+            )
+        self.reassemble()
+        self.assertFails("not the commit's")
+
+    def test_an_extra_file_fails(self):
+        (self.dist / "old.zip").write_bytes(b"")
+        self.assertEqual(self.check(), ["unexpected: old.zip"])
+
+
+if __name__ == "__main__":
+    unittest.main()

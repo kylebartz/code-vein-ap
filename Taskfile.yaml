@@ -28,17 +28,43 @@ tasks:
       - cmake --build --preset {{.PRESET}}-release
 
   package:
-    desc: Build the release and zip its stage with SHA-256 checksums into build/<preset>-release/dist (VERSION=<version>)
+    desc: "Build the release's three downloads (mod ZIP, codevein.apworld, PopTracker ZIP) with SHA256SUMS, provenance and notes into build/<preset>-release/dist, then check them (VERSION=<version>)"
     deps: [release]
     vars:
-      NAME: 'code-vein-ap-{{.VERSION | default "dev"}}'
+      VERSION: '{{.VERSION | default "dev"}}'
+      DIST: "{{.ROOT_DIR}}/build/{{.PRESET}}-release/dist"
+      COMMIT:
+        sh: git rev-parse HEAD
       MTIME:
         sh: git log -1 --format=%ct
     env:
       TZ: UTC
+    cmds:
+      - >-
+        cmake -DSTAGE="{{.ROOT_DIR}}/build/{{.PRESET}}-release/stage" -DDIST="{{.DIST}}"
+        -DNAME={{shellQuote (print "code-vein-ap-" .VERSION)}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
+      - '{{.PYTHON}} apworld/package.py --output "{{.DIST}}/codevein.apworld" --mtime {{.MTIME}}'
+      - >-
+        {{.PYTHON}} poptracker/package.py --public --version {{shellQuote .VERSION}} --mtime {{.MTIME}}
+        --output "{{.DIST}}/code-vein-poptracker-{{.VERSION}}.zip"
+      - >-
+        {{.PYTHON}} tools/release.py assemble "{{.DIST}}" --version {{shellQuote .VERSION}}
+        --commit {{.COMMIT}} --mtime {{.MTIME}}
+      - task: release-check
+        vars: {VERSION: "{{.VERSION}}", COMMIT: "{{.COMMIT}}"}
+
+  release-check:
+    desc: "Check a staged release in build/<preset>-release/dist before it is published: all three downloads, their checksums, provenance and contents (VERSION=, COMMIT=; tools/release.py)"
+    vars:
+      VERSION: '{{.VERSION | default "dev"}}'
+      COMMIT: '{{.COMMIT | default "HEAD"}}'
+      SHA:
+        sh: git rev-parse {{shellQuote .COMMIT}}
+      MTIME:
+        sh: git log -1 --format=%ct {{shellQuote .COMMIT}}
     cmd: >-
-      cmake -DSTAGE="{{.ROOT_DIR}}/build/{{.PRESET}}-release/stage" -DDIST="{{.ROOT_DIR}}/build/{{.PRESET}}-release/dist"
-      -DNAME={{shellQuote .NAME}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
+      {{.PYTHON}} tools/release.py check "{{.ROOT_DIR}}/build/{{.PRESET}}-release/dist"
+      --version {{shellQuote .VERSION}} --commit {{.SHA}} --mtime {{.MTIME}}
 
   fmt:
     desc: Format C++, CMake, Nix, Python and JavaScript (needs Nix)
@@ -79,7 +105,7 @@ tasks:
     cmd: cmake --workflow --preset {{.PRESET}}-strict
 
   verify-package:
-    desc: "task verify's release build and package (task package)"
+    desc: "task verify's release build, its three downloads and their check (task package)"
     cmds:
       - task: package
 

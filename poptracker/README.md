@@ -1,9 +1,10 @@
 # Code Vein Underground tracker
 
 Install [PopTracker 0.36.0 or newer](https://github.com/black-sliver/PopTracker/releases).
-Copy `code-vein-poptracker-0.1.0.zip` into its `packs` directory or drop the ZIP onto the
-PopTracker window. Open **Load**, select **Code Vein - Underground**, then choose
-**Underground Map** or **Checks Only**. The ZIP stays intact.
+Copy a release's `code-vein-poptracker-<version>.zip` into its `packs` directory or drop the ZIP
+onto the PopTracker window. Open **Load**, select **Code Vein - Underground**, then
+**Checks Only**. The ZIP stays intact. A release's pack has no map: **Underground Map** is only in
+a pack built with a map bundle (below), until the drawn map's redistribution is verified.
 
 *   **Underground Map** shows the area as the game's map screen draws it, with a marker per
     active check, the Mistles, doors and ladders. Point at a marker to see its check. A grey
@@ -54,12 +55,15 @@ python poptracker/tests/test_pack.py
 configuration's version (`poptracker/maps/underground.toml`). It holds the image, the
 markers and the SHA-256 of each file; the bundle and the image stay in `local/`, never in Git.
 
-A ZIP for anyone else must be built with `--maps`. Packaging then checks the bundle (its format,
-files, checksums, image size and a marker for every check) and stops with exit 1 and no archive
-if it is missing or doesn't match. Without `--maps` the ZIP keeps the pack's own placeholder
-artwork, for tests and development only. The ZIP's `maps.json` names the bundle's version,
-checksum and source build. The drawn map's redistribution is the project's planning
-assumption, not a verified permission ([research](../research/poptracker.md#map-129)).
+A release's ZIP is built with `--public` (by `task package`, README, "Releases"): Checks Only
+alone, without the map variant, its route, the placeholder image or a bundle's map, with
+`--version` as the manifest's `package_version` and its members sorted and dated `--mtime`, so the
+same sources give the same bytes. A ZIP with the map for anyone else must be built with
+`--maps`. Packaging then checks the bundle (its format, files, checksums, image size and a marker
+for every check) and stops with exit 1 and no archive if it is missing or doesn't match. Without
+`--maps` the ZIP keeps the pack's own placeholder artwork, for tests and development only. The
+ZIP's `maps.json` names the bundle's version, checksum and source build. The drawn map's
+redistribution is the project's planning assumption, not a verified permission ([research](../research/poptracker.md#map-129)).
 
 `--output` selects an archive path. `--projection` packages a given `tracker.json` instead;
 the tests use it for synthetic item gates. Packaging regenerates the [shared tracker
