@@ -189,9 +189,9 @@
 
 - name: Release preflight
   rule: a release is the mod's ZIP, codevein.apworld and the public PopTracker ZIP from one commit,
-    each rebuilding byte for byte, checked against the checkout (members, the whole world and
-    tracker payloads, versions, SHA256SUMS, provenance) before anything is uploaded, and again as
-    uploaded
+    each ZIP's members sorted and dated the commit's time, checked against the checkout (members,
+    the whole world and tracker payloads, versions, SHA256SUMS, provenance) before anything is
+    uploaded, and again as uploaded
   verify: task package
   implementation: [tools/release.py, .github/workflows/release.yml]
 

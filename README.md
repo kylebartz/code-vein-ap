@@ -310,8 +310,9 @@ package`) and publishes them:
 *   every **push to `main`** (or a run started by hand on `main`) replaces the `dev` pre-release
     with a build of that commit (`dev-<commit>`), only while that commit is still `main`'s tip.
 
-Before uploading anything it runs the preflight (`task release-check`, `tools/release.py check`) and
-checks each download's and the DLL's build provenance attestation. It uploads to a draft of its own,
+Before uploading anything it runs the preflight (`task release-check`, `tools/release.py check`) and,
+while the repository is public (GitHub attests only public repositories' builds), makes and checks
+each download's and the DLL's build provenance attestation. It uploads to a draft of its own,
 downloads that and runs the preflight again, and only then publishes. A failure before publishing
 keeps the old `dev` and removes the draft. Publishing `dev` isn't atomic: the old release and its tag
 are deleted, then the draft takes the tag. A stop between the two leaves no `dev` but the verified
@@ -326,7 +327,8 @@ and its own files, no map; `SHA256SUMS`, `provenance.json` and the notes must ma
 
 **The v1 path.** Releases are tagged `v<major>.<minor>.<patch>-preview.<n>` while they are
 previews. Once a seed is playable (M5, [scope.md](docs/scope.md#milestones)), the change that
-makes it so removes the workflow's `--prerelease` and the notes' preview line; `v1.0.0` is then the
+makes it so removes the workflow's `-F prerelease=true` (Upload to a draft) and the preview line
+of the notes (`NOTES` in `tools/release.py`); `v1.0.0` is then the
 v1 milestone's release.
 
 **Checking a release.** `sha256sum -c SHA256SUMS --ignore-missing` checks the downloads, and
