@@ -516,6 +516,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
 [[nodiscard]] static Result<void> LoadInField(ue::GameThread game_thread, Saves& state) {
   state.attempted = true;
   state.attachment_delayed = false;
+  state.online_load = false;
   const auto offline = cv::IsOffline(game_thread);
   if (!offline) {
     if (state.new_game_saved && state.first_save_started) {
@@ -523,7 +524,17 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     }
     return std::unexpected(offline.error());
   }
-  if (!*offline && !state.new_game) return {};
+  if (!*offline && !state.new_game) {
+    // Told only with a room configured: a save played without archipelago.cfg isn't
+    // Archipelago's. Boss rewards can't be refused, so an Online win gives no check.
+    state.online_load = true;
+    if (!state.connection) return {};
+    gml::mod::CurrentHost().Info(
+        "Archipelago: the game is in Online mode, so this character isn't connected. Its items "
+        "and checks are refused, and a boss fight gives the vanilla reward and no check. Quit to "
+        "the title and choose Offline");
+    return {};
+  }
   const auto slot = cv::CharacterSlot(game_thread);
   if (!slot) return RetryAttachment(state, slot.error());
   if (!*offline) return {};

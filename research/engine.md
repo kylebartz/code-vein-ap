@@ -1158,6 +1158,53 @@ rescue and co-op values not observed.
     `CreateOnlineSessionLatent` and `OpenOnlineSessionLatent`. The mod calls none of the setters
     or latent actions: it must never start matchmaking or a rescue.
 
+**Blueprint callers** (static, Steam 1.53.93354, 2026-12-29: `tools/story_audit.py`'s pak and
+Kismet readers run with the callees below instead of its progress list, on the effective paks;
+82074 packages, 22 candidates, 578 functions decoded, 53 calls, no gaps or unconfirmed offsets).
+Callees: `AppOnlineWrapper`'s `BPIsOnlineMode`, `BPSetOnlineMode`, `IsOnlineMultiplay`,
+`GetOnlineOtherPlayerNum`, `ShowInviteUI`, `IsOnlineModeAndSessionNotBusy`, `IsOnlineSessionBusy`
+and its find, join, create and open latents; `AppSessionManager`'s `GetRescueSignalState`,
+`IsSendRescueSignal`, `IsReceiveRescueSignal`, `IsSessionOperationProhibition`,
+`SetIsSessionOperationProhibition`, `OpenOnlineSession`, `IsSearchingSessions` and
+`SetIsSearchingSessions`; `TitleMenuUIComponent`'s `SetSelectedAppNetworkMode`,
+`RequestAppNetworkModeDecision` and `ResetAppNetworkMode`; and
+`BlockWhileOnlineSessionClientChangesToOnlineMode`.
+
+*   `BPSetOnlineMode` has no Blueprint caller. `SetSelectedAppNetworkMode` and
+    `RequestAppNetworkModeDecision` are called only by `WDT_TitleTopMenu_C:DecideMenu`;
+    `ResetAppNetworkMode` by `WDT_TitleTopMenu` and `WDT_TitleIdleMenu`.
+*   The field menu's co-op page, `WDT_MatchingMenuPage_C`, reads `BPIsOnlineMode`,
+    `IsSessionOperationProhibition`, `IsOnlineMultiplay`, the rescue state and
+    `IsSearchingSessions` in `UpdateMenu`, and calls `ShowInviteUI`;
+    `WDT_FieldMenu_C:UpdateOnlineMenuDisplay` reads `BPIsOnlineMode`. The find, join and create
+    latents are called only by `App_GameInstance_C`. The hideout's level Blueprint sets
+    `SetIsSessionOperationProhibition` true and false. `WDT_TitleBG_C` runs
+    `BlockWhileOnlineSessionClientChangesToOnlineMode`.
+*   What this does not show: native code (C++) isn't covered, so a native change of the mode (an
+    invitation accepted through Steam, for one) isn't ruled out; nor is what those menus do with
+    what they read, as no branch was followed and nothing ran. So it doesn't prove that rescue
+    and joining are unavailable in Offline: that was neither tried nor may be (the mod's work
+    never starts matchmaking).
+
+**An Archipelago character in Online mode** (portable tests only; Online is never selected in the
+game for this work). With a room configured, a load whose mode reads Online attaches nothing: no
+item is given and no check reported, and the ground placements and the first chest are refused
+with `Archipelago: no checks in Online mode, bosses included. Quit to the title and choose
+Offline.`, 93 characters like the longest reason the popup showed whole (pickups.md, "Notice
+runs"; a `static_assert` keeps it no longer). The load logs once that the character isn't
+connected, that a boss fight gives the vanilla reward and no check, and to quit and choose Offline.
+A boss's reward can't be refused (bosses.md), and the Oliver gate (#121) closes only in a quiet
+Offline field, so an Online win over Oliver gives the Sledgehammer and loses 611003: nothing
+recorded in Online stays for Offline. A new game read as Online logs once that the character won't
+be Archipelago's (its creation already writes no binding). A mode that can't be read refuses with
+the general reason. Without a config nothing is said and the placements stay vanilla.
+
+**The player-facing gap:** the log isn't on screen. Before the player tries a pickup, nothing on
+screen says the character is off; before a boss fight in Online, nothing at all. The title
+label (connection-ui.md, "Title screen label") is up from Press Any Key through the Online and
+Offline choice, and its text is set once in `OnInit`: a configured start could carry a line
+asking for Offline there, an existing path with no new hook, but not yet built or seen.
+
 The development command `session` prints the four real readings and their verdict;
 `session-refuse 1` makes the guards refuse a session that reads quiet, with a refusal named
 synthetic, after the real reading and never instead of it, so it can't let an unsafe or unknown
@@ -1233,7 +1280,8 @@ room B, seed 79003, with #111's bound clone; evidence in the window's local note
 Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
 forcing Offline at the title, which the window chose by hand with the cursor parked aside;
 refusing rescue signals and joining with a notice before the action (with #99's menus), and a
-notice for a held check; with #111, a session that changes during a grant or a pickup's
+notice for a held check; an on-screen warning before play in Online (above); a native change of
+the mode inside the field; with #111, a session that changes during a grant or a pickup's
 interaction.
 
 ## Boot path

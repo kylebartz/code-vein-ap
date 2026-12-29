@@ -1861,6 +1861,12 @@ TEST_CASE("ground awards stay vanilla without a config, outside the field and wi
   CHECK(game->ground_rules.empty());
 }
 
+std::ptrdiff_t OnlineNotices() {
+  return std::ranges::count_if(test::Logged(), [](const std::string& line) {
+    return line.starts_with("info: Archipelago: the game is in Online mode");
+  });
+}
+
 TEST_CASE("an attempt that attached nothing refuses the ground placements") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -1868,10 +1874,46 @@ TEST_CASE("an attempt that attached nothing refuses the ground placements") {
   REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
   // Not Offline: the load is attempted but never reads the save, so nothing says it is vanilla.
   game->offline = false;
+  test::Logged().clear();
   EnterBound(Carrier(kGeneratedSeed));
   for (int tick = 0; tick < 5; ++tick) Tick();
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
   CHECK_EQ(Award(kCoinActor), cv::GroundAward::kRefuse);
+  // The player is told the cause and the way out, once a load, bosses included.
+  CHECK_EQ(Reason(kAdd4Actor),
+           u"Archipelago: no checks in Online mode, bosses included. Quit to the title and "
+           u"choose Offline.");
+  CHECK_EQ(OnlineNotices(), 1);
+
+  // An unknown mode is refused too, but isn't called Online.
+  game->offline_known = false;
+  Reload(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
+  CHECK_FALSE(Reason(kAdd4Actor).contains(u"Online"));
+  CHECK_EQ(OnlineNotices(), 1);
+
+  // Back in Offline the same character attaches, with no Online reason left over.
+  game->offline_known = true;
+  game->offline = true;
+  Reload(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(OnlineNotices(), 1);
+}
+
+TEST_CASE("a save played Online without a config is told nothing") {
+  const RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  REQUIRE(ap::Start(saves));  // no archipelago.cfg
+  game->offline = false;
+  test::Logged().clear();
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kVanilla);
+  CHECK(Reason(kAdd4Actor).empty());
+  CHECK_EQ(OnlineNotices(), 0);
 }
 
 TEST_CASE("a character bound to another kind of room is refused the ground placements") {

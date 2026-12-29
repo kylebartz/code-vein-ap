@@ -125,6 +125,7 @@ static void Unload(Saves& state, bool new_game) {
   state.unresolved_pickups = 0;
   state.provisional_pickups = 0;
   state.attempted = false;
+  state.online_load = false;
   state.awaiting_initial_snapshot = false;
   state.loaded_from_title = false;
   state.retried_attachment = false;
@@ -151,9 +152,15 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
     // Preserve the observed flow on early reload. The save guard rechecks Offline at capture.
     Unload(state, true);
     if (state.creation != nullptr && !continuing) {
-      const bool offline = cv::IsOffline(game_thread).value_or(false);
+      const auto mode = cv::IsOffline(game_thread);
+      const bool offline = mode.value_or(false);
       *state.creation = {.phase =
                              offline ? CreationPhase::kAwaitingPreparation : CreationPhase::kNone};
+      if (mode && !offline && state.connection) {
+        gml::mod::CurrentHost().Info(
+            "Archipelago: the game is in Online mode, so this new character won't be an "
+            "Archipelago character. Quit to the title, choose Offline and start a new game");
+      }
     }
   } else if (std::holds_alternative<cv::NewGameSaved>(event.data)) {
     const auto published = cv::TakePublishedSaveAttempt(game_thread);

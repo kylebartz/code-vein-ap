@@ -1,6 +1,7 @@
 // Copyright 2026 Kyle Bartz
 // SPDX-License-Identifier: MIT
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1040,6 +1041,36 @@ TEST_CASE(
     CHECK_EQ(applications, 1);
     CHECK_EQ(game->table, *carrier);
   });
+}
+
+TEST_CASE("a new game in Online mode is told it won't be Archipelago's, only with a config") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto endpoint = server.Url();
+  server.Stop();
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  bool configured = false;
+  SUBCASE("configured") { configured = true; }
+  SUBCASE("no archipelago.cfg") {}
+  if (configured) {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << endpoint << "\nslot=Vein\nchecks=delivery-rig\n";
+    REQUIRE(config.good());
+  }
+  REQUIRE(ap::Start(saves));
+
+  game->offline = false;
+  test::Logged().clear();
+  test::OnGameThread([](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::NewGame{}});
+    CHECK(ap::BeforeSave(token, {.slot = 0, .async = true}).has_value());
+  });
+  CHECK(game->table.empty());
+  const auto notices = std::ranges::count_if(test::Logged(), [](const std::string& line) {
+    return line.starts_with("info: Archipelago: the game is in Online mode, so this new character");
+  });
+  CHECK_EQ(notices, configured ? 1 : 0);
 }
 
 TEST_CASE("an empty prepared carrier cannot publish an unbound native capture") {

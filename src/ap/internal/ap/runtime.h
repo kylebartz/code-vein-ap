@@ -202,6 +202,8 @@ struct Saves {
   bool retiring_queued = false;
   bool polling_queued = false;
   bool attempted = false;
+  // This load's attempt read the game's Online mode: nothing attached, and the player is told why.
+  bool online_load = false;
   bool retried_attachment = false;
   bool attachment_delayed = false;
   bool first_attachment = true;

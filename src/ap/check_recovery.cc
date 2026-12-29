@@ -99,6 +99,12 @@ constexpr std::u16string_view kNotRecordable =
     u"Archipelago can't record this check right now. The item stays here.";
 constexpr std::u16string_view kOtherRoom =
     u"Archipelago: this character belongs to another kind of room. The item stays here.";
+// No check is recorded in Online mode, a boss's included (its reward can't be refused).
+constexpr std::u16string_view kOnlineMode =
+    u"Archipelago: no checks in Online mode, bosses included. Quit to the title and choose "
+    u"Offline.";
+// The popup showed the longest reason whole (research/pickups.md, "Notice runs"): none is longer.
+static_assert(kOnlineMode.size() <= kSettingsUnknown.size());
 
 // The award while no character is attached: vanilla only for a character whose save the load
 // read and found without a binding (Load leaves it ineligible and unattached). An attempt alone
@@ -118,7 +124,7 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   // Without the config there is no room to report to: play outside Archipelago.
   if (!state.connection) return rule(cv::GroundAward::kVanilla);
   if (!state.client || !state.slot || state.attached_pickup == nullptr) {
-    return rule(UnattachedAward(state), kNotRecordable);
+    return rule(UnattachedAward(state), state.online_load ? kOnlineMode : kNotRecordable);
   }
   if (!state.pickup_eligible) return rule(cv::GroundAward::kRefuse, kOtherRoom);
   if (!PickupLocation(state, placement)) return rule(cv::GroundAward::kVanilla);
