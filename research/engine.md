@@ -922,7 +922,7 @@ with no AP configuration.
     outside the mist wall is known. #119 is studying the arena's entry: that an overlap with
     `BossArea_ActivateVolume_2` activates it before the wall is reached is a hypothesis (no write
     to `bIsActiveBossArea` has been traced), and its coordinates are in the level's frame, with no
-    verified world point. `oliver-outside` has no offset and stays refused.
+    verified world point. `oliver-outside`'s offset came from a floor sweep instead (below).
 *   **`coin` and `heavy-axe-chest` are verified.** The fresh save loads in the prologue's dream
     area (`BP_Player_Tutorial_C_0`), where `nearest` finds nothing and `goto` refuses ("wait for the
     prologue to end"). At the title, every command refuses ("load an offline save first"). One
@@ -958,8 +958,8 @@ with no AP configuration.
     `(-17473, -10381, 860)`. The map's radar mesh (a picture, not collision) continues the floor
     west of that wall as a narrow ramp down, and #114's unverified route comes up from the west.
     So `oliver-outside` is anchored on that wall (the arena actor is about 2,700 game units away,
-    over the 1,000-unit offset cap), at about `(-500, +40, ?)`. Its z is unknown: the wall's
-    centre isn't the floor, and the radar isn't collision. It keeps no offset.
+    over the 1,000-unit offset cap), at `(-500, +40)` from it. The wall's centre isn't the floor
+    and the radar isn't collision, so its z was measured (below).
 *   **The arena guard.** `oliver-outside` also names its arena, which `goto` must leave as found;
     the Coin and the chest name none. The anchor and the arena are found by placement key in the
     same single walk, which runs to its end so that a key naming none or two actors is refused.
@@ -968,15 +968,6 @@ with no AP configuration.
     After it, the arena is found again in its object-array slot (`ue::StillAt`) and must read the
     same. The start `MulticastTryStartBossBattle` leaves pending, a byte at +0x3E7 (#119), is only
     padding in the SDK, with no getter: the guard can't see it.
-*   **Calibrating `oliver-outside`.** In a disposable Offline window, before the fight: walk (not
-    `goto`) from the west onto the ramp, about 500 outside the west wall. There, run
-    `goto oliver-outside`: with no offset it refuses without moving, and the refusal gives the
-    wall's location, the player's offset from it and the arena's reading (`position` alone doesn't
-    read the arena). Run it again after 10 seconds standing still: the second reading shows a late
-    activation. The character's location is its capsule's centre, so the standing offset includes
-    the pawn's clearance above the floor, independently of the wall's height. That offset is
-    committed as verified only once `goto` reaches it with the arena unchanged right after and 10
-    seconds after.
 *   **The first walk (2026-12-28, at 98c7321) stopped short of the ramp.** A disposable copy of
     the #9 all-items save, Offline, no AP configuration. At Mistle 2 the player stood at
     `(-27876.3, -8335.2, 37341.8)`, and the refusal read the west wall at
@@ -988,8 +979,8 @@ with no AP configuration.
     `(-24449, -5076, 37963)` a Lost attacked from the left, out of sight, before the push door
     ahead, and killed the character (845 HP to 0 within a few seconds). The arena read the
     same there and after the respawn, which was at Mistle 2 as a new `BP_Player_C_1`. So walking
-    alone doesn't get past that corridor on this save, and the ramp stays unwalked: no standing
-    offset and no 10-second reading.
+    alone didn't get past that corridor on this save; the point was then measured without walking
+    (below).
 *   **Walking by readings, not by keys.** A replayed key sequence didn't repeat the walk: the
     camera, which the movement keys follow, differs from load to load. `position`'s yaw is the
     character's own (`K2_GetActorRotation` on the pawn), and the character faces where it walks.
@@ -998,6 +989,25 @@ with no AP configuration.
     next point. A 1.5 s hold covered about 720 units, including the drift after release. That way
     the second walk (2026-12-28) reached the corridor and the same pull door, and the Lost engaged
     at `(-24554, -5450)`.
+*   **`oliver-outside` is verified (the floor window, 2026-12-28).** Same fixture, Offline, no AP
+    configuration, with a temporary, uncommitted probe in the build. It called the pawn's
+    `CharacterMovementComponent:K2_ComputeFloorDist` (reflected; capsule radius 55, half height 80,
+    sweep 1,000). The standing centre a sweep predicts is its start z minus `FloorDist`; the impact
+    z is the floor, not the centre.
+    *   The control, from 300 above the character standing at Mistle 2, predicted a centre 2.15
+        below the actual z: UE's floor gap (1.9 to 2.4), so the prediction holds.
+    *   From 400 above the wall's z, at `(-400, -500, -600; +40)` from the wall, each sweep hit
+        walkable floor (normal z 0.99), none started inside geometry, and the centres stood 40, 62
+        and 79 below the wall's z: a gentle slope down to the west at the wall's level, with no
+        lower floor in reach.
+    *   So the offset is `(-500, 40, -59.8)`: the centre plus the 2.15 gap. With it in the table,
+        one `goto oliver-outside` moved the character from Mistle 2 to
+        `(-17973.0, -10341.0, 40800.2)`, the destination asked for. The arena read inactive,
+        undefeated, phase 0 before, right after and 10 seconds after, the character in the same
+        place, standing beside the wall at full HP with no enemy or boss UI on screen.
+    *   Limits: one window on one save, standing still. Not tested: walking from there to the
+        wall, entering the fog, whether the pending start (+0x3E7) is set by the move, other
+        saves or story states, and a Lost or other enemy reaching that spot later.
 *   **State in `nearest`.** A ground item is taken when its hold record (`HoldStateFlagName`) or
     `bGetItem` is true. A chest is opened when its hold record is true or `ChestState` is Opened.
     The state is "unavailable" when the actor has no hold component or the declarations aren't
@@ -1040,9 +1050,8 @@ with no AP configuration.
     and a combo may make several calls). This shows neither that refusing there prevents the hit
     nor that no other path lowers HP.
 
-**Status:** partial (`coin` and `heavy-axe-chest` verified in the game on Steam; `oliver-outside`
-open: its west approach read statically and its arena guarded, the walk there blocked by a Lost;
-protection open).
+**Status:** partial (`coin`, `heavy-axe-chest` and `oliver-outside` verified in the game on Steam,
+the last by a floor sweep and one guarded move; the fog entry from there and protection open).
 
 ## Network mode and sessions
 

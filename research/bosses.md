@@ -264,7 +264,9 @@ Where, kept apart by evidence:
     -10381.0, 40860.0): its level position plus 40,000 in z, the frame the arena actor also has. The
     arena read inactive, undefeated, phase 0, and the same after a death in the corridor and the
     respawn at Mistle 2. That death came before any wall, so it says nothing about a reset after an
-    entry.
+    entry. In #134's floor window (same fixture) one guarded `goto oliver-outside` stood the
+    player on the ramp at `(-500, 40, -59.8)` from that wall, and the arena read the same right
+    after and 10 seconds after (engine.md, "Positions and approach points"). No wall was crossed.
 *   **Static only.** #134's dump of the cooked level, in level coordinates: the east wall
     `BossWall_Block02` at (-14340, -9684, 850), the north wall `BossWall_Block03` at (-15593, -8392,
     840), and `AreaActivate` at (-15900, -10050, 800) with a box of half-extents 1550 × 1650 × 600.

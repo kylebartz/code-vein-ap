@@ -72,16 +72,20 @@ struct Calibrated {
   Vector destination;
 };
 
-TEST_CASE("only the Coin and the first chest move the player, where the game put it") {
+TEST_CASE("each point moves the player where the game put it") {
   // The anchors and the arrivals read in the game on 2026-12-28 (research/engine.md, "Positions
-  // and approach points"): each goto landed exactly where it asked, its target untouched.
-  const std::array<Calibrated, 2> calibrated = {{
+  // and approach points"): each goto landed exactly where it asked, its target or arena untouched.
+  const std::array<Calibrated, 3> calibrated = {{
       {.name = "coin",
        .anchor = kCoin,
        .destination = {.x = -15898.6F, .y = -3923.0F, .z = 38391.4F}},
       {.name = "heavy-axe-chest",
        .anchor = {.x = -18204.0F, .y = -8727.0F, .z = 38287.0F},
        .destination = {.x = -18105.0F, .y = -8727.0F, .z = 38390.0F}},
+      // The west wall and the arrival on the ramp outside it, in #134's floor window.
+      {.name = "oliver-outside",
+       .anchor = {.x = -17473.0F, .y = -10381.0F, .z = 40860.0F},
+       .destination = {.x = -17973.0F, .y = -10341.0F, .z = 40800.2F}},
   }};
   for (const Calibrated& want : calibrated) {
     CAPTURE(want.name);
@@ -94,15 +98,6 @@ TEST_CASE("only the Coin and the first chest move the player, where the game put
     CHECK_EQ(destination->y, doctest::Approx(want.destination.y));
     CHECK_EQ(destination->z, doctest::Approx(want.destination.z));
   }
-
-  // Oliver's west approach stays refused: no offset, never calibrated (no verified world point
-  // outside it is known).
-  const Result<const ApproachPoint*> oliver = cv::FindApproachPoint("oliver-outside");
-  REQUIRE(oliver);
-  CHECK_EQ((*oliver)->status, PointStatus::kUnverified);
-  const Result<Vector> refused = cv::ApproachDestination(**oliver, kCoin);
-  REQUIRE_FALSE(refused);
-  CHECK_NE(refused.error().message.find("has no calibrated offset"), std::string::npos);
 }
 
 TEST_CASE("an unverified point is refused even with an offset") {

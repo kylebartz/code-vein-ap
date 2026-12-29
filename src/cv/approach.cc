@@ -20,8 +20,8 @@
 
 namespace cvap::cv {
 
-// The first approach points (#134): coin and heavy-axe-chest verified in the game on Steam,
-// oliver-outside refused, with no offset (research/engine.md, "Positions and approach points").
+// The first approach points (#134), each verified in the game on Steam (research/engine.md,
+// "Positions and approach points").
 static constexpr std::array kPoints = {
     ApproachPoint{.name = "coin",
                   .anchor = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
@@ -40,13 +40,14 @@ static constexpr std::array kPoints = {
                   .evidence = "#69 chest probe position",
                   .arena = {}},
     // The west approach, on the ramp outside the west wall: the arena actor is ~2,700 units from
-    // it, past kMaxApproachOffset, so the wall is the anchor.
+    // it, past kMaxApproachOffset, so the wall is the anchor. The z is the ramp's floor as the
+    // character's own floor sweep found it, plus the pawn's floor gap (#134's floor window).
     ApproachPoint{.name = "oliver-outside",
                   .anchor = "St02_Underpass_Enemy.BossWall_Block01_2",
                   .target = std::nullopt,
-                  .offset = std::nullopt,
-                  .status = PointStatus::kUnverified,
-                  .evidence = "none: the west ramp is to be walked and recorded",
+                  .offset = Vector{.x = -500, .y = 40, .z = -59.8F},
+                  .status = PointStatus::kVerified,
+                  .evidence = "#134 floor window: swept floor, reached, arena unchanged at +10 s",
                   // The move must leave Oliver's arena as it was: not yet started.
                   .arena = "St02_Underpass_Enemy.BP_BossArea_St02"},
 };
