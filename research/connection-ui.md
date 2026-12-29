@@ -353,10 +353,11 @@ form was mounted would have made the trial inconclusive.
 | 45264 | One stock Escape: `InpActEvt_Cancel` on the same menu, then its `OnFinish` and `Destruct`. The game was back in play (screenshot). No other field menu opened in the next 2 s. |
 
 **Reading:** removing the form alone returned native input to the same menu, for a direction
-and for Cancel, the action whose press the focused box had held. A release read followed by
-removal is the cancel path with the menu left active. It needs no fallback, hook, delegate or
-Deactivate/Activate. This run settles the open point from the key-state run. Across the two
-runs the release read twice. Not established: other hold times, text in the box, a
+and then for Cancel. Where the focused box's Escape press went is still unobserved. With the
+menu left active, a release read followed by removal is the candidate cancel. It needed no
+fallback, hook, delegate or Deactivate/Activate. This run answers the key-state run's open
+point about whether removal alone restores native input. Not established: whether the release
+reads on every Escape (two of two so far, one per run), other hold times, text in the box, a
 held Escape, and any controller button. This trial ran once.
 
 Field Quit, the title, Offline and Quit Game followed, and the game exited with code 0. Under the
@@ -482,8 +483,8 @@ first.
 
 For a future isolated Offline run, reproduce the forward Tab result, then test reverse
 navigation under a fixture where the Steam overlay leaves the key available. Check
-controller navigation. Test the Escape release read with text in the box and with other hold
-times, and find the controller's equivalent of the
-[cancel](#cancel-on-the-escape-release-read). Test native menu closure before testing travel or
-hot reload. Record the last successful operation, process
-exit status and game diagnostics on any failure before proceeding.
+controller navigation. Repeat the Escape release read before relying on it as the form's
+[cancel](#cancel-on-the-escape-release-read) (two of two so far), with text in the box and
+with other hold times, and find the controller's equivalent. Test native menu closure before
+testing travel or hot reload. Record the last successful operation, process exit status and
+game diagnostics on any failure before proceeding.
