@@ -428,11 +428,12 @@ Sledgehammer; `bGetAchievementAtPhase1End` on Oliver's arena.
 
 ## Oliver: the entry path (#119)
 
-**Status: static only**, apart from the live readings under "Where" below: the west wall's position
-and a standing point outside it (#134), and one later first on-foot approach (#114). This comes from
-`llvm-objdump` of the Steam 1.53.93354 exe, the Dumper-7 declarations and the cooked Blueprints'
-Kismet (the story audit's readers). No entry into the arena has been seen live, and no refusal has
-been tried. The addresses are RVAs on that build. How to find each one is given with it.
+**Status: partial.** The code path is static: `llvm-objdump` of the Steam 1.53.93354 exe, the
+Dumper-7 declarations and the cooked Blueprints' Kismet (the story audit's readers). The addresses
+are RVAs on that build, and how to find each one is given with it. Live, under "Where" below: the
+west wall's position and a standing point outside it (#134), a first on-foot approach that stopped
+short (#114, window 3), and the first recorded activation, in #114's window 4. No refusal has been
+tried.
 
 The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
 (`BP_BossWall01` to `03`). Each has a `BP_MistWall` attached. `AreaActivate` is the trigger volume
@@ -493,10 +494,12 @@ arena class is an `AActor`, not a `FieldTriggerBase`, and nothing native has bee
 calling it.
 
 The static path suggested the wall hit, before the pass-through, as the earliest point to refuse,
-assuming the block wall holds a player outside until then. #114's first approach (under "Where")
-doesn't support that assumption: on foot, the player went past the west wall's position without
-being stopped. What starts a first entry is not known yet. Three more things limit any gate at the
-wall:
+assuming the block wall holds a player outside until then. The live approaches don't support that
+for a first encounter: on foot, the player went past the west wall's position without being stopped,
+and in window 4 the intro followed an arena overlap callback instead (under "Where"). The leading
+hypothesis is now that a first entry starts at the `AreaActivate` overlap (1). The trace doesn't
+show which volume or actor overlapped, whether a wall was hit, or what first set
+`bIsActiveBossArea`. Three things limit a gate at the wall in any case:
 
 *   **Activation may come before the wall.** The approach overlap (1) calls its helpers
     before any wall hit, and they may activate the arena. In vanilla that would happen whenever
@@ -511,8 +514,8 @@ wall:
     immediate start that didn't happen. Refusing at the pending stage (3) would also be too
     late, because the player is already inside.
 
-First encounter and retry are separate cases. The only on-foot approach so far (#114, under "Where")
-was a first encounter: `Boss_St02` and the boss checkpoint unset. For a retry, in the [lost fight
+First encounter and retry are separate cases. Both on-foot approaches so far (#114, under "Where")
+were first encounters: `Boss_St02` and the boss checkpoint unset. For a retry, in the [lost fight
 above](#oliver-lost-fight-and-the-boss-checkpoint-114) a death called
 `OnAbortByPleyerCharacterDeath` and the restarted battle went through
 `OnStartPhase1BySkipPrePhase1`, but `teleport 1 3` had spawned the player in the arena, so that run
@@ -530,29 +533,45 @@ Where, kept apart by evidence:
     entry. In #134's floor window (same fixture) one guarded `goto oliver-outside` stood the
     player on the ramp at `(-500, 40, -59.8)` from that wall, and the arena read the same right
     after and 10 seconds after (engine.md, "Positions and approach points"). No wall was crossed.
-*   **Live, a later first approach** (#114: Steam 1.53.93354, 2026-12-28, the mod at 1ea5112,
-    Offline, a disposable copy of the #9 all-items save with `Boss_St02` and the boss checkpoint
-    unset). One `goto oliver-outside` put the player at (-17973.0, -10341.0, 40800.2), and 10 s
-    later the arena read inactive, undefeated, phase 0. Walking east on foot then reached (-17140,
-    -10459, 40870), 333 east of the west wall's centre, with no mist seen and no boss UI. That no
-    boss event was recorded is inconclusive: #114's ProcessEvent trace logged no event of any kind
-    after attaching, its filter doesn't name Blueprint-only functions such as
+*   **Live, a first approach that stopped short** (#114, window 3: Steam 1.53.93354, 2026-12-28, the
+    mod at 1ea5112, Offline, a disposable copy of the #9 all-items save with `Boss_St02` and the
+    boss checkpoint unset). One `goto oliver-outside` put the player at (-17973.0, -10341.0,
+    40800.2), and 10 s later the arena read inactive, undefeated, phase 0. Walking east on foot then
+    reached (-17140, -10459, 40870), 333 east of the west wall's centre, with no mist seen and no
+    boss UI. That no boss event was recorded is inconclusive: #114's ProcessEvent trace logged no
+    event of any kind after attaching, its filter doesn't name Blueprint-only functions such as
     `ActivateAreaBeginOverlap`, and it logged 482 tick errors (access violations) with no
     timestamps, so when they happened during the window isn't known. The arena's state wasn't read
     at the end point.
+*   **Live, the first recorded activation** (#114, window 4,
+    [above](#oliver-the-withheld-victory-114-window-4): the same build, fixture and `goto`). Short
+    taps east read -17784.7, -17589.0, -17386.0 and -17190.4 (y about -10347, z rising to 40860.5):
+    on foot past the projected west wall slab. During the next tap the arena logged
+    `BossAreaBase:OnActorBeginOverlap` and, 1 ms later, `MulticastExecuteFlowDiagramWithCallback`.
+    The probe's 2-s status read `bIsActiveBossArea` 0 just before (94 ms before the overlap) and 1
+    at the next one, about 1.9 s after it; the phase stayed 0 through the intro. The game then put a
+    new pawn (`BP_Player_C_1`, `OnPlayerSpawned`) at `BP_ScenarioPlayerStart_BossArea` (-16159.2,
+    -10342.0, 40861.1), and more `OnActorBeginOverlap` calls came around that spawn. The intro movie
+    ran 45 s, then `e01700` was written and `MulticastStartBossBattle` came 0.6 s later; phase 1 by
+    the next status. The trace's filter named only `BossAreaBase:` functions, so it shows no wall
+    function either way; it doesn't log the overlap's actors, `MulticastTryStartBossBattle` or the
+    pending byte.
 *   **Static only.** #134's dump of the cooked level, in level coordinates: the east wall
     `BossWall_Block02` at (-14340, -9684, 850), the north wall `BossWall_Block03` at (-15593, -8392,
     840), and `AreaActivate` at (-15900, -10050, 800) with a box of half-extents 1550 × 1650 × 600.
     Assuming the box keeps that centre when scaled, the west wall's centre is about 23 units outside
     the box at full scale and about 488 at 0.7. If the west slab's half-extents (50 × 500 × 500, yaw
-    0) include its actor's scale, #114's walk crossed the slab's volume. On the same fixed-centre
-    assumption at 0.7, its end point is 155 west of the box's west edge (-16985) and inside it in y
-    and z. Whether a player overlaps the box depends on the actors' extents (the capsule's) and
-    where the contact is, so these numbers don't predict the overlap test or say what starts the
-    fight.
-*   **Not seen.** Whether approaching activates the arena, what starts a first entry, and any entry
-    or retry on foot. #134's own walk from Mistle 2 was stopped by a Lost in the corridor north of
-    it, so the corridor-to-ramp route is unwalked.
+    0) include its actor's scale, #114's window 3 walk crossed the slab's volume. On the same
+    fixed-centre assumption at 0.7, its end point is 155 west of the box's west edge (-16985) and
+    inside it in y and z. Whether a player overlaps the box depends on the actors' extents (the
+    capsule's) and where the contact is, so these numbers don't predict the overlap test or say what
+    starts the fight. Window 4's last reading before its overlap call (-17190.4) is 205 west of that
+    0.7 edge, and a tap moved about 200: consistent with an `AreaActivate` contact on those
+    assumptions, not a measurement of it.
+*   **Not seen.** Which volume and actor the activating overlap was, what wrote `bIsActiveBossArea`,
+    any wall hit or pass-through, a pending start, and any retry on foot. #134's own walk from
+    Mistle 2 was stopped by a Lost in the corridor north of it, so the corridor-to-ramp route is
+    unwalked.
 
 ## Open
 
@@ -569,12 +588,12 @@ Where, kept apart by evidence:
     unchanged; the armed hook's cost without Frida; what an unsuppressed win gives a player who
     already owns a Sledgehammer; whether `bGetAchievementAtPhase1End` is false on Oliver's arena.
 
-*   What starts a first entry on foot, in what order do overlap, activation, any wall hit or
-    pass-through and the start come, and does a retry after an on-foot death follow the same
-    path (#119)?
-*   Is there a point where refusal keeps the player outside with no defeat, story or arena
-    change and the next entry works normally? The wall hit is no longer shown to be one: it
-    needs both wall paths closed and a wall that blocks (#119).
+*   Which overlap starts a first entry (is it `AreaActivate` and the player), what sets
+    `bIsActiveBossArea`, does a wall hit or pass-through take part, and does a retry after an
+    on-foot death follow the same path (#119)?
+*   Is there a point where refusal keeps the player out of the fight with no defeat, story or arena
+    change, and the next entry works normally? The wall hit is not shown to be one, and a refused
+    overlap would also have to keep a player who walks on inside from starting the fight (#119).
 
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
