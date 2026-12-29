@@ -871,6 +871,62 @@ and the player pawn. `SetGameTempProgress` isn't hooked, and the save files chan
 and play time, so restoring the fixture with its hashes is the only check on them. The windows'
 plans, probes and logs are local (`local/119/b/`, `local/119/b2/`).
 
+## Oliver: the Seal gate policy (#121)
+
+**Status: partial.** This is a portable policy only, tested on fakes (`tests/ap/delivery_test.cc`).
+Nothing calls it in the game, nothing enforces it and no flag is written. Containment and the
+retry belong to [#119](#oliver-the-entry-path-119), which is investigating a gate through
+`AreaActivate`. The policy doesn't depend on how that gate is built.
+
+`ap::OliverEntryFor(game_thread)` gives `kOpen`, `kSealMissing` or `kUnknown` for the current
+character, in this order:
+
+1.  No config: open, which is vanilla play.
+2.  No attachment: open only where the load proved the save has no binding (the ground
+    placements' `UnattachedAward`), otherwise unknown.
+3.  A character of another kind of room than the configured one: unknown.
+4.  The rig: open, because its room has no Seal.
+5.  A generated room with `oliver_seal` false: open.
+6.  The save's own Seal (`OliverSealReceived`: an applied receipt, or a Found Seal in the
+    binding's pickups): open, whether `oliver_seal` is true or not read yet, as in a cold Continue
+    offline. The exception is a character whose room was refused as incompatible since its load
+    (`RefuseIncompatibleRoom`): an incompatible Connected leaves the setting empty and suppresses
+    the connection, and the policy then gives unknown.
+7.  `oliver_seal` true without the Seal: missing. Unknown while the setting isn't read, or while
+    the client can't list the receipts below the save's N (an item list that doesn't verify, or a
+    server rollback).
+
+The setting is read from the bound character's Connected with the existing `OliverSeal`, the same
+way as `extra_pickups`. It stays with the character across a disconnect, and the next character
+on the same connection takes it over. The receipt is read from the binding with the existing
+helper. There is no new persistence: the mod keeps only a cached result, which is cleared when a
+binding is attached and after a successful report of a Seal. It is read again on the next query,
+never on a tick. A checked 611003 (a release or `!collect`), a received Sledgehammer, the goal or
+any game flag is never an input, so none can open the gate. #116's goal path is unchanged.
+
+Portable tests, the first run red against a stub that always answered open
+(`local/121/red-entry.log`, ignored, six failures); then green:
+
+*   no config, the rig and a room with `oliver_seal` off: open; the rig's character under a
+    generated-room config: unknown;
+*   enabled, with 611003 checked on the server and a Sledgehammer received: missing, and no
+    `StatusUpdate`; the Seal given while waiting opens the gate once delivered, with no reload;
+*   enabled, with the Seal: open, still open after a disconnect, and open after a cold Continue
+    offline (host state wiped) from the save's receipt and the item list cache, before the room is
+    read (`local/121/red-cold-receipt.log` against the stricter first version, which waited for
+    the setting);
+*   no connection this session and no Seal: unknown; an incompatible room loaded after an open
+    one: unknown, despite the Seal in the save (`local/121/red-incompatible.log` with the
+    incompatible exception removed);
+*   with the invalidation after a recorded Seal removed, the arrival-while-waiting case failed
+    (`local/121/red-record.log`).
+
+The cache cleared at attachment has no failing test of its own. Every path that changes the
+character also resets the setting, so a stale receipt can't be observed through the policy.
+
+Untested: a character that binds during its first connection. The setting is read only for a
+character already bound when its Connected is handled, as for the Coin.
+
 ## Open
 
 *   After a withheld win (above), are the Berserker Core, travel and a cold Continue unchanged,
@@ -893,6 +949,8 @@ plans, probes and logs are local (`local/119/b/`, `local/119/b2/`).
     for Lost and NPCs, and does it behave the same behind the mod's real Seal gate (#119)? A
     simulated closed gate in one first approach kept the player out and restored cleanly
     (window B2).
+*   Where does #119's gate ask the Seal policy (#121), and does a missing or unknown answer keep a
+    first entry and a retry out of the fight, with the gate opening as soon as the Seal arrives?
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server

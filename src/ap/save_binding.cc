@@ -30,6 +30,7 @@
 #include "gml/mod.h"
 
 #include "ap/config.h"
+#include "ap/generated.h"
 #include "base/entry.h"
 #include "base/error.h"
 #include "base/scope_exit.h"
@@ -251,6 +252,7 @@ Result<void> Start(const std::filesystem::path& saves) {
   state.room_regen.reset();
   state.room_compatible.reset();
   state.room_extra_pickups.reset();
+  state.room_oliver_seal.reset();
   entry::Run("reading Archipelago config", [&]() -> Result<void> {
     auto connection = ReadConnection(saves.parent_path() / "archipelago.cfg");
     if (!connection) return std::unexpected(connection.error());
@@ -351,6 +353,13 @@ bool CharacterReady(ue::GameThread game_thread) {
     return false;
   }
   return runtime::RequireAttachedField(game_thread, *state.slot).has_value();
+}
+
+OliverEntry OliverEntryFor(ue::GameThread game_thread) {
+  game_thread.Check();
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  return runtime::OliverEntryOf(state);
 }
 
 void OnTick(ue::GameThread game_thread) {

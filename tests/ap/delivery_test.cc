@@ -26,6 +26,7 @@
 #include "gml/archipelago/location_cache.h"
 
 #include "ap/fake_runtime.h"
+#include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
@@ -2864,6 +2865,169 @@ TEST_CASE("Oliver stays vanilla without a config, in the rig and for another kin
     for (int tick = 0; tick < 5; ++tick) Tick();
     CHECK_FALSE(LoggedCheck(kOliverCheck));
     CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+  }
+}
+
+// --- Oliver's entry (#121): the room's `oliver_seal` setting and the save's Seal receipt.
+
+constexpr int64_t kSealItem = 610004;  // data/catalog.json: Seal: Oliver Collins
+// The apworld's slot data with `oliver_seal: true` (apworld/codevein/__init__.py).
+const fake::json kSealSlotData = {{"slot_data_version", 1},
+                                  {"data_version", 2},
+                                  {"goal", "oliver"},
+                                  {"features", {{"extra_pickups", false}, {"oliver_seal", true}}}};
+
+std::optional<ap::OliverEntry> Entry() {
+  std::optional<ap::OliverEntry> entry;
+  test::OnGameThread([&](ue::GameThread token) { entry = ap::OliverEntryFor(token); });
+  return entry;
+}
+
+// Starts a generated room answering with `slot_data`, whose server sent Vein `items`, and enters
+// a new bound character of it once connected and its items are delivered.
+fs::path ConnectSeal(const RuntimeFixture& fixture, fake::Server& server,
+                     const fake::json& slot_data, const std::vector<archipelago::Item>& items,
+                     bool oliver_checked = false) {
+  AnswerWithSlotData(server, slot_data);
+  server.WithRoom([&](fake::Room& room) {
+    OliverRoom(room, 2);
+    room.items = items;
+    if (oliver_checked) room.checked.insert(kOliverCheck);
+  });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && Applied(static_cast<int64_t>(items.size()));
+  }));
+  Tick();
+  return saves;
+}
+
+TEST_CASE("Oliver's entry is open without a config, in the rig and in a room without the gate") {
+  SUBCASE("no config") {
+    const RuntimeFixture fixture;
+    REQUIRE(ap::Start(fixture.root / "SaveGames"));
+    EnterBound(Carrier(kGeneratedSeed));
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  }
+  SUBCASE("the rig, which has no Seal") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.WithRoom(RigRoom);
+    REQUIRE(ap::Start(Install(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("LocationScouts") > 0;
+    }));
+    Tick();
+    CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  }
+  SUBCASE("a generated room with oliver_seal off") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    ConnectSeal(fixture, server, kGeneratedSlotData, {});
+    CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  }
+  SUBCASE("the rig's character under a generated-room config is not known to be ungated") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.Stop();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+  }
+}
+
+TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens when it arrives") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  // Oliver's reward already checked on the server (a release or !collect) and his weapon
+  // received: neither is the Seal.
+  ConnectSeal(fixture, server, kSealSlotData, {Remote(0, 611001, kSledgehammerItem)}, true);
+  CHECK_EQ(Count(kSledgehammer), 1);
+  CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+
+  // The Seal arrives while the player waits: open once delivered, with no reload.
+  server.Give({Remote(1, 611002, kSealItem)});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+}
+
+TEST_CASE("an enabled gate's Seal opens it across a disconnect and offline after a cold start") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = ConnectSeal(fixture, server, kSealSlotData, {Remote(0, 611001, kSealItem)});
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  const auto saved = Save();
+
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+
+  // A cold Continue offline: the room's setting isn't known yet, but the save's own Seal, in its
+  // receipts as the item list cache verifies them, opens the gate whatever the setting is.
+  test::Jobs().clear();
+  ap::Stop();
+  fixture.saved_state.clear();
+  test::Logged().clear();
+  REQUIRE(ap::Start(saves));
+  EnterBound(saved);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  Tick();
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+}
+
+TEST_CASE("an enabled gate stays unknown before the room says and with slot data it can't read") {
+  SUBCASE("no connection this session") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    AnswerWithSlotData(server, kSealSlotData);
+    server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+    server.Stop();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    EnterBound(Carrier(kGeneratedSeed));
+    for (int tick = 0; tick < 20; ++tick) Tick();
+    CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+  }
+  SUBCASE("an incompatible room after an open one keeps neither its setting nor the receipt") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    ConnectSeal(fixture, server, kSealSlotData, {Remote(0, 611001, kSealItem)});
+    CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+    const auto saved = Save();
+    auto incompatible = kSealSlotData;
+    incompatible["data_version"] = 1;
+    AnswerWithSlotData(server, incompatible);
+    const auto connects = server.Count("Connect");
+    Reload(saved);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("Connect") > connects && server.OpenConnections() == 0;
+    }));
+    for (int tick = 0; tick < 20; ++tick) Tick();
+    CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
   }
 }
 

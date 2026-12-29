@@ -150,6 +150,13 @@ struct Saves {
   // read, and the Coin's evidence waits rather than being reported or dropped.
   std::optional<bool> extra_pickups;
   std::optional<bool> room_extra_pickups;
+  // Whether the bound character's room gates Oliver on his Seal, the same way (OliverSeal).
+  std::optional<bool> oliver_seal;
+  std::optional<bool> room_oliver_seal;
+  // Whether the attached save holds the Seal (OliverSealReceived): read from the binding once it
+  // is needed, and again only after an attachment or a recorded Seal; empty until then, or while
+  // the client can't list the save's receipts.
+  std::optional<bool> seal_received;
   // The bound character's room's partner option, the same way: empty until it is read, and the
   // mod then leaves the partner alone (ap/partner.h).
   std::optional<PartnerSetting> partner;
@@ -235,6 +242,8 @@ bool& GoalForBinding(Saves& state, std::string_view save_id);
 // not while the snapshot or the log is blocked, as for the pickup evidence.
 [[nodiscard]] bool GoalReportable(const Saves& state);
 bool OwnsPickup(const Saves& state);
+// OliverEntryFor's policy, for a caller that holds state.mutex.
+[[nodiscard]] OliverEntry OliverEntryOf(Saves& state);
 // Whether a pending placement can be reported now: the Coin waits for its room's setting.
 bool HasUnreportedPickup(const Saves& state);
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound);

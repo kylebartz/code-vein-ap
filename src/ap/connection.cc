@@ -121,6 +121,7 @@ void RetireCurrentEvents(Saves& state) {
                                   const archipelago::SaveBinding& binding) {
   Retire(state, client.Poll());
   client.LoadSave(binding);
+  state.seal_received.reset();
   auto events = client.Poll();
   if (client.Binding().save_id != binding.save_id) {
     Retire(state, std::move(events), 0, BindingDiagnostic::kLoadFailed);
@@ -176,6 +177,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
+    state.room_oliver_seal.reset();
     state.room_partner.reset();
     return {};
   });
@@ -367,6 +369,7 @@ void Detach(Saves& state, bool attached) {
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
+    state.room_oliver_seal.reset();
     state.room_partner.reset();
   }
   ResetDelivery(state);

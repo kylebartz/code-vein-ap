@@ -73,7 +73,7 @@ Received items reach these grants through the [Archipelago runtime](#archipelago
 
 | Gate | Block | Notice | Unblocks live | Can't trap | Notes |
 |---|---|---|---|---|---|
-| Boss Seal | — | — | — | — | Oliver's Seal in the generator's logic and the tracker under `oliver_seal`, off by default (#120); the game's gate is #121 |
+| Boss Seal | — | — | — | — | Oliver's Seal in the generator's logic and the tracker under `oliver_seal`, off by default (#120); the mod's entry policy from the setting and the save's receipt (open, missing or unknown), portable tests only, not enforced in the game (#121) |
 | Area access | — | — | — | — | [Static area graph](../research/story-order.md#static-area-graph) (#12); live classification #13 |
 | Mistle item | — | — | — | — | if R1 allows |
 | Shop tier | — | — | — | — | option |

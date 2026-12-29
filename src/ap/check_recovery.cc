@@ -182,6 +182,39 @@ std::optional<cv::BossRule> BossRuleFor(const Saves& state) {
   return rule;
 }
 
+// The attached save's Seal receipt, read from its binding at most once per change; empty while
+// the client can't list the receipts under the save's N (an unverified or rolled-back list).
+static std::optional<bool> SealReceived(Saves& state) {
+  if (state.seal_received) return state.seal_received;
+  const auto& binding = state.client->Binding();
+  const auto items = state.client->ReceivedItems();
+  if (std::cmp_less(items.size(), binding.applied_count)) return std::nullopt;
+  state.seal_received = OliverSealReceived(binding, items);
+  return state.seal_received;
+}
+
+OliverEntry OliverEntryOf(Saves& state) {
+  // Without the config there is no room: play outside Archipelago.
+  if (!state.connection) return OliverEntry::kOpen;
+  if (!state.client || !state.slot || state.attached_pickup == nullptr) {
+    return UnattachedAward(state) == cv::GroundAward::kVanilla ? OliverEntry::kOpen
+                                                               : OliverEntry::kUnknown;
+  }
+  // A character of another kind of room than the configured one: its room isn't the one read.
+  if (!state.pickup_eligible) return OliverEntry::kUnknown;
+  if (RigChecks(state)) return OliverEntry::kOpen;  // the rig has no Seal
+  if (state.oliver_seal == false) return OliverEntry::kOpen;
+  const auto received = SealReceived(state);
+  // The save's own Seal opens the gate whatever the setting, as offline before the room is read,
+  // but not for a character whose room was refused as incompatible since its load.
+  if (!state.oliver_seal) {
+    return received == true && !state.connection_suppressed ? OliverEntry::kOpen
+                                                            : OliverEntry::kUnknown;
+  }
+  if (!received) return OliverEntry::kUnknown;
+  return *received ? OliverEntry::kOpen : OliverEntry::kSealMissing;
+}
+
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
   std::array<cv::GroundRule, kGround.size()> rules;
   std::ranges::transform(kGround, rules.begin(),

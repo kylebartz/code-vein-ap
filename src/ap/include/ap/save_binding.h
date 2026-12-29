@@ -11,6 +11,7 @@
 
 #include "gml/archipelago/client.h"
 
+#include "ap/generated.h"
 #include "base/error.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
@@ -27,6 +28,10 @@ void Stop();
 void OnTick(ue::GameThread game_thread);
 // The current Offline character has an attached, verified binding and can report checks.
 [[nodiscard]] bool CharacterReady(ue::GameThread game_thread);
+
+// Whether the current character may enter Oliver's arena (ap/generated.h, OliverEntry). Policy
+// only: nothing enforces it yet (#119).
+[[nodiscard]] OliverEntry OliverEntryFor(ue::GameThread game_thread);
 [[nodiscard]] Result<cv::SavePreparation> BeforeSave(ue::GameThread game_thread,
                                                      cv::SaveRequest request);
 

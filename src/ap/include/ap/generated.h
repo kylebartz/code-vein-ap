@@ -104,6 +104,15 @@ struct GroundActor {
 // Whether compatible slot data gates Oliver on his Seal; empty for slot data the mod can't read.
 [[nodiscard]] std::optional<bool> OliverSeal(std::string_view slot_data);
 
+// Whether a character may enter Oliver's arena (docs/scope.md, "What the logic uses"), from its
+// room's `oliver_seal` setting and its save's Seal receipt (OliverSealReceived). Open outside
+// Archipelago play, in the rig, in a room without the gate, and wherever the save holds the Seal,
+// also before the room's setting is read; kSealMissing while an enabled gate's Seal isn't
+// received; kUnknown while the attachment, the kind of room, or the setting and the receipts can't
+// be read, and for a room refused as incompatible since the load. A checked reward, the goal or a
+// game flag never opens it.
+enum class OliverEntry : uint8_t { kOpen, kSealMissing, kUnknown };
+
 // The room's `partner` option (docs/scope.md, "Partner"): kNone sets aside a partner the player
 // chose in the Underground, kVanilla leaves the game's own behaviour.
 enum class PartnerSetting : uint8_t { kVanilla, kNone };

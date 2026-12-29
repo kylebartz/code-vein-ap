@@ -152,6 +152,11 @@ static Outcome Apply(ue::GameThread game_thread, const Saves& state,
       state.temporary_holds = true;
     }
     if (report.mode == Mode::kCatchUp && report.applied) ++state.catch_up_applied;
+    // The binding now holds the Seal; OliverEntryOf reads it again.
+    if (report.applied && !RigChecks(state) &&
+        GeneratedDelivery(report.item.item).value_or(Delivery{}).kind == GrantKind::kSeal) {
+      state.seal_received.reset();
+    }
     return {};
   }
   // The failure keeps the snapshot blocked until a repeat records it.
@@ -280,14 +285,18 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   state.room_compatible = SlotCompatible(connected.slot_data);
   state.slot_compatible = *state.room_compatible;
   // A declined room's Connected follows its proposal: only the bound character's room says
-  // whether its Coin is a check.
+  // whether its Coin is a check and whether Oliver needs his Seal.
+  const bool bound = state.client && state.client->Binding().Bound();
   state.room_extra_pickups.reset();
-  if (state.client && state.client->Binding().Bound()) {
+  state.room_oliver_seal.reset();
+  if (bound) {
     state.room_extra_pickups = ExtraPickups(connected.slot_data);
+    state.room_oliver_seal = OliverSeal(connected.slot_data);
   }
   state.extra_pickups = state.room_extra_pickups;
+  state.oliver_seal = state.room_oliver_seal;
   state.room_partner.reset();
-  if (state.client && state.client->Binding().Bound()) {
+  if (bound) {
     state.room_partner = ParsePartner(connected.slot_data);
     if (!state.room_partner && !RigChecks(state) && state.slot_compatible) {
       gml::mod::CurrentHost().Error(
@@ -307,6 +316,7 @@ void OnDisconnected(Saves& state) {
   state.room_regen.reset();
   state.room_compatible.reset();
   state.room_extra_pickups.reset();
+  state.room_oliver_seal.reset();
   state.room_partner.reset();
 }
 
@@ -317,6 +327,7 @@ void ResetDelivery(Saves& state) {
   state.regen_mode = state.room_regen.value_or(RegenMode::kUnknown);
   state.slot_compatible = state.room_compatible.value_or(false);
   state.extra_pickups = state.room_extra_pickups;
+  state.oliver_seal = state.room_oliver_seal;
   state.partner = state.room_partner;
   state.partner_due = true;
   state.partner_in_field = false;
