@@ -19,6 +19,8 @@
 namespace cvap::ap {
 
 [[nodiscard]] Result<void> Start(const std::filesystem::path& saves);
+// Whether Start found a room configured (archipelago.cfg beside the saves); false before it.
+[[nodiscard]] bool Configured();
 // Before the game thread stops (OnShutdown): on it, reports the attached character's pending
 // check if the session reads quiet now (2 s at most). Otherwise, or without a game thread, the
 // evidence stays in the host for the character's next attachment.

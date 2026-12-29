@@ -272,6 +272,12 @@ Result<void> Start(const std::filesystem::path& saves) {
   return {};
 }
 
+bool Configured() {
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  return state.connection.has_value();
+}
+
 // The game thread's part of the stop: the session read now gives the permission to report.
 static void FinishOnGameThread(ue::GameThread game_thread) {
   Saves& state = State();

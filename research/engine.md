@@ -1199,11 +1199,16 @@ recorded in Online stays for Offline. A new game read as Online logs once that t
 be Archipelago's (its creation already writes no binding). A mode that can't be read refuses with
 the general reason. Without a config nothing is said and the placements stay vanilla.
 
-**The player-facing gap:** the log isn't on screen. Before the player tries a pickup, nothing on
-screen says the character is off; before a boss fight in Online, nothing at all. The title
-label (connection-ui.md, "Title screen label") is up from Press Any Key through the Online and
-Offline choice, and its text is set once in `OnInit`: a configured start could carry a line
-asking for Offline there, an existing path with no new hook, but not yet built or seen.
+**Before play:** with a room configured, the title label (connection-ui.md, "Title screen
+label"), up from Press Any Key through the Online and Offline choice, reads `Archipelago <version>
+· Choose Offline` instead of `· Mod loaded`; `ap::Configured()` gives the configuration `ap::Start`
+already read, and without a config the label is as before. Its width is estimated, not seen: in a
+2026-12-29 title screenshot the 30-character label spans x 66 to 390 of 1920, so 34 characters end
+near x 436, and that row is empty up to the right edge.
+
+**The player-facing gap:** the label asks but doesn't explain, and isn't seen in the game yet; the
+log isn't on screen. In Online, nothing on screen says the character is off before a pickup's
+refusal, and nothing before a boss fight.
 
 The development command `session` prints the four real readings and their verdict;
 `session-refuse 1` makes the guards refuse a session that reads quiet, with a refusal named
@@ -1280,7 +1285,8 @@ room B, seed 79003, with #111's bound clone; evidence in the window's local note
 Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
 forcing Offline at the title, which the window chose by hand with the cursor parked aside;
 refusing rescue signals and joining with a notice before the action (with #99's menus), and a
-notice for a held check; an on-screen warning before play in Online (above); a native change of
+notice for a held check; the label's text seen in the game, and a warning in the field before a
+fight in Online (above); a native change of
 the mode inside the field; with #111, a session that changes during a grant or a pickup's
 interaction.
 

@@ -1043,6 +1043,25 @@ TEST_CASE(
   });
 }
 
+TEST_CASE("the mod is configured only by an archipelago.cfg beside the saves") {
+  const RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  CHECK_FALSE(ap::Configured());
+  REQUIRE(ap::Start(saves));  // no archipelago.cfg
+  CHECK_FALSE(ap::Configured());
+  ap::Stop();
+
+  std::ofstream config(fixture.root / "archipelago.cfg");
+  config << "server=ws://127.0.0.1:1\nslot=Vein\nchecks=delivery-rig\n";
+  config.close();
+  REQUIRE(config.good());
+  REQUIRE(ap::Start(saves));
+  CHECK(ap::Configured());
+  ap::Stop();
+  CHECK_FALSE(ap::Configured());
+}
+
 TEST_CASE("a new game in Online mode is told it won't be Archipelago's, only with a config") {
   const RuntimeFixture fixture;
   fake::Server server;

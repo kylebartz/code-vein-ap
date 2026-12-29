@@ -69,7 +69,9 @@ static Result<void> Start(const gml::mod::Host& host) {
                       task ? &build::CharacterSaveActive : nullptr);
     return {};
   });
-  cv::SetTitleLabel(u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");
+  // A configured room asks for Offline before the choice (#117): Online play gives no checks.
+  cv::SetTitleLabel(ap::Configured() ? u"Archipelago " CVAP_VERSION u" \u00B7 Choose Offline"
+                                     : u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);
 
 #ifdef CVAP_DEV

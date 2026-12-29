@@ -743,7 +743,8 @@ Test focus restoration after closing history or text entry. Explore adjustable p
 After the mod initializes, show `Archipelago <mod version> · Mod loaded` in the free
 lower-left corner above the game's version and DLC bar (#100). Match the native styling
 and leave menu input alone. The label confirms that the local mod loaded even when no
-server is configured. Show connection status separately.
+server is configured. With a room configured it reads `Archipelago <mod version> · Choose
+Offline` instead (#117). Show connection status separately.
 
 #### Connection menus
 
