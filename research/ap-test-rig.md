@@ -106,13 +106,62 @@ update alone. A live update that arrives after a take is a race the take wins: t
 the notice for a collection it saw first. The tests avoid the race by listing those checks at
 connection.
 
-**In the mod, untested in the game.** A remotely collected ground item or chest keeps its rule,
-and its trigger is set Hidden, so it offers no `Pick Up` or `Open` (the item stays visible, the
-chest closed): the native trigger state that closed the Coin's open prompt, and a closed chest's
-`Open` prompt, and restored them, in one live window each; see
-[Trigger state](pickups.md#trigger-state-95). Portable tests cover the slot, the Coin setting, a
-take here and the config; no room has run it yet. Server-only checks are in session
-memory, so after a cold start an offline client knows only its own log. No Steam run yet.
+**In the mod.** A remotely collected ground item or chest keeps its rule, and its trigger is set
+Hidden, so it offers no `Pick Up` or `Open` (the item stays visible, the chest closed): the native
+trigger state that closed the Coin's open prompt, and a closed chest's `Open` prompt, and
+restored them, in one live window each; see [Trigger state](pickups.md#trigger-state-95).
+Portable tests cover the slot, the Coin setting, a take here and the config; one Steam run with a
+room is below. Server-only checks are in session memory, so after a cold start an offline client
+knows only its own log.
+
+### Collected triggers in a room (#95)
+
+One Steam window (2026-12-29) on the exact `6a2192f` development build (`code-vein-ap.dll`
+`a4cb8a75…`, host files unchanged, generation 0), the disposable T clone of #111's unbound
+character with `archipelago.cfg` naming Vein, Offline (seen on each title, cursor parked, no
+Online label), Steam Cloud off, no Frida, no press at any trigger. The room was room95 (seed name
+85606265051996587371, `extra_pickups` true; Script's `!collect` checks Vein's 611000 Add4, 611002
+first chest and 611004 Coin; Script's own 611003 is its world's), served fresh on 38281. Times are
+Babylon's (caprica's run about 23 s behind, so the two line up to about a second).
+
+1.  `before` read Vein's checked locations as `[]` before the forward or the game existed. The
+    mod then restored slot 1 and logged "character bound to slot 1, 0 offline checks merged"; the
+    server's `Connected` had the seed, `extra_pickups` true and no checks, and the mod sent no
+    `LocationChecks`. Session quiet.
+2.  `teleport 1 0`, then the baseline `perf`: first tick of the load 62.5 ms (#89's 50 ms budget,
+    recorded), the queue's longest job step 10.1 ms in "Archipelago events" (at the binding,
+    before any collect), no collected-trigger line. `goto coin`: untouched before and after,
+    `Pick Up` on screen.
+3.  One `collect` at the Coin. At 11:46:35.111 the mod logged one walk of
+    `St02_Underpass_GameBP` (359 actors) in 237.3 µs, then "hid" for exactly
+    `BP_FieldTriggerItem_Add4`, `FieldTrigger_Item_C11_12` and `BP_ItemBox2_1139`, nothing else.
+    The capture (about 2.5 frames a second) shows `Pick Up` up to 11:46:34.870 and none from
+    11:46:35.263; no notice or popup. The Coin read untouched, 0 items given, no goal line; the
+    server sent `ReceivedItems` to Script only.
+4.  One `goto heavy-axe-chest` while hidden: untouched before and after, no `Open` on screen.
+5.  The forward alone was dropped and put back: "disconnected", then "connected as slot 1" once.
+    The server's `Connected` listed `[611000, 611002, 611004]` checked once; no "hid" or
+    "showed" line followed, the chest stayed untouched with no `Open`. The collected-trigger
+    job's longest step since the last `perf` was 1.2 ms (the 10 ms step budget, 0 over).
+6.  `task game-test` once, its reload the window's only one: 15 of 16 suites; `performance`
+    failed only on the first tick, 56.2 ms against 50 ms (#89, not retried; the load's own was
+    62.5 ms). The queue's longest step after it was 3.8 ms. At 11:47:52.809 the unload "showed"
+    the three; generation 1 reconnected and at 11:47:53.794 walked once (359 actors, 241.6 µs)
+    and "hid" the same three. Afterwards the chest was untouched with no `Open`, 0 items given,
+    0 declaration errors, no error line.
+7.  Normal quit from the menu, Offline on the second title, Quit Game. With the game gone,
+    `after` read `[611000, 611002, 611004]`. Over the window the server received no
+    `LocationChecks` and sent Vein no items. The T saves were unchanged before the exit (no save
+    or rest); restoration 190 of 190, diff 0 from both channels, Steam Cloud off, the lock
+    released.
+
+The walk is the job's cost: 237 to 242 µs a level, once per change, against the 1.2 ms step and
+the 10 ms budget. Visual evidence covers only the Coin (the capture) and the chest (screenshots);
+Add4's hide is shown only by its log line, as nothing positioned there. Not run: a cold field
+load with a collected placement, input while hidden, the 1 s between the shows at unload and the
+hides after the reload (the screenshot came after). Evidence:
+`local/remote-checks/ap/run/` (host log, mod logs, server transcript under
+`local/handoff/wave10/room95/serve-*`, `game-test.log`, `perf-*.txt`, shots, manifests).
 
 ## Holding an own-world item
 
