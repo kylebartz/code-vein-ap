@@ -56,7 +56,8 @@ struct Classes : Engine {
 
 // The encodings are the Unicode Standard's (chapter 3, "UTF-8" and "UTF-16"): U+00E9 is C3 A9,
 // U+20AC is E2 82 AC, and U+1F600 is F0 9F 98 80 in UTF-8 and D83D DE00 in UTF-16. C0 starts only
-// an overlong form, and AF and FF start no sequence.
+// an overlong form, and AF and FF start no sequence. Table 3-7 rules out E0 80 AF (an overlong
+// U+002F) and ED A0 80 (the surrogate U+D800).
 TEST_CASE("UTF-8 names become UTF-16, and a byte that starts no sequence becomes U+FFFD") {
   CHECK(ue::ToUtf16("Alice") == u"Alice");
   CHECK(ue::ToUtf16("Caf\xC3\xA9 \xE2\x82\xAC") == u"Caf\u00E9 \u20AC");
@@ -64,6 +65,8 @@ TEST_CASE("UTF-8 names become UTF-16, and a byte that starts no sequence becomes
   CHECK(ue::ToUtf16("a\xFF"
                     "b\xC0\xAF") == u"a\uFFFDb\uFFFD\uFFFD");
   CHECK(ue::ToUtf16("cut \xE2\x82") == u"cut \uFFFD\uFFFD");
+  CHECK(ue::ToUtf16("\xE0\x80\xAF") == u"\uFFFD\uFFFD\uFFFD");
+  CHECK(ue::ToUtf16("\xED\xA0\x80") == u"\uFFFD\uFFFD\uFFFD");
 }
 
 TEST_CASE("names come from the pool, with the number as a suffix") {

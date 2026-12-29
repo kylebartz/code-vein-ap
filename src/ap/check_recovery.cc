@@ -390,9 +390,11 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
   return ue::Step::kDone;
 }
 
-// Shows `notice` if its names are known; false while they are pending.
-static bool TryOutbound(ue::GameThread game_thread, const archipelago::Client& client,
-                        const OutboundNotice& notice) {
+// Shows `notice` if its names are known. True when the notice is finished with: shown, its show
+// failed and was logged, or the contents now say the item is this slot's. False while it waits for
+// the names.
+static bool ShowOutboundNotice(ue::GameThread game_thread, const archipelago::Client& client,
+                               const OutboundNotice& notice) {
   const auto row = SelectOutboundRow(client.Lookup(notice.location));
   if (!row) return true;  // the contents now say it is this slot's: nothing of ours to show
   if (row->details_pending) return false;
@@ -408,7 +410,7 @@ static bool TryOutbound(ue::GameThread game_thread, const archipelago::Client& c
 void ShowOutbound(ue::GameThread game_thread, Saves& state, std::size_t first) {
   if (!state.client) return;
   for (std::size_t i = first; i < state.outbound.size();) {
-    if (TryOutbound(game_thread, *state.client, state.outbound[i])) {
+    if (ShowOutboundNotice(game_thread, *state.client, state.outbound[i])) {
       state.outbound.erase(state.outbound.begin() + static_cast<std::ptrdiff_t>(i));
     } else {
       ++i;
@@ -421,7 +423,7 @@ void ShowConfirmedOutbound(ue::GameThread game_thread, Saves& state, int64_t loc
   if (!state.client || waiting == state.outbound.end()) return;
   // Confirmed now: the notice no longer says it waits for a connection.
   waiting->queued = false;
-  if (TryOutbound(game_thread, *state.client, *waiting)) state.outbound.erase(waiting);
+  if (ShowOutboundNotice(game_thread, *state.client, *waiting)) state.outbound.erase(waiting);
 }
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
