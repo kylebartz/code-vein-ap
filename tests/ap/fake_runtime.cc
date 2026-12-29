@@ -19,6 +19,7 @@
 
 #include "ap/save_binding.h"
 #include "base/error.h"
+#include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
@@ -124,6 +125,9 @@ void SetGroundRules(ue::GameThread /*game_thread*/, std::span<const GroundRule> 
 
 void SetChestRule(ue::GameThread /*game_thread*/, std::optional<GroundRule> rule) {
   game->chest_rule = rule;
+}
+void SetBossRule(ue::GameThread /*game_thread*/, std::optional<BossRule> rule) {
+  game->boss_rule = rule;
 }
 
 Result<void> GrantReady(ue::GameThread /*game_thread*/) {

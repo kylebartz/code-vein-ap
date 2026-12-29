@@ -17,6 +17,7 @@
 
 #include "gml/mod.h"
 
+#include "cv/bosses.h"
 #include "cv/partner.h"
 #include "cv/pickups.h"
 #include "cv/save_record.h"
@@ -57,6 +58,8 @@ struct Game {
   std::vector<cv::GroundRule> ground_rules;
   // The chest's rule the AP layer gave cv/ last.
   std::optional<cv::GroundRule> chest_rule;
+  // Oliver's reward rule the AP layer gave cv/ last.
+  std::optional<cv::BossRule> boss_rule;
   // The partner (cv/partner.h): the player and its partner's actor as handles, the field and
   // e02100, what the mod did, and SetBuddy calls the hook counted.
   uint8_t buddy = cv::kNoBuddy;

@@ -128,6 +128,9 @@ struct BossRewards {
   std::vector<BossReward> guest;
   std::vector<BossCooperativeReward> co_op_host;
   std::vector<BossCooperativeReward> co_op_guest;
+  // The game's award of the host row was withheld (SetBossRule), in a call the arena itself
+  // reported as its final phase.
+  bool award_withheld = false;
 };
 
 struct ShopMaterial {

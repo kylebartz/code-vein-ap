@@ -37,6 +37,7 @@
 #include "base/win32.h"
 #endif
 #include "ap/runtime.h"
+#include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/flow.h"
@@ -161,6 +162,9 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
   } else if (const auto* opened = std::get_if<cv::ChestOpened>(&event.data)) {
     entry::Run("recording Archipelago chest check",
                [&] { return RecordChest(game_thread, state, *opened); });
+  } else if (const auto* rewards = std::get_if<cv::BossRewards>(&event.data)) {
+    entry::Run("recording Archipelago boss check",
+               [&] { return RecordBoss(game_thread, state, *rewards); });
   }
 }
 
@@ -345,6 +349,7 @@ void OnTick(ue::GameThread game_thread) {
   if (!field) {
     cv::SetGroundRules(game_thread, {});
     cv::SetChestRule(game_thread, std::nullopt);
+    cv::SetBossRule(game_thread, std::nullopt);
   }
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);

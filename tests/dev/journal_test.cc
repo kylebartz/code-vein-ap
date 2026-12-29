@@ -69,6 +69,7 @@ TEST_CASE("a BossRewards line keeps the arena keys and all four reward lists") {
            "journal BossRewards tick=9120 actor=BP_BossArea_St02 level=St02_Underpass_Enemy "
            "package=/Game/Environment/St02_Underpass/Maps/St02_Underpass_Enemy area_id=None "
            "defeat_symbol=Boss_St02 append_defeat_symbol=\"\" phase=1 not_goal=0 last_boss=0 "
+           "award_withheld=0 "
            "host_count=1 host_0_article=DA_WeaponArticle_Hammer_A_Col2 host_0_count=1 "
            "host_0_gain_only_once=0 host_0_once_symbol=\"\" guest_count=0 "
            "co_op_host_count=1 co_op_host_0_article=DA_Item_Other_EnhanceOath_2 "

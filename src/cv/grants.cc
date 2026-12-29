@@ -123,7 +123,7 @@ GrantTypes& Types() {
   return types;
 }
 
-// The mod's own grants (deliveries, development grants) are never a chest's award.
+// The mod's own grants (deliveries, development grants) are never a chest's or a boss's award.
 constinit thread_local bool granting = false;
 struct GrantScope {
   GrantScope() { granting = true; }
@@ -138,7 +138,8 @@ struct GrantScope {
 // there would skip the game's award for every caller (base/entry.h).
 bool GuardAward(ue::Object target, ue::Object article, int32_t count,
                 ArmamentDegenerationBuildType /*build*/, int32_t grind) noexcept {
-  return granting || AllowAward(target, article, count, grind);
+  return granting ||
+         (AllowAward(target, article, count, grind) && AllowBossAward(target, article, count));
 }
 
 using AwardGuard =

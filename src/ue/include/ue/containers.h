@@ -53,6 +53,8 @@ class FString {
   [[nodiscard]] std::string Text() const { return ToUtf8(Wide()); }  // UTF-8
   // Whether it holds `text`, read without copying it.
   [[nodiscard]] bool Is(std::u16string_view text) const;
+  // Whether it holds the ASCII `text`, each character compared as UTF-16, without copying it.
+  [[nodiscard]] bool Is(std::string_view text) const;
   // Copies as many characters as fit into `to`, without allocating (for a hook's observer);
   // returns the whole length, which is more than to.size() if it didn't fit.
   [[nodiscard]] int Copy(std::span<char16_t> to) const;

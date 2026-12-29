@@ -49,6 +49,15 @@ bool FString::Is(std::u16string_view text) const {
   return true;
 }
 
+bool FString::Is(std::string_view text) const {
+  if (std::cmp_not_equal(Length(), text.size())) return false;
+  const auto data = Read<memory::Address>(address_ + layout::kArrayData);
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (Read<char16_t>(data + (2 * i)) != static_cast<unsigned char>(text[i])) return false;
+  }
+  return true;
+}
+
 int FString::Copy(std::span<char16_t> to) const {
   const int length = Length();
   const auto data = Read<memory::Address>(address_ + layout::kArrayData);

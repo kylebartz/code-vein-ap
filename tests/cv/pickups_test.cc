@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <initializer_list>
 #include <optional>
@@ -23,6 +24,7 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "base/timing.h"
+#include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/events.h"
@@ -127,7 +129,37 @@ void AwardImplementation(void* target, void* article, int32_t count,
   Awarded().push_back({.target = target, .article = article, .count = count, .grind = grind});
 }
 
-Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address /*vtable*/) {
+// The boss arena's reward call and its final-phase query, as research/bosses.md has them: the
+// call's host list awards through GetItemOrWeaponOrJinkaku's body, here what DuringReward does.
+std::function<void()>& DuringReward() {
+  static std::function<void()> during;
+  return during;
+}
+void GainRewards(void* /*area*/) {
+  if (DuringReward()) DuringReward()();
+}
+bool& LastPhase() {
+  static bool last = true;
+  return last;
+}
+// ProcessEvent on the arena: its one called function is IsLastPhase, whose result is at 0.
+void AreaProcessEvent(Address /*area*/, Address /*function*/, void* params) {
+  std::memcpy(params, &LastPhase(), sizeof(bool));
+}
+// ProcessEvent on GameplayStatics' default object: GetPlayerCharacter gives this player, its
+// result after the world context and the player index.
+Address& LocalPlayer() {
+  static Address player = 0;
+  return player;
+}
+void StaticsProcessEvent(Address /*statics*/, Address /*function*/, void* params) {
+  std::memcpy(memory::Pointer(memory::AddressOf(params) + 16), &LocalPlayer(), sizeof(Address));
+}
+
+Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address vtable) {
+  if (name == "BossAreaBase:MulticastGainRewards" && vtable != 0) {
+    return std::bit_cast<Address>(&GainRewards);
+  }
   if (name == "FieldTriggerItemBase:ProcessInputButtonEvent") return std::bit_cast<Address>(&Input);
   if (name == "HoldStateComponent:SetBooldata") return std::bit_cast<Address>(&Hold);
   if (name == "ItemComponent:RPCServer_GainItem") return std::bit_cast<Address>(&Gain);
@@ -176,6 +208,7 @@ struct PickupEngine {
   Address hold_class = fake.MakeClass("HoldStateComponent", fake.ObjectClass());
   Address component_class = fake.MakeClass("ItemComponent", fake.ObjectClass());
   Address actor_class = fake.MakeClass("Actor", fake.ObjectClass());
+  Address human_class = fake.MakeClass("HumanCommonBase", actor_class);
   Address package = fake.AddObject("/Game/Maps/St02_Underpass_GameBP", fake.PackageClass());
   Address world = fake.AddObject("St02_Underpass_GameBP", fake.ObjectClass(), package);
   Address level = fake.AddObject("PersistentLevel", fake.ObjectClass(), world);
@@ -185,7 +218,7 @@ struct PickupEngine {
   Address hold = fake.AddObject("HoldState", hold_class, trigger);
   Address other_hold = fake.AddObject("HoldState", hold_class, other_trigger);
   Address article = fake.AddObject("DA_Item_Expendables_NonEssential_9", article_class);
-  Address player = fake.AddObject("BP_Player_C_0", actor_class, level);
+  Address player = fake.AddObject("BP_Player_C_0", human_class, level);
   Address component = fake.AddObject("Item", component_class, player);
   Address bool_type = fake.PropertyClass("BoolProperty");
   Address object_type = fake.PropertyClass("ObjectProperty");
@@ -197,6 +230,9 @@ struct PickupEngine {
   Address other_chest = 0;
   Address builds = 0;
   Address chest_article = 0;
+  Address boss_area = 0;
+  Address hammer = 0;
+  Address oath = 0;
   int field_name = 0;
   int title_name = 0;
 
@@ -212,6 +248,7 @@ struct PickupEngine {
     AddFlow();
     AddChest();
     AddGrants();
+    AddBoss();
     SetString(article + 0x50, u"IAF_Expendables_NonEssential_9");
     for (const auto actor : {trigger, other_trigger}) {
       SetString(actor + 0x30, u"State");
@@ -245,6 +282,8 @@ struct PickupEngine {
     test::RunJobs();
     test::SetEngine({});
     cv::Stop();
+    DuringReward() = nullptr;
+    LastPhase() = true;
     ChestInputResolves() = ChestInputBody::kOwn;
   }
 
@@ -407,6 +446,102 @@ struct PickupEngine {
              {{"CallerMenuName", fake.PropertyClass("NameProperty")}}, bool_type, kNative);
   }
 
+  // Oliver's arena (research/bosses.md, "Live battles") at compact offsets: its defeat symbol, one
+  // host row of the Sledgehammer, a co-op row, and the player GetPlayerCharacter gives.
+  void AddBoss() {
+    constexpr std::array<std::pair<std::string_view, int64_t>, 4> kPhases = {{
+        {"PrePhase1", 0},
+        {"Phase1", 1},
+        {"PrePhase2", 2},
+        {"Phase2", 3},
+    }};
+    const Address area_class = fake.MakeClass("BossAreaBase", actor_class, 0xA0);
+    const Address vtable = memory.Allocate(0x200);
+    memory.Write(vtable + 0x1F8, std::bit_cast<Address>(&AreaProcessEvent));
+    const Address area_default =
+        fake.AddObject("Default__BossAreaBase", area_class, 0, FakeEngine::kRfClassDefaultObject);
+    memory.Write(area_default, vtable);
+    EnumProperty(area_class, "CurrentPhase", 0x28, fake.MakeEnum("EBossAreaPhase", kPhases), 0);
+    fake.AddProperty(area_class, "BossAreaId", fake.PropertyClass("NameProperty"), 0x30, 8);
+    fake.AddProperty(area_class, "BossDefeatSymbol", string_type, 0x38, 16);
+    fake.AddProperty(area_class, "AppendBossDefeatSymbol", string_type, 0x48, 16);
+    BoolProperty(area_class, "bNotGoal", 0x58, 0);
+    BoolProperty(area_class, "bIsLastBoss", 0x59, 0);
+    BoolProperty(area_class, "bIsActiveBossArea", 0x5A, 0);
+    BoolProperty(area_class, "bIsBossDefeated", 0x5B, 0);
+    const Address reward = fake.MakeStruct("BossAreaReward", 0x40);
+    fake.AddProperty(reward, "ItemArticle", object_type, 0, 8);
+    fake.AddProperty(reward, "ItemCount", int_type, 8, 4);
+    BoolProperty(reward, "GainOnlyOnce", 0x18, 0);
+    fake.AddProperty(reward, "SymbolForGainOnlyOnce", string_type, 0x20, 16);
+    const Address cooperative = fake.MakeStruct("BossAreaCooperativePlayReward", 0x10);
+    fake.AddProperty(cooperative, "RewardArticle", object_type, 0, 8);
+    fake.AddProperty(cooperative, "Count", int_type, 8, 4);
+    const auto list = [&](std::string_view name, int32_t offset, Address type, int32_t stride) {
+      const Address array =
+          fake.AddProperty(area_class, name, fake.PropertyClass("ArrayProperty"), offset, 16);
+      const Address row =
+          fake.AddInnerProperty(array, name, fake.PropertyClass("StructProperty"), 0, stride);
+      memory.Write(array + FakeEngine::kPropertyInner, row);
+      memory.Write(row + FakeEngine::kPropertyInner, type);
+    };
+    list("BossAreaRewards", 0x60, reward, 0x40);
+    list("BossAreaRewardsToGuest", 0x70, reward, 0x40);
+    list("CooperativePlayRewardToHost", 0x80, cooperative, 0x10);
+    list("CooperativePlayRewardToGuest", 0x90, cooperative, 0x10);
+    const Address last = fake.AddFunction(area_class, "IsLastPhase", kNative, 1, 0, thunk);
+    BoolProperty(last, "ReturnValue", 0, kReturnParm);
+    fake.AddFunction(area_class, "MulticastGainRewards", kNative, 0, 0xFFFF, thunk);
+
+    const Address enemy = fake.AddObject("St02_Underpass_Enemy", fake.ObjectClass(), package);
+    const Address enemy_level = fake.AddObject("PersistentLevel", fake.ObjectClass(), enemy);
+    boss_area = fake.AddObject("BP_BossArea_St02", area_class, enemy_level);
+    memory.Write(boss_area, vtable);
+    memory.Write<uint8_t>(boss_area + 0x28, 1);  // Phase1, Oliver's last (research/bosses.md)
+    SetString(boss_area + 0x38, u"Boss_St02");
+    hammer = fake.AddObject("DA_WeaponArticle_Hammer_A_Col2", article_class);
+    oath = fake.AddObject("DA_Item_Other_EnhanceOath_2", article_class);
+    SetRows({{hammer, 1}});
+    const Address co_op = memory.Allocate(0x10);
+    memory.Write(co_op, oath);
+    memory.Write(co_op + 8, int32_t{1});
+    memory.Write(boss_area + 0x80, co_op);
+    memory.Write(boss_area + 0x88, int32_t{1});
+
+    const Address statics = fake.MakeClass("GameplayStatics", fake.ObjectClass());
+    const Address statics_vtable = memory.Allocate(0x200);
+    memory.Write(statics_vtable + 0x1F8, std::bit_cast<Address>(&StaticsProcessEvent));
+    memory.Write(
+        fake.AddObject("Default__GameplayStatics", statics, 0, FakeEngine::kRfClassDefaultObject),
+        statics_vtable);
+    const Address get = fake.AddFunction(statics, "GetPlayerCharacter", kStatic, 24, 16, thunk);
+    fake.AddProperty(get, "WorldContextObject", object_type, 0, 8, kParm);
+    fake.AddProperty(get, "PlayerIndex", int_type, 8, 4, kParm);
+    fake.AddProperty(get, "ReturnValue", object_type, 16, 8, kReturnParm);
+    LocalPlayer() = player;
+  }
+
+  // The arena's host rows, each an article and its count.
+  void SetRows(std::initializer_list<std::pair<Address, int32_t>> rows) {
+    const Address data = memory.Allocate(0x40 * std::max<std::size_t>(rows.size(), 1));
+    Address row = data;
+    for (const auto& [row_article, count] : rows) {
+      memory.Write(row, row_article);
+      memory.Write(row + 8, count);
+      row += 0x40;
+    }
+    memory.Write(boss_area + 0x60, data);
+    memory.Write(boss_area + 0x68, static_cast<int32_t>(rows.size()));
+  }
+
+  // The arena's reward call through its hook, with `during` as what its original awards.
+  void GainBossRewards(uint64_t tick, std::function<void()> during) const {
+    test::SetTick(tick);
+    DuringReward() = std::move(during);
+    Detour (&GainRewards)(memory::Pointer(boss_area));
+    DuringReward() = nullptr;
+  }
+
   void SetChestState(uint8_t state, Address actor = 0) {
     if (actor == 0) actor = chest;
     const auto detour = Detour(&ChestRpc);
@@ -559,6 +694,12 @@ void CallAward(Address target, Address award_article, int32_t count = 1, int32_t
   detour(memory::Pointer(target), memory::Pointer(award_article), count,
          cv::ArmamentDegenerationBuildType{0}, grind);
 }
+// Oliver's reward as the AP layer names it (data/catalog.json, 611003).
+constexpr cv::BossRule kOliver{
+    .defeat_symbol = "Boss_St02", .article = "DA_WeaponArticle_Hammer_A_Col2", .count = 1};
+void ReplaceBoss(std::optional<cv::BossRule> rule) {
+  test::OnGameThread([&](ue::GameThread game_thread) { cv::SetBossRule(game_thread, rule); });
+}
 void Replace(std::optional<cv::GroundRule> rule) {
   test::OnGameThread([&](ue::GameThread game_thread) { cv::SetChestRule(game_thread, rule); });
 }
@@ -570,7 +711,8 @@ std::vector<cv::Event>& Received() {
 
 void Receive(ue::GameThread /*game_thread*/, const cv::Event& event) {
   if (std::holds_alternative<cv::LocationTaken>(event.data) ||
-      std::holds_alternative<cv::ChestOpened>(event.data)) {
+      std::holds_alternative<cv::ChestOpened>(event.data) ||
+      std::holds_alternative<cv::BossRewards>(event.data)) {
     Received().push_back(event);
   }
 }
@@ -1579,6 +1721,108 @@ TEST_CASE("a save load clears the rules, so a stale character's placement is van
   REQUIRE_EQ(Natives().gains.size(), 1);
   CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{e.article, 1});
   Tick(186);
+}
+
+// The boss event of the one reward call a test makes.
+static const cv::BossRewards& OnlyBossRewards() {
+  REQUIRE_EQ(Received().size(), 1);
+  return std::get<cv::BossRewards>(Received().front().data);
+}
+
+TEST_CASE("Oliver's host award to the player is withheld once, inside his final-phase call") {
+  PickupEngine e;
+  const Journal journal;
+  Awarded().clear();
+  e.SetFlow(e.field_name);
+  Tick(101);
+  ReplaceBoss(kOliver);
+
+  // The row's award is withheld; a second identical award and the co-op row's stay the game's.
+  e.GainBossRewards(120, [&] {
+    CallAward(e.player, e.hammer);
+    CallAward(e.player, e.hammer);
+    CallAward(e.player, e.oath);
+  });
+  REQUIRE_EQ(Awarded().size(), 2);
+  CHECK_EQ(memory::AddressOf(Awarded()[0].article), e.hammer);
+  CHECK_EQ(memory::AddressOf(Awarded()[1].article), e.oath);
+  Tick(121);
+  const cv::BossRewards& rewards = OnlyBossRewards();
+  CHECK(rewards.award_withheld);
+  CHECK_EQ(rewards.defeat_symbol, "Boss_St02");
+  CHECK_EQ(rewards.phase, 1);
+
+  // The same award after the call, as the mod's own grant or another source would make it, is
+  // given.
+  Awarded().clear();
+  CallAward(e.player, e.hammer);
+  CHECK_EQ(Awarded().size(), 1);
+}
+
+TEST_CASE("a withheld boss award keeps its evidence when the phase changes before its job") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  ReplaceBoss(kOliver);
+  e.GainBossRewards(120, [&] { CallAward(e.player, e.hammer); });
+  LastPhase() = false;
+  e.memory.Write<uint8_t>(e.boss_area + 0x28, 3);
+  Tick(121);
+  CHECK(OnlyBossRewards().award_withheld);
+  CHECK_EQ(OnlyBossRewards().phase, 1);
+}
+
+TEST_CASE("a boss award stays the game's unless it is the rule's row to the local player") {
+  PickupEngine e;
+  const Journal journal;
+  Awarded().clear();
+  e.SetFlow(e.field_name);
+  Tick(101);
+  ReplaceBoss(kOliver);
+  const auto awards = [&](const std::function<void()>& during) {
+    e.GainBossRewards(130, during);
+    Tick(131);
+    return Awarded().size();
+  };
+  const auto own_award = [&] { CallAward(e.player, e.hammer); };
+
+  SUBCASE("no rule") {
+    ReplaceBoss(std::nullopt);
+    CHECK_EQ(awards(own_award), 1);
+    CHECK_FALSE(OnlyBossRewards().award_withheld);
+  }
+  SUBCASE("another arena's defeat symbol") {
+    e.SetString(e.boss_area + 0x38, u"Boss_St02_Sub1");
+    CHECK_EQ(awards(own_award), 1);
+    CHECK_FALSE(OnlyBossRewards().award_withheld);
+  }
+  SUBCASE("another count in the row") {
+    e.SetRows({{e.hammer, 2}});
+    CHECK_EQ(awards([&] { CallAward(e.player, e.hammer, 2); }), 1);
+  }
+  SUBCASE("a second host row") {
+    e.SetRows({{e.hammer, 1}, {e.oath, 1}});
+    CHECK_EQ(awards(own_award), 1);
+  }
+  SUBCASE("another recipient") {
+    const Address other = e.fake.AddObject("BP_Player_C_1", e.human_class, e.level);
+    CHECK_EQ(awards([&] { CallAward(other, e.hammer); }), 1);
+  }
+  SUBCASE("another article") {
+    CHECK_EQ(awards([&] { CallAward(e.player, e.oath); }), 1);
+  }
+  SUBCASE("an award before the final phase, as bGetAchievementAtPhase1End gives one") {
+    LastPhase() = false;
+    CHECK_EQ(awards(own_award), 1);
+    CHECK(Received().empty());
+  }
+  SUBCASE("a call that makes no award arms nothing after it") {
+    CHECK_EQ(awards([] {}), 0);
+    CHECK_FALSE(OnlyBossRewards().award_withheld);
+    CallAward(e.player, e.hammer);
+    CHECK_EQ(Awarded().size(), 1);
+  }
 }
 
 }  // namespace cvap

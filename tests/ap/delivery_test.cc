@@ -2105,5 +2105,305 @@ TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal
   CHECK_EQ(game->partner_instance, kPartnerActor);
 }
 
+// --- Oliver's reward (data/catalog.json, oliver): one check from his withheld award.
+
+constexpr int64_t kOliverCheck = 611003;
+constexpr int64_t kSledgehammerItem = 610002;
+constexpr std::string_view kSledgehammer =
+    "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_A_Col2";
+
+void OliverRoom(fake::Room& room, int receiver) {
+  GeneratedRoom(room);
+  room.locations[kOliverCheck] = {.item = kHeavyAxeItem, .receiver = receiver};
+}
+
+// The BossRewards cv/ emits for Oliver's final-phase reward call (research/bosses.md, "Live
+// battles"), with the host row's award withheld or the game's.
+void WinOliver(bool withheld = true, std::string_view symbol = "Boss_St02") {
+  test::OnGameThread([&](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::BossRewards{
+                         .actor = "BP_BossArea_St02",
+                         .level = "St02_Underpass_Enemy",
+                         .package = "/Game/Environment/St02_Underpass/Maps/St02_Underpass_Enemy",
+                         .area_id = "None",
+                         .defeat_symbol = std::string(symbol),
+                         .append_defeat_symbol = {},
+                         .phase = 1,
+                         .host = {{.article = "DA_WeaponArticle_Hammer_A_Col2",
+                                   .count = 1,
+                                   .gain_only_once = false,
+                                   .once_symbol = {}}},
+                         .guest = {},
+                         .co_op_host = {},
+                         .co_op_guest = {},
+                         .award_withheld = withheld}});
+  });
+}
+
+// Whether the AP layer gave cv/ Oliver's catalog row to replace on the last tick.
+bool OliverReplaced() {
+  if (!game->boss_rule) return false;
+  CHECK_EQ(game->boss_rule->defeat_symbol, "Boss_St02");
+  CHECK_EQ(game->boss_rule->article, "DA_WeaponArticle_Hammer_A_Col2");
+  CHECK_EQ(game->boss_rule->count, 1);
+  return true;
+}
+
+// Starts a connected generated room whose Oliver holds an item for `receiver`.
+struct OliverStart {
+  bool checked = false;
+  // Script's UC4 sent Vein a Sledgehammer, Oliver's vanilla weapon.
+  bool sledgehammer_received = false;
+};
+void ConnectOliver(const RuntimeFixture& fixture, fake::Server& server, int receiver,
+                   OliverStart start = {}) {
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([&](fake::Room& room) {
+    OliverRoom(room, receiver);
+    if (start.checked) room.checked.insert(kOliverCheck);
+    if (start.sledgehammer_received) room.items = {Remote(0, 611001, kSledgehammerItem)};
+  });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  Tick();
+}
+
+constexpr std::string_view kOliverVanillaError =
+    "error: recording Archipelago boss check: BP_BossArea_St02's reward call recorded no withheld "
+    "award, so check 611003 is not recorded";
+
+TEST_CASE("Oliver's reward is one check, only from his withheld award") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2, {.checked = false, .sledgehammer_received = true});
+  CHECK(OliverReplaced());
+
+  // A received Sledgehammer, a vanilla award and another arena's withheld one: none is the check.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kSledgehammer) == 1;
+  }));
+  WinOliver(false);
+  WinOliver(true, "Boss_St02_Sub1");
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(SentChecks(kOliverCheck), 0);
+  CHECK_FALSE(Checked(server).contains(kOliverCheck));
+  CHECK(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+
+  // The withheld award, then the same evidence again: one check, sent once, no grant for Script's.
+  const int grants = game->grants;
+  CHECK_EQ(grants, 1);
+  WinOliver();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  WinOliver();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(SentChecks(kOliverCheck), 1);
+  CHECK_EQ(Reports(server, kOliverCheck), 1);
+  CHECK_EQ(game->grants, grants);
+}
+
+TEST_CASE("an own-world item at Oliver is given once, as his reward's") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 1);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  WinOliver();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kHeavyAxe) == 1;
+  }));
+  for (int tick = 0; tick < 60; ++tick) {
+    Tick();
+    (void)Save();
+  }
+  CHECK(Checked(server).contains(kOliverCheck));
+  CHECK_EQ(Count(kHeavyAxe), 1);
+  CHECK_EQ(Count(kSledgehammer), 0);
+}
+
+TEST_CASE("an already checked Oliver is still replaced, and gives nothing more") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2, {.checked = true, .sledgehammer_received = false});
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK(OliverReplaced());
+  WinOliver();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  // A repeated report is harmless (archipelago/SPEC.md, "Checks belong to the slot").
+  CHECK_EQ(Checked(server), std::set<int64_t>{kOliverCheck});
+  CHECK_EQ(game->grants, 0);
+  CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+}
+
+TEST_CASE("Oliver won in a busy session stays replaced and is reported once it is quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2);
+  game->session_busy = true;
+  Tick();
+  CHECK(OliverReplaced());
+  WinOliver();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_FALSE(Sent(server, kOliverCheck));
+  game->session_busy = false;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Reports(server, kOliverCheck), 1);
+}
+
+TEST_CASE("Oliver's evidence taken while a report blocks the snapshot waits and is sent once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  // A grant's report runs with the snapshot blocked (ApplyWithBinding), as a failed report leaves
+  // it until its repeat: the win comes then.
+  game->during_grant = [] { WinOliver(); };
+  ConnectOliver(fixture, server, 2, {.checked = false, .sledgehammer_received = true});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->grants == 1;
+  }));
+  game->during_grant = nullptr;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Reports(server, kOliverCheck), 1);
+  CHECK_EQ(Count(kSledgehammer), 1);
+}
+
+TEST_CASE("Oliver won offline is logged, survives a reload and is sent once on reconnect") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  // A disconnect doesn't give the Sledgehammer back.
+  Tick();
+  CHECK(OliverReplaced());
+  WinOliver();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611003 queued for reconnect"));
+  }));
+
+  HotReload(saves);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  // The library replays its log; the mod reports nothing again.
+  CHECK_EQ(SentChecks(kOliverCheck), 0);
+}
+
+TEST_CASE("Oliver won offline reaches the server from the check log after the game exits") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  WinOliver();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611003 queued for reconnect"));
+  }));
+
+  // The game exits: the host's state goes with it, and only the check log on disk is left.
+  test::Jobs().clear();
+  ap::Stop();
+  fixture.saved_state.clear();
+  test::Logged().clear();
+  server.Start();
+  REQUIRE(ap::Start(saves));
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(SentChecks(kOliverCheck), 0);
+}
+
+TEST_CASE("Oliver stays vanilla without a config, in the rig and for another kind of room") {
+  SUBCASE("no config") {
+    const RuntimeFixture fixture;
+    REQUIRE(ap::Start(fixture.root / "SaveGames"));
+    EnterBound(Carrier(kGeneratedSeed));
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_FALSE(OliverReplaced());
+  }
+  SUBCASE("the rig, where he is no check") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.WithRoom(RigRoom);
+    test::Logged().clear();
+    REQUIRE(ap::Start(Install(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("LocationScouts") > 0;
+    }));
+    Tick();
+    CHECK_FALSE(OliverReplaced());
+    WinOliver(false);
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+  }
+  SUBCASE("the rig's character under a generated-room config") {
+    const RuntimeFixture fixture;
+    fake::Server server;
+    server.Stop();
+    test::Logged().clear();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    EnterBound(BoundCarrier());
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_FALSE(OliverReplaced());
+    WinOliver(false);
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    CHECK_FALSE(LoggedCheck(kOliverCheck));
+    CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+  }
+}
+
 }  // namespace
 }  // namespace cvap

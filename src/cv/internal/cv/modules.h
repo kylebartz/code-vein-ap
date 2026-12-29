@@ -124,6 +124,9 @@ void NoteChestContentsInput(ue::Object actor, ue::Object character, bool chest_c
 // False to withhold this call. It can't fail: the guard's original must run on any error.
 [[nodiscard]] bool AllowAward(ue::Object target, ue::Object article, int32_t count,
                               int32_t grind) noexcept;
+// bosses.cc: false to withhold this call, the ruled boss award inside its arena's reward call
+// (cv/bosses.h, SetBossRule). It can't fail, as AllowAward.
+[[nodiscard]] bool AllowBossAward(ue::Object target, ue::Object article, int32_t count) noexcept;
 [[nodiscard]] Result<void> InstallAwardGuard(const gml::mod::Host& host);
 void ForgetAwardGuard();
 [[nodiscard]] memory::Address AwardGuardTarget();

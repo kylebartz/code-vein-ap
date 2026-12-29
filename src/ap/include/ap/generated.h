@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "ap/delivery.h"
+#include "cv/bosses.h"
 #include "cv/events.h"
 
 namespace cvap::ap {
@@ -24,19 +25,21 @@ namespace cvap::ap {
 // The catalog's placements the mod reports (data/catalog.json): the ground placements, from
 // pickup evidence, which are the two Awake MJ018 actors, giving the same article and flag, and the
 // locker Coin, a check only where the room's `extra_pickups` setting enables it; and the first
-// Heavy Axe chest, from its opening. The chest shares the ground placements' set and paths, only
-// its evidence and its rule's hook differ (cv/chests.h).
+// Heavy Axe chest, from its opening; and Oliver's reward, from his final-phase reward call. The
+// chest and Oliver share the ground placements' set and paths, only their evidence and their
+// rules' hooks differ (cv/chests.h, cv/bosses.h).
 enum class Ground : uint8_t {
   kAdd4 = 1U << 0U,
   kUc4 = 1U << 1U,
   kCoin = 1U << 2U,
-  kFirstChest = 1U << 3U
+  kFirstChest = 1U << 3U,
+  kOliver = 1U << 4U
 };
 // The ground placements, whose rules the pickup input applies (cv/pickups.h).
 inline constexpr std::array kGround{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
 // Every placement, in catalog order: the order they are reported in.
 inline constexpr std::array kReported{Ground::kAdd4, Ground::kUc4, Ground::kFirstChest,
-                                      Ground::kCoin};
+                                      Ground::kOliver, Ground::kCoin};
 
 // A set of Ground placements as bits: plain data the host keeps across a reload.
 using GroundSet = uint8_t;
@@ -54,6 +57,14 @@ using GroundSet = uint8_t;
 // only from the evidence the replaced award leaves: the game's award withheld and the chest's
 // persistent hold true afterwards (research/chests.md, window 2). No ground placement matches.
 [[nodiscard]] std::optional<Ground> OpenedChest(const cv::ChestOpened& opened);
+
+// The boss placement whose catalog key is `defeat_symbol`. Only its reward call with the game's
+// award withheld is its check (RecordBoss); a defeat alone never is.
+[[nodiscard]] std::optional<Ground> BossOf(std::string_view defeat_symbol);
+
+// cv/'s rule for a boss placement's vanilla reward: its defeat symbol and the catalog's vanilla
+// item and count, which the arena's one host row must be.
+[[nodiscard]] cv::BossRule BossRuleOf(Ground placement);
 
 // The level and actor of `placement`'s catalog key, with static storage.
 struct GroundActor {

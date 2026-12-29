@@ -225,6 +225,19 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
 // got neither the item nor the check.
 [[nodiscard]] Result<void> RecordChest(ue::GameThread game_thread, Saves& state,
                                        const cv::ChestOpened& opened);
+// Oliver's evidence: his reward call with the award withheld (cv::BossRewards), kept for the
+// attached character as long as its slot is the one attached, even while a report waits, the log is
+// being validated or the room is unreachable: the fight can't be offered again. A vanilla award of
+// a randomized Oliver whose character's state wasn't known, or a withheld one whose character's
+// attachment changed before its event, is an error: no check was recorded.
+[[nodiscard]] Result<void> RecordBoss(ue::GameThread game_thread, Saves& state,
+                                      const cv::BossRewards& rewards);
+// Oliver's rule: replaced for an attached character of the configured kind of room in which he
+// is a check; none (vanilla) without a config, for the rig, for a character proven to have no
+// binding, for one of another kind of room, and while the attachment isn't known. A boss can't be
+// refused at its reward: the fight is the commit point (research/bosses.md, "Oliver: the reward
+// replacement").
+[[nodiscard]] std::optional<cv::BossRule> BossRuleFor(const Saves& state);
 // What `placement`'s pickup gives now (cv::GroundAward): replaced only when RecordPickup will keep
 // its evidence for a check of the attached character's room, refused while that can't be known
 // or recorded, and vanilla outside Archipelago play or where it is no check.
@@ -233,7 +246,7 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
 // attachment is asked; none without a config, which leaves the chest to the game (or to a
 // development command).
 [[nodiscard]] std::optional<cv::GroundRule> ChestRuleFor(const Saves& state);
-// Gives cv/ this tick's rules for the ground placements and the chest.
+// Gives cv/ this tick's rules for the ground placements, the chest and Oliver.
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state);
 void ReportActivePickup(Saves& state);
 // Reports through the departing character's live client before that attachment is released.

@@ -237,6 +237,130 @@ against their backup: all six save files matched.
 **Still open.** Whether the Core, the travel afterwards and a cold Continue are unchanged after a
 withheld win, and the already-owned control, did not run. They need the memory finished first.
 
+## Oliver: the reward replacement (#115)
+
+**Status: static and portable only.** The award call and its target come from `llvm-objdump` of the
+Steam 1.53.93354 exe and the Dumper-7 `FunctionsInfo.json` (each function's exec thunk). The mod's
+replacement is unit-tested on fakes. Nothing here ran in the game: the mod's withheld win, its
+feedback, the Core afterwards, a cold Continue and the owned-weapon case are open (below).
+
+**The award call.** In the tail helper (stub at RVA `0x6AAD50`, body at `0x696BED0`; see "Native
+entry points"), the walk over `BossAreaRewards` awards each row with one direct call to
+`CharacterHelper:GetItemOrWeaponOrJinkaku`'s body (RVA `0x4E3110`, the one the mod already guards for
+chests: [chests.md](chests.md#award-call)). The call comes after the row's probability check and
+passes the row's article (`+0x0`), count (`+0x8`), degeneration (`+0xC`) and grind (`+0x10`). After
+it, the row's `SymbolForGainOnlyOnce` is written only when `GainOnlyOnce` is set, which Oliver's row
+isn't. To find the call on another build, look in the tail helper's row loop (stride `0x40` from
+`+0x598`) for the `call` to the guarded body. Neither the co-op helper (`0x696C4B0`) nor the
+achievement helper (`0x696BCD0`) calls that body directly.
+
+```text
+14696bf05: mov  %r15, %rcx             ; the arena
+14696bf08: call 0x141df4250            ; r13 = the award's target
+14696c068: mov  0x598(%r15), %rdi      ; BossAreaRewards
+14696c26d: mov  %r13, %rcx             ; target
+14696c279: mov  -0x38(%rdi), %rdx      ; the row's article
+14696c281: call 0x1404e3110            ; GetItemOrWeaponOrJinkaku's body
+```
+
+**The recipient.** The target is the result of RVA `0x1DF4250` called with the arena and 0.
+`GameplayStatics:GetPlayerCharacter`'s exec thunk (RVA `0x2334B60`, through a jump stub) calls the
+same function. The award therefore goes to `GetPlayerCharacter(arena, 0)`, the local player, which
+`cv::Player` also finds through `GetPlayerCharacter`. The helper returns before any row if that
+character is null, is flagged in the object array, or fails a further check (RVA `0x4F4630`).
+
+**Not proof of the final phase.** The tail helper walks the host list when the phase is the last one
+*or* when `bGetAchievementAtPhase1End` (`+0x5BA`, reflected) is set. A host award alone therefore
+doesn't prove a final-phase win.
+
+**The replacement.** The mod uses the existing guard and does not write the host list. The probe's
+`Num = 0` from window 4 isn't used: the mod has no write to game memory.
+
+*   Before the reward call, the hook arms only when the AP layer's rule matches. The arena's
+    `BossDefeatSymbol` must be the rule's (`Boss_St02`), the host list must hold exactly one row of
+    the catalog's vanilla article and count (`DA_WeaponArticle_Hammer_A_Col2` x1), `IsLastPhase`
+    must return true in that call, and a local player must exist.
+*   Inside the call, the guard withholds the first award that matches the armed target, article and
+    count, once, on the game thread. Other awards go through: the co-op row, a second identical
+    call, another recipient, another article, and the mod's own grants, which pass the guard first.
+*   After the call, the hook disarms. The call's event carries `award_withheld`. The final phase
+    was read in the call itself, so the queued job emits a withheld event even if the phase has
+    changed by then. A matching call that made no award gives no check, and the AP layer logs that once.
+*   The original always runs, so Haze, `Boss_St02`, the battle's end and the story stay the game's.
+    Without the award guard, every boss stays vanilla, and the first tick logs why.
+
+**The check.** Oliver is one more placement in #111/#113's set (`Ground::kOliver`, catalog
+location 611003, key `Boss_St02`). His only evidence is a `BossRewards` with `award_withheld` and his
+defeat symbol. A defeat, a vanilla award, another arena or a received Sledgehammer never counts. The
+library's check log does the reporting: log first, send when connected, replay on reconnect
+(idempotent). The library also delivers the replacement item, as a Found item for an own-world
+placement or as the server's item otherwise. The goal is #116's and isn't reported here.
+
+The rule depends on the state, since a boss can't be refused at its reward: the fight is the point
+of no return.
+
+| State | Rule | A win |
+|---|---|---|
+| No config, the rig (no catalog location), a save proven to have no binding | vanilla | the game's Sledgehammer, no check, no error |
+| A character of the other kind of room (`pickup_eligible` false) | vanilla | the game's Sledgehammer, no check, no error (no cross-credit) |
+| Attached, the configured kind of room, Oliver a check | replaced | withheld, evidence kept with the attached character |
+| The same, while a report waits (the snapshot blocked), the log is validated or blocked, the session is busy or the room unreachable | replaced | as above. The report waits for `HasUnreportedPickup` and goes out once |
+| Unattached, not proven (attempt pending, delayed or failed, awaiting the first snapshot, a title load) | vanilla | the game's Sledgehammer, and an error: check 611003 isn't recorded |
+
+In the transient rows, the evidence goes straight to the attached character's host set
+(`RequireAttachedSlotForEvidence`). It skips the ground placements' `snapshot_blocked` drop, which
+exists there because a refused pickup can be taken again later. In the unattached row nothing tells
+the mod whose check it would be, so it gives the vanilla weapon and logs an error. The fix belongs
+to the entry gate (#119, #121), which should refuse the fight in that state. It isn't handled here.
+
+**Where a win is durable.** Two stages:
+
+1.  **Logged.** Once `ReportActivePickup` gives the win to `Check()`, the library has appended it to
+    the slot's check log on disk and flushed it. That includes an ordinary offline win (`queued for
+    reconnect`). A restarted game reads that log and sends it on the next connection. The portable
+    restart test wipes the host's state and still sees 611003 reach the server with no new report
+    from the mod. With the log folder deleted as well, the same test fails
+    (`local/115/red-ap-durable-log.log`).
+2.  **Held in host memory only.** Before that, the evidence is a bit in the host's state, keyed by
+    save ID and kind of room. It survives a hot reload and an unload, not a process exit. A quiet
+    session reaches `Check()` within a few ticks of the win. The bit waits longer while the
+    snapshot is blocked by an unrecorded report, while the unbound log is being validated or can't
+    be read, and while the session is busy (another player, a rescue signal, or co-op). A normal
+    shutdown reports it only when that is safe: `FinishChecks` at the mod's stop, or
+    `FinishDeparture` on leaving the character, reports in a quiet session, and keeps the bit in
+    the host otherwise. **If the game exits while the win is held only in memory, the win is lost.**
+    The Sledgehammer stays withheld, `Boss_St02` is set, the fight can't be replayed, and 611003 is
+    never reported. The mod has no second store and doesn't infer the check from `Boss_St02`.
+
+**Paths that lose a withheld win**, none of them on the normal path, each logged as an error
+except where it says otherwise:
+
+*   The reward job finds the arena gone. The job runs on the tick after the call, while the outro
+    plays in the same level.
+*   An unload or a hot reload closes the queue in the tick between the call and its job. The job
+    can't be queued (logged), or it was queued and is discarded with the queue. That discard
+    isn't logged.
+*   The armed call isn't the last one recorded when it returns, for example after a nested reward
+    call. The next tick logs it.
+*   The character's attachment changes between the tick's rule and the event, for example an unload
+    or a room-kind change in that tick. The withheld award is then no one's check.
+*   `RequireAttachedSlotForEvidence` refuses: the attached slot isn't in a settled Offline field.
+
+A reward call that the 16-entry buffer per tick can't record is never armed, so it stays vanilla.
+
+Portable tests (`tests/cv/pickups_test.cc`, `tests/ap/delivery_test.cc`), each proved red once
+(`local/115/red-*.log`, ignored). The cv tests: one withheld award inside the call; a second
+identical award and the co-op row given; no withholding without the rule, for another symbol,
+another count, a second row, another recipient, another article or a call not at the last phase; a
+withheld event kept through a phase change; nothing armed after a call with no award. The AP tests:
+one check sent once from the withheld award only; a received Sledgehammer, a vanilla award and
+another arena counted nothing; an own-world item given once with no Sledgehammer; an already
+checked Oliver still replaced with nothing more given; a busy session held the report until quiet;
+evidence taken while the snapshot was blocked was sent once afterwards; offline, a reload, then
+reconnect sent it once with no second report; offline, then a restart with the host's state wiped,
+reached the server from the check log alone; no config, the rig and the other kind of room stayed
+vanilla with no error.
+
 ## Oliver: the entry path (#119)
 
 **Status: static only**, apart from the live readings under "Where" below: the west wall's position
@@ -373,6 +497,12 @@ Where, kept apart by evidence:
     stalled on foot, and the run stopped there.
 *   Does an unsuppressed victory give a second Sledgehammer to a player who already owns one
     (#114)? The census row has `GainOnlyOnce = false`, which suggests it does.
+
+*   Does the mod's own replacement (#115, above) behave as the probe did in a real win: no
+    Sledgehammer, no `WAF_Hammer_A_Col2`, Haze and `Boss_St02` native, one 611003 check, and the
+    replacement's own notice? Do the Core, travel, a cold Continue and a revisit stay unchanged, and
+    what does an unsuppressed win give a player who already owns a Sledgehammer? Is
+    `bGetAchievementAtPhase1End` false on Oliver's arena?
 
 *   What starts a first entry on foot, in what order do overlap, activation, any wall hit or
     pass-through and the start come, and does a retry after an on-foot death follow the same

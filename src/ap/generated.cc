@@ -12,6 +12,7 @@
 
 #include "ap/delivery.h"
 #include "ap/rig.h"
+#include "cv/bosses.h"
 #include "cv/events.h"
 #include "nlohmann/json.hpp"
 #include "nlohmann/json_fwd.hpp"
@@ -40,6 +41,8 @@ constexpr std::array kPlacements{
     Placement{.placement = Ground::kFirstChest,
               .game_key = "St02_Underpass_GameBP.BP_ItemBox2_1139",
               .kind = data::LocationKind::kChest},
+    Placement{
+        .placement = Ground::kOliver, .game_key = "Boss_St02", .kind = data::LocationKind::kBoss},
     Placement{.placement = Ground::kCoin,
               .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
               .kind = data::LocationKind::kGround},
@@ -91,6 +94,23 @@ std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup) {
 std::optional<Ground> OpenedChest(const cv::ChestOpened& opened) {
   if (!opened.award_withheld || opened.hold_value != true) return std::nullopt;
   return PlacementOf(data::LocationKind::kChest, opened.level, opened.actor);
+}
+
+std::optional<Ground> BossOf(std::string_view defeat_symbol) {
+  const auto found = std::ranges::find_if(kPlacements, [&](const Placement& entry) {
+    return entry.kind == data::LocationKind::kBoss && entry.game_key == defeat_symbol;
+  });
+  if (found == kPlacements.end()) return std::nullopt;
+  return found->placement;
+}
+
+cv::BossRule BossRuleOf(Ground placement) {
+  const data::Location& location = Find(placement);
+  const std::string_view article =
+      std::ranges::lower_bound(data::kItems, location.vanilla_item, {}, &data::Item::id)->article;
+  return {.defeat_symbol = location.game_key,
+          .article = article.substr(article.rfind('/') + 1),
+          .count = location.vanilla_count};
 }
 
 GroundActor GroundActorOf(Ground placement) {

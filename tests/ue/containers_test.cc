@@ -104,6 +104,13 @@ TEST_CASE("an FString compared and copied in place") {
   CHECK_FALSE(ue::FString(flag).Is(u"Boss_St0"));  // a prefix isn't the text
   CHECK_FALSE(ue::FString(flag).Is(u"Boss_St02x"));
   CHECK(ue::FString(empty).Is(u""));
+  // ASCII text, as the catalog's keys are, compared the same way.
+  CHECK(ue::FString(flag).Is(std::string_view("Boss_St02")));
+  CHECK_FALSE(ue::FString(flag).Is(std::string_view("Boss_St03")));
+  CHECK_FALSE(ue::FString(flag).Is(std::string_view("Boss_St0")));
+  CHECK_FALSE(ue::FString(flag).Is(std::string_view("Boss_St02x")));
+  CHECK_FALSE(ue::FString(flag).Is(std::string_view("")));
+  CHECK(ue::FString(empty).Is(std::string_view("")));
 
   std::u16string whole(9, u'-');
   CHECK_EQ(ue::FString(flag).Copy(whole), 9);

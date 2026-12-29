@@ -3,6 +3,7 @@
 
 #include "cv/bosses.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #endif
 #include "cv/events.h"
 #include "cv/modules.h"
+#include "cv/player.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -132,6 +134,8 @@ struct RewardCall {
   int slot;
   memory::Address address;
   BossAreaPhase phase;
+  // The rule's award was withheld inside this call, which IsLastPhase reported as final.
+  bool award_withheld = false;
 };
 
 // The observer and the tick both run on the game thread. Each tick drains the small
@@ -140,10 +144,57 @@ struct RewardCalls {
   std::array<RewardCall, 16> entries{};
   std::size_t size = 0;
   int dropped = 0;
+  // Withheld awards whose call was no longer the last one recorded when it returned.
+  int lost_withheld = 0;
 };
 
 constinit thread_local RewardCalls pending;
 
+// Set by the AP layer on the game thread; read by the reward hook on it.
+constinit std::optional<BossRule> rule;
+
+// The rule's award while its arena's reward call runs: the one award the call's host list makes
+// to the local player of the rule's article and count. In the game the tail helper awards each
+// host row with one direct call to GetItemOrWeaponOrJinkaku's body, its target
+// GameplayStatics:GetPlayerCharacter(area, 0) (research/bosses.md, "Oliver: the reward
+// replacement"). Armed before the original, disarmed after it; the game thread's state.
+struct ArmedReward {
+  memory::Address area = 0;
+  memory::Address recipient = 0;
+  memory::Address article = 0;
+  int32_t count = 0;
+  bool withheld = false;
+};
+constinit thread_local ArmedReward armed;
+
+// The rule's arena in its final phase with exactly the rule's host row, and the local player its
+// award goes to; nothing otherwise, and the call stays vanilla.
+// std-exception: performance -- the award can be withheld only inside the native call, so its
+// phase and recipient are read there: IsLastPhase on each reward call of the rule's arena with the
+// rule's row, and Player::Find (the game instance and GetPlayerCharacter) only when that call is
+// final. Not yet measured in the game (#115).
+std::optional<ArmedReward> RuledAward(ue::GameThread game_thread, ue::Object area) {
+  if (!rule || AwardGuardTarget() == 0) return std::nullopt;
+  const auto& types = Types();
+  const auto& fields = types.area;
+  if (!fields.defeat_symbol.Read(area).Is(rule->defeat_symbol)) return std::nullopt;
+  const Rewards host = fields.host.Read(area);
+  if (host.Num() != 1) return std::nullopt;
+  const ue::Object article = types.reward.article.Read(host[0]);
+  if (!article || ue::NameIs(ue::NameOf(article), rule->article) != true ||
+      types.reward.count.Read(host[0]) != rule->count) {
+    return std::nullopt;
+  }
+  // The award alone doesn't prove the final phase: bGetAchievementAtPhase1End also gives it.
+  if (!fields.is_last_phase.Call(game_thread, area)) return std::nullopt;
+  const Result<Player> player = Player::Find(game_thread);
+  if (!player || !player->Character()) return std::nullopt;
+  return ArmedReward{.area = area.Address(),
+                     .recipient = player->Character().Address(),
+                     .article = article.Address(),
+                     .count = rule->count,
+                     .withheld = false};
+}
 BossRewards ReadArea(ue::Object area, BossAreaPhase phase) {
   const auto& fields = Types().area;
   const ue::Object world = ue::Outer(ue::Outer(area));  // actor -> level -> world -> package
@@ -167,19 +218,27 @@ BossRewards ReadArea(ue::Object area, BossAreaPhase phase) {
 static void EmitRewards(ue::GameThread game_thread, RewardCall call) {
   const ue::Object area = ue::StillAt(game_thread, call.slot, ue::Object(call.address));
   if (!area) {
-    gml::mod::CurrentHost().Error("bosses: the area was gone before its reward job ran");
+    gml::mod::CurrentHost().Error(
+        "bosses: the area was gone before its reward job ran{}",
+        call.award_withheld ? ", so its withheld award gives no check" : "");
     return;
   }
 
+  // A withheld award's final phase was read in its call: a later phase change can't undo it.
   const auto& fields = Types().area;
-  if (fields.current_phase.Read(area) == call.phase &&
-      fields.is_last_phase.Call(game_thread, area)) {
-    Emit(game_thread, {.tick = call.tick, .data = ReadArea(area, call.phase)});
+  if (call.award_withheld || (fields.current_phase.Read(area) == call.phase &&
+                              fields.is_last_phase.Call(game_thread, area))) {
+    BossRewards rewards = ReadArea(area, call.phase);
+    rewards.award_withheld = call.award_withheld;
+    Emit(game_thread, {.tick = call.tick, .data = std::move(rewards)});
   }
 }
 
-static void RecordRewardCall(ue::Object area) {
+// Before the original: records the call, and arms the rule's award for its duration. A call that
+// can't be recorded is never armed, so no award is withheld without its evidence.
+static void RecordRewardCall(ue::Object& area) {
   if (!ue::IsGameThread() || !area || area == Types().area.DefaultObject()) return;
+  armed = {};
   if (pending.size == pending.entries.size()) {
     ++pending.dropped;
     return;
@@ -188,6 +247,21 @@ static void RecordRewardCall(ue::Object area) {
                                         .slot = ue::ObjectIndex(area),
                                         .address = area.Address(),
                                         .phase = Types().area.current_phase.Read(area)};
+  const std::optional<ue::GameThread> game_thread = ue::GameThread::Current();
+  if (!game_thread) return;
+  if (const auto award = RuledAward(*game_thread, area)) armed = *award;
+}
+
+// After the original: the call's armed award ends with it, and its call records what happened.
+static void EndRewardCall(ue::Object area) {
+  if (!ue::IsGameThread() || armed.area == 0 || armed.area != area.Address()) return;
+  const ArmedReward award = std::exchange(armed, {});
+  RewardCall* call = pending.size == 0 ? nullptr : &pending.entries.at(pending.size - 1);
+  if (call == nullptr || call->address != award.area || call->tick != ue::TickCount()) {
+    if (award.withheld) ++pending.lost_withheld;
+    return;
+  }
+  call->award_withheld = award.withheld;
 }
 
 void OnBossTick(ue::GameThread game_thread) {
@@ -195,6 +269,10 @@ void OnBossTick(ue::GameThread game_thread) {
   if (pending.dropped != 0) {
     gml::mod::CurrentHost().Error("bosses: dropped {} reward calls from one tick",
                                   std::exchange(pending.dropped, 0));
+  }
+  if (pending.lost_withheld != 0) {
+    gml::mod::CurrentHost().Error("bosses: {} withheld boss award(s) lost their call, so no check",
+                                  std::exchange(pending.lost_withheld, 0));
   }
   if (pending.size == 0) return;
 
@@ -206,11 +284,32 @@ void OnBossTick(ue::GameThread game_thread) {
         EmitRewards(thread, batch.at(next++));
         return next == batch.size() ? ue::Step::kDone : ue::Step::kMore;
       });
-  if (!queued) return;  // the queue is closing
+  if (!queued && std::ranges::any_of(calls, &RewardCall::award_withheld)) {
+    // The queue is closing: an unload or a reload in this tick.
+    gml::mod::CurrentHost().Error(
+        "bosses: the queue closed before a withheld award's job, so no "
+        "check");
+  }
 }
 
 using RewardHook =
-    ue::NativeHook<decltype(BossTypes::BossAreaBase::multicast_gain_rewards), &RecordRewardCall>;
+    ue::RewritingNativeHook<decltype(BossTypes::BossAreaBase::multicast_gain_rewards),
+                            &RecordRewardCall, &EndRewardCall>;
+
+bool AllowBossAward(ue::Object target, ue::Object article, int32_t count) noexcept {
+  if (armed.area == 0 || armed.withheld || !ue::IsGameThread()) return true;
+  if (target.Address() != armed.recipient || article.Address() != armed.article ||
+      count != armed.count) {
+    return true;
+  }
+  armed.withheld = true;
+  return false;
+}
+
+void SetBossRule(ue::GameThread game_thread, std::optional<BossRule> rule_now) {
+  game_thread.Check();
+  rule = rule_now;
+}
 
 ue::Declarations& BossDeclarations() { return Types().group; }
 
@@ -219,6 +318,9 @@ Result<void> InstallBossHooks(const gml::mod::Host& host) {
   if (!hooked) return std::unexpected(hooked.error());
   host.Info("bosses: hooked BossAreaBase:MulticastGainRewards's implementation at {:016X}",
             *hooked);
+  if (AwardGuardTarget() == 0) {
+    host.Error("bosses: no award guard, so no boss reward is replaced");
+  }
   return {};
 }
 

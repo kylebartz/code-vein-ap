@@ -141,6 +141,7 @@ std::string Describe(uint64_t tick, const cv::BossRewards& rewards) {
   line.Add("phase", std::to_string(rewards.phase));
   line.Add("not_goal", rewards.not_goal ? "1" : "0");
   line.Add("last_boss", rewards.last_boss ? "1" : "0");
+  line.Add("award_withheld", rewards.award_withheld ? "1" : "0");
   AddRewards(line, "host", rewards.host);
   AddRewards(line, "guest", rewards.guest);
   AddRewards(line, "co_op_host", rewards.co_op_host);

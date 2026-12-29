@@ -22,6 +22,7 @@
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "base/error.h"
+#include "cv/bosses.h"
 #include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/flow.h"
@@ -122,12 +123,24 @@ std::optional<cv::GroundRule> ChestRuleFor(const Saves& state) {
   return GroundRuleFor(state, Ground::kFirstChest);
 }
 
+// The attached character of the configured kind of room, whose evidence the host keeps by save.
+static bool AttachedEligible(const Saves& state) {
+  return state.client && state.slot && state.attached_pickup != nullptr && state.pickup_eligible;
+}
+
+std::optional<cv::BossRule> BossRuleFor(const Saves& state) {
+  if (!state.connection || !PickupLocation(state, Ground::kOliver)) return std::nullopt;
+  if (!AttachedEligible(state)) return std::nullopt;
+  return BossRuleOf(Ground::kOliver);
+}
+
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
   std::array<cv::GroundRule, kGround.size()> rules;
   std::ranges::transform(kGround, rules.begin(),
                          [&](Ground placement) { return GroundRuleFor(state, placement); });
   cv::SetGroundRules(game_thread, rules);
   cv::SetChestRule(game_thread, ChestRuleFor(state));
+  cv::SetBossRule(game_thread, BossRuleFor(state));
 }
 
 // Keeps `placement`'s evidence for the character it is of, as GroundRuleFor's replacement
@@ -201,6 +214,35 @@ Result<void> RecordChest(ue::GameThread game_thread, Saves& state, const cv::Che
                     opened.actor));
   }
   return RecordPlacement(game_thread, state, *placement);
+}
+
+Result<void> RecordBoss(ue::GameThread game_thread, Saves& state, const cv::BossRewards& rewards) {
+  const auto boss = BossOf(rewards.defeat_symbol);
+  if (!boss || !state.connection || !PickupLocation(state, *boss)) return {};
+  if (!rewards.award_withheld) {
+    // Vanilla by design: a character proven to have no binding, or one of another kind of room.
+    const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
+    if ((unattached && UnattachedAward(state) == cv::GroundAward::kVanilla) ||
+        (!unattached && !state.pickup_eligible)) {
+      return {};
+    }
+    return Fail(
+        std::format("{}'s reward call recorded no withheld award, so check {} is not recorded",
+                    rewards.actor, GroundLocation(*boss)));
+  }
+  if (!AttachedEligible(state)) {
+    // The attachment changed between the rule and the call: no character is known to own it.
+    return Fail(
+        std::format("{}'s award was withheld after its character's attachment changed, so "
+                    "check {} is not recorded",
+                    rewards.actor, GroundLocation(*boss)));
+  }
+  // The fight can't be repeated, so the evidence stays with the attached character while a
+  // report, a validation or a connection waits; HasUnreportedPickup holds its report until then.
+  const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
+  if (!field) return field;
+  *state.attached_pickup |= Bit(*boss);
+  return {};
 }
 
 static void LogCheck(archipelago::CheckResult result, int64_t location) {
