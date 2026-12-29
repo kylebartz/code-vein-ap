@@ -29,8 +29,9 @@ namespace {
 // thread also holds.
 constexpr uint32_t kCollectedRetryTicks = 30;
 
-// The placements whose triggers can be hidden: the ground items and the chest; never Oliver.
-constexpr std::array kHideable{Ground::kAdd4, Ground::kUc4, Ground::kCoin, Ground::kFirstChest};
+// Leave the chest openable. Its real opening sets the hold while the award guard withholds the
+// contents (research/chests.md, "The guard").
+constexpr std::array kHideable{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
 static_assert(kHideable.size() <= cv::kMaxCollectedPlacements);
 
 // One attempt for `wanted`; whether it is still due.
@@ -72,8 +73,8 @@ GroundSet CollectedElsewhere(const Saves& state) {
     const auto location = PickupLocation(state, placement);
     // The Coin is a check only where the room's setting enables it.
     if (!location || (placement == Ground::kCoin && state.extra_pickups != true)) continue;
-    // This character's own take or opening, while its evidence is kept: no walk for it. Once
-    // reported the bit is gone, and the trigger's own state (taken, opened) leaves it alone.
+    // This character's own take, while its evidence is kept: no walk for it. Once
+    // reported the bit is gone, and the trigger's own state (taken) leaves it alone.
     if ((*state.attached_pickup & Bit(placement)) != 0) continue;
     if (state.client->Collected(*location)) collected |= Bit(placement);
   }

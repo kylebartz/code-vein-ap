@@ -356,10 +356,10 @@ ue::Step PartnerOnGameThread(ue::GameThread game_thread);
 void QueueOliverGate(Saves& state);
 ue::Step OliverGateOnGameThread(ue::GameThread game_thread);
 
-// The hideable placements (the ground items and the chest, never Oliver) whose checks the room has
-// collected, for the attached character of the configured kind of room: a location there, the
-// Coin only where `extra_pickups` is on, and not this character's own take or opening. Empty
-// without the config, a client or an attached eligible character. Library state only, no game call.
+// The ground items whose checks the room has collected for the attached character in the configured
+// kind of room. Includes the Coin only where `extra_pickups` is on. Excludes this character's
+// own take while its evidence is kept. Empty without the config, a client or an attached
+// eligible character. Library state only, no game call.
 [[nodiscard]] GroundSet CollectedElsewhere(const Saves& state);
 // The collected triggers' part of each tick in a settled field, with no game call and the
 // client read only every few ticks: queues CollectedTriggersOnGameThread while due. OnTick clears

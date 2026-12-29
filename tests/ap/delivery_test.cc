@@ -3264,10 +3264,8 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   CHECK(game->notices.empty());
   CHECK_EQ(game->grants, 0);
   CHECK_EQ(Checked(server), collected);
-  // The collected ground item and chest are hidden, by the update or the reconnect's Connected,
-  // whichever the client saw (each reaches the job at its next poll); Oliver's arena and UC4 aren't
-  // touched, and the placements keep their rules.
-  SettleHidden({std::string(kAdd4Actor), std::string(kChestActor)});
+  // Only Add4 loses its prompt. The chest keeps Open and its replacement rule.
+  SettleHidden({std::string(kAdd4Actor)});
   CHECK_EQ(game->triggers_shown, 0);
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
@@ -3285,6 +3283,79 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   CHECK(game->notices.empty());
 }
 
+TEST_CASE("a live collect leaves the chest openable and its real opening reports once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+
+  // Add4 in the same update lets us wait until the client has reconciled both placements.
+  CheckRemotely(server, {kAdd4, kFirstChest});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Hidden().contains(std::string(kAdd4Actor));
+  }));
+  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kAdd4Actor)});
+  CHECK_FALSE(Reported(kFirstChest));
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+  OpenChest();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Reported(kFirstChest);
+  }));
+
+  // Repeated evidence and a return to the field must not pay or announce the check again.
+  OpenChest();
+  CheckRemotely(server, {kAdd4, kFirstChest});
+  game->field = false;
+  Tick();
+  game->field = true;
+  const int attempts = game->trigger_attempts;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return game->trigger_attempts > attempts;
+  }));
+  Settle();
+  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kAdd4Actor)});
+  CHECK_EQ(game->triggers_shown, 0);
+  CHECK_EQ(SentChecks(kFirstChest), 1);
+  CHECK_EQ(game->grants, 0);
+  CHECK(game->notices.empty());
+}
+
+TEST_CASE("a released chest stays openable after its own indexed item arrives") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) {
+    ChestRoom(room, 1);
+    room.checked.insert(kFirstChest);
+  });
+  server.Give({Released(kFirstChest, kHeavyAxeItem)});
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    (void)Save();
+    return Applied(1);
+  }));
+  for (int tick = 0; tick < 60; ++tick) Tick();
+  CHECK(Hidden().empty());
+  CHECK_EQ(Count(kHeavyAxe), 1);
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+  OpenChest();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Reported(kFirstChest);
+  }));
+  Settle();
+  CHECK_EQ(Count(kHeavyAxe), 1);
+  CHECK_EQ(game->grants, 1);
+  CHECK(game->notices.empty());
+}
+
 TEST_CASE("a collected trigger is hidden only for the attached character's slot") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -3295,13 +3366,13 @@ TEST_CASE("a collected trigger is hidden only for the attached character's slot"
 
   // Another slot active in place: nothing more is hidden for it, and what was is shown.
   game->slot = kSlot + 1;
-  CheckRemotely(server, {kFirstChest});
+  CheckRemotely(server, {kUc4});
   SettleHidden({});
   CHECK_EQ(game->triggers_shown, 1);
 
   // The attached slot again: its collected triggers are hidden after all.
   game->slot = kSlot;
-  SettleHidden({std::string(kAdd4Actor), std::string(kChestActor)});
+  SettleHidden({std::string(kAdd4Actor), std::string(kUc4Actor)});
 }
 
 TEST_CASE("an unreadable character slot hides nothing and is logged once") {

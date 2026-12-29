@@ -106,13 +106,27 @@ update alone. A live update that arrives after a take is a race the take wins: t
 the notice for a collection it saw first. The tests avoid the race by listing those checks at
 connection.
 
-**In the mod.** A remotely collected ground item or chest keeps its rule, and its trigger is set
-Hidden, so it offers no `Pick Up` or `Open` (the item stays visible, the chest closed): the native
-trigger state that closed the Coin's open prompt, and a closed chest's `Open` prompt, and
-restored them, in one live window each; see [Trigger state](pickups.md#trigger-state-95).
-Portable tests cover the slot, the Coin setting, a take here and the config; one Steam run with a
-room is below. Server-only checks are in session memory, so after a cold start an offline client
-knows only its own log.
+**Ground prompts and empty chests (#95, portable).** Only ground items enter the hide list.
+The game keeps the first chest's `Open` prompt and controls its animation and saved hold. The
+[award guard](chests.md#the-guard) still withholds the Heavy Axe. On a real opening the mod reads
+`Collected` before `Check` to suppress a repeat outbound notice. A released own item still comes
+through the library. A fresh offline client knows only its local check log until it reconnects.
+
+The fake server tests a live update for Add4 and the chest together. After the hide job, only
+Add4 is hidden. Repeated opening evidence and field re-entry leave one local report, no grant
+and no notice. With the chest checked at connection and its own indexed Heavy Axe already
+applied, opening it leaves one grant. The earlier chest test covers opening first and the
+UC4 release test covers both orders. These tests inject events and observe the requested
+triggers. They cannot prove the prompt, collision or animation.
+
+**Next Steam window (not run).** On a disposable Offline save, collect with `Open` up, then
+open normally. Repeat with `Pick Up` up and press after the ground prompt clears. Check UC4
+independently. Race the update with release of the input button in both orders. Compare the
+hold, inventory, rows and popups, local reports, room checks, indexed items and tracker before
+and after each step. Repeat with collection during a disconnect, field re-entry and cold
+Continue with a fresh client before and after reconnect. Check both a foreign placement and
+an own receipt. Verify Oliver still needs a win. Record tick and job costs, reload suites and
+save restoration.
 
 ### Collected triggers in a room (#95)
 

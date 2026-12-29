@@ -173,9 +173,10 @@ each active randomized location regardless of the cause.
 *   Reconcile on field load, connection, reconnect and during play. Bound the work per tick
     and recheck `Collected(location)` at interaction. A fresh offline client may only know
     local checks until it reconnects.
-*   Hide a checked pickup or mark the location as collected. Clear stale prompts, prevent a
-    second reward and avoid charging for a claimed shop item. Use the placement key so the
-    other Awake MJ018 pickup stays available. Keep any required interaction usable.
+*   Hide a checked ground pickup or leave it inert. Clear its prompt by placement key so the
+    other Awake MJ018 stays available. Keep a checked chest's `Open` prompt and normal opening
+    animation. Withhold the vanilla award and never repeat a reward or notice. Leave the
+    saved opening to the game. Avoid charging for a claimed shop item.
 *   A checked boss reward leaves the fight, story, memory and goal intact. Defeating Oliver
     still requires playing the fight. Never infer a defeat, Mistle activation or quest
     completion from a reward check.
