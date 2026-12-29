@@ -1150,10 +1150,11 @@ checked, all before the game could reach the server. Times are the mod log's. Ev
     block, and the arena activated. There was no input after that.
 5.  The assist prepared phase 1 (`BP_DevilOliver_C`) and was done about 5 s later. The journal
     logged `BossRewards` at 09:50:31.162 with `award_withheld=1`. The mod logged `sending check
-    611003` (.166), `goal reached` (.168) and `confirmed check 611003` (.178), and showed
-    "Juggernaut Sledgehammer for Script". The server had one `LocationChecks [611003]`, one
-    ItemSend of 610002 to Script, one `StatusUpdate` 30 and one goal notice. The intro wasn't
-    seen: no burst ran during the fight, and the shot after the tap already showed the win.
+    611003` (.166), `goal reached` (.168) and `confirmed check 611003` (.178). The first
+    screenshot after the tap (`local/121r/run/shots/w2/2-win-outbound-notice.png`) already showed
+    "Greater Lost Dispersed" and the outbound notice "Juggernaut Sledgehammer for Script". The
+    server had one `LocationChecks [611003]`, one ItemSend of 610002 to Script, one
+    `StatusUpdate` 30 and one goal notice. The intro wasn't seen: no burst ran during the fight.
 6.  No native save followed: the save files kept the copy's hashes up to the close, and the
     slot's check log holds `check 611003`, `goal` and `confirmed 611003`. After the cutscene the
     field had no HUD next to the red vestige, and one Esc opened no menu, as in #115 and #116.
