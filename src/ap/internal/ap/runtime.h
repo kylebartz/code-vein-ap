@@ -202,7 +202,8 @@ struct Saves {
   bool retiring_queued = false;
   bool polling_queued = false;
   bool attempted = false;
-  // This load's attempt read the game's Online mode: nothing attached, and the player is told why.
+  // This load's attempt read the game's Online mode, so nothing attached; with a room configured,
+  // the refusals and the log say why.
   bool online_load = false;
   bool retried_attachment = false;
   bool attachment_delayed = false;
