@@ -29,7 +29,6 @@ tasks:
 
   package:
     desc: "Build the release's three downloads (mod ZIP, codevein.apworld, PopTracker ZIP) with SHA256SUMS, provenance and notes into build/<preset>-release/dist, then check them (VERSION=<version>)"
-    deps: [release]
     vars:
       VERSION: '{{.VERSION | default "dev"}}'
       DIST: "{{.ROOT_DIR}}/build/{{.PRESET}}-release/dist"
@@ -40,6 +39,9 @@ tasks:
     env:
       TZ: UTC
     cmds:
+      # The DLL reports the same version the downloads are named for.
+      - task: release
+        vars: {VERSION: "{{.VERSION}}"}
       - >-
         cmake -DSTAGE="{{.ROOT_DIR}}/build/{{.PRESET}}-release/stage" -DDIST="{{.DIST}}"
         -DNAME={{shellQuote (print "code-vein-ap-" .VERSION)}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
