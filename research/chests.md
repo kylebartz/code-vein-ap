@@ -565,9 +565,9 @@ copy of the fixture's three files, staged as they are and hash-checked.
 *   #9 will compare the observed actors more broadly with the census and choose the table keys.
 *   The exact serialized hold identity remains M4 work.
 *   The call that writes the chest's hold `State` in a vanilla opening.
-*   Which `ShapeComponent`s a chest owns besides `BindingArea`, and whether
-    `FieldTriggerBase:SetState(Hidden)` closes its `Open` prompt as it did the Coin's
-    ([Trigger state](pickups.md#trigger-state-95)). The trigger state of an opened chest.
+*   The trigger state of an opened chest. (A closed chest owns only `BindingArea`, and
+    `FieldTriggerBase:SetState(Hidden)` closed its `Open` prompt and left `ChestState` alone:
+    [Trigger state](pickups.md#trigger-state-95).)
 *   Whether a restored chest's load-time `SpawnContents` can leave a contents actor to take,
     beyond window 2's one sample from the Mistle.
 *   The five unidentified direct callers of the award body.

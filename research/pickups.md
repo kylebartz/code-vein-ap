@@ -674,9 +674,6 @@ trigger state is the candidate for removing the prompt without touching what the
     (3700, 200), read (5, 1473) afterwards. Not chased. The prompt stayed up through it, and
     every gate passed after it.
 *   The prompt's state after a level reload: the probe restored the trigger itself.
-*   Anything about a chest. `SetState` would apply to every `ShapeComponent` the chest owns;
-    whether that is only its `BindingArea` is unverified. Engine notes on `BP_ItemChestBase_C`
-    name meshes and a hinge, not shapes.
 
 Evidence is private, in the worktree's ignored `local/remote-checks/`:
 
@@ -690,6 +687,30 @@ Restoration after the normal quit:
 *   190 of 190 entries, diff 0, checked from both channels;
 *   Steam Cloud off for 678960;
 *   the lock released.
+
+**Chest, a second window** (same build, T clone, setup and safeguards; `goto heavy-axe-chest`,
+no movement after it). One attach of the same probe adapted to a chest
+(`local/remote-checks/chest/chest_state.js`). It found `St02_Underpass_GameBP.BP_ItemBox2_1139`
+(`BP_ItemBox_C`) on the game thread. It would have stopped before the write on any shape other
+than `BindingArea` and on any chest event (`Server_SetChestState`, `OpenImmediate`,
+`CloseImmediate`, `SpawnContents`, `Multicast_InitState`) or input event.
+
+*   **Shapes.** The chest owns one `ShapeComponent`: `BindingArea`, a `BoxComponent` with
+    `OverlapAllDynamic`.
+*   **Write.** `SetState(Hidden)` read back as `State` 0, `NoCollision`, no overlap, and not the
+    elected trigger. `ChestState` stayed `Wait` (0), and the hold and `bHidden` were unchanged.
+    No chest event fired.
+*   **Burst capture.** The open `Open` prompt was on the frames before the write. It was gone on
+    the ten frames of the 4 s that followed (0.4 s apart), and the chest stayed closed.
+*   **Restore.** `ActivateAndUpdateOverlaps()` read back `State` 1, `OverlapAllDynamic` and an
+    overlap; `OnElected`, then `WDT_FieldTriggerMenu_C:OnOpen` 1 ms later. The prompt was back on
+    the next frame, with the game log's `Decide` key style. The final state equalled the first,
+    the chest was still untouched (`nearest`), and the T saves kept their hashes until the exit.
+
+Not shown for the chest: the trigger state of an opened chest, input while Hidden, and the state
+after a level reload. Evidence: `local/remote-checks/chest/run/` (`frida.log`, burst frames 64–94,
+host log, manifests, restore log). Restoration as for the Coin: 190 of 190, diff 0 from both
+channels, Steam Cloud off, the lock released.
 
 ## Chest contents
 
