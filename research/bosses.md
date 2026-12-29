@@ -574,7 +574,7 @@ Dumper-7 declarations and the cooked Blueprints' Kismet (the story audit's reade
 are RVAs on that build, and how to find each one is given with it. Live, under "Where" below: the
 west wall's position and a standing point outside it (#134), a first on-foot approach that stopped
 short (#114, window 3), the first recorded activation in #114's window 4, and #119's passive trace
-of a first activation (window A). No refusal has been tried.
+of a first activation (window A). No refusal has been tried; the chosen one is below.
 
 The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
 (`BP_BossWall01` to `03`). Each has a `BP_MistWall` attached. `AreaActivate` is the trigger volume
@@ -592,7 +592,13 @@ block wall's collision profile names before and after. Its only reflected functi
     been traced statically on this path; live, it was set during the `0x69EF40` call (window A,
     under "Where").
     `BP_BossArea` binds its own `ActivateAreaBeginOverlap`, which grows `AreaActivate` from
-    `PreBattleScale` (0.7 for Oliver) to 1.0 once the host enters, then unbinds itself.
+    `PreBattleScale` (0.7 for Oliver) to 1.0 once the host enters, then unbinds itself. Its
+    Kismet (the story audit's decoder on the cooked `BP_BossArea`): `ReceiveBeginPlay`, with
+    authority, sets `AreaActivate`'s scale to `PreBattleScaleAtPrePhase1Skipping` if
+    `IsPrePhase1Skip()`, else `PreBattleScale`, and adds the binding to `AreaActivate`'s
+    `OnActorBeginOverlap`; `ActivateAreaBeginOverlap`, if `GetHostActor` is the other actor, sets
+    the scale to (1, 1, 1) and removes that binding. It activates nothing. The census gives both
+    scales as 0.7 on `BP_BossArea_St02`.
 2.  **The mist.** The native `BossWallBase:OnActorHit` exec thunk has one caller of its body
     (`0x6B2BE0`). The body continues only for a character whose wall has a `BossAreaBase` owner
     (`AActor::Owner`, `+0x90`). The host must overlap the owner's `AreaActivate`, and a facing or
@@ -758,26 +764,59 @@ Where, kept apart by evidence:
     Mistle 2 was stopped by a Lost in the corridor north of it, so the corridor-to-ramp route is
     unwalked.
 
-Refusing a first entry, a proposal only: nothing is implemented and no probe is planned. Window A
-puts activation inside the native overlap body for the player with the arena inactive, so the
-narrowest point is that body: not running it while the gate is closed should leave the arena
-inactive. Oliver appeared only after `MulticastOnEnemySpawned`, and the TryStart body needs
-`bIsActiveBossArea`, so no fight should start. Four limits, all unchecked:
+Static, from the cooked `St02_Underpass_Enemy` level (`_0_P` pak, tagged properties read with the
+story audit's package reader) and the pak's `DefaultEngine.ini`:
 
-*   **It doesn't keep the player out.** The overlap came about 440 past the west wall's centre,
-    and before activation the walls blocked nothing. A refused player stands in an inactive arena
-    and can walk on. Containment would need the blocking walls, a different change.
-*   **The Blueprint side fires too.** `ActivateAreaBeginOverlap` grows `AreaActivate` to full
-    scale on the same overlap and unbinds itself. Refusing only the native body leaves the next
-    entry with the grown box and no Blueprint binding.
-*   **One overlap per entry.** A refused player would have to leave the box and come back to
-    trigger it again.
-*   **Retry.** The level reloaded after the loss. Whether a retry goes through the same overlap
-    isn't known.
+*   **`AreaActivate`'s collision.** `BossArea_ActivateVolume_2.BrushComponent0` has profile
+    `GEZ_BossWall_OverlapPawn` (QueryOnly in the ini) and object type `ECC_WorldStatic`, and its
+    serialized responses equal the profile: Pawn Overlap; WorldStatic, WorldDynamic, Visibility,
+    Camera, PhysicsBody, Vehicle, Destructible and `GEZ_Bullets` Ignore. Its body
+    (`BodySetup_519`) is simple-as-complex.
+*   **The west block wall.** `BossWall_Block01_2` is a `BlockingVolume` cooked with `BlockAll`,
+    no overlap events and no step-up; window A read `GEZ_BossWallBefore` on it at run time. Both
+    `GEZ_BossWallBefore` and `GEZ_BossWallAfter` (object type `GEZ_PawnBlockVolume`) block Pawn,
+    and `GEZ_Pawn`, the game's profile for a character's root, blocks `GEZ_PawnBlockVolume`, yet
+    window A's player walked about 440 past the wall before activation and was stopped at -17368
+    during the fight. So before the fight something other than its responses (its position or its
+    collision enabled, not traced) keeps it from blocking.
+*   **Walls against the box.** The walls sit on the full-scale box's faces (west -17473, east
+    -14340, north y -8392, against the centre (-15900, -10050) and half-extents 1550 × 1650). At
+    0.7 every wall is 470 to 500 outside the box, on the fixed-centre assumption, so no player at a
+    wall can meet either wall path's `AreaActivate` precondition while the box is at 0.7.
+*   **Past the arena.** `FieldTrigger_Item_UC7` ("Near tunnel to City Center", census
+    (-11931, -8433, 792)) is at the arena's height, east of the east wall.
 
-Before any implementation, one assessment window would have to show two things: whether a refused
-overlap leaves the arena, walls and flags unchanged while the player walks to the centre, and
-whether the next entry after the gate opens runs the vanilla intro.
+Refusing a first entry, the chosen approach (not run): while the Seal is missing, set
+`BrushComponent0`'s Pawn response to Block, and put back its original named profile before the
+next approach. Static reasoning, unchecked live:
+
+*   **A real block.** The brush's object type is WorldStatic and `GEZ_Pawn` blocks WorldStatic,
+    so with Pawn set to Block both halves block. Character movement sweeps are queries, and the
+    brush is QueryOnly.
+*   **No overlap.** A blocking pair makes no overlap, so neither of the arena's two bindings fires
+    (the Blueprint's `ActivateAreaBeginOverlap` and the native `OnActorBeginOverlap`). The scale
+    stays at 0.7, and the binding stays in place. Skipping only the native body would leave the box
+    grown and the binding gone.
+*   **No new reach.** A player kept out of the 0.7 box reaches only what a vanilla player reaches
+    before the trigger. Leaving the trigger open but inert would open the inactive arena instead,
+    with the east exit beyond it.
+*   **Other actors.** Every Pawn-type mover that blocks WorldStatic is kept out too: Lost, and an
+    NPC (`GEZ_PawnForNPC`). Oliver spawns at `MulticastOnEnemySpawned`, and Louis joins at
+    `e01700`. Bullets, camera, sight and physics keep their responses. Hit events on the volume and
+    navigation aren't traced.
+*   **Restoration.** In UE 4.18 a per-channel change makes the body's profile name read `Custom`,
+    so the restore is `SetCollisionProfileName` with the original name, compared on all 32
+    channels, the type and enabled. Whether the restore alone begins an entry, or the next step
+    does, is what the window has to show.
+*   **The block wall as a fallback.** It can't serve: its responses already block before the fight
+    and it doesn't, so it would need a position or enable change.
+
+The comparable state is in memory only: the arena's six bytes, the walls' mist bytes, `+0x3B9`
+and block profile, `AreaActivate`'s scale and overlap state, the arena's reflected calls, every
+`SetGameProgress` write (the mod's journal; `DecideBuddy` and `e01700` come with a real entry),
+and the player pawn. `SetGameTempProgress` isn't hooked, and the save files change with position
+and play time, so restoring the fixture with its hashes is the only check on them. The window's
+plan and probe are local (`local/119/b/`); live needs clearance.
 
 ## Open
 
@@ -797,9 +836,9 @@ whether the next entry after the gate opens runs the vanilla intro.
 *   What inside `0x69EF40` sets `bIsActiveBossArea`, what sets the pending byte at the intro's
     end, and does a retry after an on-foot death go through the same `AreaActivate` overlap
     (#119)?
-*   Is there a point where refusal keeps the player out of the fight with no defeat, story or arena
-    change, and the next entry works normally? In window A no wall hit came before activation,
-    and a refused overlap would leave the player inside an inactive arena (#119).
+*   Does a Pawn Block on `AreaActivate`'s brush keep the player out with no overlap, arena, flag
+    or binding change, does `SetCollisionProfileName` put back the cooked settings, and does the
+    next step after it run the vanilla first entry (#119)?
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server
