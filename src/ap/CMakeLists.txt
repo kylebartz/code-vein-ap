@@ -8,6 +8,7 @@ if(TARGET gml::archipelago)
       check_recovery.cc
       collected_triggers.cc
       connection.cc
+      connection_menu.cc
       delivery.cc
       delivery_policy.cc
       outbound_row.cc

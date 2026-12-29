@@ -486,19 +486,139 @@ first.
 
 **Status:** verified (live, as above; run 4's `task game-test` was 15 of 16, see there).
 
+## Controller Back and button prompts
+
+**Status:** static, Steam 1.53.93354 SDK declarations. In the
+[title and field packages](#title-and-field-dispatch), the following callbacks take a
+`Key` of type `/Script/InputCore.Key`. Its `KeyName` identifies the physical input.
+Observe a stock Cancel first on each surface, with no edit box, and retain only the
+key name for the comparison. Avoid recording general keystrokes.
+
+| Owner | Reflected callback |
+|---|---|
+| `WDT_FieldMenu_C` | `InpActEvt_Cancel_K2Node_InputActionEvent_40` |
+| `WDT_TitleMenu_C` | `InpActEvt_Cancel_K2Node_InputActionEvent_28` |
+| `WDT_SaveDataLoad_C` | `InpActEvt_Cancel_K2Node_InputActionEvent_12` |
+
+`ActionPlayerController_C` derives from `/Script/Extensions.BaseInputController`.
+Compare `GetInputController` with the widget's owning player. On a matching controller,
+compare `IsKeyForActionPressed` and `WasKeyForActionJustPressed` for `Cancel` with
+the physical key reads. Neither action query reports release. Test the observed key
+with `/Script/Engine.PlayerController:WasInputKeyJustReleased` while editing.
+A release without the opening control or after a mapping change is inconclusive.
+Do not flush or retrigger the parent's action.
+
+Prompt candidates under `/Script/Extensions` are
+`InputDeviceManager:GetCurrentInputDeviceType` and
+`PlatformManager:GetKeyImageDataForInputEvent` (world context, input event name,
+positive direction, key type). The latter returns `STR_PlatformSpecificImage`.
+Device type and key type are different enums. Check the prompt against the stock
+glyph after switching devices and under both `ConfigurationUIComponent:GetDecideButtonType`
+settings. The declarations alone establish neither the mapping nor a consumed Back.
+
+## Back and teardown rehearsal
+
+**Status:** offline simulation only (#97). The Steam 1.53.93354
+[release trial](#cancel-on-the-escape-release-read) saw only the release. Its probe
+actually removed on *any* of down, just pressed or just released. Holding Back could
+therefore expose the parent before release. The probe also recorded a parent Cancel
+without rejecting it immediately and accepted a release after focus loss.
+
+Replayed the two-box probe with a fake object array, controller, menu and 16 ms tick.
+After the opening Escape has been up for 300 ms, mount once, keep the owner active and
+verify focus. Inject each of these independently while armed.
+
+| Injection | Required result |
+|---|---|
+| Down and just pressed, held 700 ms | Stay mounted until just released with down false. Remove once on that tick. |
+| Owner receives Cancel or Decide | Stop and remove. No successful Back verdict. |
+| Neither child focused on release | Stop and remove. No successful Back verdict. |
+| Owner closes or controller becomes stale | Stop. Remove only a still-live root. Never reactivate the owner. |
+
+The held, leaked Cancel and lost-focus cases failed on the old probe. With the release
+and focus conditions and a parent input guard, those three and nine controls passed
+(owner close, normal return, second menu detected, no return, early Down, swallowed Escape,
+missing opening control, held opener through the mount gate and stale controller).
+The observer cannot consume a leaked action. Even a matching focus sample and clean removal
+need a separate native input check. These results say nothing about Slate dispatch with
+text, remapped controls, controller input or the cost of removal.
+
+The [native dialog trial](native-ui.md#the-live-window) saw close alone for Cancel and
+a decision followed by close for No. Test both paths separately on consent prompts. Never
+treat closing a dialog as approval.
+
+## Field identity
+
+**Status:** portable tests only (#99), game-mod-libs `5aa6765`.
+`ap::ReadMenuIdentity` is a read on demand for the attached Offline character.
+`CharacterReady` checks attachment, session and native slot. Re-read the live progress
+record because another character can occupy the same slot. Decode it with the existing
+carrier and library readers. Require the same save ID, seed, AP player number and slot
+name as the attached binding. Item progress can change without changing identity.
+
+*   A complete bound match supplies the full seed and slot name together. Keep both
+    read-only even disconnected. Only the endpoint and masked password are editable.
+*   A matching fresh binding gives `Unbound`. The slot name is then an input.
+*   Otherwise show `Unverified`. Neither absent nor damaged data proves `Non-AP`.
+    Discard any previous pair. This includes a binding change awaiting matching evidence.
+
+`tests/ap/connection_menu_test.cc` exercises the runtime with fake game memory, including a
+long saved name with a different configured slot and an unavailable endpoint, a replacement
+in the same native slot, a changed name, title and unload. Valid Unicode survives without
+a config. Reject names that would change during conversion to native text. The reader
+neither attaches nor writes. No widget calls it yet.
+It cannot establish which character a title row represents.
+
+## Bounded Offline proof plan
+
+**Pending authorization.** Use Steam 1.53.93354 Offline with Cloud off, disposable copies
+and dummy text only. Check SHA-256 manifests of the original saves, backup, executable,
+loader, deployment and config presence before staging, verify staged copies and compare
+restored originals after exit. Stop on a mismatch, crash, duplicate menu, leaked action,
+unexpected save or reward. Keep the last event, exit status and diagnostics without field
+values. One trial per attachment, 240 s maximum, stop input at 200 s. No automatic retries.
+
+1.  **Field Back first.** On separate runs repeat the active-owner two-box control with
+    empty text, then type `abc` and test a short tap and a 700 ms hold. Check Tab and
+    reverse Tab with the overlay out of the way. Observe the configured controller Back
+    from the stock menu first. Repeat with the form using that mapping, including keyboard
+    dismissal and a device switch. Check focus highlight and native button prompts against
+    the parent. Never assume a face button, focus loss, text commit or a timeout means Back.
+2.  **Return and cleanup.** Allow 15 s for one deliberate Back. Require no Decide,
+    Cancel or Direction on the parent while mounted. Clear drafts and deferred actions,
+    remove once, check viewport absence, released child focus and unchanged parent selection.
+    After 500 ms send Down. Require Direction and selection on the same owner within 3 s
+    without viewport fallback. A separate stock Back must close that menu to play with no
+    replacement for 2 s. Independently close the owner during editing. Only after clean
+    closure test title return, travel, unload and hot reload separately. Invalidate the
+    draft on owner loss and verify no callbacks, focus or widgets survive.
+3.  **New Game.** Intercept before either assignment. Leave a free slot beside occupied
+    ones. Test Back, invalid endpoint, refused slot and stale validation with zero assignments.
+    Require the room and compatible slot before resuming stock creation once. At the first
+    durable native identity recheck the same room, player and name against the current
+    proposal and answer its ID with explicit consent. Reject a changed proposal. Keep
+    randomized rewards blocked until ready. Verify occupied hashes and no title reload.
+4.  **Load and Continue.** Preserve all occupied cards, order, native fonts and prompts.
+    Append status immediately after the name in `Text_PlayerName`. Show the full bound pair
+    together on selection and Continue, testing long text and another room's config. Require
+    independent verification for AP (including Unbound) or Non-AP. Until then use Unverified.
+    Recheck owner, selected action and actual slot on confirmation. Never defer Delete.
+    Test Back, refresh, a newer ineligible Continue, empty list and index-zero ambiguity.
+    Explain ineligibility and redirect to explicit Load without switching characters.
+    Restore `Text_EditTitle` on dismissal and check the next open.
+5.  **Field reconnect.** Keep the same pawn and attachment. Check status, offline play for
+    a bound character, endpoint edit, wrong room, retry and manual disconnect. Verify
+    library reconnect after a drop and no reconnect after deliberate disconnect. Check
+    history and held reasons when available. Inspect logs, chat and saves for dummy password
+    leakage. Network-dependent trials need a separately approved fixture.
+
 ## Open
 
-| Scenario | Remaining live evidence |
-|---|---|
-| New Game | Cancel before assignment with a vacant and an occupied slot present. Confirm stock character creation only after accepting the form. Verify the occupied save hash. |
-| Load and Continue | Cancel and confirm each independently. Check the same intended character loads. Test refresh while the form is open and the case where native Continue targets an ineligible newer save. |
-| Field reconnect | Retain the same pawn and save attachment while demonstrating endpoint edit, locked slot and return to play. |
-| Form and teardown | Test dummy server, slot and masked password, invalid endpoint and error display, keyboard and controller navigation, cancel, title return and unload/reload. Verify restored originals and releases. |
-
-For a future isolated Offline run, reproduce the forward Tab result, then test reverse
-navigation under a fixture where the Steam overlay leaves the key available. Check
-controller navigation. Repeat the Escape release read before relying on it as the form's
-[cancel](#cancel-on-the-escape-release-read) (two of two so far), with text in the box and
-with other hold times, and find the controller's equivalent. Test native menu closure before
-testing travel or hot reload. Record the last successful operation, process exit status and
-game diagnostics on any failure before proceeding.
+*   True Back with text, keyboard and controller navigation, mask and validation feedback,
+    native styling and prompts, owner loss and teardown remain live questions (#97).
+*   No verified read-only link from a title card to a binding exists yet. Keep the
+    [Load safeguards](save.md#load-menu-labels), including the ambiguous Continue index.
+    Test a mixed list with an unbound mod character, a damaged-slot load and a list with
+    no eligible characters. Never use `TempLoad` or a binding write to label a row.
+*   Form registration, first-save proposal handoff, explicit rollback and re-sync decisions,
+    and reconnect without reload remain open (#99).
