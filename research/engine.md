@@ -1228,10 +1228,12 @@ dev cross stage of 6d22d65; read afterwards from that window's screenshots, `hos
     connection dropped at 13:59:13 and reconnected at 13:59:49; the hot reload at 14:03:06
     (generation 1) restored slot 1 and connected again 0.38 s after its load line. `game-test`
     passed 15 of 16 suites, `reload` and `declarations` included; `performance` failed only on the
-    first tick after the reload, 53.4 ms against its 50 ms budget, the known overrun (#89), not
-    something this change adds; 5 session reads since the reload, mean 6.2 us, worst 9.7 us.
+    first tick after the reload, 53.4 ms against its 50 ms budget, an overrun seen before in other
+    windows (#89); this window has no controlled comparison, so the cause isn't attributed. 5
+    session reads since the reload, mean 6.2 us, worst 9.7 us.
 *   **The return and exit:** the return to the Offline title and Quit Game are seen in the
-    screenshots only (no log line read covers them); the normal exit was reported by the window's coordinator, not read here.
+    screenshots only (no log line read covers them); the normal exit was reported by the window's
+    coordinator, not read here.
 *   **Not #117 evidence:** the chest, receipts, live item and Coin in the same logs are #127's.
 
 The development command `session` prints the four real readings and their verdict;
