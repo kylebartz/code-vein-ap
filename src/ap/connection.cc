@@ -127,6 +127,7 @@ void RetireCurrentEvents(Saves& state) {
     Retire(state, std::move(events), 0, BindingDiagnostic::kLoadFailed);
     return Fail("Archipelago did not attach the character binding");
   }
+  RestoreOutbound(state, client);
   state.log_blocked = !binding.Bound() && state.failed_unbound_log == binding.save_id;
   if (!state.log_blocked) state.failed_unbound_log.clear();
   if (!binding.Bound() && !events.empty()) {
@@ -314,6 +315,7 @@ static void RefuseIncompatibleRoom(Saves& state) {
 static void ReportEvent(Saves& state, const archipelago::Event& event) {
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
     OnConnected(state, *connected);
+    ArmRestoredChecks(state, *connected);
     RefuseIncompatibleRoom(state);
   }
   if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
@@ -341,6 +343,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
     }
     state.next_event = 0;
   }
+  ShowOutbound(game_thread, state);
   if (state.events.empty()) return ue::Step::kDone;
 
   const auto& event = state.events[state.next_event++];
@@ -348,10 +351,8 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
     ProposeBinding(game_thread, state, *proposal);
   } else {
     ReportEvent(state, event);
-    // The library raises it once per location, ever, after the names it waits for
-    // (archipelago/SPEC.md, "Checks belong to the slot").
     if (const auto* confirmed = std::get_if<ev::CheckConfirmed>(&event)) {
-      ShowConfirmedOutbound(game_thread, state, confirmed->location);
+      ConfirmOutbound(state, confirmed->location);
     }
   }
   state.polling_queued = state.next_event < state.events.size();
@@ -374,7 +375,9 @@ void Detach(Saves& state, bool attached) {
   }
   ResetDelivery(state);
   // Another character's notices, or another slot's, are not this one's.
-  state.outbound.clear();
+  state.restored_checks = 0;
+  state.awaiting_confirmation = 0;
+  state.awaiting_names = 0;
   state.client->UnloadSave();
   Retire(state, state.client->Poll());
   if (disconnect) RequestDisconnect(state, false);

@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -374,22 +373,6 @@ static void LogCheck(archipelago::CheckResult result, int64_t location) {
   }
 }
 
-// Keeps a notice for a new collection of another slot's item (research/pickup-ui.md, "Outbound
-// notice"). Lookup answers only for the bound character's own seed and slot (archipelago/SPEC.md,
-// "Location contents"): without contents nothing says the item is another slot's, so nothing is
-// shown. An own-world item is the Found grant's to present.
-static void NoteOutbound(Saves& state, const archipelago::Client& client, int64_t location,
-                         archipelago::CheckResult result) {
-  if (result != archipelago::CheckResult::kSending &&
-      result != archipelago::CheckResult::kSavedOffline) {
-    return;
-  }
-  const auto contents = client.Lookup(location);
-  if (!contents || contents->own_world) return;
-  state.outbound.push_back(
-      {.location = location, .queued = result == archipelago::CheckResult::kSavedOffline});
-}
-
 struct Reported {
   // The placements the library took, or that are no check in this room.
   GroundSet handled = 0;
@@ -430,7 +413,9 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
       reported.retry = *location;
       return reported;
     }
-    if (!collected) NoteOutbound(state, client, *location, result);
+    if (!collected && result != archipelago::CheckResult::kNoSave) {
+      state.awaiting_confirmation |= bit;
+    }
     reported.handled |= bit;
   }
   return reported;
@@ -483,48 +468,91 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
     if (!state.log_validation) FinishDeparture(game_thread, state);
   } else if (cv::InField(game_thread) && cv::RequireQuietSession(game_thread)) {
     // Retried every tick while the evidence is unreported.
-    const std::size_t first = state.outbound.size();
     ReportActivePickup(state);
     ReportActiveGoal(game_thread, state);
-    ShowOutbound(game_thread, state, first);
   }
   return ue::Step::kDone;
 }
 
-// Shows `notice` if its names are known. True when the notice is finished with: shown, its show
-// failed and was logged, or the contents now say the item is this slot's. False while it waits for
-// the names.
-static bool ShowOutboundNotice(ue::GameThread game_thread, const archipelago::Client& client,
-                               const OutboundNotice& notice) {
-  const auto row = SelectOutboundRow(client.Lookup(notice.location));
-  if (!row) return true;  // the contents now say it is this slot's: nothing of ours to show
-  if (row->details_pending) return false;
-  const Result<void> shown =
-      cv::ShowFieldNotice(game_thread, ue::ToUtf16(CollectionNotice(*row, notice.queued)));
-  if (!shown) {
-    gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}",
-                                  notice.location, shown.error().message);
+void RestoreOutbound(Saves& state, const archipelago::Client& client) {
+  state.restored_checks = 0;
+  state.awaiting_confirmation = 0;
+  state.awaiting_names = 0;
+  const auto checks = client.Checks();
+  for (const auto placement : kReported) {
+    const auto location = PickupLocation(state, placement);
+    if (!location) continue;
+    const auto check = std::ranges::find(checks, *location, &archipelago::CheckInfo::location);
+    if (check != checks.end() && !check->confirmed) state.restored_checks |= Bit(placement);
   }
-  return true;
 }
 
-void ShowOutbound(ue::GameThread game_thread, Saves& state, std::size_t first) {
-  if (!state.client) return;
-  for (std::size_t i = first; i < state.outbound.size();) {
-    if (ShowOutboundNotice(game_thread, *state.client, state.outbound[i])) {
-      state.outbound.erase(state.outbound.begin() + static_cast<std::ptrdiff_t>(i));
-    } else {
-      ++i;
+void ArmRestoredChecks(Saves& state, const ev::Connected& connected) {
+  if (state.restored_checks == 0 || !state.slot_compatible) return;
+  const auto binding = state.client->Binding();
+  if (!binding.Bound() || binding.seed != connected.seed || binding.slot != connected.slot) return;
+
+  // A take after remote collection and a lost acknowledgment leave identical logs on disk.
+  // Only a location still missing before the resend can safely announce a restored check.
+  for (const auto placement : kReported) {
+    if ((state.restored_checks & Bit(placement)) == 0) continue;
+    const auto location = PickupLocation(state, placement);
+    if (location && std::ranges::contains(connected.missing_locations, *location)) {
+      state.awaiting_confirmation |= Bit(placement);
     }
   }
+  state.restored_checks = 0;
 }
 
-void ShowConfirmedOutbound(ue::GameThread game_thread, Saves& state, int64_t location) {
-  const auto waiting = std::ranges::find(state.outbound, location, &OutboundNotice::location);
-  if (!state.client || waiting == state.outbound.end()) return;
-  // Confirmed now: the notice no longer says it waits for a connection.
-  waiting->queued = false;
-  if (ShowOutboundNotice(game_thread, *state.client, *waiting)) state.outbound.erase(waiting);
+void ConfirmOutbound(Saves& state, int64_t location) {
+  for (const auto placement : kReported) {
+    const auto bit = Bit(placement);
+    if ((state.awaiting_confirmation & bit) == 0 || PickupLocation(state, placement) != location) {
+      continue;
+    }
+    // Deferred confirmations have no seed and can outlive UnloadSave in the pinned client.
+    // Only the current attachment's log can corroborate this event (research/pickup-ui.md).
+    const auto checks = state.client->Checks();
+    const auto check = std::ranges::find(checks, location, &archipelago::CheckInfo::location);
+    if (check == checks.end() || !check->confirmed) return;
+    state.awaiting_confirmation &= static_cast<GroundSet>(~bit);
+    state.awaiting_names |= bit;
+    state.outbound_wait_ticks = 0;
+    return;
+  }
+}
+
+void ShowOutbound(ue::GameThread game_thread, Saves& state) {
+  if (state.awaiting_names == 0 || !state.slot || !state.slot_compatible) return;
+  // A recipient can stay unnamed indefinitely. Space retries like the collected trigger poll.
+  constexpr uint32_t kRetryTicks = 30;
+  if (state.outbound_wait_ticks != 0) {
+    --state.outbound_wait_ticks;
+    return;
+  }
+  state.outbound_wait_ticks = kRetryTicks;
+  if (!RequireAttachedField(game_thread, *state.slot)) return;
+
+  for (const auto placement : kReported) {
+    const auto bit = Bit(placement);
+    if ((state.awaiting_names & bit) == 0) continue;
+    const auto location = PickupLocation(state, placement);
+    if (!location) continue;
+    const auto contents = state.client->Lookup(*location);
+    const auto row = SelectOutboundRow(contents);
+    if (!row && (!contents || !contents->own_world)) continue;
+
+    state.awaiting_names &= static_cast<GroundSet>(~bit);
+    if (!row) continue;
+    state.outbound_wait_ticks = 0;
+    const auto shown = cv::ShowFieldNotice(
+        game_thread, ue::ToUtf16(std::format("{} · {}", row->item, row->destination)));
+    if (!shown) {
+      gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}", *location,
+                                    shown.error().message);
+    }
+    return;
+  }
 }
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {

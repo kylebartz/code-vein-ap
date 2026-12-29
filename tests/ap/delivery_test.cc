@@ -1330,13 +1330,14 @@ fake::json OtherGamePackage() {
 
 // Answers Connect as AnswerWithSlotData does, and the other game's package with its names unless
 // `hold` is set, when the test sends it later.
-void AnswerOutbound(fake::Server& server, const std::atomic<bool>& hold) {
-  server.SetHook([&server, &hold](fake::Conn& conn, const fake::json& command) {
+void AnswerOutbound(fake::Server& server, const std::atomic<bool>& hold, bool drop_checks = false) {
+  server.SetHook([&server, &hold, drop_checks](fake::Conn& conn, const fake::json& command) {
     const std::string cmd = command.value("cmd", "");
     if (cmd == "Connect") {
       conn.Send(ConnectedReply(server, kGeneratedSlotData));
       return true;
     }
+    if (drop_checks && cmd == "LocationChecks") return true;
     if (cmd != "GetDataPackage" ||
         !std::ranges::contains(command.value("games", std::vector<std::string>{}), kOtherGame)) {
       return false;
@@ -1350,32 +1351,58 @@ void Settle() {
   for (int tick = 0; tick < 20; ++tick) Tick();
 }
 
-TEST_CASE("an outbound pickup shows its item and recipient once, queued or sent") {
-  const RuntimeFixture fixture;
+// Recreate the client without the host's pickup evidence. Only the files survive.
+void RestartOutbound(RuntimeFixture& fixture, const fs::path& saves) {
+  const auto saved = Save();
+  test::OnGameThread([](ue::GameThread token) {
+    game->field = false;
+    cv::Emit(token, {.data = cv::SaveUnloaded{}});
+    Tick();
+  });
+  test::Jobs().clear();
+  ap::Stop();
+  fixture.saved_state.clear();
+  REQUIRE(ap::Start(saves));
+  EnterBound(saved);
+}
+
+// A scout can reach disk before the data package. Wait for the complete pair.
+bool CachedReward(const fs::path& saves, std::string_view seed, int64_t location,
+                  std::string_view item, std::string_view recipient) {
+  archipelago::LocationCache cache;
+  const auto path = saves / "archipelago" / archipelago::LocationCache::FileName(seed, kSlot);
+  if (!cache.Load(path, seed, kSlot)) return false;
+  const auto contents = cache.Lookup(location);
+  return contents && contents->item_name == item && contents->player_name == recipient;
+}
+
+TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
+  RuntimeFixture fixture;
   fake::Server server;
   const std::atomic<bool> hold = false;
-  AnswerOutbound(server, hold);
+  AnswerOutbound(server, hold, true);
   server.WithRoom(OutboundRoom);
   test::Logged().clear();
-  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
   EnterBound(Carrier(kGeneratedSeed));
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return Connected(server) && server.Count("GetDataPackage") > 0;
+    return Connected(server) && CachedReward(saves, kGeneratedSeed, kAdd4, "Hookshot", "Script");
   }));
   Settle();
-  CHECK(game->notices.empty());  // nothing before a pickup
+  CHECK(game->notices.empty());
 
-  // At once if the names are in, else at the check's confirmation: once either way.
+  const auto attempts = server.Count("LocationChecks");
   Take("BP_FieldTriggerItem_Add4");
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return Checked(server).contains(kAdd4) && !game->notices.empty();
+    return server.Count("LocationChecks") > attempts;
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot for Script"});
+  CHECK(Checked(server).empty());
+  CHECK(game->notices.empty());
 
-  // Taken offline: queued, then confirmed on the reconnect with no second notice.
   server.Stop();
   REQUIRE(fake::WaitUntil([] {
     Tick();
@@ -1384,23 +1411,36 @@ TEST_CASE("an outbound pickup shows its item and recipient once, queued or sent"
   Take("FieldTrigger_Item_UC4");
   REQUIRE(fake::WaitUntil([] {
     Tick();
-    return game->notices.size() == 2;
+    return LoggedCheck(kUc4);
   }));
-  CHECK_EQ(game->notices.back(), "Bow for Script (sends when connected)");
+  Settle();
+  CHECK(game->notices.empty());
+
+  SUBCASE("the same client reconnects") {}
+  SUBCASE("a cold restart reads the pending log") { RestartOutbound(fixture, saves); }
+  AnswerOutbound(server, hold);
   server.Start();
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return std::ranges::contains(test::Logged(),
-                                 std::string("info: Archipelago: confirmed check 611001"));
+    return Checked(server).contains(kUc4) && game->notices.size() == 2;
+  }));
+  CHECK(Checked(server).contains(kAdd4));
+  CHECK_EQ(std::ranges::count(game->notices, "Hookshot · Sent to Script"), 1);
+  CHECK_EQ(std::ranges::count(game->notices, "Bow · Sent to Script"), 1);
+
+  // With the confirmed log, a fresh client and an older save both stay silent.
+  const auto connects = server.Count("Connect");
+  RestartOutbound(fixture, saves);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") > connects;
   }));
   Settle();
   CHECK_EQ(game->notices.size(), 2);
-
-  // An older save takes Add4 again: the check was already logged, so nothing is shown.
   Reload(Carrier(kGeneratedSeed));
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return server.Count("Connect") >= 3;
+    return server.Count("Connect") > connects + 1;
   }));
   Settle();
   test::Logged().clear();
@@ -1436,14 +1476,73 @@ TEST_CASE("an outbound pickup whose names are pending shows them once, at its co
   // The library holds the confirmation for the names; no pending notice comes first.
   CHECK(game->notices.empty());
 
-  hold = false;
-  server.Send(OtherGamePackage());
+  SUBCASE("names arrive on the same connection") {
+    hold = false;
+    server.Send(OtherGamePackage());
+  }
+  SUBCASE("disconnect releases the only confirmation before names arrive") {
+    server.Stop();
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return std::ranges::contains(test::Logged(),
+                                   std::string("info: Archipelago: confirmed check 611000"));
+    }));
+    CHECK(game->notices.empty());
+    hold = false;
+    server.Start();
+  }
   REQUIRE(fake::WaitUntil([] {
     Tick();
     return !game->notices.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot for Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+}
+
+TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attached field") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom([](fake::Room& room) {
+    OutboundRoom(room);
+    room.players[2].clear();
+  });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611000"));
+  }));
+  for (int tick = 0; tick < 120; ++tick) Tick();
+  CHECK(game->notices.empty());
+
+  game->session_busy = true;
+  server.WithRoom([](fake::Room& room) { room.players[2] = "Bartholomew_1234"; });
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationScouts") >= 2 &&
+           CachedReward(saves, kGeneratedSeed, kAdd4, "Hookshot", "Bartholomew_1234");
+  }));
+  for (int tick = 0; tick < 120; ++tick) Tick();
+  CHECK(game->notices.empty());
+  game->session_busy = false;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return !game->notices.empty();
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Bartholomew_1234"});
+  CHECK_EQ(game->grants, 0);
 }
 
 TEST_CASE("a character of another seed shows its own seed's contents, never the previous one's") {
@@ -1482,10 +1581,10 @@ TEST_CASE("a character of another seed shows its own seed's contents, never the 
   // The second seed's own scout is cached, so Lookup answers for it.
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return fs::exists(saves / "archipelago" /
-                      archipelago::LocationCache::FileName(kOtherSeed, kSlot));
+    return CachedReward(saves, kOtherSeed, kAdd4, "Bow", "Script");
   }));
   Settle();
+  CHECK(game->notices.empty());
   Take("BP_FieldTriggerItem_Add4");
   REQUIRE(fake::WaitUntil([&] {
     Tick();
@@ -1493,7 +1592,7 @@ TEST_CASE("a character of another seed shows its own seed's contents, never the 
                                  std::string("info: Archipelago: confirmed check 611000"));
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Bow for Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Bow · Sent to Script"});
 }
 
 TEST_CASE("slot data the mod cannot read never resolves the Coin") {
@@ -1965,6 +2064,72 @@ std::optional<cv::GroundAward> ChestAward() {
 std::ptrdiff_t SentChecks(int64_t location) {
   const auto line = std::format("info: Archipelago: sending check {}", location);
   return std::ranges::count(test::Logged(), line);
+}
+
+TEST_CASE("an outbound chest already on the server stays silent after cold replay") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom([](fake::Room& room) {
+    OutboundRoom(room);
+    room.locations[kFirstChest] = {.item = kHeavyAxeItem, .receiver = 2};
+  });
+  bool lost_ack = false;
+  bool restart = true;
+  SUBCASE("a real opening after remote collection") {
+    server.WithRoom([](fake::Room& room) { room.checked.insert(kFirstChest); });
+  }
+  SUBCASE("the server accepted the opening but its acknowledgment was lost") {
+    lost_ack = true;
+    SUBCASE("only the files survive") {}
+    SUBCASE("the same attachment can still identify its new check") { restart = false; }
+  }
+
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) &&
+           CachedReward(saves, kGeneratedSeed, kFirstChest, "Hookshot", "Script");
+  }));
+  if (lost_ack) {
+    server.SetHook([&server](fake::Conn&, const fake::json& command) {
+      if (command.value("cmd", "") != "LocationChecks") return false;
+      // Commit this outgoing check in the loopback room without replying.
+      for (const auto id : command.value("locations", std::vector<int64_t>{})) {
+        server.WithRoom([id](fake::Room& room) { room.checked.insert(id); });
+      }
+      return true;
+    });
+  }
+  OpenChest();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationChecks") > 0 && Checked(server).contains(kFirstChest);
+  }));
+  Settle();
+  CHECK(game->notices.empty());
+
+  server.Stop();
+  if (restart) RestartOutbound(fixture, saves);
+  AnswerOutbound(server, hold);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611002")) &&
+           CachedReward(saves, kGeneratedSeed, kFirstChest, "Hookshot", "Script");
+  }));
+  Settle();
+  if (restart) {
+    CHECK(game->notices.empty());
+  } else {
+    CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+  }
+  CHECK_EQ(game->grants, 0);
 }
 
 TEST_CASE("the first chest is one check, only from its withheld award and persistent hold") {

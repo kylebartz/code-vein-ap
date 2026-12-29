@@ -110,17 +110,17 @@ The [prompt experiment](../research/pickup-ui.md) stayed separate from the mod. 
 chest prompts remain generic. [Grant tests](../research/granting.md) verified native item
 notices and a Blood Code dialog. The [presentation matrix](../research/pickup-ui.md#reward-presentation-matrix)
 maps each source and reward kind to its native surface, with the notice's stacking and focus
-seen live. A new collection of another slot's item shows its item and recipient once in the
-native popup ([outbound notice](../research/pickup-ui.md#outbound-notice-123)). On Steam it
+seen live. The [outbound notice](../research/pickup-ui.md#outbound-notice-123) waits for
+a confirmed local check and both names in portable tests. It still uses the centered
+popup temporarily. On Steam the earlier popup
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
 ([live window](../research/pickup-ui.md#live-window-room-d-2026-12-29)). For another game it
 showed once as `Map Height for Script`, a ChecksFinder item, with one `ItemSend` and nothing for
 Vein ([mixed room](../research/pickup-ui.md#live-window-mixed-room-2026-12-29)).
 The [foreign run](../research/pickup-ui.md#live-window-foreign-room-2026-12-29) showed
-native rows on receipt, reconnect and menu close. The centered popup can still announce
-a queued check. The right-hand row with the standard AP icon, shown only on confirmation,
-remains to be built and checked with delayed names and reconnect (#107, #123).
+native rows on receipt, reconnect and menu close. The right-hand row with the standard
+AP icon and Steam verification of the new timing remain open (#107, #123).
 
 ## PopTracker
 
