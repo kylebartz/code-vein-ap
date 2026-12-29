@@ -158,10 +158,13 @@ native row each:
 The chest's outbound item showed only its popup. The audit found no defect in how the mod
 presents a local or incoming item. Some paths have not been seen on screen yet.
 
-**The path that exists.** Every item the library offers goes through one call: Found, Retry,
-CatchUp and Live alike. `DeliverOnGameThread` pulls one item per tick (`PendingItems(1)`), and
-`Deliver` applies it through `cv::Give` ([`src/ap/delivery.cc`](../src/ap/delivery.cc),
-[`src/cv/grants.cc`](../src/cv/grants.cc)). The game then shows the item itself:
+**The path that exists.** Every item the library offers goes through one function, `Apply`:
+Found, Retry, CatchUp and Live alike. `DeliverOnGameThread` pulls one item per tick
+(`PendingItems(1)`) ([`src/ap/delivery.cc`](../src/ap/delivery.cc),
+[`src/cv/grants.cc`](../src/cv/grants.cc)). `Apply` grants an article through `cv::Give`, and a
+Regeneration factor through `cv::EnsureRegeneration` unless the regeneration mode is manual.
+It grants the Seal through no game call, because the binding's applied receipt is the Seal. The
+game then shows a granted item itself:
 
 *   An article, weapon or veil goes through the game's `GetItemOrWeaponOrJinkaku`, inside the
     mod's `GrantScope`. The game raises its own `NotifyItemGet`, with a weapon's level (seen for
@@ -176,6 +179,9 @@ Nothing is shown in these cases:
 *   A grant that adds nothing.
 *   A grant refused while a menu or the Blood Code dialog is open. It is held and retried.
 *   The server's receipt for a Found item, which the library absorbs.
+*   The Seal's applied receipt.
+*   An item the mod doesn't know, or a Regeneration level past its cap. Both are held as
+    unsupported.
 *   A remote check.
 
 The withheld award shows nothing: the ground replacement nulls its `RPCServer_GainItem`, and the
@@ -185,8 +191,10 @@ chest and Oliver guard withhold their vanilla call. An outbound item gets only t
 **What a mode means.** The library's modes are labels; nothing in it depends on how the mod
 presents them (SPEC.md, "Items"). In the pinned `items.cc` (`ItemTracker::OnReceived`), every
 item of a `ReceivedItems` packet with index 0 is offered as CatchUp. The library can't tell a
-slot's first live item from a full sync at connection. The mod counts CatchUp items only for its
-log line `received N items while away`. Two earlier runs logged that line for a slot's first receipt:
+slot's first live item from a full sync at connection. The mod uses the mode only in its log: it
+counts the items applied as CatchUp in the line `received N items while away`, and names the
+mode in the line for any other item (`gave live item`). Two earlier runs logged the first line
+for a slot's first receipt:
 
 *   [Game delivery](ap-test-rig.md#game-delivery): the rig's first Inducer.
 *   [Chests, window 5](chests.md#window-5-2026-12-28-the-generated-rooms) room `c`: the chest's
@@ -199,10 +207,10 @@ Axe, the slot's first receipt, and `gave live item` for the chest's, its second.
 [foreign window](#live-window-foreign-room-2026-12-29) logged it for the first item from
 Script, sent while Vein played. It logged it again for the two sent while Vein was
 disconnected, which the reconnect's packet brought together. The item held behind the menu came
-in a later packet and logged `gave live item`. The line is the observed log, not the grant's
-mode: no window logged the batch's mode. The
-scope's "only Live and Found items equip" ([auto-equip](../docs/scope.md#auto-equip), not built)
-would read the label. That question belongs to auto-equip, not to #127.
+in a later packet and logged `gave live item`. Each mode showed the same native row: what the
+game shows doesn't depend on the label. The scope's "only Live and Found items equip"
+([auto-equip](../docs/scope.md#auto-equip), not built) would read the label. That question
+belongs to auto-equip, not to #127.
 
 **Not seen on screen yet** (logged or untested, not shown to be wrong):
 
@@ -343,8 +351,8 @@ shown. The scripted gates read the server after each step. They are in the
 *   **Held behind the field menu (81018).** The field menu was opened before the check. It
     showed the native popup `You acquired a new voiced phrase.` (`CountedVoiceNum` 0 → 15), as
     in the [swaps window](#live-window-swaps-room-2026-12-29). Script's check reached the
-    server. For more than a minute with the menu open, the log had no grant, two reads left Awake MJ018
-    at 1, and no row showed. Closing the menu logged `gave live item 610000 from location
+    server. For more than a minute with the menu open, the log had no grant, two reads left
+    Awake MJ018 at 1, and no row showed. Closing the menu logged `gave live item 610000 from location
     81018` and one `ItemGained`, 16 ms apart. Awake MJ018 went 1 → 2, and one `Awake MJ018 x 1`
     row showed within about 0.5 s of the grant, as the menu closed.
 *   **Vanilla Coin.** One `goto coin`: the trigger untouched, the generic `Pick Up`. Then one E.
