@@ -921,11 +921,12 @@ Portable tests, the first run red against a stub that always answered open
 *   with the invalidation after a recorded Seal removed, the arrival-while-waiting case failed
     (`local/121/red-record.log`).
 
-The cache cleared at attachment has no failing test of its own. Every path that changes the
-character also resets the setting, so a stale receipt can't be observed through the policy.
-
-Untested: a character that binds during its first connection. The setting is read only for a
-character already bound when its Connected is handled, as for the Coin.
+*   a new, unbound character loaded after one with the Seal, binding on its first connection to
+    the same seed and slot, whose server history is then empty, so it receives no Seal: missing
+    as soon as it is bound. The existing bind handling gives it the room's setting from that
+    connection. With the cache's clearing at attachment removed, this case read open
+    (`local/121/red-attach.log`). In the same run the no-connection case also failed, from the
+    previous test case's cached receipt: the test harness keeps the module's state between cases.
 
 ## Open
 

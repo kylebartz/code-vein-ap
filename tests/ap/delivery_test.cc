@@ -3031,5 +3031,25 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
   }
 }
 
+TEST_CASE("a new character's first bind to a gated room is missing its Seal, whoever had one") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectSeal(fixture, server, kSealSlotData, {Remote(0, 611001, kSealItem)});
+  REQUIRE_EQ(Entry(), ap::OliverEntry::kOpen);
+
+  // A new room with the same seed and slot and no receipts yet, so the new character gets no Seal.
+  server.WithRoom([](fake::Room& room) { room.items.clear(); });
+  auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+  REQUIRE(record);
+  Reload(*record);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    (void)Save();
+    return Live().Bound();
+  }));
+  Tick();
+  CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
+}
+
 }  // namespace
 }  // namespace cvap
