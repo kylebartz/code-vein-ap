@@ -14,7 +14,7 @@ import release
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = "1.2.3-preview.1"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
-MTIME = 1767225600  # 2026-01-01 00:00:00 UTC
+MTIME = 1767225601  # 2026-01-01 00:00:01 UTC: odd, as a ZIP rounds a time down to two seconds
 
 
 def run(*command):

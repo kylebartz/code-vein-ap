@@ -121,7 +121,8 @@ def check_entries(name, entries, mtime):
     listed = [info.filename for info in entries]
     if listed != sorted(listed):
         found.append(f"{name}: members not in sorted order")
-    date = time.gmtime(max(mtime, 315532800))[:6]
+    # A ZIP keeps the time to two seconds, rounded down.
+    date = time.gmtime(max(mtime, 315532800) // 2 * 2)[:6]
     dates = {info.date_time for info in entries} - {date}
     if dates:
         found.append(f"{name}: members dated {sorted(dates)[0]}, not the commit's {date}")
