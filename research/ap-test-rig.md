@@ -81,6 +81,35 @@ This probe used two Python clients. The generated world, the game and the tracke
 [Generated rooms](#generated-rooms). Issue #95 covers in-game suppression and preserving
 independent story events.
 
+**In the mod (#95, portable only).** The rules the AP layer gives `cv/` are rebuilt every field
+tick, and the input hooks read the current tick's rules, so each interaction is decided on what
+the client knows at that moment. A remote check changes no rule: a remotely collected Add4, UC4,
+Coin or first chest stays `kReplace`, and Oliver stays replaced. Tests in
+`tests/ap/delivery_test.cc` ("Remote checks") use room d's shape (Add4, the chest and Oliver hold
+Script's items; UC4 holds Vein's own) on the library's fake server:
+
+*   `!collect` of Add4, the chest and Oliver: during play, repeated, while dropped and on the
+    reconnect. The mod reports no check and no goal. It grants nothing and shows no notice. UC4
+    stays Vein's own check and gives its item once.
+*   A real take, opening and win after the collect: each is still reported to the library as a
+    local check (a duplicate on the server). None gives an item or an outbound notice. Only the
+    win reports the goal, once.
+*   A released own item: given once as the server's receipt if that comes first. If the location
+    is checked with no receipt yet, nothing is given until the take (a Found item) or the receipt,
+    and the other is absorbed. A checked location is never taken for a receipt the save already
+    has.
+
+Each was red once against a mutation: an outbound notice for a collected location, a collected
+placement left vanilla, a collected placement's take not reported, and a check reported from the
+update alone. A live update that arrives after a take is a race the take wins: the client shows
+the notice for a collection it saw first. The tests avoid the race by listing those checks at
+connection.
+
+**Not covered.** Nothing hides a remotely collected pickup or closes its prompt before an
+interaction. The item stays visible with `Pick Up`, and the chest stays closed with `Open`, until
+the player takes or opens it, and the take gives nothing. Server-only checks are in session
+memory, so after a cold start an offline client knows only its own log. No Steam run yet.
+
 ## Holding an own-world item
 
 A native Linux probe against game-mod-libs `83c54b8` used the setup from

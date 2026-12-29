@@ -3119,5 +3119,187 @@ TEST_CASE("a field whose loaded level has no arena is tried once, not retried") 
   CHECK_FALSE(game->arena_closed);
 }
 
+// --- Remote checks (#95): `!collect`, `!release` and admin checks of Vein's locations.
+
+// Room d's shape (research/ap-test-rig.md, "Remote checks"): Add4, the first chest and Oliver hold
+// Script's items, UC4 Vein's own Heavy Axe. Script plays another game, so an outbound notice has
+// names.
+void RemoteRoom(fake::Room& room) {
+  OutboundRoom(room);
+  room.locations[kUc4] = {.item = kHeavyAxeItem, .receiver = 1};
+  room.locations[kFirstChest] = {.item = kBowItem, .receiver = 2};
+  room.locations[kOliverCheck] = {.item = kBowItem, .receiver = 2};
+}
+
+// The server checks `locations` in Vein's world, as `!collect`, `!release` or an admin does, and
+// tells open connections with a RoomUpdate (MultiServer.py's checked_locations update).
+void CheckRemotely(fake::Server& server, const std::set<int64_t>& locations) {
+  server.WithRoom(
+      [&](fake::Room& room) { room.checked.insert(locations.begin(), locations.end()); });
+  server.Send(
+      fake::json::array({{{"cmd", "RoomUpdate"}, {"checked_locations", fake::json(locations)}}}));
+}
+
+// Vein's own find, as the server sends it after a release: found by slot 1 at `location`.
+archipelago::Item Released(int64_t location, int64_t item) {
+  return {.index = 0, .item = item, .location = location, .player = 1, .flags = 0};
+}
+
+// Whether the mod handed `location` to the library (ap/check_recovery.cc's LogCheck lines).
+bool Reported(int64_t location) {
+  return std::ranges::any_of(test::Logged(), [&](const std::string& line) {
+    return line == std::format("info: Archipelago: sending check {}", location) ||
+           line == std::format("info: Archipelago: check {} queued for reconnect", location);
+  });
+}
+
+// Connects Vein to RemoteRoom, whose server has already checked `checked`.
+void ConnectRemote(const RuntimeFixture& fixture, fake::Server& server,
+                   const std::atomic<bool>& hold, const std::set<int64_t>& checked = {}) {
+  AnswerOutbound(server, hold);
+  server.WithRoom([&](fake::Room& room) {
+    RemoteRoom(room);
+    room.checked = checked;
+  });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+  Settle();
+}
+
+TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and on reconnect") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  const std::set<int64_t> collected = {kAdd4, kFirstChest, kOliverCheck};
+
+  // Script's `!collect` while Vein plays, then a repeated update.
+  CheckRemotely(server, collected);
+  CheckRemotely(server, collected);
+  Settle();
+
+  // While dropped, then on the reconnect, whose Connected lists them checked.
+  server.Drop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  Settle();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") >= 2 &&
+           std::ranges::count(test::Logged(), std::string("info: Archipelago: "
+                                                          "connected as slot 1")) >= 2;
+  }));
+  Settle();
+
+  for (const auto location : collected) {
+    CHECK_FALSE(Reported(location));
+    CHECK_EQ(Reports(server, location), 0);
+  }
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  CHECK(game->notices.empty());
+  CHECK_EQ(game->grants, 0);
+  CHECK_EQ(Checked(server), collected);
+  // Nothing in the world changes before an interaction: the placements keep their rules.
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
+  CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+  CHECK(OliverReplaced());
+
+  // The other Awake placement stays Vein's own check, with its own item once.
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kUc4) && Count(kHeavyAxe) == 1;
+  }));
+  Settle();
+  CHECK_EQ(game->grants, 1);
+  CHECK(game->notices.empty());
+}
+
+TEST_CASE("a remotely checked placement taken in the game reports the take and gives nothing") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  // Checked before the connection, so Connected lists them: a live update can arrive after a take,
+  // and then the take was the first the client knew of.
+  ConnectRemote(fixture, server, hold, {kAdd4, kFirstChest, kOliverCheck});
+
+  // The player's real take, opening and win after the collect: each is a local check for the
+  // library (archipelago/SPEC.md, "Checks"), a duplicate on the server, with no item and no
+  // outbound notice, since the item already went to Script.
+  Take("BP_FieldTriggerItem_Add4");
+  OpenChest();
+  WinOliver();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Reported(kAdd4) && Reported(kFirstChest) && Reported(kOliverCheck);
+  }));
+  Settle();
+  CHECK(game->notices.empty());
+  CHECK_EQ(game->grants, 0);
+  // Only the real victory is the goal, once.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
+TEST_CASE("a released own item arrives once, as the receipt, whichever comes first") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+
+  SUBCASE("the receipt, then the take") {
+    CheckRemotely(server, {kUc4});
+    server.Give({Released(kUc4, kHeavyAxeItem)});
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      (void)Save();
+      return Applied(1);
+    }));
+    CHECK_EQ(Count(kHeavyAxe), 1);
+    Take("FieldTrigger_Item_UC4");
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Reported(kUc4);
+    }));
+  }
+  SUBCASE("checked with no receipt yet: nothing until the take or the receipt") {
+    CheckRemotely(server, {kUc4});
+    Settle();
+    // A checked location is not a receipt the save already has.
+    CHECK_EQ(Count(kHeavyAxe), 0);
+    CHECK_EQ(game->grants, 0);
+    Take("FieldTrigger_Item_UC4");
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      (void)Save();
+      return Count(kHeavyAxe) == 1;
+    }));
+    server.Give({Released(kUc4, kHeavyAxeItem)});
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      (void)Save();
+      return Applied(1);
+    }));
+  }
+  for (int tick = 0; tick < 60; ++tick) {
+    Tick();
+    (void)Save();
+  }
+  CHECK_EQ(Count(kHeavyAxe), 1);
+  CHECK_EQ(game->grants, 1);
+  CHECK(game->notices.empty());
+}
+
 }  // namespace
 }  // namespace cvap
