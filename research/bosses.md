@@ -574,7 +574,8 @@ Dumper-7 declarations and the cooked Blueprints' Kismet (the story audit's reade
 are RVAs on that build, and how to find each one is given with it. Live, under "Where" below: the
 west wall's position and a standing point outside it (#134), a first on-foot approach that stopped
 short (#114, window 3), the first recorded activation in #114's window 4, and #119's passive trace
-of a first activation (window A). No refusal has been tried; the chosen one is below.
+of a first activation (window A), and window B2's simulated closed gate: the chosen refusal set
+and cleared by command on the #9 fixture, with no Seal involved (below).
 
 The census lists three `BP_BossWall_C` actors as `Walls` of `St02_Underpass_Enemy.BP_BossArea_St02`
 (`BP_BossWall01` to `03`). Each has a `BP_MistWall` attached. `AreaActivate` is the trigger volume
@@ -786,9 +787,10 @@ story audit's package reader) and the pak's `DefaultEngine.ini`:
 *   **Past the arena.** `FieldTrigger_Item_UC7` ("Near tunnel to City Center", census
     (-11931, -8433, 792)) is at the arena's height, east of the east wall.
 
-Refusing a first entry, the chosen approach (not run): while the Seal is missing, set
+Refusing a first entry, the chosen approach: while the gate is closed (the Seal not received), set
 `BrushComponent0`'s Pawn response to Block, and put back its original named profile before the
-next approach. Static reasoning, unchecked live:
+next approach. The static reasoning follows; window B2 (below) checked parts of it once, with the
+gate simulated by command:
 
 *   **A real block.** The brush's object type is WorldStatic and `GEZ_Pawn` blocks WorldStatic,
     so with Pawn set to Block both halves block. Character movement sweeps are queries, and the
@@ -820,14 +822,53 @@ was written and there was no entry. The game exited normally from the menu, the 
 identical to the window's backup, and the disposable saves were unchanged. The SDK dump names
 `BP_Player_C`'s `CollisionCylinder` an `AppCharacterCapsuleComponent`, a `CapsuleComponent`
 subclass, which explains the failure; the next probe checks the player's
-`Character.CapsuleComponent` (+0x3F8) by `isA` instead.
+`Character.CapsuleComponent` (+0x3F8) by `isA` instead. The bundle that ran in B is no longer
+kept (its copy on Babylon was overwritten by B2's); B's logs are.
+
+Live, a simulated closed gate (#119, window B2: Steam 1.53.93354, 2026-12-29, the mod at 876f52f's
+source, Offline, the same #9 fixture). The gate was simulated: the probe set and cleared the block
+on an operator command. No Archipelago Seal was checked, sent or received, and the mod's own gate
+wasn't involved. The precheck matched window A's (`Boss_St02` absent, `WAF_Hammer_A_Col2` false),
+and one `goto oliver-outside` landed at (-17973.0, -10341.0, 40800.2). The probe attached with the
+arena's bytes all 0. Once, in this one approach:
+
+*   **Before.** `BrushComponent0`: `GEZ_BossWall_OverlapPawn`, object type WorldStatic, enabled
+    QueryOnly, responses as cooked (Pawn Overlap). The player's capsule
+    (`AppCharacterCapsuleComponent`, the root of `BP_Player_C_0`): `GEZ_Pawn`, Pawn,
+    QueryAndPhysics, blocking WorldStatic, radius 55. `AreaActivate` at scale 0.7, its bounds
+    centred on (-15900, -10050, 40800) with half-extents 1085 × 1155 × 420 (west face -16985), no
+    overlaps.
+*   **Blocked.** `SetCollisionResponseToChannel(Pawn, Block)` read back with the profile name
+    `Custom` and only the Pawn response changed, and not overlapping. Four taps east (w+d) moved the
+    player to -17648, -17452, -17257 and -17072. A push of 300 ms moved 32 to -17040: the face
+    less the capsule's radius. No overlap call, arena call, wall pass, mist change or arena byte
+    change was logged while blocked, and the mod's journal has no progress write in that time.
+*   **Restored.** `SetCollisionProfileName(GEZ_BossWall_OverlapPawn)` read back the original name,
+    type, enabled state and all 32 responses. The restore alone, with the player standing at the
+    face, started nothing in 24 s.
+*   **The next step.** The next tap east gave the vanilla first entry, as in window A:
+    `ActivateAreaBeginOverlap` and the overlap call with `BP_Player_C_0` and the arena's bytes at 0,
+    then `MulticastExecuteFlowDiagramWithCallback`. A new pawn followed at the scenario start,
+    `DecideBuddy` was written (0 to 1), and the intro ran 45 s. Then came the mist walls,
+    `MulticastOnEnemySpawned` with the pending byte at 1, and `MulticastStartBossBattle`.
+*   **The loss.** The player stood idle. On the death came `OnAbortByPleyerCharacterDeath`, the
+    mist walls deactivated, and the probe stopped when the arena went stale. The player respawned
+    beside a Mistle (a screenshot; the position wasn't read). The journal shows no `Boss_St02`
+    write. The game exited normally from the menu. The saves came back identical to the window's
+    backup, the deployment matched, and the disposable fixture was unchanged.
+
+This shows, for one first approach on one fixture, that the block kept the player out with no
+overlap, that the named profile put back the cooked settings, and that the next step ran the
+vanilla entry. It doesn't show: a real Seal gate, a retry after a death or any later approach, an
+approach from another side or speed, other actors (Lost, NPCs) against the block, the block's hit
+events, or a level reload while blocked.
 
 The comparable state is in memory only: the arena's six bytes, the walls' mist bytes, `+0x3B9`
 and block profile, `AreaActivate`'s scale and overlap state, the arena's reflected calls, every
 `SetGameProgress` write (the mod's journal; `DecideBuddy` and `e01700` come with a real entry),
 and the player pawn. `SetGameTempProgress` isn't hooked, and the save files change with position
-and play time, so restoring the fixture with its hashes is the only check on them. The window's
-plan and probe are local (`local/119/b/`); live needs clearance.
+and play time, so restoring the fixture with its hashes is the only check on them. The windows'
+plans, probes and logs are local (`local/119/b/`, `local/119/b2/`).
 
 ## Open
 
@@ -847,9 +888,10 @@ plan and probe are local (`local/119/b/`); live needs clearance.
 *   What inside `0x69EF40` sets `bIsActiveBossArea`, what sets the pending byte at the intro's
     end, and does a retry after an on-foot death go through the same `AreaActivate` overlap
     (#119)?
-*   Does a Pawn Block on `AreaActivate`'s brush keep the player out with no overlap, arena, flag
-    or binding change, does `SetCollisionProfileName` put back the cooked settings, and does the
-    next step after it run the vanilla first entry (#119)?
+*   Does the `AreaActivate` Pawn block hold for a retry after a death, for other approaches and
+    for Lost and NPCs, and does it behave the same behind the mod's real Seal gate (#119)? A
+    simulated closed gate in one first approach kept the player out and restored cleanly
+    (window B2).
 
 *   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
     field, and a reload while it is pending, in the game? One quiet offline win reached the server
