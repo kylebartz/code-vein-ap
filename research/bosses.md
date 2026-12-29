@@ -361,6 +361,71 @@ reconnect sent it once with no second report; offline, then a restart with the h
 reached the server from the check log alone; no config, the rig and the other kind of room stayed
 vanilla with no error.
 
+### The replacement in a real win (#115, 2026-12-28)
+
+Steam 1.53.93354, Offline, the mod at a5018c9 (the development build), generated room `a` (seed
+name 60093394692345760402: Vein's 611003 gives Script Awake MJ018), a disposable copy of the
+unbound #111 fixture T (save ID 91a31d3fc6f9d391). Before entry the character bound to slot 1
+with no offline checks, the real session read quiet, `Boss_St02`, `WAF_Hammer_A_Col2` and
+`e01803` read false, no Sledgehammer was carried or stored, and neither slot had a check or a
+receipt. One `teleport 1 0`, one `goto oliver-outside` (its arena guard passed), and seven short
+taps east. The arena activated with the player at x −16933, and the intro played.
+
+**The fight was assisted**, as in window 4 but without its reward interceptor. A disposable Frida
+script, attached from 10 s after the move, held the player's HP at the value it read at attach
+(844.21 of 844.21; window 4's 845 was another save's). It set Oliver's HP to 1 once at the start of
+phase 1 and alternated `AttackA`. It writes nothing to the reward lists or the progress flags. It
+stopped and removed its hooks when it read the arena defeated (121 s after attach), and its session
+then ended on its own timer. This shows what the mod does at a real reward call, not how a normal
+fight goes.
+
+**What the mod did.** The journal logged `BossRewards` for `BP_BossArea_St02`: `Boss_St02`,
+phase 1, `award_withheld=1`, one host row `DA_WeaponArticle_Hammer_A_Col2` ×1. Then
+`sending check 611003` and `confirmed check 611003`, and no error or warning. After the win:
+
+*   `Boss_St02` read true and `WAF_Hammer_A_Col2` false;
+*   no Sledgehammer was carried or stored;
+*   `RPCServer_GainItem` had given nothing;
+*   the game wrote `e01803` itself later.
+
+The server received one `LocationChecks [611003]` from Vein ("Vein sent Awake MJ018 to Script"),
+and Script's receipt 0 is item 610000 from location 611003, slot 1. Haze and an on-screen notice
+weren't read.
+
+**Where the check lives.** The mod's durable check log for the slot holds `check 611003` and
+`confirmed 611003`, written at the win. The game wrote no native save in the window: the save
+files' hashes were unchanged when they were restored. So the server and the check log have the
+win, and the character's save doesn't. A player whose game ends before the next save would load
+before the fight with 611003 already checked, the case the portable "already checked" test covers.
+That case wasn't run in the game.
+
+**Timing.** Kept apart, because they measure different things:
+
+*   **The win, instrumented.** `perf` read right after the win, before any reload: `hook
+    BossAreaBase:MulticastGainRewards` made 1 call, 247.2 µs (mean and worst), over the 10 µs
+    slow threshold and the 1 µs mean budget. `guard CharacterHelper:GetItemOrWeaponOrJinkaku` made
+    1 call, 400 ns, within its 2 ms budget. Frida's `ProcessEvent` hook was attached during that
+    call, and the hook's armed path calls `ProcessEvent` (`IsLastPhase`, `GetPlayerCharacter`),
+    so the number includes Frida's cost. It is one instrumented sample, not a verdict on the budget.
+*   **The idle benchmark.** `task game-test` (after Frida had gone): the same hook, 1,000 calls
+    on the default object, mean 21 ns, worst 200 ns. That is the path that doesn't arm.
+*   **Unknown.** The armed path's cost without Frida hasn't been measured.
+
+**`task game-test`**, once, last, after the assist's session had ended and no Frida process was
+left: 14 of 16 suites passed. `bosses` was skipped (no boss arena loaded after the win), and
+`performance` failed on the first tick after the reload: 55.1 ms against its 50 ms budget (#89).
+
+**The exit.** After the win the field showed no HUD next to the red vestige, and Esc opened no
+menu, so there was no way to the title without the vestige (the Core) or more travel. With no
+save icon on screen and no `Save` or `SaveASync` call since the last read, one `CloseMainWindow`
+from the desktop session closed the game in 4 s with no crash report (window 4's fallback). Saves,
+configuration and deployment were then restored and checked independently: 190 entries, no
+difference.
+
+Not covered: the Core, travel, a cold Continue and a revisit after the replaced win; a win
+without assistance; an own-world replacement's grant and notice; a player who already owns a
+Sledgehammer; `bGetAchievementAtPhase1End` on Oliver's arena.
+
 ## Oliver: the entry path (#119)
 
 **Status: static only**, apart from the live readings under "Where" below: the west wall's position
@@ -498,11 +563,11 @@ Where, kept apart by evidence:
 *   Does an unsuppressed victory give a second Sledgehammer to a player who already owns one
     (#114)? The census row has `GainOnlyOnce = false`, which suggests it does.
 
-*   Does the mod's own replacement (#115, above) behave as the probe did in a real win: no
-    Sledgehammer, no `WAF_Hammer_A_Col2`, Haze and `Boss_St02` native, one 611003 check, and the
-    replacement's own notice? Do the Core, travel, a cold Continue and a revisit stay unchanged, and
-    what does an unsuppressed win give a player who already owns a Sledgehammer? Is
-    `bGetAchievementAtPhase1End` false on Oliver's arena?
+*   The mod's own replacement (#115, above) gave no Sledgehammer, no `WAF_Hammer_A_Col2`, a native
+    `Boss_St02` and one 611003 check in one assisted win. Still open: Haze and the replacement's
+    own notice in that win; whether the Core, travel, a cold Continue and a revisit stay
+    unchanged; the armed hook's cost without Frida; what an unsuppressed win gives a player who
+    already owns a Sledgehammer; whether `bGetAchievementAtPhase1End` is false on Oliver's arena.
 
 *   What starts a first entry on foot, in what order do overlap, activation, any wall hit or
     pass-through and the start come, and does a retry after an on-foot death follow the same

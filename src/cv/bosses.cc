@@ -172,7 +172,8 @@ constinit thread_local ArmedReward armed;
 // std-exception: performance -- the award can be withheld only inside the native call, so its
 // phase and recipient are read there: IsLastPhase on each reward call of the rule's arena with the
 // rule's row, and Player::Find (the game instance and GetPlayerCharacter) only when that call is
-// final. Not yet measured in the game (#115).
+// final. Measured in the game once, with Frida attached: 247 us, instrumented; its cost without
+// Frida is unknown (research/bosses.md, #115).
 std::optional<ArmedReward> RuledAward(ue::GameThread game_thread, ue::Object area) {
   if (!rule || AwardGuardTarget() == 0) return std::nullopt;
   const auto& types = Types();
