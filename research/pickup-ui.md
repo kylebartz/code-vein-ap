@@ -109,7 +109,7 @@ four at a time, so a catch-up of N items holds the corner for about 5 × ⌈N / 
 | **Local**: this slot's item at this slot's location | the player's action succeeds; the library offers the item as **Found** at once, online or offline | the received kind's native surface, once, at the action's moment; the vanilla article and its notice withheld | #111, #127 |
 | **Acknowledgment**: the server's receipt for that Found item | absorbed into the save's `pickups`; no second grant ([game delivery](ap-test-rig.md#game-delivery)) | nothing | library |
 | **Incoming**: an item for this slot from another location or slot (Live, CatchUp, Retry) | applied at a safe point; the prologue character waits | the same native surface per item; a catch-up batch is summarized once ([scope](../docs/scope.md#internal-structure-interfaces-to-build)) | #127, #122 |
-| **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | item and recipient once after success, never a native acquisition notice or display article | #107, #123 |
+| **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | standard AP icon, item and recipient once after server confirmation, no inventory article | #107, #123 |
 | **Remotely checked**: `!collect`, `!release`, host action | the placement is reconciled; no action took place | no notice, no grant, no prompt text; status only | #95, #122 |
 
 The native surfaces exist only for the game's own articles. An outbound or foreign item has
@@ -130,17 +130,15 @@ rules out for the inventory (#107).
 
 ### Recommended path for #107 and #123
 
-*   Present outbound items after the native action succeeds, on a passive surface that is not
-    the item notice: the composed feed of [native-ui](native-ui.md#the-live-window) or the
-    field indicator's popup. The item notice draws only from an article, and a foreign item
-    must not have one in the inventory. Whether the popup shows while a prompt is open is not
-    settled ([below](#the-award-and-its-notice-stay-native)); its answer is always false
-    ([native-ui](native-ui.md#the-field-huds-native-surfaces)).
-*   For #107, one row per outbound item: icon by classification, item name and recipient, and
-    a pending text while names are missing. Timing follows the source row above: after
-    release at a ground item, after the opening at a chest, after victory at a boss.
+*   **Target for #107 and #123.** Match the right-hand acquisition stack with a passive
+    row showing the Archipelago app icon, the item and `Sent to Alice`. Wait for the
+    server to confirm the local check and for both names. A disconnected pickup creates
+    no row until confirmed. Replaying the check must not repeat the row. The native item
+    notice draws from an article, so a send needs a display path that creates no inventory
+    entry. The [current popup](#outbound-notice-123) still shows a queued message and
+    can show a send before confirmation.
 *   For #123, keep local and incoming Code Vein items on their native surfaces (#127) and send
-    nothing for an acknowledgment or a remote check. A chest or pickup that yields an outbound
+    nothing for a replay or a remote check. A chest or pickup that yields an outbound
     item shows the AP row only, never an empty native notice.
 
 ### Acquisition feedback (#127)

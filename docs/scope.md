@@ -716,23 +716,24 @@ The item received determines how to present it (#126). There is no visibility se
     animation, sound and any acquisition dialog (#127). A chest awarding a Blood Code would
     use the Blood Code dialog. Keep mandatory story sequences independent. See the
     [native notice tests](../research/granting.md). Sender names are optional.
-*   After successful collection for another player, show the item and recipient once,
-    for example `Hookshot for Alice` (#107, #123). Use the current seed and slot's
-    `Lookup` data. Indicate pending details when unavailable. Never substitute vanilla
-    contents, expose a previous slot's data or insert a display item into inventory.
+*   For another player's item, wait for server confirmation of the local check and the
+    item and recipient names from this seed and slot. Show one row in the right-hand
+    acquisition stack with the standard Archipelago icon, item name and `Sent to Alice`
+    (#107, #123). Omit the quantity. Keep offline checks silent until confirmed. A replay,
+    remote collection or repeated confirmation must never create another notice. Never
+    insert a display item into inventory.
 
-Keep queued checks, confirmed sends and held receipts distinct in chat. Avoid duplicate
-acquisition popups. Remove the feed on field exit, title return and shutdown. Restore it
-once on field entry without obscuring menu controls or taking focus (#90, #92, #122).
+Remove the feed on field exit, title return and shutdown. Restore it once on field entry
+without obscuring menu controls or taking focus (#90, #92, #122).
 
 #### Archipelago chat and decisions
 
 Use one in-game chatbox for AP information, with the Lies of P Archipelago chatbox as a
 design reference (#92). Show connection and reconnect status, player chat, relevant hints,
-sent and received items, pending checks, held items with reasons, errors, missing gate
-requirements and goal completion. Distinguish a queued check from a confirmed send and a
-held receipt from an applied grant. Filter and rate-limit `PrintJSON` so unrelated activity
-and duplicate announcements do not bury local events. Keep credentials out of chat.
+confirmed sends, received items, held items with reasons, errors, missing gate requirements
+and goal completion. Keep the offline queue internal. Distinguish a held receipt from an
+applied grant. Filter and rate-limit `PrintJSON` so unrelated activity and duplicate
+announcements do not bury local events. Keep credentials out of chat.
 
 Prototype a translucent feed with fading messages, bounded scrollback, readable colors and
 keyboard and controller navigation. Passive messages must leave gameplay input alone.
@@ -749,7 +750,9 @@ Offline` instead (#117). Show connection status separately.
 #### Connection menus
 
 The playable prologue includes connection controls (#97, #99). Keep Code Vein itself Offline.
-Retain the config file for development and automated tests.
+Use the game's menu widgets, fonts, selection highlight, button prompts and back action.
+Return focus to the originating menu on cancel. Retain the config file for development
+and automated tests.
 
 *   **New Game** asks for server, slot and password before character creation. Validate the
     room and slot, then bind only after verifying the first persisted character ID and the
@@ -762,9 +765,12 @@ Retain the config file for development and automated tests.
     when the menu cannot label a slot. The native list exposes no eligibility before a load,
     so a row stays `Unverified` until the runtime has verified that character
     ([Load menu labels](../research/save.md#load-menu-labels)).
-    Prefill the last server and saved slot. Allow server and password changes. A bound
-    character keeps its seed and slot and can play disconnected.
-*   **In game**, show connection status, outstanding checks, held items and chat history.
+    For each verified bound character, display the full seed and slot name together in
+    Load Game and Continue, including while disconnected. Keep both read-only. Use the
+    character's binding even if the config names another slot. Label an eligible character
+    without a binding `Unbound`. Prefill the last server and allow server and password
+    changes. A bound character can play disconnected.
+*   **In game**, show connection status, seed, slot name, held items and chat history.
     Support connecting, disconnecting, changing the endpoint and reconnecting without a
     character reload. Retry a dropped connection automatically. Respect a manual disconnect.
 
@@ -777,9 +783,9 @@ Later, add boss progress and shop integration to the native menus.
 
 ### Archipelago item icons
 
-Items of other games need an image wherever the game shows one (acquisition message or
-shop slot). Decided: icons **based on the Archipelago logo**, drawn in the game's item-icon style
-and settled **case by case**, starting from existing Archipelago images. Variants:
+Use the standard Archipelago app icon (`data/icon.png`) for every outbound notification,
+including sends to other Code Vein players. Keep the game's own icons for local gains.
+Other surfaces such as shop slots can use variants based on the Archipelago logo:
 
 *   by **classification**: progression, useful, filler, trap (the flags `lookup()` gives);
 *   by **kind of check** where the game's own icon would say more: shop slot, vestige, boss reward.

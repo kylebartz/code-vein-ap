@@ -5,6 +5,17 @@ This study covers the Offline title menu and field menu on Steam 1.53.93354 (#97
 The [save study](save.md) covers the binding carrier. The [boot trace](engine.md#boot-path) covers
 the existing native Continue sequence.
 
+## Save identity and native controls
+
+The [menu design](../docs/scope.md#connection-menus) pairs the full seed with the slot
+name for each verified bound character, even disconnected. Both come from the binding.
+Keep the native character list order, selection highlight, fonts and input prompts.
+An unbound character has no saved room identity. Until verification, show `Unverified`
+and never infer a binding from the current config or a save position. The
+[load menu study](save.md#load-menu-labels) explains why that limits the initial list.
+These labels and the connection form are design targets. The focus trials below used
+empty edit boxes.
+
 ## Title and field dispatch
 
 **Status:** static, from the effective cooked Blueprint packages on Steam 1.53.93354. The
