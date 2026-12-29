@@ -38,12 +38,14 @@ enum class CollectedTriggers : uint8_t {
 // kMaxCollectedPlacements) and shows again each one this module hid that isn't listed now.
 //
 // A trigger is hidden only if it is the placement's ground item or item chest in its loaded level
-// (one bounded walk of the level's actors, ue::FindLevelActor), not taken, opened or in use
-// (cv/modules.h, TriggerUse), Active, and its BindingArea's profile OverlapAllDynamic; the state
-// and the profile are read back after, and a mismatch is put back at once and fails. A trigger
-// is shown again only if this module hid it, its slot still holds it, it still reads Hidden with
-// NoCollision, and it is still unused; otherwise its record is dropped and the trigger left as it
-// is. Nothing is listed for a stale character or outside a room: the AP layer passes none.
+// (one bounded walk of the actors of each level the placements name, ue::FindLevelActor), not
+// taken, opened or in use (cv/modules.h, TriggerUse), Active, and its BindingArea's profile
+// OverlapAllDynamic; the state and the profile are read back after, and a mismatch is put back at
+// once and fails. A trigger is shown again only if this module hid it, its slot still holds it,
+// it still reads Hidden with NoCollision, and it is still unused; otherwise its record is dropped
+// and the trigger left as it is. A trigger left as it is is no failure; past a failure the rest
+// are still handled, and the first is returned. Nothing is listed for a stale character or
+// outside a room: the AP layer passes none.
 [[nodiscard]] Result<CollectedTriggers> HideCollectedTriggers(
     ue::GameThread game_thread, std::span<const CollectedPlacement> collected);
 

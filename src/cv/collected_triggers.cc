@@ -138,16 +138,22 @@ Result<Reading> ReadTrigger(ue::GameThread game_thread, ue::Object actor) {
                  .profile = CollisionProfileName(game_thread, area)};
 }
 
-// Shows a trigger this module hid, if it still reads as left and is still unused.
+// Shows a trigger this module hid, if it still reads as left and is still unused; otherwise
+// leaves it as it is, which is no failure.
 Result<void> Show(ue::GameThread game_thread, ue::Object actor) {
   const Result<Reading> before = ReadTrigger(game_thread, actor);
   if (!before) return std::unexpected(before.error());
   if (!before->Is(FieldTriggerState::kHidden, kHiddenProfile)) {
-    return Fail(std::format("{} reads {}, changed by something else, so it is left alone",
-                            ue::Path(actor), before->Describe()));
+    gml::mod::CurrentHost().Info(
+        "collected triggers: {} reads {}, changed by something else, so "
+        "it is left alone",
+        ue::Path(actor), before->Describe());
+    return {};
   }
   if (UseOf(game_thread, actor) != TriggerUse::kIdle) {
-    return Fail(std::format("{} was used while hidden, so it is left alone", ue::Path(actor)));
+    gml::mod::CurrentHost().Info(
+        "collected triggers: {} was used while hidden, so it is left alone", ue::Path(actor));
+    return {};
   }
   Types().trigger.activate.Call(game_thread, actor);
   const Result<Reading> after = ReadTrigger(game_thread, actor);
@@ -160,13 +166,15 @@ Result<void> Show(ue::GameThread game_thread, ue::Object actor) {
 }
 
 // Hides an unused trigger that reads as the game made it, recorded before the setter so a failed
-// read back is put back at once.
+// read back is put back at once; leaves one that reads otherwise as it is, which is no failure.
 Result<void> Hide(ue::GameThread game_thread, ue::Object actor) {
   const Result<Reading> before = ReadTrigger(game_thread, actor);
   if (!before) return std::unexpected(before.error());
   if (!before->Is(FieldTriggerState::kActive, kActiveProfile)) {
-    return Fail(std::format("{} reads {}, not as the game made it, so it is left alone",
-                            ue::Path(actor), before->Describe()));
+    gml::mod::CurrentHost().Info(
+        "collected triggers: {} reads {}, not as the game made it, so it is left alone",
+        ue::Path(actor), before->Describe());
+    return {};
   }
   HiddenTrigger* free = nullptr;
   for (HiddenTrigger& record : Held().entries) {
@@ -195,21 +203,30 @@ Result<void> Hide(ue::GameThread game_thread, ue::Object actor) {
 
 // Static, outside the anonymous namespace: the lambdas they hand to std::function would otherwise
 // put the folder-dependent namespace's name in the release DLL (cmake/package.cmake).
-static Result<ue::Object> FindPlacement(ue::GameThread game_thread, ue::Object level,
-                                        const CollectedPlacement& placement) {
+// One walk of `level` for every placement `wanted` marks: `found[i]` is placement i's trigger, or
+// stays empty if the level has none (a taken item's actor is gone: research/engine.md, "nearest").
+static Result<void> FindPlacements(ue::GameThread game_thread, ue::Object level,
+                                   std::span<const CollectedPlacement> collected,
+                                   std::span<const bool> wanted, std::span<ue::Object> found) {
 #ifdef CVAP_DEV
   const timing::Clock::time_point start = timing::Clock::now();
 #endif
   const TriggerTypes& types = Types();
-  const Result<ue::Object> found = ue::FindLevelActor(
-      game_thread, level, kMaxLevelActors,
-      [&](ue::Object actor) { return types.trigger.Is(actor) && IsPlacement(actor, placement); });
+  const Result<ue::Object> walked =
+      ue::FindLevelActor(game_thread, level, kMaxLevelActors, [&](ue::Object actor) {
+        if (!types.trigger.Is(actor)) return false;
+        for (std::size_t i = 0; i < collected.size(); ++i) {
+          if (wanted[i] && !found[i] && IsPlacement(actor, collected[i])) found[i] = actor;
+        }
+        return false;  // on to the end: each placement is matched once
+      });
 #ifdef CVAP_DEV
   gml::mod::CurrentHost().Info("collected triggers: walked {} ({} actors) in {}", ue::Path(level),
                                ue::LevelActorCount(level).value_or(-1),
                                timing::Describe(timing::Clock::now() - start));
 #endif
-  return found;
+  if (!walked) return std::unexpected(walked.error());
+  return {};
 }
 
 static Result<ue::Object> LoadedLevel(ue::GameThread game_thread, std::string_view level,
@@ -247,6 +264,40 @@ Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedP
   return result;
 }
 
+// Hides the triggers of the `wanted` placements, all in one level. Goes on past a failure, and
+// returns the first.
+Result<void> HideInLevel(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
+                         std::span<const bool> wanted, bool& retry) {
+  const std::size_t first =
+      static_cast<std::size_t>(std::ranges::find(wanted, true) - wanted.begin());
+  const Result<ue::Object> level = LoadedLevel(game_thread, collected[first].level, retry);
+  if (!level) return std::unexpected(level.error());
+  if (!*level) return {};
+  std::array<ue::Object, kMaxCollectedPlacements> found{};
+  const std::span actors = std::span(found).first(collected.size());
+  if (const Result<void> walk = FindPlacements(game_thread, *level, collected, wanted, actors);
+      !walk) {
+    return walk;
+  }
+
+  Result<void> result;
+  for (const ue::Object actor : actors) {
+    if (!actor) continue;
+    const std::optional<TriggerUse> use = UseOf(game_thread, actor);
+    if (!use) {
+      if (result) {
+        result =
+            Fail(std::format("{} isn't a ground item or item chest with a hold", ue::Path(actor)));
+      }
+      continue;
+    }
+    if (*use == TriggerUse::kBusy) retry = true;
+    if (*use != TriggerUse::kIdle) continue;
+    if (const Result<void> hid = Hide(game_thread, actor); !hid && result) result = hid;
+  }
+  return result;
+}
+
 }  // namespace
 
 Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread game_thread,
@@ -263,26 +314,22 @@ Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread game_thread,
     return std::unexpected(shown.error());
   }
 
+  // One level lookup and one walk per level the unhidden placements name.
   bool retry = false;
+  Result<void> result;
+  std::array<bool, kMaxCollectedPlacements> walked = hidden;
   for (std::size_t i = 0; i < collected.size(); ++i) {
-    if (hidden.at(i)) continue;
-    const Result<ue::Object> level = LoadedLevel(game_thread, collected[i].level, retry);
-    if (!level) return std::unexpected(level.error());
-    if (!*level) continue;
-    const Result<ue::Object> actor = FindPlacement(game_thread, *level, collected[i]);
-    if (!actor) return std::unexpected(actor.error());
-    if (!*actor) continue;  // a taken item's actor is gone (research/engine.md, "nearest")
-    const std::optional<TriggerUse> use = UseOf(game_thread, *actor);
-    if (!use) {
-      return Fail(
-          std::format("{} isn't a ground item or item chest with a hold", ue::Path(*actor)));
+    if (walked.at(i)) continue;
+    std::array<bool, kMaxCollectedPlacements> wanted{};
+    for (std::size_t j = i; j < collected.size(); ++j) {
+      wanted.at(j) = !walked.at(j) && collected[j].level == collected[i].level;
+      walked.at(j) = walked.at(j) || wanted.at(j);
     }
-    if (*use == TriggerUse::kBusy) retry = true;
-    if (*use != TriggerUse::kIdle) continue;
-    if (const Result<void> hid = Hide(game_thread, *actor); !hid) {
-      return std::unexpected(hid.error());
-    }
+    const Result<void> done =
+        HideInLevel(game_thread, collected, std::span(wanted).first(collected.size()), retry);
+    if (!done && result) result = done;
   }
+  if (!result) return std::unexpected(result.error());
   return retry ? CollectedTriggers::kRetry : CollectedTriggers::kSettled;
 }
 

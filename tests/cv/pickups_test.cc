@@ -1675,14 +1675,14 @@ TEST_CASE("a taken, opened or busy trigger, or one not as the game made it, is n
   SUBCASE("hidden by something else") {
     engine.memory.Write<uint8_t>(engine.trigger + PickupEngine::kTriggerState, 0);
     Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().hidden;
-    CHECK_FALSE(HideCollected(coin));
+    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
     // And never shown by this module.
     CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
     CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
   }
   SUBCASE("another profile") {
     Triggers().profile[Triggers().area.at(engine.trigger)] = engine.fake.Name("BlockAll");
-    CHECK_FALSE(HideCollected(coin));
+    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("the level not loaded yet: nothing read, tried again") {
     engine.memory.Write(engine.streaming + 0x28, Address{0});
@@ -1692,12 +1692,14 @@ TEST_CASE("a taken, opened or busy trigger, or one not as the game made it, is n
   CHECK_FALSE(cv::CollectedTriggersHeld());
 }
 
-TEST_CASE("a hide that doesn't read back is put back at once") {
+TEST_CASE("a hide that doesn't read back is put back at once, and the next is still tried") {
   PickupEngine engine;
   engine.UseTriggerEvents();
   Triggers().keep_profile = true;
-  CHECK_FALSE(HideCollected(std::span(kCoinAndChest).first(1)));
-  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "ActivateAndUpdateOverlaps"});
+  CHECK_FALSE(HideCollected(kCoinAndChest));
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "ActivateAndUpdateOverlaps",
+                                                    "SetState", "ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.chest), 1);
   CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
   CHECK_FALSE(cv::CollectedTriggersHeld());
 }
@@ -1710,11 +1712,11 @@ TEST_CASE("a hidden trigger used, changed or gone is left as it is") {
   REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
   SUBCASE("taken while hidden") {
     PickupEngine::SetHold(engine.trigger, true);
-    CHECK_FALSE(HideCollected({}));
+    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("changed by something else while hidden") {
     Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().active;
-    CHECK_FALSE(HideCollected({}));
+    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
   }
   SUBCASE("going with its level: BeginDestroyed") {
     engine.memory.Write<int32_t>(engine.trigger + FakeEngine::kObjectFlags, 0x8000);
