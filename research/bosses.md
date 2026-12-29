@@ -427,7 +427,9 @@ These measurements include instrumentation. The unassisted cost remains unknown.
 
 ## Oliver: the goal (#116)
 
-**Status: partial.** Built and tested on fakes only. No game run yet.
+**Status: partial.** Tested on fakes, and one assisted live win on the combined build
+([live](#the-goal-in-a-real-win-116-2026-12-29)). No loss, busy session or reload while pending
+has been run in the game.
 
 **The victory signal.** The goal is the catalog's `goal_location` (611003, key `oliver`, defeat
 symbol `Boss_St02`). The mod's evidence for it is the `BossRewards` event of that arena, which
@@ -509,8 +511,61 @@ The test harness's hot reload keeps the module's static state, so it can't fail 
 from a plain field. The reload test went red only once host state was taken away (follow-up,
 standards review of #116).
 
-Not run in the game: a real win's goal on the server, a loss before a later win, disconnect and
-cold Continue, and the outro's timing.
+### The goal in a real win (#116, 2026-12-29)
+
+One window on the Steam build, with the combined dev build `0bd1cc4` (#123's `e4adb67` and #116's
+three commits, conflict resolved as the pickup report, then the goal, then the display), DLL
+`87EC7082…`, so it is not this branch's head alone. The room was generated room a from the v1
+world, served fresh (seed `60093394692345760402`; Vein's 611003 holds 610000 for Script). The
+disposable fixture T was booted Offline and bound quietly to slot 1 with 0 offline checks merged.
+Then came one `teleport 1 0` and one rest at the Entrance Mistle, the native save: GameData
+`19AF022A…` became `5095C03D…`, and the log said `character binding: snapshot slot 1`. Only the
+server forward was dropped. The mod logged `Archipelago: disconnected` and the session read quiet.
+After that: one guarded `goto oliver-outside` and #115's unchanged assist (`d06bfa72…`), with the
+arena inactive, undefeated, at phase 0 and HP 844 before the fight. The first seven forward taps went
+west, because the camera faced west after the goto. Walking back east activated the arena. There
+was one win, by the assist alone.
+
+In the game, in this session:
+
+*   `BossRewards` tick 36327 at 01:18:10.684, `Boss_St02`, `award_withheld=1`; then `check 611003
+    queued for reconnect` (.687) and `goal reached; reported to the client library` (.689): 5 ms
+    after the event, offline, quiet and in the field. The report came during the death sequence,
+    before the outro. The outro didn't delay it, and its delay is still unmeasured for a session
+    busy at that moment.
+*   Read after the win, before any exit: `Boss_St02` true, Sledgehammer 0 carried and 0 stored. No
+    native save followed the win: the save files kept their 01:13:44 hashes up to the close.
+
+Durable AP progress, kept apart from the game's state:
+
+*   Before any reconnect, after the close, the slot's check log held `check 611003` and one `goal`
+    line, both at 09:18:10Z. The server transcript had no `LocationChecks`, `StatusUpdate` or goal
+    from Vein, and both slots had nothing checked.
+*   With the forward restored, a cold start, Offline and Continue. The Continue loaded the 01:13:44
+    Entrance save from before the fight, so the game's own state after it is the pre-fight state.
+    `Boss_St02` wasn't read after the Continue. The first connection sent `LocationChecks`
+    [611003], then `StatusUpdate` 30. The server logged `Vein (Team #1) has completed their goal`
+    once, and Script received 610000 from 611003. The mod logged `confirmed check 611003` and no
+    new goal line. The check log only gained `confirmed 611003`.
+*   The game-test's reload made a second connection, which resent both (the library's replay).
+    The whole transcript has one item send, one goal notice and one `Goal` broadcast. No second
+    reward call was seen: there was no fight after the Continue, and the mod log read at 01:27:10
+    has no `BossRewards`. That session's full mod log wasn't kept.
+
+Cost: `MulticastGainRewards`' observer took 171.8 us on its one call (#115: 183.7 us), and the
+guard took 14.2 us. The pickup job's step that carried the goal took 5.8 ms, 1 over the queue's
+budget (#115's check alone: 3.2 ms). The game-test after the Continue passed 15 of 16. Performance
+failed: the first tick took 54.5 ms against 50 ms, as #115's run failed at 68.5 ms. After its reload
+the queue had no step over budget.
+
+Exit: after the win the field showed no HUD and Esc opened no menu, as in #115. One
+`CloseMainWindow` from the desktop session closed the game. The saves were unchanged and no save
+icon showed. The same call over SSH had reached no window. The Continue session ended through the
+menu's Quit Game.
+
+Not run in the game: a loss before a later win, a win in a busy session or outside the field, and a
+reload while the goal is pending. Offline and quiet, the report is immediate, so no reload was
+tried with the assist attached. These remain portable tests only.
 
 ## Oliver: the entry path (#119)
 
@@ -746,8 +801,9 @@ whether the next entry after the gate opens runs the vanilla intro.
     change, and the next entry works normally? In window A no wall hit came before activation,
     and a refused overlap would leave the player inside an inactive arena (#119).
 
-*   Does a real Oliver win reach the server as the goal once, also after a loss, a disconnect and
-    a cold Continue, and how long does the outro delay the report (#116)?
+*   Does Oliver's goal survive a loss before the win, a win in a busy session or outside the
+    field, and a reload while it is pending, in the game? One quiet offline win reached the server
+    once after a cold Continue (#116).
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
     samples ended in Phase 1. The unit test exercises Phase 1 followed by Phase 2 (#9).
