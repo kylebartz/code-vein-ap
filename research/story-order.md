@@ -397,6 +397,17 @@ server saw no checks or items. The reads are the dev `partner` command.
 The window did not show a partner being kept or set aside. No partner was present, and the menu
 was not opened, since a pick needs a rest at a Mistle, which saves.
 
+**After W2, not yet live.** Two fixes came from W2's review. Unit tests cover them; neither has
+run in the game.
+
+*   **Travel.** The check didn't run again when a field settled after travel. The tick skipped
+    loading frames before the partner check, so a chosen partner brought into the Underground was
+    looked at only after a `SetBuddy` call. A delivery test, red before the fix, covers this. The
+    live check is a travel into the Underground with a chosen partner.
+*   **Benchmark scope.** The performance suite runs the `SetBuddy` observer with a null target,
+    which returns before the counter's increment. Its time covers that null path only. It is no
+    evidence of what a counted `SetBuddy` call costs. Only real calls in `perf` show that.
+
 **Status:** partial. W2 showed the hook installed and reinstalled, the Underground detected and
 not detected before it, and no partner and no calls in a first-run start. Live checks are still
 needed for these points:
