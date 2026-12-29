@@ -32,6 +32,11 @@ inline constexpr int32_t kMaxExtensionLevel = 7;
 // cutscene, exclusive menu or dialog (research/granting.md, "Timing").
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
 
+// Shows `message` once in the field HUD's native popup for 3 s (research/native-ui.md, "Popup
+// message"). One message shows at a time: a later call replaces it. Each call makes its own
+// FText, kept for the process, so it is for messages the player causes, not for every tick.
+[[nodiscard]] Result<void> ShowFieldNotice(ue::GameThread game_thread, std::u16string_view message);
+
 // Grants at a safe point in an Offline field. The game can accept fewer than requested.
 [[nodiscard]] Result<GrantResult> Give(ue::GameThread game_thread, std::string_view asset,
                                        int32_t count, std::optional<int32_t> level = std::nullopt);

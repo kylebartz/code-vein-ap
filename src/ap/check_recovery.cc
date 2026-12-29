@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
@@ -19,6 +20,7 @@
 #include "gml/mod.h"
 
 #include "ap/generated.h"
+#include "ap/outbound_row.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "base/entry.h"
@@ -27,9 +29,11 @@
 #include "cv/chests.h"
 #include "cv/events.h"
 #include "cv/flow.h"
+#include "cv/grants.h"
 #include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
+#include "ue/ue.h"
 
 namespace cvap::ap::runtime {
 
@@ -274,6 +278,22 @@ static void LogCheck(archipelago::CheckResult result, int64_t location) {
   }
 }
 
+// Keeps a notice for a new collection of another slot's item (research/pickup-ui.md, "Outbound
+// notice"). Lookup answers only for the bound character's own seed and slot (archipelago/SPEC.md,
+// "Location contents"): without contents nothing says the item is another slot's, so nothing is
+// shown. An own-world item is the Found grant's to present.
+static void NoteOutbound(Saves& state, const archipelago::Client& client, int64_t location,
+                         archipelago::CheckResult result) {
+  if (result != archipelago::CheckResult::kSending &&
+      result != archipelago::CheckResult::kSavedOffline) {
+    return;
+  }
+  const auto contents = client.Lookup(location);
+  if (!contents || contents->own_world) return;
+  state.outbound.push_back(
+      {.location = location, .queued = result == archipelago::CheckResult::kSavedOffline});
+}
+
 struct Reported {
   // The placements the library took, or that are no check in this room.
   GroundSet handled = 0;
@@ -307,12 +327,14 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
       reported.handled |= bit;
       continue;
     }
+    const bool collected = client.Collected(*location);
     const auto result = client.Check(*location);
     LogCheck(result, *location);
     if (result == archipelago::CheckResult::kRetryGrantReport) {
       reported.retry = *location;
       return reported;
     }
+    if (!collected) NoteOutbound(state, client, *location, result);
     reported.handled |= bit;
   }
   return reported;
@@ -361,9 +383,45 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
     if (!state.log_validation) FinishDeparture(game_thread, state);
   } else if (cv::InField(game_thread) && cv::RequireQuietSession(game_thread)) {
     // Retried every tick while the evidence is unreported.
+    const std::size_t first = state.outbound.size();
     ReportActivePickup(state);
+    ShowOutbound(game_thread, state, first);
   }
   return ue::Step::kDone;
+}
+
+// Shows `notice` if its names are known; false while they are pending.
+static bool TryOutbound(ue::GameThread game_thread, const archipelago::Client& client,
+                        const OutboundNotice& notice) {
+  const auto row = SelectOutboundRow(client.Lookup(notice.location));
+  if (!row) return true;  // the contents now say it is this slot's: nothing of ours to show
+  if (row->details_pending) return false;
+  const Result<void> shown =
+      cv::ShowFieldNotice(game_thread, ue::ToUtf16(CollectionNotice(*row, notice.queued)));
+  if (!shown) {
+    gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}",
+                                  notice.location, shown.error().message);
+  }
+  return true;
+}
+
+void ShowOutbound(ue::GameThread game_thread, Saves& state, std::size_t first) {
+  if (!state.client) return;
+  for (std::size_t i = first; i < state.outbound.size();) {
+    if (TryOutbound(game_thread, *state.client, state.outbound[i])) {
+      state.outbound.erase(state.outbound.begin() + static_cast<std::ptrdiff_t>(i));
+    } else {
+      ++i;
+    }
+  }
+}
+
+void ShowConfirmedOutbound(ue::GameThread game_thread, Saves& state, int64_t location) {
+  const auto waiting = std::ranges::find(state.outbound, location, &OutboundNotice::location);
+  if (!state.client || waiting == state.outbound.end()) return;
+  // Confirmed now: the notice no longer says it waits for a connection.
+  waiting->queued = false;
+  if (TryOutbound(game_thread, *state.client, *waiting)) state.outbound.erase(waiting);
 }
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {

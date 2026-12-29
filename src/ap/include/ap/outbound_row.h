@@ -37,7 +37,8 @@ struct OutboundRow {
   std::string text;  // UTF-8
   OutboundIcon icon = OutboundIcon::kPending;
   RecipientGame recipient_game = RecipientGame::kUnknown;
-  std::string game;  // the recipient's game as Lookup names it; empty when unknown
+  std::string game;              // the recipient's game as Lookup names it; empty when unknown
+  bool details_pending = false;  // the item's or the recipient's name isn't known yet
 };
 
 // The row for a location the caller has established holds another slot's item, from its Lookup
@@ -45,6 +46,11 @@ struct OutboundRow {
 // is this slot's own: the native acquisition presents it.
 [[nodiscard]] std::optional<OutboundRow> SelectOutboundRow(
     const std::optional<gml::archipelago::LocationContents>& contents);
+
+// The popup text shown once when the player collects the row's location: the row, and whether
+// the check still waits for a connection. A sent check needs no word of its own; its
+// confirmation is the chat's (docs/scope.md, "Reward disclosure and acquisition").
+[[nodiscard]] std::string CollectionNotice(const OutboundRow& row, bool queued);
 
 }  // namespace cvap::ap
 

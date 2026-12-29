@@ -103,7 +103,10 @@ The [prompt experiment](../research/pickup-ui.md) stayed separate from the mod. 
 chest prompts remain generic. [Grant tests](../research/granting.md) verified native item
 notices and a Blood Code dialog. The [presentation matrix](../research/pickup-ui.md#reward-presentation-matrix)
 maps each source and reward kind to its native surface, with the notice's stacking and focus
-seen live. Randomized local and outbound feedback still needs verification (#127, #123).
+seen live. A new collection of another slot's item shows its item and recipient once in the
+native popup ([outbound notice](../research/pickup-ui.md#outbound-notice-123)), so far in
+portable tests only. Randomized local feedback and the outbound notice in the game still need
+verification (#127, #123).
 
 ## PopTracker
 

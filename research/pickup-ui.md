@@ -143,6 +143,60 @@ rules out for the inventory (#107).
     nothing for an acknowledgment or a remote check. A chest or pickup that yields an outbound
     item shows the AP row only, never an empty native notice.
 
+### Outbound notice (#123)
+
+**Status:** the mod's code and portable tests (`tests/ap/delivery_test.cc`, "The outbound
+notice"; `tests/ap/outbound_row_test.cc`), against the fake server and the pinned library
+(game-mod-libs `5aa6765`). Not seen in the game yet.
+
+When the player collects another slot's item, the mod shows the item and recipient once in the
+field indicator's native popup ([native-ui](native-ui.md#the-field-huds-native-surfaces)), for
+example `Hookshot for Alice`. It draws no widget, icon or article of its own.
+
+*   **When.** Every ground, chest and Oliver check reaches the library through one `Check()`
+    call (`ReportPickups`, `src/ap/check_recovery.cc`), on the game thread, after the game's award
+    was withheld or after victory. Approaching, cancelling or opening a menu never reaches it. The
+    notice shows from the same game-thread step, in the field and in a quiet session. A
+    departure, or the stop's last report, shows nothing: `Detach` drops what waits.
+*   **Which.** Only a location that wasn't `Collected()` before this `Check()`, whose result is
+    `kSending` or `kSavedOffline`, and whose `Lookup` says it is another slot's (`own_world`
+    false). Nothing else gets a notice. A redone or remotely checked placement doesn't. An
+    own-world item is the Found grant's to present (#127). No contents doesn't either: `Lookup`
+    answers only for a bound character whose cache is its own seed and slot (pinned
+    `client.cc`, `LookupLocation` and `CacheIsSaves`), so nothing is guessed, and no unbound
+    character or other slot's data is shown.
+*   **Pending and confirmed.** A check sent now shows `Hookshot for Alice`. One logged offline
+    shows `Hookshot for Alice (sends when connected)`. The confirmation adds no notice; a
+    confirmed send is the chat's to report (#122).
+*   **Delayed names.** When the item's or recipient's name is unknown at the collection, nothing
+    shows then. The notice waits for that location's `CheckConfirmed` and shows once, with the
+    names. In the pinned client, `OnChecked` holds confirmations while `names_pending`, which
+    each connection sets until the scout answer and the packages it needs are in.
+    `OnDisconnected` releases them with whatever is known. The waiting notices belong to the
+    attached character and are cleared at `Detach`, so they never reach another character or
+    slot.
+*   **Text.** Archipelago's names are UTF-8; `ue::ToUtf16` converts them for the popup's `FText`
+    (`cv::ShowFieldNotice`). Each notice makes an `FText` that is kept for the process, one per
+    outbound collection.
+
+Limits, by the code (not seen):
+
+*   The popup holds one message: a later notice within its 3 s replaces the earlier one. There is
+    no queue. Collections are spaced by play, and only notices that waited for names can come
+    together, at one reconnect.
+*   The pinned client releases held confirmations at a disconnect with whatever names it knows
+    (`OnDisconnected`). A collection whose names were still missing then gets no notice at all:
+    not the pending text, and not later, because its one `CheckConfirmed` has passed (once per
+    location, ever). Its entry waits unused until the character leaves. The check itself is
+    logged and sent as usual.
+*   A hot reload drops waiting notices. A notice that was shown stays shown.
+*   One #111 run showed an empty box over a prompt instead of the popup's text
+    ([pickups](pickups.md#notice-runs)), unexplained.
+
+Live checks still to run: an item for another game and for another Code Vein slot, delayed names,
+a reconnect, a collected location, a long recipient name, a seed switch, an incoming local item
+and a vanilla control, with the native notice beside it, on a disposable Offline save.
+
 ### Live window (#126)
 
 **Status:** verified live on Steam 1.53.93354, Offline, one bounded window. Every grant was a
@@ -355,5 +409,6 @@ aside with the run's save. The tunnel, lock and desktop were released.
 *   Sound for every surface: no audio was captured.
 *   The trigger of the `You acquired a new voiced phrase.` popup seen in the #126 window.
 *   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
-    restorations, and of true deliveries and randomized local and outbound rewards (#127, #123).
+    restorations, and of true deliveries and randomized local rewards (#127). The
+    [outbound notice](#outbound-notice-123) has portable tests only (#123).
 *   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).

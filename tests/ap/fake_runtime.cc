@@ -162,6 +162,11 @@ Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_vi
   return {};
 }
 
+Result<void> ShowFieldNotice(ue::GameThread /*game_thread*/, std::u16string_view message) {
+  game->notices.push_back(ue::ToUtf8(message));
+  return {};
+}
+
 uint64_t PartnerChanges() { return game == nullptr ? 0 : game->partner_changes; }
 
 }  // namespace cv

@@ -78,6 +78,44 @@ Globals g;
 
 Address NamesArray() { return g.gnames != 0 ? Read<Address>(g.gnames) : 0; }
 
+struct CodePoint {
+  char32_t code_point;
+  std::size_t length;  // bytes
+};
+
+// A multibyte sequence's length and the smallest code point it may hold, from its lead byte; none
+// for a byte that starts no sequence or only an overlong one (the Unicode Standard, chapter 3,
+// "UTF-8", table 3-7).
+struct Form {
+  std::size_t length;
+  char32_t smallest;
+};
+
+std::optional<Form> FormOf(unsigned char lead) {
+  if (lead < 0xC2 || lead > 0xF4) return std::nullopt;
+  if (lead < 0xE0) return Form{.length = 2, .smallest = 0x80};
+  if (lead < 0xF0) return Form{.length = 3, .smallest = 0x800};
+  return Form{.length = 4, .smallest = 0x10000};
+}
+
+// The code point `text` starts with, if it is a valid UTF-8 sequence: no overlong form, surrogate
+// or value past U+10FFFF.
+std::optional<CodePoint> DecodeUtf8(std::string_view text) {
+  const auto lead = static_cast<unsigned char>(text.front());
+  if (lead < 0x80) return CodePoint{.code_point = lead, .length = 1};
+  const auto form = FormOf(lead);
+  if (!form || text.size() < form->length) return std::nullopt;
+
+  char32_t c = lead & (0x7FU >> form->length);
+  for (std::size_t k = 1; k < form->length; ++k) {
+    const auto next = static_cast<unsigned char>(text[k]);
+    if ((next & 0xC0U) != 0x80) return std::nullopt;
+    c = (c << 6U) | (next & 0x3FU);
+  }
+  if (c < form->smallest || c > 0x10FFFF || (c >= 0xD800 && c < 0xE000)) return std::nullopt;
+  return CodePoint{.code_point = c, .length = form->length};
+}
+
 }  // namespace
 
 std::string ToUtf8(std::u16string_view text) {
@@ -104,6 +142,28 @@ std::string ToUtf8(std::u16string_view text) {
       out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
       out += static_cast<char>(0x80 | (c & 0x3F));
     }
+  }
+  return out;
+}
+
+std::u16string ToUtf16(std::string_view text) {
+  std::u16string out;
+  for (std::size_t i = 0; i < text.size();) {
+    const auto decoded = DecodeUtf8(text.substr(i));
+    if (!decoded) {
+      out += u'\uFFFD';
+      ++i;
+      continue;
+    }
+
+    const char32_t c = decoded->code_point;
+    if (c < 0x10000) {
+      out += static_cast<char16_t>(c);
+    } else {
+      out += static_cast<char16_t>(0xD800 + ((c - 0x10000) >> 10));
+      out += static_cast<char16_t>(0xDC00 + ((c - 0x10000) & 0x3FF));
+    }
+    i += decoded->length;
   }
   return out;
 }

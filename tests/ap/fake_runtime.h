@@ -71,6 +71,8 @@ struct Game {
   int partner_resets = 0;
   int partner_destroys = 0;
   int partner_notices = 0;
+  // The field notices the AP layer showed (cv::ShowFieldNotice), as UTF-8.
+  std::vector<std::string> notices;
 };
 
 extern Game* game;

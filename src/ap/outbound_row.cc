@@ -16,6 +16,7 @@ namespace {
 // The game name the apworld registers (apworld/codevein/__init__.py).
 constexpr std::string_view kOwnGame = "Code Vein";
 constexpr std::string_view kPending = "Item details pending";
+constexpr std::string_view kAnotherPlayer = "another player";
 
 // LocationContents::flags: 1 progression, 2 useful, 4 trap.
 constexpr unsigned kProgressionFlag = 1;
@@ -44,18 +45,25 @@ std::optional<OutboundRow> SelectOutboundRow(
     return OutboundRow{.text = std::string(kPending),
                        .icon = OutboundIcon::kPending,
                        .recipient_game = RecipientGame::kUnknown,
-                       .game = {}};
+                       .game = {},
+                       .details_pending = true};
   }
   if (contents->own_world) return std::nullopt;
 
   const std::string_view item =
       contents->item_name.empty() ? kPending : std::string_view(contents->item_name);
   const std::string_view player =
-      contents->player_name.empty() ? "another player" : std::string_view(contents->player_name);
-  return OutboundRow{.text = std::format("{} for {}", item, player),
-                     .icon = IconFor(contents->flags),
-                     .recipient_game = GameOf(contents->game),
-                     .game = contents->game};
+      contents->player_name.empty() ? kAnotherPlayer : std::string_view(contents->player_name);
+  return OutboundRow{
+      .text = std::format("{} for {}", item, player),
+      .icon = IconFor(contents->flags),
+      .recipient_game = GameOf(contents->game),
+      .game = contents->game,
+      .details_pending = contents->item_name.empty() || contents->player_name.empty()};
+}
+
+std::string CollectionNotice(const OutboundRow& row, bool queued) {
+  return queued ? std::format("{} (sends when connected)", row.text) : row.text;
 }
 
 }  // namespace cvap::ap

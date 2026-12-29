@@ -345,6 +345,11 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
     ProposeBinding(game_thread, state, *proposal);
   } else {
     ReportEvent(state, event);
+    // The library raises it once per location, ever, after the names it waits for
+    // (archipelago/SPEC.md, "Checks belong to the slot").
+    if (const auto* confirmed = std::get_if<ev::CheckConfirmed>(&event)) {
+      ShowConfirmedOutbound(game_thread, state, confirmed->location);
+    }
   }
   state.polling_queued = state.next_event < state.events.size();
   if (state.polling_queued) return ue::Step::kMore;
@@ -364,6 +369,8 @@ void Detach(Saves& state, bool attached) {
     state.room_partner.reset();
   }
   ResetDelivery(state);
+  // Another character's notices, or another slot's, are not this one's.
+  state.outbound.clear();
   state.client->UnloadSave();
   Retire(state, state.client->Poll());
   if (disconnect) RequestDisconnect(state, false);

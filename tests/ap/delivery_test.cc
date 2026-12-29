@@ -768,37 +768,42 @@ void GeneratedRoom(fake::Room& room) {
   room.locations[611001] = {.item = 610000, .receiver = 1};
 }
 
+// Connected as the fake server answers it, with `slot_data` and the room's players and games.
+fake::json ConnectedReply(fake::Server& server, const fake::json& slot_data) {
+  const auto room = server.WithRoom([](const fake::Room& r) { return r; });
+  fake::json missing = fake::json::array();
+  for (const auto& [id, placement] : room.locations) {
+    if (!room.checked.contains(id)) missing.push_back(id);
+  }
+  fake::json players = fake::json::array();
+  fake::json slots = fake::json::object();
+  for (const auto& [slot, name] : room.players) {
+    players.push_back(
+        {{"team", 0}, {"slot", slot}, {"alias", name}, {"name", name}, {"class", "NetworkPlayer"}});
+    slots[std::to_string(slot)] = {{"name", name},
+                                   {"game", room.games.at(slot)},
+                                   {"type", 1},
+                                   {"group_members", fake::json::array()},
+                                   {"class", "NetworkSlot"}};
+  }
+  fake::json reply = fake::json::array({{{"cmd", "Connected"},
+                                         {"team", 0},
+                                         {"slot", 1},
+                                         {"players", players},
+                                         {"missing_locations", missing},
+                                         {"checked_locations", fake::json(room.checked)},
+                                         {"slot_data", slot_data},
+                                         {"slot_info", slots},
+                                         {"hint_points", 0}}});
+  if (!room.items.empty()) reply.push_back(server.ReceivedItems(0));
+  return reply;
+}
+
 // Answers Connect as the fake server does, with `slot_data` (read on the server's thread).
 void AnswerWithSlotData(fake::Server& server, const fake::json& slot_data) {
   server.SetHook([&server, slot_data](fake::Conn& conn, const fake::json& command) {
     if (command.value("cmd", "") != "Connect") return false;
-    const auto room = server.WithRoom([](const fake::Room& r) { return r; });
-    fake::json missing = fake::json::array();
-    for (const auto& [id, placement] : room.locations) {
-      if (!room.checked.contains(id)) missing.push_back(id);
-    }
-    fake::json reply =
-        fake::json::array({{{"cmd", "Connected"},
-                            {"team", 0},
-                            {"slot", 1},
-                            {"players", fake::json::array({{{"team", 0},
-                                                            {"slot", 1},
-                                                            {"alias", "Vein"},
-                                                            {"name", "Vein"},
-                                                            {"class", "NetworkPlayer"}}})},
-                            {"missing_locations", missing},
-                            {"checked_locations", fake::json(room.checked)},
-                            {"slot_data", slot_data},
-                            {"slot_info",
-                             {{"1",
-                               {{"name", "Vein"},
-                                {"game", "Code Vein"},
-                                {"type", 1},
-                                {"group_members", fake::json::array()},
-                                {"class", "NetworkSlot"}}}}},
-                            {"hint_points", 0}}});
-    if (!room.items.empty()) reply.push_back(server.ReceivedItems(0));
-    conn.Send(reply);
+    conn.Send(ConnectedReply(server, slot_data));
     return true;
   });
 }
@@ -1278,6 +1283,194 @@ TEST_CASE("one generated seed's ground evidence never reaches another seed's roo
   CHECK_EQ(server.Count("LocationChecks"), 0);
   CHECK(Checked(server).empty());
   CHECK_FALSE(LoggedCheck(kCoin));
+}
+
+// --- The outbound notice (research/pickup-ui.md, "Outbound notice").
+
+constexpr std::string_view kOtherGame = "Other Game";
+constexpr int64_t kBowItem = 610000;
+
+// Script plays another game, which holds Add4's Hookshot and UC4's Bow.
+void OutboundRoom(fake::Room& room) {
+  GroundRoom(room, false);
+  room.games[2] = std::string(kOtherGame);
+  room.locations[kUc4] = {.item = kBowItem, .receiver = 2};
+}
+
+fake::json OtherGamePackage() {
+  const fake::json package = {{"item_name_to_id", {{"Hookshot", kHeavyAxeItem}, {"Bow", kBowItem}}},
+                              {"location_name_to_id", fake::json::object()},
+                              {"checksum", "checksum-other"}};
+  return fake::json::array(
+      {{{"cmd", "DataPackage"}, {"data", {{"games", {{std::string(kOtherGame), package}}}}}}});
+}
+
+// Answers Connect as AnswerWithSlotData does, and the other game's package with its names unless
+// `hold` is set, when the test sends it later.
+void AnswerOutbound(fake::Server& server, const std::atomic<bool>& hold) {
+  server.SetHook([&server, &hold](fake::Conn& conn, const fake::json& command) {
+    const std::string cmd = command.value("cmd", "");
+    if (cmd == "Connect") {
+      conn.Send(ConnectedReply(server, kGeneratedSlotData));
+      return true;
+    }
+    if (cmd != "GetDataPackage" ||
+        !std::ranges::contains(command.value("games", std::vector<std::string>{}), kOtherGame)) {
+      return false;
+    }
+    if (!hold) conn.Send(OtherGamePackage());
+    return true;
+  });
+}
+
+void Settle() {
+  for (int tick = 0; tick < 20; ++tick) Tick();
+}
+
+TEST_CASE("an outbound pickup shows its item and recipient once, queued or sent") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+  Settle();
+  CHECK(game->notices.empty());  // nothing before a pickup
+
+  // At once if the names are in, else at the check's confirmation: once either way.
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kAdd4) && !game->notices.empty();
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot for Script"});
+
+  // Taken offline: queued, then confirmed on the reconnect with no second notice.
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->notices.size() == 2;
+  }));
+  CHECK_EQ(game->notices.back(), "Bow for Script (sends when connected)");
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611001"));
+  }));
+  Settle();
+  CHECK_EQ(game->notices.size(), 2);
+
+  // An older save takes Add4 again: the check was already logged, so nothing is shown.
+  Reload(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") >= 3;
+  }));
+  Settle();
+  test::Logged().clear();
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return LoggedCheck(kAdd4);
+  }));
+  Settle();
+  CHECK_EQ(game->notices.size(), 2);
+}
+
+TEST_CASE("an outbound pickup whose names are pending shows them once, at its confirmation") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  std::atomic<bool> hold = true;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kAdd4);
+  }));
+  Settle();
+  // The library holds the confirmation for the names; no pending notice comes first.
+  CHECK(game->notices.empty());
+
+  hold = false;
+  server.Send(OtherGamePackage());
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return !game->notices.empty();
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot for Script"});
+}
+
+TEST_CASE("a character of another seed shows its own seed's contents, never the previous one's") {
+  constexpr std::string_view kOtherSeed = "88888888888888888888";
+  const RuntimeFixture fixture;
+  fake::Server server;
+  std::atomic<bool> hold = true;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+  // The first seed's Add4, its names still pending: its notice waits.
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kAdd4);
+  }));
+  Settle();
+
+  // The room is regenerated: Add4 now holds the Bow. That seed's own character takes it.
+  hold = false;
+  server.WithRoom([&](fake::Room& room) {
+    room.seed = std::string(kOtherSeed);
+    room.checked.clear();
+    room.locations[kAdd4] = {.item = kBowItem, .receiver = 2};
+  });
+  server.Drop();
+  test::Logged().clear();
+  Reload(Carrier(kOtherSeed));
+  // The second seed's own scout is cached, so Lookup answers for it.
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return fs::exists(saves / "archipelago" /
+                      archipelago::LocationCache::FileName(kOtherSeed, kSlot));
+  }));
+  Settle();
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611000"));
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Bow for Script"});
 }
 
 TEST_CASE("slot data the mod cannot read never resolves the Coin") {

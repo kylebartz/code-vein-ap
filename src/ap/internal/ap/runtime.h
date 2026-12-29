@@ -77,6 +77,14 @@ struct PendingReport {
   std::size_t growth;
 };
 
+// A new collection of another slot's item whose notice is not shown yet: its names were still
+// pending, so it waits for the location's CheckConfirmed (research/pickup-ui.md, "Outbound
+// notice").
+struct OutboundNotice {
+  int64_t location;
+  bool queued;  // the check waited for a connection when the player collected it
+};
+
 struct PickupIdentity {
   int32_t slot;
   std::string save_id;
@@ -122,6 +130,9 @@ struct Saves {
   std::optional<PendingReport> pending_report;
   // A check whose Check() asked for the same report again (CheckResult::kRetryGrantReport).
   std::optional<int64_t> retry_grant_report;
+  // The attached character's outbound collections whose notices wait: the newest ones are those
+  // ReportPickups just added. Cleared at Detach.
+  std::vector<OutboundNotice> outbound;
   // The Regen option the character's deliveries follow; it outlives a disconnection.
   RegenMode regen_mode = RegenMode::kUnknown;
   // The client's current connection's Regen option, once the mod has handled its Connected
@@ -250,6 +261,11 @@ void ReportDepartingPickup(Saves& state);
 // quiet now, and kept in the host otherwise. On the game thread, after its log validation.
 void FinishDeparture(ue::GameThread game_thread, Saves& state);
 ue::Step SendPickupOnGameThread(ue::GameThread game_thread);
+// Shows the notices of state.outbound from `first` on whose names are known, once each, and keeps
+// the rest for their confirmation. On the game thread, in the field.
+void ShowOutbound(ue::GameThread game_thread, Saves& state, std::size_t first);
+// The location's CheckConfirmed: shows its waiting notice once, if its names are known now.
+void ShowConfirmedOutbound(ue::GameThread game_thread, Saves& state, int64_t location);
 // Requires an engaged log_validation. Clears it after draining the last batch.
 void ValidateLogStep(Saves& state);
 ue::Step ValidateLogOnGameThread(ue::GameThread game_thread);

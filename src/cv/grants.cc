@@ -255,6 +255,12 @@ Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   return {};
 }
 
+Result<void> ShowFieldNotice(ue::GameThread game_thread, std::u16string_view message) {
+  const Result<ue::FText> text = StringToText(game_thread, message);
+  if (!text) return std::unexpected(text.error());
+  return ShowFieldPopup(game_thread, *text);
+}
+
 Result<void> InstallAwardGuard(const gml::mod::Host& host) {
   const auto hooked = AwardGuard::Install(host, Types().helper.grant);
   if (!hooked) return std::unexpected(hooked.error());
