@@ -295,7 +295,9 @@ scan read all 82,074 package headers with no gaps. It found 73 calls in 26 packa
 | `GetBuddy` | 11 | `target` |
 | `GetBuddyInstance` | 29, and 3 with an unresolved owner | `target`, `BuddyType` (`ECharacterType`) |
 
-`ECharacterActionNPCType` numbers Louis 0, Yakumo 1, Io 2, Mia 3, Jack 4, Eva 5 and Oliver 6.
+`ECharacterActionNPCType` numbers Louis 0, Yakumo 1, Io 2, Mia 3, Jack 4, Eva 5 and Oliver 6. In
+the Dumper-7 SDK it goes on with variants: `MiaAngel` 7, `JackPast` 8, then `Lost`, `Another`,
+`Another1` and `Another2` for each companion (9 to 32), and `Reserved` values from 33.
 The menu uses 255 for no partner; the enum has no name for that value. The
 [death trace](engine.md#natural-combat-and-npc-revive) read `GetBuddy = 255` in solo play.
 
@@ -408,12 +410,43 @@ run in the game.
     which returns before the counter's increment. Its time covers that null path only. It is no
     evidence of what a counted `SetBuddy` call costs. Only real calls in `perf` show that.
 
-**Status:** partial. W2 showed the hook installed and reinstalled, the Underground detected and
-not detected before it, and no partner and no calls in a first-run start. Live checks are still
-needed for these points:
+**Live window W3** (Steam 1.53.93354, 2026-12-28, 82b065e's cross build, #118). It used the same
+room (`a`, `partner: none`, fresh) and the same start as W2, on a fresh copy of the same save, with
+the same reads in the prologue and after one `teleport 1 0`. Then came a native rest at the
+Mistle, which saved the disposable copy.
+
+*   **The menu.** The rest offered Level Up, Acquire/Inherit Gifts, Storage, Teleport, Switch
+    Partner, Start Tutorial and Save and Return to Title Screen. Switch Partner listed Oliver,
+    "Mia: White Ver." and None, with None checked. The cursor moved over all three. Oliver's piece
+    fits his `!e01500` condition. Nothing in [Partner choice](#partner-choice) explains the Mia
+    entry: Mia's row needs a clear or `e04900`, which this save lacks, and the rows read cover
+    only types 0 to 6. Her type was not read, and she was not picked.
+*   **One pick of Oliver.** Oliver spawned. After the menus closed, the read gave partner 6
+    (story), actor `BP_ActionNPC_Oliver_C_0`, `underground yes`, `e02100` 0 and 1 `SetBuddy` call
+    since the hook. The mod did not reset anything or show a notice. This is the story exception
+    in `none`; a `vanilla` room is expected to give the same result, which this window doesn't show.
+*   **A real call.** `perf` before the suite showed "hook CharacterHelper:SetBuddy: 1, mean 600
+    ns, worst 600 ns, 0 over 10.0 us". This is the only measurement of a counted call.
+*   **The suite's null path.** In `task game-test` (run once, last) the benchmark gave 1000 calls,
+    mean 16 ns, worst 100 ns. That is the null target only (see above), not a counted call.
+*   **First tick (#89).** The title's first tick logged types 20.9, members 4.6 and hooks 35.5 ms,
+    and `perf` gave 61.6 ms for that load. The suite passed 15 of 16 suites: the
+    performance suite failed on the first tick after its reload, 53.6 ms against 50 ms (502402
+    objects; types 24.5, members 2.8, hooks 25.8 ms). After the reload: 0 declaration errors and
+    the hook at the same address. It is recorded as measured, under #89, with no cause assigned
+    and no retry.
+
+The rest set only the game's own flags (`St02_Underpass_GameBP.BP_CheckPoint_Start`,
+`JAF_Gauntlet8`). The server saw no checks or items. W3 did not test travel, a revisit, setting a
+partner aside, or `none` against `vanilla`.
+
+**Status:** partial. W2 and W3 showed the hook installed and reinstalled, the Underground detected
+and not detected before it, no partner and no calls in a first-run start, and one menu pick of
+Oliver counted once and left alone. Live checks are still needed for these points:
 
 *   The field names match at Home Base and in the City.
-*   Each menu choice counts once through the `SetBuddy` hook.
+*   A chosen partner is counted and set aside with a notice in `none`, and kept in `vanilla`.
+*   What "Mia: White Ver." is: her type, and whether her pick goes through `SetBuddy`.
 *   Reset and the delayed destroy remove the partner and its actor like the menu. They also hold
     after a load, travel, a title return and a revisit.
 *   What a first run with `none` looks like, and whether `e02100` is written on the normal path.
