@@ -329,6 +329,41 @@ text in the box; whether removing the form alone restores native input in this r
 fallback ran first, but the 2026-12-28 run restored without it); and any controller button.
 Each step ran once.
 
+## Cancel on the Escape release read
+
+On 2026-12-29, stock Steam 1.53.93354 ran Offline with the same disposable Underground fixture
+(the two saves' SHA-256 checked at copy, stage and before the run), the loader disabled and Steam
+Cloud off. One 240 s Frida attachment started at the cold Offline title, and Continue reached the
+Mistle. The probe kept the key-state run's mount, controller and reads. It changed what
+follows the read. The release read removes the form on that tick. The verdict is the order of
+the trace alone. The probe called `SetFocusToGameViewport` only after a negative verdict.
+
+**Timing.** One `bt key code-vein esc down --hold 100 --gap 500` command delivered both keys.
+Separate words are pressed in sequence, each released before the gap (bt's key task), so
+Escape was released about 500 ms before Down went down. A Direction event on the menu while the
+form was mounted would have made the trial inconclusive.
+
+| ms | Live result |
+|---|---|
+| 28162 | Control: the Escape from play that opened `WDT_FieldMenu_C_0` read as down and just pressed, 5 ms after `OnActivate`. It then read as up for 1.58 s before the trial was armed. |
+| 30317 | The two-box form was mounted on the menu's owning player, and box 0's keyboard focus was verified. |
+| 37255 | Only `WasInputKeyJustReleased` read true. Box 0 still had focus, and the menu had emitted no `InpActEvt_` callback. |
+| 37394 | Removal cleared viewport membership and both boxes' focus. The menu's focused piece, selected piece and keyboard-focus flag matched. The removal step took 139 ms, as in the key-state run. |
+| 37767 | `InpActEvt_Direction_Down` and `OnMenuPieceSelect` on `WDT_FieldMenu_C_0`, 373 ms after removal. No viewport-focus call had been made. |
+| 45264 | One stock Escape: `InpActEvt_Cancel` on the same menu, then its `OnFinish` and `Destruct`. The game was back in play (screenshot). No other field menu opened in the next 2 s. |
+
+**Reading:** removing the form alone returned native input to the same menu, for a direction
+and for Cancel, the action whose press the focused box had held. A release read followed by
+removal is the cancel path with the menu left active. It needs no fallback, hook, delegate or
+Deactivate/Activate. This run settles the open point from the key-state run. Across the two
+runs the release read twice. Not established: other hold times, text in the box, a
+held Escape, and any controller button. This trial ran once.
+
+Field Quit, the title, Offline and Quit Game followed, and the game exited with code 0. Under the
+lock, the saves (384 entries against the original and the backup), the deployment, `winmm.log`,
+`deployed.json`, the loader, the executable hash and the absent `archipelago.cfg` matched,
+through SSH and independent Windows-MCP checks. The lock was released afterwards.
+
 ## Title screen label
 
 **What:** the passive `Archipelago <mod version> · Mod loaded` label (#100, `src/cv/title.cc`),
@@ -447,7 +482,8 @@ first.
 
 For a future isolated Offline run, reproduce the forward Tab result, then test reverse
 navigation under a fixture where the Steam overlay leaves the key available. Check
-controller navigation. Repeat the Escape release read (above) before relying on it as the
-form's cancel, with and without text, and find the controller's equivalent. Test native menu
-closure before testing travel or hot reload. Record the last successful operation, process
+controller navigation. Test the Escape release read with text in the box and with other hold
+times, and find the controller's equivalent of the
+[cancel](#cancel-on-the-escape-release-read). Test native menu closure before testing travel or
+hot reload. Record the last successful operation, process
 exit status and game diagnostics on any failure before proceeding.
