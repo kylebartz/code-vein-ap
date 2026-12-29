@@ -3205,6 +3205,9 @@ void ConnectRemote(const RuntimeFixture& fixture, fake::Server& server,
   });
   test::Logged().clear();
   REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  // Start outside the field so the first field tick reconciles even if a previous fixture
+  // ended with the same collected ground items.
+  Tick();
   EnterBound(Carrier(kGeneratedSeed));
   REQUIRE(fake::WaitUntil([&] {
     Tick();

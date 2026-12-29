@@ -119,6 +119,21 @@ applied, opening it leaves one grant. The earlier chest test covers opening firs
 UC4 release test covers both orders. These tests inject events and observe the requested
 triggers. They cannot prove the prompt, collision or animation.
 
+**Field entry and reload (portable).** The full native and TSan suites initially timed out
+waiting for Add4. The fake game starts empty for each case, but `ap::Stop` leaves the
+process's `Saves` object alive, including the last hide set and in-field bit. If that same
+set returns before the next poll, the job sees no change. The remote fixture now ticks once
+outside the field before entering. A real reload loads a fresh DLL copy (game-mod-libs
+`host/host.cc`, `Load`). Its `Saves` starts empty. The verified snapshot and any held trigger
+records live separately in host state.
+
+In three separate test processes with Add4 and the chest already checked, only Add4 was
+hidden and the chest stayed replaced. One entered from the title. Two started in the field
+without a load event, using the first run's save ID and verified snapshot record. One also
+started with a chest listed as hidden by the old build and showed it again. Without the
+verified snapshot an in-field start cannot connect (`character.cc`, `SnapshotReady`).
+These were fake game and loopback checks, without loading a DLL into the game.
+
 **Next Steam window (not run).** On a disposable Offline save, collect with `Open` up, then
 open normally. Repeat with `Pick Up` up and press after the ground prompt clears. Check UC4
 independently. Race the update with release of the input button in both orders. Compare the
