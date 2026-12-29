@@ -669,6 +669,10 @@ trigger state is the candidate for removing the prompt without touching what the
 *   How the open prompt was closed. No menu event went through `ProcessEvent` at the write;
     calls nested inside the probe's own call aren't seen.
 *   That input is refused while Hidden. No input was sent.
+*   Why the camera turned from the ground to a wall between burst frames 24 and 32, during the
+    attach's read-only search and about 18 s before the write, or why the cursor, parked at
+    (3700, 200), read (5, 1473) afterwards. Not chased. The prompt stayed up through it, and
+    every gate passed after it.
 *   The prompt's state after a level reload: the probe restored the trigger itself.
 *   Anything about a chest. `SetState` would apply to every `ShapeComponent` the chest owns;
     whether that is only its `BindingArea` is unverified. Engine notes on `BP_ItemChestBase_C`

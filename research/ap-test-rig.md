@@ -88,9 +88,10 @@ Coin or first chest stays `kReplace`, and Oliver stays replaced. Tests in
 `tests/ap/delivery_test.cc` ("Remote checks") use room d's shape (Add4, the chest and Oliver hold
 Script's items; UC4 holds Vein's own) on the library's fake server:
 
-*   `!collect` of Add4, the chest and Oliver: during play, repeated, while dropped and on the
-    reconnect. The mod reports no check and no goal. It grants nothing and shows no notice. UC4
-    stays Vein's own check and gives its item once.
+*   `!collect` of Add4 and the chest during play, repeated, and of Oliver on the server while the
+    client is dropped; all three are listed checked on the reconnect. The mod reports no check and
+    no goal. It grants nothing and shows no notice. UC4 stays Vein's own check and gives its item
+    once.
 *   A real take, opening and win after the collect: each is still reported to the library as a
     local check (a duplicate on the server). None gives an item or an outbound notice. Only the
     win reports the goal, once.

@@ -3179,12 +3179,14 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   const std::set<int64_t> collected = {kAdd4, kFirstChest, kOliverCheck};
 
   // Script's `!collect` while Vein plays, then a repeated update.
-  CheckRemotely(server, collected);
-  CheckRemotely(server, collected);
+  CheckRemotely(server, {kAdd4, kFirstChest});
+  CheckRemotely(server, {kAdd4, kFirstChest});
   Settle();
 
-  // While dropped, then on the reconnect, whose Connected lists them checked.
+  // Oliver checked while Vein is dropped, on the server only; the reconnect's Connected lists all
+  // three checked.
   server.Drop();
+  server.WithRoom([](fake::Room& room) { room.checked.insert(kOliverCheck); });
   REQUIRE(fake::WaitUntil([] {
     Tick();
     return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
@@ -3252,7 +3254,7 @@ TEST_CASE("a remotely checked placement taken in the game reports the take and g
   CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
 }
 
-TEST_CASE("a released own item arrives once, as the receipt, whichever comes first") {
+TEST_CASE("a released own item arrives once, from the receipt or the take, whichever comes first") {
   const RuntimeFixture fixture;
   fake::Server server;
   const std::atomic<bool> hold = false;
