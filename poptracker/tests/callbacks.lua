@@ -417,6 +417,8 @@ for _, incompatible in ipairs({
 }) do
 	callbacks.clear(incompatible)
 	callbacks.location(611001)
+	callbacks.item(0, 610004)
+	assert(seal.AcquiredCount == 0, "an incompatible room counts no Seal")
 	for _, key in ipairs(order) do
 		assert(visible(key) and access(key) == AccessibilityLevel.Inspect, key)
 		assert(not cleared(key), key)

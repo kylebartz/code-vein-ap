@@ -60,6 +60,22 @@ drive the library's real tracker and an offline `Client` loading the encoded bin
 item list cache: an applied Seal survives the reload, an older save, a held Seal and a foreign
 cache give none, and a Found Seal counts both before its server entry and after the library
 absorbs that entry. A runtime test gives a generated room's Seal with no game grant and no
-hold. Making the query ignore Found pickups, or holding the Seal as unknown, failed them.
+hold. Requiring both an applied receipt and a Found pickup (`&&` for `||` in the query)
+failed the applied and the Found checks, before and after the reload; holding the Seal as
+unknown failed the runtime test.
 The tracker uses the same rule ([PopTracker](poptracker.md#oliver-seal-120)). Gating in the
 game is #121's.
+
+Each new test was seen failing once, with a focused mutation, then restored and passing:
+
+| Mutation | Failed |
+|---|---|
+| `_access_rule` keeps the Seal requirement with `oliver_seal` off | the three ungated world classes: the pool and reachability, the Seal rule, the fill and the completion event; `test_all_state_can_reach_everything` and `test_fill` in two of them |
+| `create_items` adds no Seal and keeps both Awake receipts | both gated classes: the pool, the fill test (no Seal placed), `test_all_state_can_reach_everything`, `test_fill` |
+| every rule is empty | both gated classes: the pool and reachability, the Seal rule |
+| the five new generator checks removed together | the six new rejection tests in `tools/test_shared_data.py` |
+| `OliverSeal` reads `extra_pickups` | the `true` case of the OliverSeal test (`generated_test.cc:188`); the missing-key case still read empty, as `SlotCompatible` already refuses it |
+
+The world mutants were copies of `apworld/codevein` built into their own archives in the
+isolated Archipelago 0.6.8 checkout and tested with the repository's world tests; no room was
+generated.

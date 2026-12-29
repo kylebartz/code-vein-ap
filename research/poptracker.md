@@ -91,7 +91,8 @@ cleared by the room and after eight ordinary receipts. A repeated receipt index 
 a reconnect starts from no Seal until the replayed receipt arrives, and a data version 1 room,
 a missing or non-boolean `oliver_seal` show unknown and count no Seal. Oliver's map section
 names the rule and its setting. Making the pack always require the Seal, or never, failed the
-test. Not yet run in PopTracker itself.
+test. Counting receipts without the slot-compatibility check failed the incompatible-room
+assertion (`callbacks.lua:421`) in both variants. Not yet run in PopTracker itself.
 
 ## Map (#129)
 
