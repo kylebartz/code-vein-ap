@@ -166,7 +166,76 @@ boss checkpoint, to reach a boss. Start from a save at an ordinary Mistle and wa
 death returns the player to that Mistle.
 
 The withheld victory, the scripted Berserker Core, the cold Continue and the already-owned
-control did not run. They need a later window.
+control did not run here. The withheld victory ran in a later window (next section).
+
+## Oliver: the withheld victory (#114, window 4)
+
+Steam 1.53.93354, 2026-12-28, Offline, the mod at 1ea5112 (the development build), a disposable
+copy of the #9 all-items save at Mistle 2 (`Boss_St02` absent, `WAF_Hammer_A_Col2` false, the
+boss checkpoint unset, the arena inactive, undefeated, phase 0, no Sledgehammer carried or
+stored). That save has an assisted history from #9: 27 pickups, six chests and two Mistles
+reached with help. Nothing here says anything about the ordinary route or a respawn.
+
+**The approach.** One `goto oliver-outside` put the player at (-17973.0, -10341.0, 40800.2), and
+10 s later the arena still read inactive, undefeated, phase 0. With the probe attached and
+reporting a healthy status every 2 s, the player walked east on foot in short taps:
+-17784.7, -17589.0, -17386.0, -17190.4. During the fifth tap the arena called
+`OnActorBeginOverlap` and `MulticastExecuteFlowDiagramWithCallback`. The game then moved the
+player to `BP_ScenarioPlayerStart_BossArea` (-16159.2, -10342.0, 40861.1) and played the intro.
+The trace doesn't show where the overlap happened, so it doesn't place the entry point.
+
+**The fight was assisted.** Once the battle started (`CurrentPhase` 1), a callback the probe
+ran on the game thread every 120 ms or so set the player's health to 845, set Oliver's health
+to 1 once at the start of the phase, and alternated an `AttackA` press and release, at least
+210 ms apart, through the current, freshly resolved player controller. Oliver died 6.8 s after
+`MulticastStartBossBattle`. This shows what the reward call does, not how a normal fight goes.
+
+**The award was withheld for one call.** The probe hooked the arena's `MulticastGainRewards`
+vtable entry, the jump stub at RVA `0x6B1CB0` that leads to the implementation at `0x6A0B170`.
+On entry, the arena was `BP_BossArea_St02`, `IsLastPhase` true, phase 1, active, not yet
+defeated, and its host list held exactly one row, `DA_WeaponArticle_Hammer_A_Col2` ×1. The
+probe set the host list's count (`+0x5A0`) to zero for that call and put it back on return. The
+other three lists were untouched (counts 1, 0, 1, 1 before, 0, 0, 1, 1 during). The rest ran
+natively, in this order:
+
+```text
+probe t=134320 call BossAreaBase:MulticastOnEnemyDead on BP_BossArea_St02
+probe t=134998 call HumanContextComponent:Client_AddExp on HumanContext
+probe t=134999 reward-enter last=true rows=[Hammer_A_Col2 x1] counts=[1,0,1,1]
+probe t=134999 withheld counts=[0,0,1,1]
+probe t=135000 reward-return counts=[1,0,1,1]
+probe t=136215 call BossAreaBase:MulticastFinishBossBattle on BP_BossArea_St02
+probe t=136215 progress Boss_St02=1
+probe t=195282 progress e01803=1
+journal BossRewards tick=21809 actor=BP_BossArea_St02 defeat_symbol=Boss_St02 phase=1
+```
+
+After the win, `inventory` reported no Sledgehammer carried or stored, and no `WAF_Hammer_A_Col2`
+write was traced. Haze (`Client_AddExp`), `Boss_St02`, the end of the battle, the outro
+(`OnPolyPlayed`, `OnPolyFinished`, `OnFinish`) and `e01803` came as in a normal victory. The game
+also wrote `WAF_Hammer_B` = 1 twelve times, at each spawn or cutscene change, through another
+caller. That symbol is a different hammer. Apart from two hitch notices, the unfiltered trace
+had no tick errors and no stale-actor or fault events. The probe was ready to stop changing
+anything if one had appeared.
+
+**The Berserker Core was not reached.** At the red vestige, E played the story scene. `e01806`
+was written, then `e01900` 1 s later, and the memory `Memory_e01900` loaded. Walking it on foot
+played two of its scenes and then reached no further: every path ended at an edge. The memory's
+end is the overlap of `TriggerBox6_3` at its gate, near (-2960, -2280, 330), which plays
+`Memory_e00000_End1sec` and calls `BP_MuseumUtility:FinishMuseum`. Nothing else in the level's
+cooked script finishes it, and the pause menu didn't open inside it: no skip was found in that
+script or in the menus seen. #9 reached the gate only by placing the player at the trigger
+boxes. Its record of that includes a read below the floor and two resets to `PlayerStart_1`, so
+it isn't a route to repeat. After the
+probe detached, `IAF_BloodCrystal_CrystalCore_154` read false, and the journal had no
+`ItemGained`.
+
+**Recovery.** There was no way out of the memory, so the window ended by closing the game window
+while no save was in progress. The original saves and the deployment were restored and checked
+against their backup: all six save files matched.
+
+**Still open.** Whether the Core, the travel afterwards and a cold Continue are unchanged after a
+withheld win, and the already-owned control, did not run. They need the memory finished first.
 
 ## Oliver: the entry path (#119)
 
@@ -298,10 +367,10 @@ Where, kept apart by evidence:
 
 ## Open
 
-*   Can Oliver's single host row be withheld for one reward call, with Haze, `Boss_St02`, the
-    `e01803` finish, the Berserker Core and travel unchanged (#114)? Not yet run. The probe sets
-    the host list's count to zero only for `BP_BossArea_St02`'s last-phase call with exactly one
-    `DA_WeaponArticle_Hammer_A_Col2` row, and restores it on return.
+*   After a withheld win (above), are the Berserker Core, travel and a cold Continue unchanged,
+    and does the Sledgehammer stay absent after the reload (#114)? The reward call, Haze,
+    `Boss_St02` and the `e01803` finish are verified in an assisted fight. The Core memory
+    stalled on foot, and the run stopped there.
 *   Does an unsuppressed victory give a second Sledgehammer to a player who already owns one
     (#114)? The census row has `GainOnlyOnce = false`, which suggests it does.
 
