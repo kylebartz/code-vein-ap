@@ -231,8 +231,9 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
 GroundSet& PickupForBinding(Saves& state, std::string_view save_id);
 // The same character's pending victory, beside its pickup evidence.
 bool& GoalForBinding(Saves& state, std::string_view save_id);
-// Whether the attached character has a victory not yet given to Goal().
-[[nodiscard]] bool GoalPending(const Saves& state);
+// Whether the attached character has a victory not yet given to Goal() that can be reported now:
+// not while the snapshot or the log is blocked, as for the pickup evidence.
+[[nodiscard]] bool GoalReportable(const Saves& state);
 bool OwnsPickup(const Saves& state);
 // Whether a pending placement can be reported now: the Coin waits for its room's setting.
 bool HasUnreportedPickup(const Saves& state);

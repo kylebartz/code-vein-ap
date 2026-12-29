@@ -462,9 +462,13 @@ Otherwise:
     ... the goal is not recorded`).
 
 The report waits on the existing pickup job. It runs in the field once the session is quiet and
-the slot is unchanged (`RequireAttachedField`). A busy session or a time out of the field, such
-as a cutscene, only delays it. The flag survives a hot reload. A busy departure leaves it in the
-host for the character's next attachment, as it leaves the pickup evidence. Another character
+the slot is unchanged (`RequireAttachedField`). It has the pickup evidence's gates: it waits while
+a grant's unfinished binding write or report blocks the snapshot, while an unbound log is being
+validated, or while that log is blocked. A busy session, a time out of the field (such as a
+cutscene) or one of those gates only delays it. A save unloaded with its snapshot blocked leaves
+the victory in the host, unreported, for that save's next attachment. The flag survives a hot
+reload. A busy departure leaves it in the host for the character's next attachment, as it leaves
+the pickup evidence. Another character
 never reports it. The pickup job then calls the library's `Goal()` once, clears the flag and logs
 `goal reached; reported to the client library`.
 
@@ -482,7 +486,7 @@ victory is gone. A quiet shutdown reports it first (`FinishChecks`).
 
 Portable tests (`tests/ap/delivery_test.cc`), each proved red once (`local/116/red-goal.log`,
 `local/116/red-busy.log`, `local/116/red-host-state.log`, `local/116/red-host-reload.log`,
-ignored):
+`local/116/red-gates.log`, ignored):
 
 *   only the goal arena's call reports it, with the award withheld or the game's; 611003 already
     on the server, a received Sledgehammer, another arena or no win send no `StatusUpdate`;
@@ -493,7 +497,17 @@ ignored):
 *   a changed slot logs one error for the check and one for the goal, and sends neither.
 *   a busy win then a hot reload: the goal is sent once in the quiet field;
 *   a busy win, then the title: another character of the same room sends nothing, and the
-    winner's return in a quiet session sends the goal once.
+    winner's return in a quiet session sends the goal once;
+*   a win while a failed grant write keeps the snapshot blocked sends nothing, nor does the
+    title; loading that save again sends the goal once.
+
+The blocked log and the unbound log's validation have no goal test of their own. The goal uses
+the same gates as the pickup evidence. A departure forced by validation, with the snapshot
+blocked, is untested too.
+
+The test harness's hot reload keeps the module's static state, so it can't fail on state lost
+from a plain field. The reload test went red only once host state was taken away (follow-up,
+standards review of #116).
 
 Not run in the game: a real win's goal on the server, a loss before a later win, disconnect and
 cold Continue, and the outro's timing.

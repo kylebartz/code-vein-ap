@@ -67,8 +67,11 @@ bool& GoalForBinding(Saves& state, std::string_view save_id) {
   return state.local_goals[name];
 }
 
-bool GoalPending(const Saves& state) {
-  return state.attached_goal != nullptr && *state.attached_goal;
+bool GoalReportable(const Saves& state) {
+  // The pickup evidence's gates (HasUnreportedPickup): a report waits while the snapshot or the
+  // log is blocked, and the victory stays in the host meanwhile.
+  return state.attached_goal != nullptr && *state.attached_goal && !state.snapshot_blocked &&
+         !state.log_validation && !state.log_blocked;
 }
 
 bool OwnsPickup(const Saves& state) {
@@ -299,14 +302,14 @@ Result<void> RecordGoal(ue::GameThread game_thread, Saves& state, const cv::Boss
 
 // Gives the kept victory to the library. Goal() returns nothing, so the log says only that.
 static void ReportGoal(Saves& state) {
-  if (!GoalPending(state) || !state.client) return;
+  if (!GoalReportable(state) || !state.client) return;
   *state.attached_goal = false;
   state.client->Goal();
   gml::mod::CurrentHost().Info("Archipelago: goal reached; reported to the client library");
 }
 
 void ReportActiveGoal(ue::GameThread game_thread, Saves& state) {
-  if (GoalPending(state) && state.slot && RequireAttachedField(game_thread, *state.slot)) {
+  if (GoalReportable(state) && state.slot && RequireAttachedField(game_thread, *state.slot)) {
     ReportGoal(state);
   }
 }

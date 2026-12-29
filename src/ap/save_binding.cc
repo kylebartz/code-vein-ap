@@ -94,8 +94,13 @@ static void Unload(Saves& state, bool new_game) {
   if (state.client && !state.departing) {
     // Finish validation and any pending check before reusing this client for another save.
     state.departing =
-        state.log_validation.has_value() || HasUnreportedPickup(state) || GoalPending(state);
-    if (state.snapshot_blocked) state.attached_pickup = nullptr;
+        state.log_validation.has_value() || HasUnreportedPickup(state) || GoalReportable(state);
+    // A blocked snapshot leaves the evidence and the victory in the host, unreported: the
+    // departure below must not report them once Unload has cleared the block.
+    if (state.snapshot_blocked) {
+      state.attached_pickup = nullptr;
+      state.attached_goal = nullptr;
+    }
     if (!state.departing) {
       state.attached_pickup = nullptr;
       state.attached_goal = nullptr;
@@ -373,7 +378,7 @@ void OnTick(ue::GameThread game_thread) {
             .has_value();
   }
   if (state.client && !state.log_validation &&
-      (state.departing || HasUnreportedPickup(state) || GoalPending(state)) &&
+      (state.departing || HasUnreportedPickup(state) || GoalReportable(state)) &&
       !state.pickup_queued) {
     state.pickup_queued =
         ue::QueueOnGameThread("Archipelago pickup check", &SendPickupOnGameThread).has_value();

@@ -2722,6 +2722,44 @@ TEST_CASE("Oliver won before a busy departure reports the goal only when that sa
   CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
 }
 
+TEST_CASE("Oliver won while the snapshot is blocked reports the goal when that save returns") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  // The grant's binding write fails, so the snapshot stays blocked (ApplyWithBinding) until the
+  // character's save is loaded again.
+  game->during_grant = [] { game->fail_write = true; };
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([&](fake::Room& room) {
+    OliverRoom(room, 2);
+    room.items = {Remote(0, 611001, kSledgehammerItem)};
+  });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->grants == 1;
+  }));
+  game->during_grant = nullptr;
+  WinOliver();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kGoalReported)));
+
+  // The title, then the same character's last native save.
+  game->fail_write = false;
+  ToTitle();
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
 TEST_CASE("Oliver won offline reaches the server as the goal after the game exits") {
   RuntimeFixture fixture;
   fake::Server server;
