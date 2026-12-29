@@ -7,6 +7,7 @@
 #define SRC_CV_INTERNAL_CV_MODULES_H_
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -104,6 +105,19 @@ void OnBossTick(ue::GameThread game_thread);
 // closed, nothing otherwise.
 [[nodiscard]] ue::Declarations& ArenaGateDeclarations();
 void OnArenaGateTick(ue::GameThread game_thread);
+// The world's streaming level whose package `matches`, for the arena gate and the collected
+// triggers: whether one is listed, and its level once loaded (empty before). Neither listed nor
+// loaded without a world. With the arena gate's declarations only.
+struct StreamedLevel {
+  bool listed = false;
+  ue::Object level;
+};
+[[nodiscard]] Result<StreamedLevel> FindStreamedLevel(
+    ue::GameThread game_thread, const std::function<bool(ue::FName package)>& matches);
+// collected_triggers.cc: its declarations.
+[[nodiscard]] ue::Declarations& CollectedTriggerDeclarations();
+// A primitive component's collision profile name (PrimitiveComponent:GetCollisionProfileName).
+[[nodiscard]] ue::FName CollisionProfileName(ue::GameThread game_thread, ue::Object component);
 
 // death.cc: the hook on AIDataManager::OnPlayerDeath, once its declarations resolved; and
 // forgetting it in OnShutdown.
@@ -179,6 +193,14 @@ void RestoreFoundNames();
 // Read a trigger's hold state through its component, absent when the component isn't available.
 [[nodiscard]] std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor,
                                                   std::u16string_view name);
+// How far the player's interaction with a placement's trigger has come, for the collected
+// triggers (cv/collected_triggers.h): kDone once taken or opened (its hold, bGetItem or Opened),
+// kBusy while a release or an opening is under way, else kIdle.
+enum class TriggerUse : uint8_t { kIdle, kBusy, kDone };
+// pickups.cc: a ground item's; chests.cc: an item chest's. Absent for any other object, without
+// a hold component, or while the module's declarations aren't resolved. On the game thread.
+[[nodiscard]] std::optional<TriggerUse> GroundItemUse(ue::GameThread game_thread, ue::Object actor);
+[[nodiscard]] std::optional<TriggerUse> ChestUse(ue::GameThread game_thread, ue::Object actor);
 
 // A queued batch owns one count until its last step, including when a step throws.
 class EvidenceStep {

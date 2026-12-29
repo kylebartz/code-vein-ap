@@ -685,6 +685,27 @@ std::optional<bool> ReadTriggerHold(ue::GameThread game_thread, ue::Object actor
   return types.hold.get_bool_data.Call(game_thread, component, name);
 }
 
+std::optional<TriggerUse> GroundItemUse(ue::GameThread game_thread, ue::Object actor) {
+  const auto& types = Types();
+  if (!types.group.Ready() || !types.item.Is(actor) || IsChestContents(actor)) return std::nullopt;
+  const std::u16string name = types.item.hold_state_flag_name.Read(actor).Wide();
+  const std::optional<bool> held = ReadTriggerHold(game_thread, actor, name);
+  if (!held) return std::nullopt;
+  const Pickups& observations = Observations();
+  const memory::Address address = actor.Address();
+  const int slot = ue::ObjectIndex(actor);
+  const auto completed = observations.completed.find(address);
+  if (*held || types.item.get_item.Read(actor) ||
+      (completed != observations.completed.end() && completed->second == slot)) {
+    return TriggerUse::kDone;
+  }
+  // A release this module saw, until its pickup completes or the hold wait ends.
+  const bool released = release.actor == address || observations.pending.contains(address) ||
+                        (input.target.address == address && input.target.slot == slot &&
+                         ue::TickCount() - input.tick < kHoldWaitTicks);
+  return released ? TriggerUse::kBusy : TriggerUse::kIdle;
+}
+
 #ifdef CVAP_DEV
 std::optional<PlacementState> PickupPlacement(ue::GameThread game_thread, ue::Object actor) {
   const auto& types = Types();

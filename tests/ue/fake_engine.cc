@@ -19,7 +19,7 @@ namespace cvap::test {
 
 namespace {
 constexpr std::size_t kObjectSize = 0x100;  // room for every layout above
-constexpr std::size_t kMaxObjects = 256;
+constexpr std::size_t kMaxObjects = 512;
 }  // namespace
 
 FakeEngine::FakeEngine(FakeMemory& memory)

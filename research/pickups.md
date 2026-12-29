@@ -712,6 +712,12 @@ after a level reload. Evidence: `local/remote-checks/chest/run/` (`frida.log`, b
 host log, manifests, restore log). Restoration as for the Coin: 190 of 190, diff 0 from both
 channels, Steam Cloud off, the lock released.
 
+**In the mod** (`cv/collected_triggers.h`): the same two calls hide a collected placement's
+trigger and show it again, gated as the probes were (unused, `Active`, `OverlapAllDynamic`, read
+back). Portable tests only. Not shown in the game yet: the bounded walk's time in
+`St02_Underpass_GameBP`, the hide at a field's load (the probes hid an already open prompt), a
+reload after a hide, and a room's `!collect` reaching it live.
+
 ## Chest contents
 
 [Chests](chests.md) are a separate location kind. A chest can run the field-item interaction

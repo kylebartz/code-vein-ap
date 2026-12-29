@@ -3171,6 +3171,20 @@ void ConnectRemote(const RuntimeFixture& fixture, fake::Server& server,
   Settle();
 }
 
+// The triggers the AP layer has hidden (cv/collected_triggers.h), by actor.
+std::set<std::string> Hidden() {
+  return {game->hidden_triggers.begin(), game->hidden_triggers.end()};
+}
+
+// Ticks until `hidden` is what the AP layer has hidden, or fails.
+void SettleHidden(const std::set<std::string>& hidden) {
+  CHECK(fake::WaitUntil([&] {
+    Tick();
+    return Hidden() == hidden;
+  }));
+  Settle();
+}
+
 TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and on reconnect") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -3208,7 +3222,10 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   CHECK(game->notices.empty());
   CHECK_EQ(game->grants, 0);
   CHECK_EQ(Checked(server), collected);
-  // Nothing in the world changes before an interaction: the placements keep their rules.
+  // The collected ground item and chest are hidden; Oliver's arena and UC4 aren't touched, and the
+  // placements keep their rules.
+  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kAdd4Actor), std::string(kChestActor)});
+  CHECK_EQ(game->triggers_shown, 0);
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
@@ -3223,6 +3240,61 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   Settle();
   CHECK_EQ(game->grants, 1);
   CHECK(game->notices.empty());
+}
+
+TEST_CASE("a collected trigger is hidden only for the attached character's slot") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  CheckRemotely(server, {kAdd4});
+  SettleHidden({std::string(kAdd4Actor)});
+
+  // Another slot active in place: nothing more is hidden for it, and what was is shown.
+  game->slot = kSlot + 1;
+  CheckRemotely(server, {kFirstChest});
+  SettleHidden({});
+  CHECK_EQ(game->triggers_shown, 1);
+
+  // The attached slot again: its collected triggers are hidden after all.
+  game->slot = kSlot;
+  SettleHidden({std::string(kAdd4Actor), std::string(kChestActor)});
+}
+
+TEST_CASE("a disabled Coin and a placement taken here are never hidden") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);  // extra_pickups off
+  server.WithRoom([](fake::Room& room) { GroundRoom(room, true); });
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kAdd4);
+  }));
+  CheckRemotely(server, {kAdd4, kUc4, kCoin});
+  SettleHidden({std::string(kUc4Actor)});
+  for (int tick = 0; tick < 60; ++tick) Tick();
+  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kUc4Actor)});
+}
+
+TEST_CASE("without the config nothing is hidden, and a trigger an earlier load hid is shown") {
+  const RuntimeFixture fixture;
+  game->hidden_triggers = {std::string(kAdd4Actor)};
+  REQUIRE(ap::Start(fixture.root / "SaveGames"));
+  EnterBound(Carrier(kGeneratedSeed));
+  SettleHidden({});
+  CHECK_EQ(game->triggers_shown, 1);
+  const int attempts = game->trigger_attempts;
+  for (int tick = 0; tick < 60; ++tick) Tick();
+  CHECK_EQ(game->trigger_attempts, attempts);
 }
 
 TEST_CASE("a remotely checked placement taken in the game reports the take and gives nothing") {

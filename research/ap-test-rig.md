@@ -106,12 +106,12 @@ update alone. A live update that arrives after a take is a race the take wins: t
 the notice for a collection it saw first. The tests avoid the race by listing those checks at
 connection.
 
-**Not covered.** Nothing hides a remotely collected pickup or closes its prompt before an
-interaction. The item stays visible with `Pick Up`, and the chest stays closed with `Open`, until
-the player takes or opens it, and the take gives nothing. The native trigger state closed the
-Coin's open prompt, and a closed chest's `Open` prompt, and restored them, in one live window
-each; see [Trigger state](pickups.md#trigger-state-95). The mod doesn't use it yet. Server-only
-checks are in session
+**In the mod, untested in the game.** A remotely collected ground item or chest keeps its rule,
+and its trigger is set Hidden, so it offers no `Pick Up` or `Open` (the item stays visible, the
+chest closed): the native trigger state that closed the Coin's open prompt, and a closed chest's
+`Open` prompt, and restored them, in one live window each; see
+[Trigger state](pickups.md#trigger-state-95). Portable tests cover the slot, the Coin setting, a
+take here and the config; no room has run it yet. Server-only checks are in session
 memory, so after a cold start an offline client knows only its own log. No Steam run yet.
 
 ## Holding an own-world item

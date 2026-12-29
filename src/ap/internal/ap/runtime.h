@@ -179,6 +179,16 @@ struct Saves {
   bool gate_in_field = false;
   bool gate_noticed = false;
   uint32_t gate_wait_ticks = 0;
+  // The collected triggers (cv/collected_triggers.h): due on a new settled field while anything
+  // is collected or held, and when CollectedElsewhere, read every collected_poll_ticks, changes
+  // from the set the last attempt saw; a deferred attempt (no quiet field, the level not loaded, a
+  // trigger in use, another slot active) waits collected_wait_ticks before the next.
+  bool collected_due = false;
+  bool collected_queued = false;
+  bool collected_in_field = false;
+  uint32_t collected_wait_ticks = 0;
+  uint32_t collected_poll_ticks = 0;
+  GroundSet collected_seen = 0;
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
@@ -342,6 +352,19 @@ ue::Step PartnerOnGameThread(ue::GameThread game_thread);
 // The job closes the arena unless OliverEntryOf says open, and opens only what it closed.
 void QueueOliverGate(Saves& state);
 ue::Step OliverGateOnGameThread(ue::GameThread game_thread);
+
+// The hideable placements (the ground items and the chest, never Oliver) whose checks the room has
+// collected, for the attached character of the configured kind of room: a location there, the
+// Coin only where `extra_pickups` is on, and not this character's own take or opening. Empty
+// without the config, a client or an attached eligible character. Library state only, no game call.
+[[nodiscard]] GroundSet CollectedElsewhere(const Saves& state);
+// The collected triggers' part of each tick in a settled field, with no game call and the
+// client read only every few ticks: queues CollectedTriggersOnGameThread while due. OnTick clears
+// collected_in_field outside a field. The job hides CollectedElsewhere's triggers in a quiet
+// Offline field of the attached slot, nothing for another slot, and shows what it hid once unlisted
+// (cv/collected_triggers.h).
+void QueueCollectedTriggers(Saves& state);
+ue::Step CollectedTriggersOnGameThread(ue::GameThread game_thread);
 
 }  // namespace cvap::ap::runtime
 

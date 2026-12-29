@@ -41,6 +41,7 @@
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
+#include "cv/collected_triggers.h"
 #include "cv/events.h"
 #include "cv/flow.h"
 #include "cv/pickups.h"
@@ -269,6 +270,7 @@ static void FinishOnGameThread(ue::GameThread game_thread) {
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
   cv::ReleaseArenaGate(game_thread);  // whatever the client: nothing the mod closed stays closed
+  cv::ReleaseCollectedTriggers(game_thread);  // nor anything it hid stays hidden
   if (!state.client) return;
   while (state.log_validation) ValidateLogStep(state);
   if (state.departing) {
@@ -379,9 +381,14 @@ void OnTick(ue::GameThread game_thread) {
   if (!field) {
     state.partner_in_field = false;
     state.gate_in_field = false;
+    state.collected_in_field = false;
   }
   if (!title && !field) return;
-  if (field) runtime::PublishGroundRules(game_thread, state);
+  if (field) {
+    runtime::PublishGroundRules(game_thread, state);
+    // Before the client check: a trigger an earlier load hid is shown again whatever the client.
+    runtime::QueueCollectedTriggers(state);
+  }
   if (!state.client_config) return;
   if (title) {
     if (!std::exchange(state.at_title, true)) Unload(state, false);

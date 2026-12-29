@@ -11,7 +11,9 @@
 #include <cstring>
 #include <functional>
 #include <initializer_list>
+#include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -26,6 +28,7 @@
 #include "base/timing.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
+#include "cv/collected_triggers.h"
 #include "cv/cv.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
@@ -157,6 +160,60 @@ void StaticsProcessEvent(Address /*statics*/, Address /*function*/, void* params
   std::memcpy(memory::Pointer(memory::AddressOf(params) + 16), &LocalPlayer(), sizeof(Address));
 }
 
+// The game behind the collected triggers (cv/collected_triggers.h), through ProcessEvent: each
+// trigger's state and its BindingArea's profile as SetState and ActivateAndUpdateOverlaps set them
+// (research/pickups.md, "Trigger state"), the holds GetBooldata reads, and the streaming level's
+// package.
+struct TriggerGame {
+  std::map<Address, Address> area;   // trigger -> BindingArea
+  std::map<Address, int> profile;    // BindingArea -> name index
+  std::map<Address, bool> hold;      // hold component -> value
+  std::map<Address, Address> holds;  // trigger -> hold component
+  std::vector<std::string> calls;    // "SetState", "ActivateAndUpdateOverlaps"
+  int package = 0;
+  int active = 0;
+  int hidden = 0;
+  int state_offset = 0;
+  bool keep_profile = false;  // a SetState that leaves the shape as it was
+  test::FakeMemory* memory = nullptr;
+};
+TriggerGame& Triggers() {
+  static TriggerGame game;
+  return game;
+}
+void TriggerProcessEvent(Address object, Address function, void* params) {
+  TriggerGame& game = Triggers();
+  const std::string name = ue::ObjectName(ue::Object(function));
+  const Address at = memory::AddressOf(params);
+  const auto set = [&](uint8_t state) {
+    game.calls.push_back(name);
+    game.memory->Write(object + static_cast<Address>(game.state_offset), state);
+    if (!game.keep_profile) {
+      game.profile[game.area.at(object)] = state == 1 ? game.active : game.hidden;
+    }
+  };
+  const auto name_result = [&](int index) {
+    const std::array<int32_t, 2> value = {index, 0};
+    std::memcpy(memory::Pointer(at), value.data(), sizeof(value));
+  };
+  if (name == "SetState") {
+    uint8_t state = 0;
+    std::memcpy(&state, memory::Pointer(at), 1);
+    set(state);
+  } else if (name == "ActivateAndUpdateOverlaps") {
+    set(1);
+  } else if (name == "GetCollisionProfileName") {
+    name_result(game.profile.at(object));
+  } else if (name == "GetWorldAssetPackageFName") {
+    name_result(game.package);
+  } else if (name == "GetBooldata") {
+    const bool value = game.hold[object];
+    std::memcpy(memory::Pointer(at + 16), &value, 1);
+  } else {
+    FAIL("unexpected call ", name);
+  }
+}
+
 Result<Address> Implementation(std::string_view name, Address /*thunk*/, Address vtable) {
   if (name == "BossAreaBase:MulticastGainRewards" && vtable != 0) {
     return std::bit_cast<Address>(&GainRewards);
@@ -226,6 +283,8 @@ struct PickupEngine {
   Address string_type = fake.PropertyClass("StrProperty");
   Address int_type = fake.PropertyClass("IntProperty");
   Address engine_object = 0;
+  Address engine_class = 0;
+  Address chest_base_class = 0;
   Address flow_object = 0;
   Address chest = 0;
   Address other_chest = 0;
@@ -250,6 +309,7 @@ struct PickupEngine {
     AddChest();
     AddGrants();
     AddBoss();
+    AddCollectedTriggers();
     SetString(article + 0x50, u"IAF_Expendables_NonEssential_9");
     for (const auto actor : {trigger, other_trigger}) {
       SetString(actor + 0x30, u"State");
@@ -278,6 +338,13 @@ struct PickupEngine {
   PickupEngine& operator=(PickupEngine&&) = delete;
 
   ~PickupEngine() {
+    // The collected triggers' record outlives the fixture where there is no host state, and their
+    // game its memory. A failure here is the test's own, already reported by its checks.
+    try {
+      test::OnGameThread(cv::ReleaseCollectedTriggers);
+      Triggers().memory = nullptr;
+    } catch (...) {  // NOLINT(bugprone-empty-catch) -- a destructor must not throw
+    }
     SetFlow(title_name);
     test::OnGameThread(cv::OnEveryTick);
     test::RunJobs();
@@ -297,7 +364,8 @@ struct PickupEngine {
     // The flow observer caches FNames. Preserve their identities across fixture instances.
     field_name = fake.Name("FieldAsHost");
     title_name = fake.Name("Title");
-    const Address engine = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
+    engine_class = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
+    const Address engine = engine_class;
     const Address instance = fake.MakeClass("AppGameInstance", fake.ObjectClass(), 0x38);
     const Address flow = fake.MakeClass("AppFlowManager", fake.ObjectClass(), 0x38);
     const Address transition = fake.MakeClass("AppFlowTransition", fake.ObjectClass(), 0x28);
@@ -322,7 +390,8 @@ struct PickupEngine {
         {"Opening", 1},
         {"Opened", 2},
     }};
-    const Address base = fake.MakeClass("ChestBase", trigger_class, 0x48);
+    chest_base_class = fake.MakeClass("ChestBase", trigger_class, 0x48);
+    const Address base = chest_base_class;
     const Address item = fake.MakeClass("ItemChestBase", base, 0x58);
     fake.AddObject("Default__ChestBase", base, 0, FakeEngine::kRfClassDefaultObject);
     fake.AddObject("Default__ItemChestBase", item, 0, FakeEngine::kRfClassDefaultObject);
@@ -520,6 +589,149 @@ struct PickupEngine {
     fake.AddProperty(get, "PlayerIndex", int_type, 8, 4, kParm);
     fake.AddProperty(get, "ReturnValue", object_type, 16, 8, kReturnParm);
     LocalPlayer() = player;
+  }
+
+  // What the collected triggers read (cv/collected_triggers.h, and the arena gate's and the world's
+  // groups it uses), the layouts from Dumper-7's SDK of Steam 1.53.93354 where an offset matters:
+  // the main world streams this fixture's level as St02_Underpass_GameBP, whose actors are the two
+  // items and the two chests, each with a BindingArea, Active, and an unset hold.
+  static constexpr int kTriggerState = 0x68;
+  static constexpr int kBindingArea = 0x60;
+  static constexpr Address kLevelActors = 0xA0;  // ULevel::Actors
+  Address streaming = 0;
+  Address trigger_vtable = 0;
+  std::array<Address, 4> trigger_actors{};
+
+  // The triggers' and their holds' calls through TriggerProcessEvent, and the chests' holds, for
+  // the collected triggers' tests only: the other tests' calls on them reach no ProcessEvent.
+  void UseTriggerEvents() {
+    for (const Address actor : trigger_actors) {
+      memory.Write(actor, trigger_vtable);
+      memory.Write(actor + 0x28, Triggers().holds.at(actor));  // a chest's too
+      memory.Write(Triggers().holds.at(actor), trigger_vtable);
+    }
+    test::SetEngine(ue::Object(engine_object));  // the main world, through its viewport
+  }
+
+  void AddCollectedTriggers() {
+    TriggerGame& game = Triggers();
+    game = {};
+    game.memory = &memory;
+    game.state_offset = kTriggerState;
+    game.active = fake.Name("OverlapAllDynamic");
+    game.hidden = fake.Name("NoCollision");
+    game.package = fake.Name("/Game/Environment/St02_Underpass/Maps/St02_Underpass_GameBP");
+    trigger_vtable = memory.Allocate(0x200);
+    const Address vtable = trigger_vtable;
+    memory.Write(vtable + 0x1F8, std::bit_cast<Address>(&TriggerProcessEvent));
+    const auto function = [&](Address owner, std::string_view name, uint16_t size,
+                              uint16_t returns) {
+      return fake.AddFunction(owner, name, kNative, size, returns, thunk);
+    };
+    const Address name_type = fake.PropertyClass("NameProperty");
+
+    // The world group (cv/instance.cc) on the fixture's engine.
+    fake.AddProperty(engine_class, "GameViewport", object_type, 0x30, 8);
+    const Address viewport_class = fake.MakeClass("GameViewportClient", fake.ObjectClass(), 0x30);
+    fake.AddProperty(viewport_class, "World", object_type, 0x28, 8);
+
+    // The arena gate's group (cv/arena_gate.cc).
+    const Address world_class = fake.MakeClass("World", fake.ObjectClass(), 0x38);
+    const Address levels = fake.AddProperty(world_class, "StreamingLevels",
+                                            fake.PropertyClass("ArrayProperty"), 0x28, 16);
+    memory.Write(levels + FakeEngine::kPropertyInner,
+                 fake.AddInnerProperty(levels, "StreamingLevels", object_type, 0, 8));
+    const Address streaming_class = fake.MakeClass("LevelStreaming", fake.ObjectClass(), 0x30);
+    fake.AddProperty(streaming_class, "LoadedLevel", object_type, 0x28, 8);
+    fake.AddProperty(function(streaming_class, "GetWorldAssetPackageFName", 8, 0), "ReturnValue",
+                     name_type, 0, 8, kReturnParm);
+    fake.AddProperty(function(actor_class, "K2_GetRootComponent", 8, 0), "ReturnValue", object_type,
+                     0, 8, kReturnParm);
+    const Address overlapping = function(actor_class, "IsOverlappingActor", 9, 8);
+    fake.AddProperty(overlapping, "Other", object_type, 0, 8, kParm);
+    BoolProperty(overlapping, "ReturnValue", 8, kReturnParm);
+    fake.MakeClass("TriggerVolume", actor_class);
+    const Address primitive = fake.MakeClass("PrimitiveComponent", fake.ObjectClass());
+    fake.MakeClass("BrushComponent", primitive);
+    constexpr std::array<std::pair<std::string_view, int64_t>, 2> kChannels = {
+        {{"ECC_WorldStatic", 0}, {"ECC_Pawn", 2}}};
+    constexpr std::array<std::pair<std::string_view, int64_t>, 2> kResponses = {
+        {{"ECR_Overlap", 1}, {"ECR_Block", 2}}};
+    constexpr std::array<std::pair<std::string_view, int64_t>, 1> kEnabled = {{{"QueryOnly", 1}}};
+    const Address channel = fake.MakeEnum("ECollisionChannel", kChannels);
+    const Address response = fake.MakeEnum("ECollisionResponse", kResponses);
+    const Address get_response = function(primitive, "GetCollisionResponseToChannel", 2, 1);
+    EnumProperty(get_response, "Channel", 0, channel, kParm);
+    EnumProperty(get_response, "ReturnValue", 1, response, kReturnParm);
+    const Address set_response = function(primitive, "SetCollisionResponseToChannel", 2, 0xFFFF);
+    EnumProperty(set_response, "Channel", 0, channel, kParm);
+    EnumProperty(set_response, "NewResponse", 1, response, kParm);
+    fake.AddProperty(function(primitive, "GetCollisionProfileName", 8, 0), "ReturnValue", name_type,
+                     0, 8, kReturnParm);
+    fake.AddProperty(function(primitive, "SetCollisionProfileName", 8, 0xFFFF),
+                     "InCollisionProfileName", name_type, 0, 8, kParm);
+    EnumProperty(function(primitive, "GetCollisionObjectType", 1, 0), "ReturnValue", 0, channel,
+                 kReturnParm);
+    EnumProperty(function(primitive, "GetCollisionEnabled", 1, 0), "ReturnValue", 0,
+                 fake.MakeEnum("ECollisionEnabled", kEnabled), kReturnParm);
+
+    // The collected triggers' own group.
+    constexpr std::array<std::pair<std::string_view, int64_t>, 2> kStates = {
+        {{"Hidden", 0}, {"Active", 1}}};
+    const Address states = fake.MakeEnum("EFieldTriggerState", kStates);
+    EnumProperty(trigger_class, "State", kTriggerState, states, 0);
+    EnumProperty(function(trigger_class, "SetState", 1, 0xFFFF), "InState", 0, states, kParm);
+    function(trigger_class, "ActivateAndUpdateOverlaps", 0, 0xFFFF);
+    fake.AddProperty(item_class, "BindingArea", object_type, kBindingArea, 8);
+    fake.AddProperty(chest_base_class, "BindingArea", object_type, kBindingArea, 8);
+    const Address sphere = fake.MakeClass("SphereComponent", primitive);
+    const Address box = fake.MakeClass("BoxComponent", primitive);
+
+    // The level: the main world streams it; its actors, each Active with its own area and hold.
+    trigger_actors = {trigger, other_trigger, chest, other_chest};
+    for (const Address actor : trigger_actors) {
+      const bool is_chest = actor == chest || actor == other_chest;
+      const Address area = fake.AddObject("BindingArea", is_chest ? box : sphere, actor);
+      memory.Write(area, vtable);
+      memory.Write(actor + kBindingArea, area);
+      memory.Write<uint8_t>(actor + kTriggerState, 1);
+      game.area[actor] = area;
+      game.profile[area] = game.active;
+      Address actor_hold = actor == trigger ? hold : other_hold;
+      if (is_chest) actor_hold = fake.AddObject("HoldState", hold_class, actor);
+      game.holds[actor] = actor_hold;
+      game.hold[actor_hold] = false;
+    }
+    const Address actors = memory.Allocate(trigger_actors.size() * sizeof(Address));
+    for (std::size_t i = 0; i < trigger_actors.size(); ++i) {
+      memory.Write(actors + (i * 8), trigger_actors.at(i));
+    }
+    memory.Write(level + kLevelActors, actors);
+    memory.Write(level + kLevelActors + 8, static_cast<int32_t>(trigger_actors.size()));
+    memory.Write(level + kLevelActors + 12, static_cast<int32_t>(trigger_actors.size()));
+
+    streaming = fake.AddObject("St02_Underpass_GameBP_Streaming", streaming_class);
+    memory.Write(streaming, vtable);
+    memory.Write(streaming + 0x28, level);
+    const Address main = fake.AddObject("St02_Underpass_P", world_class);
+    const Address list = memory.Allocate(8);
+    memory.Write(list, streaming);
+    memory.Write(main + 0x28, list);
+    memory.Write(main + 0x30, int32_t{1});
+    memory.Write(main + 0x34, int32_t{1});
+    const Address viewport = fake.AddObject("GameViewport", viewport_class);
+    memory.Write(viewport + 0x28, main);
+    memory.Write(engine_object + 0x30, viewport);
+  }
+
+  [[nodiscard]] static uint8_t TriggerState(Address actor) {
+    return memory::Read<uint8_t>(actor + kTriggerState);
+  }
+  [[nodiscard]] static bool Shape(Address actor, int profile) {
+    return Triggers().profile.at(Triggers().area.at(actor)) == profile;
+  }
+  static void SetHold(Address actor, bool value) {
+    Triggers().hold[Triggers().holds.at(actor)] = value;
   }
 
   // The arena's host rows, each an article and its count.
@@ -1380,6 +1592,136 @@ TEST_CASE("a chest input body that is missing or another hook's leaves every che
     CHECK_EQ(Awarded().size(), 1);
     CHECK_FALSE(OnlyOpening().award_withheld);
   }
+}
+
+// --- The collected triggers (cv/collected_triggers.h).
+
+constexpr std::array kCoinAndChest{
+    cv::CollectedPlacement{.level = "St02_Underpass_GameBP", .actor = "FieldTrigger_Item_C11_12"},
+    cv::CollectedPlacement{.level = "St02_Underpass_GameBP", .actor = "BP_ItemBox_638"}};
+
+Result<cv::CollectedTriggers> HideCollected(std::span<const cv::CollectedPlacement> collected) {
+  Result<cv::CollectedTriggers> result = Fail("not run");
+  test::OnGameThread([&](ue::GameThread game_thread) {
+    result = cv::HideCollectedTriggers(game_thread, collected);
+  });
+  return result;
+}
+
+std::vector<std::string> TriggerCalls() { return std::exchange(Triggers().calls, {}); }
+
+TEST_CASE("a collected ground item and chest are hidden once and shown again only when unlisted") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  const int active = Triggers().active;
+  const int hidden = Triggers().hidden;
+
+  CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "SetState"});
+  for (const Address actor : {engine.trigger, engine.chest}) {
+    CHECK_EQ(PickupEngine::TriggerState(actor), 0);
+    CHECK(PickupEngine::Shape(actor, hidden));
+  }
+  // Neither the other item nor the other chest is touched; nothing is set twice.
+  CHECK_EQ(PickupEngine::TriggerState(engine.other_trigger), 1);
+  CHECK_EQ(PickupEngine::TriggerState(engine.other_chest), 1);
+  CHECK(cv::CollectedTriggersHeld());
+  CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kSettled);
+  CHECK(TriggerCalls().empty());
+
+  // Only the chest listed: the Coin is shown again.
+  CHECK_EQ(HideCollected(std::span(kCoinAndChest).last(1)), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK(PickupEngine::Shape(engine.trigger, active));
+
+  // The unload shows what is left.
+  test::OnGameThread(cv::ReleaseCollectedTriggers);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.chest), 1);
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+TEST_CASE("a taken, opened or busy trigger, or one not as the game made it, is never hidden") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  const auto coin = std::span(kCoinAndChest).first(1);
+  const auto chest = std::span(kCoinAndChest).last(1);
+
+  SUBCASE("a taken item: its hold") {
+    PickupEngine::SetHold(engine.trigger, true);
+    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+  }
+  SUBCASE("a taken item: bGetItem") {
+    engine.memory.Write<uint8_t>(engine.trigger + 0x58, 1);
+    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+  }
+  SUBCASE("an opened chest") {
+    engine.memory.Write<uint8_t>(engine.chest + 0x30, 2);
+    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kSettled);
+  }
+  SUBCASE("a chest's hold") {
+    PickupEngine::SetHold(engine.chest, true);
+    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kSettled);
+  }
+  SUBCASE("a chest opening: tried again") {
+    engine.memory.Write<uint8_t>(engine.chest + 0x30, 1);
+    CHECK_EQ(HideCollected(chest), cv::CollectedTriggers::kRetry);
+  }
+  SUBCASE("a release under way: tried again") {
+    engine.Release(engine.trigger);
+    CHECK_EQ(HideCollected(coin), cv::CollectedTriggers::kRetry);
+  }
+  SUBCASE("hidden by something else") {
+    engine.memory.Write<uint8_t>(engine.trigger + PickupEngine::kTriggerState, 0);
+    Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().hidden;
+    CHECK_FALSE(HideCollected(coin));
+    // And never shown by this module.
+    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+  }
+  SUBCASE("another profile") {
+    Triggers().profile[Triggers().area.at(engine.trigger)] = engine.fake.Name("BlockAll");
+    CHECK_FALSE(HideCollected(coin));
+  }
+  SUBCASE("the level not loaded yet: nothing read, tried again") {
+    engine.memory.Write(engine.streaming + 0x28, Address{0});
+    CHECK_EQ(HideCollected(kCoinAndChest), cv::CollectedTriggers::kRetry);
+  }
+  CHECK(TriggerCalls().empty());
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+TEST_CASE("a hide that doesn't read back is put back at once") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  Triggers().keep_profile = true;
+  CHECK_FALSE(HideCollected(std::span(kCoinAndChest).first(1)));
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"SetState", "ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+TEST_CASE("a hidden trigger used, changed or gone is left as it is") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  const auto coin = std::span(kCoinAndChest).first(1);
+  REQUIRE_EQ(HideCollected(coin), cv::CollectedTriggers::kSettled);
+  REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
+  SUBCASE("taken while hidden") {
+    PickupEngine::SetHold(engine.trigger, true);
+    CHECK_FALSE(HideCollected({}));
+  }
+  SUBCASE("changed by something else while hidden") {
+    Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().active;
+    CHECK_FALSE(HideCollected({}));
+  }
+  SUBCASE("going with its level: BeginDestroyed") {
+    engine.memory.Write<int32_t>(engine.trigger + FakeEngine::kObjectFlags, 0x8000);
+    CHECK_EQ(HideCollected({}), cv::CollectedTriggers::kSettled);
+  }
+  CHECK(TriggerCalls().empty());
+  CHECK_FALSE(cv::CollectedTriggersHeld());
 }
 
 }  // namespace

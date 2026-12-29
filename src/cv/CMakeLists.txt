@@ -5,6 +5,7 @@ cvap_layer(
     arena_gate.cc
     bosses.cc
     chests.cc
+    collected_triggers.cc
     cv.cc
     death.cc
     events.cc

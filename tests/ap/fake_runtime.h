@@ -19,6 +19,7 @@
 
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
+#include "cv/collected_triggers.h"
 #include "cv/partner.h"
 #include "cv/pickups.h"
 #include "cv/save_record.h"
@@ -78,6 +79,12 @@ struct Game {
   // the calls that closed or opened it.
   cv::ArenaGate arena = cv::ArenaGate::kClosed;
   bool arena_closed = false;
+  // The collected triggers (cv/collected_triggers.h): the actors hidden now, what the next attempt
+  // finds, and how many attempts and shows there were.
+  std::vector<std::string> hidden_triggers;
+  cv::CollectedTriggers triggers = cv::CollectedTriggers::kSettled;
+  int trigger_attempts = 0;
+  int triggers_shown = 0;
   int arena_attempts = 0;  // closes asked for, whatever they found
   int arena_closes = 0;
   int arena_opens = 0;

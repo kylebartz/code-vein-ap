@@ -290,6 +290,21 @@ bool AllowAward(ue::Object target, ue::Object article, int32_t count, int32_t gr
   return false;
 }
 
+std::optional<TriggerUse> ChestUse(ue::GameThread game_thread, ue::Object actor) {
+  const ChestTypes& types = Types();
+  if (!types.group.Ready() || !types.item_chest.Is(actor)) return std::nullopt;
+  const std::optional<bool> held =
+      ReadTriggerHold(game_thread, actor, types.chest.hold_name.Read(actor).Wide());
+  if (!held) return std::nullopt;
+  const ChestState state = types.chest.state.Read(actor);
+  if (*held || state == ChestState::kOpened) return TriggerUse::kDone;
+  // An accepted release reads Wait until its opening begins (research/chests.md, "Opening and
+  // cancellation").
+  const bool accepting =
+      accepted.actor == actor.Address() && accepted.slot == ue::ObjectIndex(actor);
+  return state != ChestState::kWait || accepting ? TriggerUse::kBusy : TriggerUse::kIdle;
+}
+
 void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now) {
   game_thread.Check();
   rule = rule_now;

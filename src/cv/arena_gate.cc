@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -169,6 +170,12 @@ static Result<ue::Object> FindArenaActor(ue::GameThread game_thread, ue::Object 
   return found;
 }
 
+// The streaming level of the arena's package; static, as FindArenaActor.
+static Result<StreamedLevel> ArenaLevel(ue::GameThread game_thread, std::string_view package) {
+  return FindStreamedLevel(game_thread,
+                           [&](ue::FName name) { return ue::NameIs(name, package) == true; });
+}
+
 namespace {
 
 // The arena of `rule` in `level`: the cached one if it is still there, else from a walk.
@@ -204,26 +211,12 @@ struct Found {
 };
 Result<std::variant<Found, ArenaGate>> FindArena(ue::GameThread game_thread,
                                                  const ArenaGateRule& rule) {
-  const GateTypes& types = Types();
-  const Result<ue::Object> world = GameWorld(game_thread);
-  if (!world) return std::unexpected(world.error());
-  if (!*world) return ArenaGate::kNoLevel;
+  const Result<StreamedLevel> level = ArenaLevel(game_thread, rule.package);
+  if (!level) return std::unexpected(level.error());
+  if (!level->listed) return ArenaGate::kNoLevel;
+  if (!level->level) return ArenaGate::kNotLoaded;  // no walk: the level isn't there yet
 
-  ue::Object level;
-  bool listed = false;
-  for (const ue::Object streaming : types.world.streaming_levels.Read(*world)) {
-    if (!types.streaming.Is(streaming)) continue;
-    if (ue::NameIs(types.streaming.package.Call(game_thread, streaming), rule.package) != true) {
-      continue;
-    }
-    listed = true;
-    level = types.streaming.loaded_level.Read(streaming);
-    break;
-  }
-  if (!listed) return ArenaGate::kNoLevel;
-  if (!level) return ArenaGate::kNotLoaded;  // no walk: the level isn't there yet
-
-  const Result<ue::Object> area = ArenaIn(game_thread, level, rule.defeat_symbol);
+  const Result<ue::Object> area = ArenaIn(game_thread, level->level, rule.defeat_symbol);
   if (!area) return std::unexpected(area.error());
   // A loaded level without it: the AP layer doesn't retry, though a new connection or character
   // asks once more.
@@ -367,6 +360,26 @@ Result<void> Open(ue::GameThread game_thread) {
 }  // namespace
 
 ue::Declarations& ArenaGateDeclarations() { return Types().group; }
+
+Result<StreamedLevel> FindStreamedLevel(ue::GameThread game_thread,
+                                        const std::function<bool(ue::FName package)>& matches) {
+  const GateTypes& types = Types();
+  const Result<ue::Object> world = GameWorld(game_thread);
+  if (!world) return std::unexpected(world.error());
+  if (!*world) return StreamedLevel{};
+  for (const ue::Object streaming : types.world.streaming_levels.Read(*world)) {
+    if (!types.streaming.Is(streaming) ||
+        !matches(types.streaming.package.Call(game_thread, streaming))) {
+      continue;
+    }
+    return StreamedLevel{.listed = true, .level = types.streaming.loaded_level.Read(streaming)};
+  }
+  return StreamedLevel{};
+}
+
+ue::FName CollisionProfileName(ue::GameThread game_thread, ue::Object component) {
+  return Types().primitive.profile.Call(game_thread, component);
+}
 
 Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& rule, bool closed) {
   game_thread.Check();

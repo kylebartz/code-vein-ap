@@ -1,0 +1,305 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "cv/collected_triggers.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <format>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "gml/mod.h"
+
+#include "base/error.h"
+#include "base/memory.h"
+#include "base/timing.h"
+#include "cv/modules.h"
+#include "ue/containers.h"
+#include "ue/declare.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap::cv {
+
+// FieldTriggerBase's state enum (Dumper-7 SDK, Extensions_structs.hpp).
+enum class FieldTriggerState : uint8_t { kHidden = 0, kActive = 1 };
+
+}  // namespace cvap::cv
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::FieldTriggerState> {
+  using E = cvap::cv::FieldTriggerState;
+  static constexpr std::string_view kName = "EFieldTriggerState";
+  static constexpr std::array<EnumValueName<E>, 2> kValues = {
+      {{E::kHidden, "Hidden"}, {E::kActive, "Active"}}};
+};
+
+namespace cvap::cv {
+
+namespace {
+
+// The profiles SetState gives a trigger's shapes: static, and read back live on the Coin and the
+// first chest (research/pickups.md, "Trigger state").
+constexpr std::string_view kActiveProfile = "OverlapAllDynamic";
+constexpr std::string_view kHiddenProfile = "NoCollision";
+
+// As the arena gate's cap (cv/arena_gate.cc): each entry is checked as a live object.
+constexpr int kMaxLevelActors = 8192;
+
+// Made on first use and never destroyed (ue/declare.h).
+struct TriggerTypes {
+  ue::Declarations group{"collected triggers"};
+
+  struct FieldTriggerBase : ue::Bind {
+    explicit FieldTriggerBase(ue::Declarations& g) : Bind(g, "FieldTriggerBase") {}
+    ue::Field<FieldTriggerState> state{*this, "State"};
+    ue::MemberFunction<void(FieldTriggerState)> set_state{*this, "SetState", {"InState"}};
+    ue::MemberFunction<void()> activate{*this, "ActivateAndUpdateOverlaps", {}};
+  } trigger{group};
+
+  // The one shape each owns (research/pickups.md, "Trigger state").
+  struct FieldTriggerItemBase : ue::Bind {
+    explicit FieldTriggerItemBase(ue::Declarations& g) : Bind(g, "FieldTriggerItemBase") {}
+    ue::Field<ue::Object> binding_area{*this, "BindingArea"};
+  } item{group};
+
+  struct ChestBase : ue::Bind {
+    explicit ChestBase(ue::Declarations& g) : Bind(g, "ChestBase") {}
+    ue::Field<ue::Object> binding_area{*this, "BindingArea"};
+  } chest{group};
+};
+
+TriggerTypes& Types() {
+  static auto& types = *new TriggerTypes;
+  return types;
+}
+
+// The triggers this module hid, by slot. Plain data in the host's state, so a later load of the
+// DLL still shows a trigger an earlier one hid (docs/standards/hot-reload.md); checked against the
+// game before any use, and cleared once shown or gone.
+struct HiddenTrigger {
+  int32_t slot = -1;
+  memory::Address actor = 0;
+};
+struct HiddenTriggers {
+  std::array<HiddenTrigger, kMaxCollectedPlacements> entries;
+};
+
+HiddenTriggers& Held() {
+  if (auto* held =
+          gml::mod::CurrentHost().State<HiddenTriggers>("cvap.collected-triggers.hidden.v1");
+      held != nullptr) {
+    return *held;
+  }
+  static HiddenTriggers local;  // no host state (the tests' host): this load only
+  return local;
+}
+
+bool IsPlacement(ue::Object actor, const CollectedPlacement& placement) {
+  return ue::NameIs(ue::NameOf(actor), placement.actor) == true &&
+         ue::NameIs(ue::NameOf(ue::Outer(ue::Outer(actor))), placement.level) ==  // level -> world
+             true;
+}
+
+std::optional<TriggerUse> UseOf(ue::GameThread game_thread, ue::Object actor) {
+  if (const auto use = GroundItemUse(game_thread, actor)) return use;
+  return ChestUse(game_thread, actor);
+}
+
+// A trigger as this module reads it: its state and its BindingArea's profile.
+struct Reading {
+  FieldTriggerState state{};
+  ue::FName profile;
+
+  [[nodiscard]] bool Is(FieldTriggerState expected, std::string_view expected_profile) const {
+    return state == expected && ue::NameIs(profile, expected_profile) == true;
+  }
+  [[nodiscard]] std::string Describe() const {
+    return std::format("state {}, profile {}", static_cast<int>(state), profile.Text());
+  }
+};
+
+Result<Reading> ReadTrigger(ue::GameThread game_thread, ue::Object actor) {
+  const TriggerTypes& types = Types();
+  ue::Object area;
+  if (types.item.Is(actor)) area = types.item.binding_area.Read(actor);
+  if (types.chest.Is(actor)) area = types.chest.binding_area.Read(actor);
+  if (!area || ue::Outer(area) != actor) {
+    return Fail(std::format("{}'s BindingArea isn't its own component", ue::Path(actor)));
+  }
+  return Reading{.state = types.trigger.state.Read(actor),
+                 .profile = CollisionProfileName(game_thread, area)};
+}
+
+// Shows a trigger this module hid, if it still reads as left and is still unused.
+Result<void> Show(ue::GameThread game_thread, ue::Object actor) {
+  const Result<Reading> before = ReadTrigger(game_thread, actor);
+  if (!before) return std::unexpected(before.error());
+  if (!before->Is(FieldTriggerState::kHidden, kHiddenProfile)) {
+    return Fail(std::format("{} reads {}, changed by something else, so it is left alone",
+                            ue::Path(actor), before->Describe()));
+  }
+  if (UseOf(game_thread, actor) != TriggerUse::kIdle) {
+    return Fail(std::format("{} was used while hidden, so it is left alone", ue::Path(actor)));
+  }
+  Types().trigger.activate.Call(game_thread, actor);
+  const Result<Reading> after = ReadTrigger(game_thread, actor);
+  if (!after) return std::unexpected(after.error());
+  if (!after->Is(FieldTriggerState::kActive, kActiveProfile)) {
+    return Fail(std::format("{} read {} after it was shown", ue::Path(actor), after->Describe()));
+  }
+  gml::mod::CurrentHost().Info("collected triggers: showed {}", ue::Path(actor));
+  return {};
+}
+
+// Hides an unused trigger that reads as the game made it, recorded before the setter so a failed
+// read back is put back at once.
+Result<void> Hide(ue::GameThread game_thread, ue::Object actor) {
+  const Result<Reading> before = ReadTrigger(game_thread, actor);
+  if (!before) return std::unexpected(before.error());
+  if (!before->Is(FieldTriggerState::kActive, kActiveProfile)) {
+    return Fail(std::format("{} reads {}, not as the game made it, so it is left alone",
+                            ue::Path(actor), before->Describe()));
+  }
+  HiddenTrigger* free = nullptr;
+  for (HiddenTrigger& record : Held().entries) {
+    if (record.actor == 0) free = &record;
+  }
+  if (free == nullptr) return Fail("no record left for another hidden trigger");
+
+  *free = {.slot = ue::ObjectIndex(actor), .actor = actor.Address()};
+  const TriggerTypes& types = Types();
+  types.trigger.set_state.Call(game_thread, actor, FieldTriggerState::kHidden);
+  const Result<Reading> after = ReadTrigger(game_thread, actor);
+  if (!after || !after->Is(FieldTriggerState::kHidden, kHiddenProfile)) {
+    const std::string read = after ? after->Describe() : after.error().message;
+    types.trigger.activate.Call(game_thread, actor);
+    const Result<Reading> back = ReadTrigger(game_thread, actor);
+    // Kept recorded unless it reads Active again: only a trigger this module set is ever shown.
+    if (back && back->Is(FieldTriggerState::kActive, kActiveProfile)) *free = {};
+    return Fail(std::format("{} read {} after it was hidden; shown again: {}", ue::Path(actor),
+                            read, back ? back->Describe() : back.error().message));
+  }
+  gml::mod::CurrentHost().Info("collected triggers: hid {}", ue::Path(actor));
+  return {};
+}
+
+}  // namespace
+
+// Static, outside the anonymous namespace: the lambdas they hand to std::function would otherwise
+// put the folder-dependent namespace's name in the release DLL (cmake/package.cmake).
+static Result<ue::Object> FindPlacement(ue::GameThread game_thread, ue::Object level,
+                                        const CollectedPlacement& placement) {
+#ifdef CVAP_DEV
+  const timing::Clock::time_point start = timing::Clock::now();
+#endif
+  const TriggerTypes& types = Types();
+  const Result<ue::Object> found = ue::FindLevelActor(
+      game_thread, level, kMaxLevelActors,
+      [&](ue::Object actor) { return types.trigger.Is(actor) && IsPlacement(actor, placement); });
+#ifdef CVAP_DEV
+  gml::mod::CurrentHost().Info("collected triggers: walked {} ({} actors) in {}", ue::Path(level),
+                               ue::LevelActorCount(level).value_or(-1),
+                               timing::Describe(timing::Clock::now() - start));
+#endif
+  return found;
+}
+
+static Result<ue::Object> LoadedLevel(ue::GameThread game_thread, std::string_view level,
+                                      bool& retry) {
+  const std::string suffix = std::format("/{}", level);
+  const Result<StreamedLevel> streamed = FindStreamedLevel(
+      game_thread, [&](ue::FName package) { return package.Text().ends_with(suffix); });
+  if (!streamed) return std::unexpected(streamed.error());
+  if (streamed->listed && !streamed->level) retry = true;  // no walk: the level isn't there yet
+  return streamed->level;
+}
+
+namespace {
+
+// Shows each held trigger that isn't listed now, drops the records of those gone, and marks the
+// listed placements still hidden. Goes on past a failure, and returns the first.
+Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
+                          std::span<bool> hidden) {
+  Result<void> result;
+  for (HiddenTrigger& record : Held().entries) {
+    if (record.actor == 0) continue;
+    const ue::Object actor = ue::StillAt(game_thread, record.slot, ue::Object(record.actor));
+    if (!actor || !Types().trigger.Is(actor)) {
+      record = {};  // gone with its level, whose next load is as the game made it
+      continue;
+    }
+    bool listed = false;
+    for (std::size_t i = 0; i < collected.size(); ++i) {
+      if (IsPlacement(actor, collected[i])) listed = hidden[i] = true;
+    }
+    if (listed) continue;
+    record = {};
+    if (const Result<void> shown = Show(game_thread, actor); !shown && result) result = shown;
+  }
+  return result;
+}
+
+}  // namespace
+
+Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread game_thread,
+                                                std::span<const CollectedPlacement> collected) {
+  game_thread.Check();
+  for (const ue::Declarations* group :
+       {&Types().group, &ArenaGateDeclarations(), &PickupDeclarations()}) {
+    if (const Result<void> ready = group->Ready(); !ready) return std::unexpected(ready.error());
+  }
+  if (collected.size() > kMaxCollectedPlacements) return Fail("too many collected placements");
+
+  std::array<bool, kMaxCollectedPlacements> hidden{};
+  if (const Result<void> shown = ShowUnlisted(game_thread, collected, hidden); !shown) {
+    return std::unexpected(shown.error());
+  }
+
+  bool retry = false;
+  for (std::size_t i = 0; i < collected.size(); ++i) {
+    if (hidden.at(i)) continue;
+    const Result<ue::Object> level = LoadedLevel(game_thread, collected[i].level, retry);
+    if (!level) return std::unexpected(level.error());
+    if (!*level) continue;
+    const Result<ue::Object> actor = FindPlacement(game_thread, *level, collected[i]);
+    if (!actor) return std::unexpected(actor.error());
+    if (!*actor) continue;  // a taken item's actor is gone (research/engine.md, "nearest")
+    const std::optional<TriggerUse> use = UseOf(game_thread, *actor);
+    if (!use) {
+      return Fail(
+          std::format("{} isn't a ground item or item chest with a hold", ue::Path(*actor)));
+    }
+    if (*use == TriggerUse::kBusy) retry = true;
+    if (*use != TriggerUse::kIdle) continue;
+    if (const Result<void> hid = Hide(game_thread, *actor); !hid) {
+      return std::unexpected(hid.error());
+    }
+  }
+  return retry ? CollectedTriggers::kRetry : CollectedTriggers::kSettled;
+}
+
+bool CollectedTriggersHeld() {
+  return std::ranges::any_of(Held().entries,
+                             [](const HiddenTrigger& record) { return record.actor != 0; });
+}
+
+void ReleaseCollectedTriggers(ue::GameThread game_thread) {
+  game_thread.Check();
+  if (!Types().group.Ready() || !ArenaGateDeclarations().Ready()) return;  // nothing was hidden
+  std::array<bool, kMaxCollectedPlacements> unused{};
+  if (const Result<void> shown = ShowUnlisted(game_thread, {}, unused); !shown) {
+    gml::mod::CurrentHost().Error("collected triggers: {}", shown.error().message);
+  }
+}
+
+ue::Declarations& CollectedTriggerDeclarations() { return Types().group; }
+
+}  // namespace cvap::cv

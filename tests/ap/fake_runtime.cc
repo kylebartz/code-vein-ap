@@ -14,6 +14,7 @@
 #include <system_error>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "gml/archipelago/items.h"
 #include "gml/mod.h"
@@ -23,6 +24,7 @@
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
+#include "cv/collected_triggers.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
@@ -188,6 +190,28 @@ void ReleaseArenaGate(ue::GameThread game_thread) {
   if (game != nullptr) {
     std::ignore = SetArenaGate(game_thread, {.package = "", .defeat_symbol = "Boss_St02"}, false);
   }
+}
+
+Result<CollectedTriggers> HideCollectedTriggers(ue::GameThread /*game_thread*/,
+                                                std::span<const CollectedPlacement> collected) {
+  ++game->trigger_attempts;
+  const auto listed = [&](const std::string& actor) {
+    return std::ranges::contains(collected, actor, &CollectedPlacement::actor);
+  };
+  game->triggers_shown += static_cast<int>(std::erase_if(
+      game->hidden_triggers, [&](const std::string& actor) { return !listed(actor); }));
+  for (const CollectedPlacement& placement : collected) {
+    if (!std::ranges::contains(game->hidden_triggers, placement.actor)) {
+      game->hidden_triggers.emplace_back(placement.actor);
+    }
+  }
+  return game->triggers;
+}
+
+bool CollectedTriggersHeld() { return game != nullptr && !game->hidden_triggers.empty(); }
+
+void ReleaseCollectedTriggers(ue::GameThread game_thread) {
+  if (game != nullptr) std::ignore = HideCollectedTriggers(game_thread, {});
 }
 
 uint64_t PartnerChanges() { return game == nullptr ? 0 : game->partner_changes; }
