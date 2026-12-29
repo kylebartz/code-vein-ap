@@ -374,10 +374,34 @@ partner, Louis included, or picks a partner at a Mistle there. Then the partner 
 notice. A character played offline before it connects keeps its partner until the setting
 arrives. Areas outside the Underground keep vanilla partners.
 
-**Status:** static only. Live checks are still needed for these points:
+**Live window W2** (Steam 1.53.93354, 2026-12-28, bf49608's cross build, #118). One Offline
+window: generated room `a` with `partner: none`, fresh, on a disposable copy of the prologue save
+`111-unbound-91a31d3fc6f9d391`. The character bound to slot 1 with 0 offline checks merged, and the
+server saw no checks or items. The reads are the dev `partner` command.
 
-*   The field names match in the Underground, at Home Base and in the City.
-*   `SetBuddy`'s implementation is hooked. Each menu choice counts once.
+*   **Hook.** The first tick logged "partner: hooked CharacterHelper:SetBuddy's implementation at
+    0000000146189BA0" with 0 declaration errors. After the suite's reload it logged the same
+    address again, still with 0 errors.
+*   **Field detection.** In the prologue the read said `underground no`. After one `teleport 1 0`
+    to the first Underground Mistle, it said `underground yes` once the field settled.
+*   **No partner.** Both reads gave partner 255 (none), actor none and `e02100` 0, and no partner
+    was on screen. The mod did not reset anything or show a notice.
+*   **No calls.** Both reads counted 0 `SetBuddy` calls since the hook. `perf` showed the hook
+    with no calls, and so did the suite's sample after the reload.
+*   **First tick (#89).** The title's first tick was 64.6 ms. In the field, `task game-test` (run
+    once, last) passed 15 of 16 suites. The performance suite failed on the first tick after its
+    reload: 55.5 ms against 50 ms, over 501459 objects (types 24.6, members 2.8, hooks 27.6 ms).
+    Both are recorded as measured, under #89, with no cause assigned and no retry.
+
+The window did not show a partner being kept or set aside. No partner was present, and the menu
+was not opened, since a pick needs a rest at a Mistle, which saves.
+
+**Status:** partial. W2 showed the hook installed and reinstalled, the Underground detected and
+not detected before it, and no partner and no calls in a first-run start. Live checks are still
+needed for these points:
+
+*   The field names match at Home Base and in the City.
+*   Each menu choice counts once through the `SetBuddy` hook.
 *   Reset and the delayed destroy remove the partner and its actor like the menu. They also hold
     after a load, travel, a title return and a revisit.
 *   What a first run with `none` looks like, and whether `e02100` is written on the normal path.

@@ -79,7 +79,7 @@ Received items reach these grants through the [Archipelago runtime](#archipelago
 | Shop tier | — | — | — | — | option |
 | Gift unlock | — | — | — | — | option |
 | Level cap | — | — | — | — | option |
-| Partner off | wip | wip | n/a | wip | `partner: none` sets aside a partner picked or brought into the Underground after its story, with a popup. Oliver, and Louis until `e02100`, stay, so a first run is vanilla. Built and unit-tested, not checked in the game; other areas untouched ([story-order.md](../research/story-order.md#partner), #118) |
+| Partner off | wip | wip | n/a | wip | `partner: none` sets aside a partner picked or brought into the Underground after its story, with a popup. Oliver, and Louis until `e02100`, stay, so a first run is vanilla. Built and unit-tested. In the game (W2), only the hook, the Underground's detection and an absent partner with no calls were checked; keeping and setting aside a partner were not; other areas untouched ([story-order.md](../research/story-order.md#partner), #118) |
 | Online off | wip | — | n/a | — | Grants, binding changes and check reports require Offline, rescue state `Idle` and no other player; pickup evidence is kept and reported once quiet (portable tests; live in Offline with a synthetic refusal, [network](../research/engine.md#network-mode-and-sessions), #117). Forcing Offline at the title, refusing rescue and joining with a notice, and a notice for a held check are not done |
 
 ## Exceptions

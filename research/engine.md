@@ -474,10 +474,12 @@ SetBuddy's thunk is the exec of CharacterHelper's native registration entry for 
 of 703 sorted `{name, exec}` pairs in `.rdata`, the one whose `GetItemOrWeaponOrJinkaku` leads to
 that function's checked thunk `0x7D56610` (another table there has the same names with different
 code). Its exec `0xA77D40` jumps to `0x7DAD610`. The body at `0x6189BA0` first stores the byte
-argument (`mov [rsp+0x10], dl`). Static, Steam 1.53.93354 (#118); not yet hooked live. The
-build before this entry (73918ba) logged at the first tick, in the one window it ran (2026-12-28,
-stopped at the title): "CharacterHelper:SetBuddy: no pattern in signatures.inc leads to its
-implementation", so its partner hook never went in.
+argument (`mov [rsp+0x10], dl`). Found statically, Steam 1.53.93354 (#118). The build before this
+entry (73918ba) logged at the first tick, in the one window it ran (2026-12-28, stopped at the
+title): "CharacterHelper:SetBuddy: no pattern in signatures.inc leads to its implementation", so its
+partner hook never went in. Hooked live with this entry (bf49608, window W2, 2026-12-28): at
+`0000000146189BA0` at the first tick and again after the suite's reload. No call was observed,
+since no partner was chosen ([story-order.md](story-order.md#partner)).
 
 **Status:** verified (live, Steam 1.53.93354, 2026-12-23): the measurement (Frida), IsDying's
 pattern (`task sigscan` finds `0x6130A10` from the thunk), and the mod's hook on it
