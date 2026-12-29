@@ -231,7 +231,7 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
 
 *   **The row.** The composed feed of [the live window](#the-live-window), one `TextBlock` per row
     styled from `WDT_Message_C.T_Message`; an `Image` beside it once an icon exists.
-*   **A texture of the mod's own.** Every reflected brush setter takes a `Texture2D`
+*   **A texture of the mod's own.** The texture-specific brush setters take a `Texture2D`
     (`Image:SetBrushFromTexture`, `WidgetBlueprintLibrary:MakeBrushFromTexture`,
     `SetBrushResourceToTexture`) or a `Texture2DDynamic` (`Image:SetBrushFromTextureDynamic`, whose
     only reflected source is `AsyncTaskDownloadImage:DownloadImage`, an HTTP download). The dump
@@ -239,16 +239,18 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
     `ImportFileAsTexture2D` or `ImportBufferAsTexture2D`, and `Texture2D` reflects only
     `Blueprint_GetSizeX` and `Blueprint_GetSizeY`.
 *   **A render target.** `TextureRenderTarget2D` derives from `TextureRenderTarget` and `Texture`,
-    not `Texture2D` or `Texture2DDynamic`, so no reflected brush setter takes one. The declared way
+    not `Texture2D` or `Texture2DDynamic`, so those setters cannot take it. One route
     in is a material: `Image:GetDynamicMaterial` (or `SetBrushFromMaterial`) and
     `MaterialInstanceDynamic:SetTextureParameterValue(Name, Texture)`. The game does exactly this
     for its radar: `WDT_Radar_C:SetRadarNoiseStrength` and `WDT_FieldMenu_C`'s ubergraph pass
     `RadarSceneBlueprintLibrary:GetRadarImage` (a `TextureRenderTarget2D`) as `RadarImage`. That
     material is the radar's (it also takes `NoiseStrength`); no UI material with a plain texture
     parameter was found: the only other `SetTextureParameterValue` calls are a god-ray actor's
-    `Mask`. Writing a render target into a brush's `ResourceObject` field has no reflected setter
-    and is not pursued. No cooked package calls `CreateRenderTarget2D` or
-    `BeginDrawCanvasToRenderTarget`, and a canvas could only draw shapes, not the mod's image.
+    `Mask`. No cooked package calls `CreateRenderTarget2D` or
+    `BeginDrawCanvasToRenderTarget`. The canvas has no direct PNG upload. The
+    [offline probe](#independent-display-probe-90-107) represents decoded pixels as
+    colored triangles. Rendering those through a local `SlateBrush` still requires live
+    checks of pixel fidelity, resource ownership and cleanup.
 *   **The game's own icons.** The game sets icons with `Image:SetBrushFromTexture` on a `Texture2D`
     (131 calls, for example `WDT_PageAttachAdvance_C` and the shop menu), which remains the
     path for actual local gains.
