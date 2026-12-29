@@ -513,11 +513,44 @@ slot 1 at index 0. After reconnecting and resending the same locations, the reci
 full list and the rig's `status` still had exactly those entries. This ordering follows the
 test actions. In a player run compare each receipt to its source in actual pickup order.
 
-**Steam checks still needed.** Use [the earlier Add4 run](#generated-rooms) as the control
-for an extra vanilla award. Before each action record inventory, storage, ownership flags,
-the checked set and the last receipt index. Confirm the generic prompt and cancel without
-a gain. On collection compare the new receipt, the one expected gain and its native notice.
-A foreign chest gives Vein nothing. Check both Awake locations independently. Record the
-opened chest, the actual victory and goal, and the separate scripted Berserker Core.
-Compare the tracker, server and game after reconnect, re-entry and a cold Continue.
-Keep assisted setup separate from the small manual playthrough and the full demo (#125).
+**Tracker replay.** Fed the slot 1 `Connected` snapshots and `RoomUpdate` checks from
+those server transcripts through the [callback harness](../poptracker/tests/callbacks.lua)
+with Lua 5.4 and the pack ZIP from `a1e81e1`. Both variants matched every check and the
+reconnect snapshots. Four of four rows were DONE for `swaps`, only the chest for `foreign`.
+The disabled Coin stayed inactive. This tests the packaged scripts with a simulated
+PopTracker interface. The desktop application did not connect during either run.
+
+**Steam, local swaps (2026-12-29).** One fresh copy of the unbound T save, with the
+`swaps` server above. Steam Offline, connected as Vein (slot 1), no prior checks or
+receipts. The development build was `a1e81e1` plus two temporary approach points
+(DLL SHA-256 prefix `e0595e80`). After `teleport 1 0`, a guarded move to Add4 at the
+actor position plus 87 Z landed at (-14327.5, -3372.8, 38370.1). A Lost stayed down
+the corridor. No combat. The second move used `goto heavy-axe-chest`. Both targets
+read untouched before and after positioning. One press of E at each prompt.
+
+| Source | Vein checked after the press | New receipt for Vein | Carried Heavy Axe / Awake MJ018 | Native row |
+|---|---|---|---|---|
+| Pick Up at Add4 | 611000 | 0 · 610001 from 611000 | 0 / 0 to 1 / 0 | Heavy Axe × 1 |
+| Open at the first chest | 611000, 611002 | 1 · 610000 from 611002 | 1 / 0 to 1 / 1 | Awake MJ018 × 1 |
+
+Both awards were withheld and both checks confirmed. Neither item entered storage.
+The Sledgehammer stayed at zero carried and stored. `WAF_Hammer_B` rose on Add4 and
+`IAF_BuildUp_EnhanceBc_1` was still false after it. The chest read opened. The swapped
+order matters. In [the earlier Add4 control](#generated-rooms) the vanilla Awake came
+with the check. Here the Awake count rose only at the chest, which gave no second axe.
+Each capture showed the expected row once, with no original reward row. The first
+receipt logged "received 1 items while away" even though the client was connected.
+
+After exit the server ledger contained just 611000 and 611002 with the same two
+receipts at indices 0 and 1. The one `task game-test` reload passed 15 of 16 suites.
+Performance failed on the 57.1 ms first tick against 50 ms (#89).
+Replaying slot 1's snapshots and updates from this run through both pack variants
+left only Add4 and the chest DONE, including on
+reconnect. The disabled Coin stayed inactive. The server saw the two checks again
+after the reload with no second item send. The restore matched all 190 manifest entries.
+
+**Still to check.** In this local room, take UC4 and beat Oliver. Confirm that UC4 gives
+only the Sledgehammer and that Oliver gives the second Awake, with a distinct index,
+the goal and no vanilla hammer. Keep the scripted Berserker Core separate. Check
+cancellation, re-entry, cold Continue and PopTracker itself. Keep these assisted checks
+separate from the small manual playthrough and the full demo (#125).
