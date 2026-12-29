@@ -134,15 +134,6 @@ started with a chest listed as hidden by the old build and showed it again. With
 verified snapshot an in-field start cannot connect (`character.cc`, `SnapshotReady`).
 These were fake game and loopback checks, without loading a DLL into the game.
 
-**Next Steam window (not run).** On a disposable Offline save, collect with `Open` up, then
-open normally. Repeat with `Pick Up` up and press after the ground prompt clears. Check UC4
-independently. Race the update with release of the input button in both orders. Compare the
-hold, inventory, rows and popups, local reports, room checks, indexed items and tracker before
-and after each step. Repeat with collection during a disconnect, field re-entry and cold
-Continue with a fresh client before and after reconnect. Check both a foreign placement and
-an own receipt. Verify Oliver still needs a win. Record tick and job costs, reload suites and
-save restoration.
-
 ### Collected triggers in a room (#95)
 
 One Steam window (2026-12-29) on the exact `6a2192f` development build (`code-vein-ap.dll`
@@ -205,6 +196,64 @@ load with a collected placement, input while hidden, the 1 s between the shows a
 hides after the reload (the screenshot came after). Evidence:
 `local/remote-checks/ap/run/` (host log, mod logs, server transcript under
 `local/handoff/wave10/room95/serve-*`, `game-test.log`, `perf-*.txt`, shots, manifests).
+
+### Opening a remotely collected chest (#95)
+
+Two Steam Offline windows on 2026-12-29 used development build `111dabc` (DLL SHA-256
+`90f071b7e8cf35288ce2f4c1c7183b6410aa31f0929afd71154dc3bd203dce4f`). Each started at
+generation 0 with a fresh T clone and fresh room95 (seed `85606265051996587371` as above).
+Vein had no checks before forwarding. Each used Continue, one `teleport 1 0` and one guarded
+`goto heavy-axe-chest` after confirming the Mistle position and a quiet session. Both ended
+with normal field and title Quit, Cloud off and each restoration checked through both
+channels (190 entries, zero differences). Host times below are from the game machine.
+
+**First window stopped before collection.** A position read about 7.1 s after teleport
+refused on the co-op guard. The session read about 240 ms later was quiet. A fresh settled
+read passed without repeating the teleport. The timing does not establish the cause.
+The chest was untouched with `Open` visible. The server wrapper exited unexpectedly with
+status 143, without a traceback. The listener disappeared and the mod logged a disconnect at
+15:05:20.449. The forward was still running. The transcript ended with no checks or awards.
+No final query was possible. No collect, press or reload. First tick 65.2 ms.
+
+**Second window.** The loopback server and forwards ran as bounded user services. After a
+full settle, slot 1 was quiet with extra pickups enabled and no offline checks merged.
+
+1.  With `Open` visible, Script issued `!collect` once. Vein's `RoomUpdate` listed
+    `[611000, 611002, 611004]`. Script received the Juggernaut Sledgehammer (610002) from
+    Vein's first chest (611002) once. Vein sent no check at collection. At 15:11:51.562 the
+    mod walked 359 actors in 258.9 µs and logged hides only for Add4 and the Coin. The chest
+    still read untouched and `Open` stayed visible.
+2.  One E played the normal opening animation. At 15:12:26.807 the journal recorded one
+    `ChestOpened` for `BP_ItemBox2_1139`, tick 7577, `State` 1, one `DA_WeaponArticle_Hammer_B`,
+    empty flags and `withheld=1`. At 15:12:26.826 the mod sent 611002. The lid stayed open
+    and the hold read opened. Separate 40-frame captures of collection and opening showed no
+    reward row or popup. One frame before the press showed a brief blue overlay.
+3.  Dropping and restoring the forward once reconnected slot 1 and confirmed 611002.
+    The only reload was `task game-test`. Unload showed the two ground triggers and generation
+    1 hid both again after 991 ms (359 actors in 246.2 µs). These hides are log evidence
+    only. After reconnect and again after reload the lid and hold remained open. Across the
+    reads from before collection through reload, both weapons, Awake and the Coin stayed at
+    zero carried and stored, with zero observed gains.
+4.  With the game gone, Vein still had exactly those three checks. The server saw three
+    `LocationChecks` packets in total, each containing only 611002 (opening, reconnect and
+    reload). There was no second award to Script, item to Vein or goal update.
+
+The first tick took 63.7 ms on startup and 55.3 ms on reload. The latter failed
+`performance` against 50 ms (#89). We ran the suites once and 15 of 16 passed. The interaction sample
+had six ticks over 2 ms (worst 50.2 ms), a longest queue step of 3.4 ms (Archipelago pickup
+check), and field and chest input hook peaks of 155.2 and 144.0 µs against 10 µs. The award
+guard took 200 ns. The level walk times above measure only the walks.
+
+Evidence under `local/session-scripts/remote-checks/remote-checks/` in the interaction
+worktree is in `ap/run/` and `ap-b/run/` respectively (handbacks, shots, manifests, logs and
+the second window's `server-final.log`).
+
+**Remaining Steam checks.** Test input after a visible ground prompt clears, including UC4
+separately. Race collection with button release in both orders. Compare holds, inventory,
+notices, local reports, indexed receipts and room checks for foreign and own placements.
+Check collection during disconnect, field re-entry and cold Continue before and after
+reconnect. Check Oliver still needs a win. The open lid survived an in-field reload here.
+Persistence across a new game process remains unverified.
 
 ## Holding an own-world item
 
