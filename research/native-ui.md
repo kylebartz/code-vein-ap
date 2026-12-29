@@ -150,29 +150,79 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 
 ## Outbound row (#107)
 
-The row shown once after the player collects another slot's item
-([pickup-ui.md](pickup-ui.md#recommended-path-for-107-and-123)): an icon and `Hookshot for Alice`.
+The target is a right-hand row after a [confirmed local check](pickup-ui.md#outbound-notice-123).
+The mod still uses the centered popup temporarily. The text-only runs below predate
+the approved design.
 
 ### Selection
 
-**Status:** verified by the portable unit tests (`tests/ap/outbound_row_test.cc`); nothing in the
-game draws it yet. `ap::SelectOutboundRow` (`src/ap/outbound_row.cc`) takes a location's `Lookup`
-contents, for a location the caller has already established holds another slot's item.
+**Status:** portable. `ap::SelectOutboundRow` takes the attached slot's `Lookup` result.
+`tests/ap/outbound_row_test.cc` checks both games across flag masks 0 through 7,
+long names, native receipts and missing details. The renderer always needs the standard
+Archipelago app icon. There is no flag, game or quantity column.
 
-| Contents | Text | Icon | Recipient's game |
-|---|---|---|---|
-| this slot's own item | no row: the native acquisition presents it | | |
-| `Hookshot` for Alice, A Link to the Past, flags 1 | `Hookshot for Alice` | progression | another game |
-| `Queen Iron` for Bob, Code Vein, flags 0 | `Queen Iron for Bob` | filler | Code Vein |
-| item name not known yet, for Alice | `Item details pending for Alice` | by the flags | as cached |
-| player name and game not known | `Hookshot for another player` | by the flags | unknown |
-| no contents cached for this seed and slot | `Item details pending` | pending | unknown |
+| Contents | Item | Destination |
+|---|---|---|
+| Other game | Map Height | Sent to Script |
+| Another Code Vein slot | Awake MJ018 | Sent to Alice |
+| Own-world item, no scout, missing item name or missing recipient | No row | |
 
-The text never names the game; the row carries it apart, so a Code Vein recipient's item can be
-presented differently from another game's later. Combined flags take Archipelago's own text
-client's precedence (`NetUtils.py`, `JSONtoTextParser._handle_item_name`, checked at upstream
-`54803be`): progression, then useful, then trap, else filler. Nothing is guessed from missing
-data: an unknown recipient is "another player".
+### Independent display probe (#90, #107)
+
+**Status:** static Steam 1.53.93354 SDK and offline fixture only. No game calls.
+The approved layout anchors the right edge 2.9% in from the viewport, first row at
+32.1% of its height and the next at 38.5%. The square icon cell is 3.3% of viewport
+width, with the image at 86% of that size. The two text cells can grow leftward.
+
+*   **Read the stack.** `WDT_FieldIndicator_C.WDT_NoticeGetItemPage` exposes
+    `WDT_NoticeGetItemPage_C:GetVisibleItemCount` and `ItemVerticalBox`. The row class
+    `WDT_NoticeGetItemParts_C` exposes `ItemIcon`, `ItemName`, `Number` and
+    `PlayAnimationGetItem`. Its `SetItemInfo` takes an integer count and a `Texture2D`.
+    A separate instance could supply the native animation if the two text blocks can
+    fit the labels. Test their actual bounds first. Keep the game's page, slots,
+    queue, timer and article path untouched. Do not call `AddVisibleItem`,
+    `AddSingleItem`, `DisplayItemGet` or a grant. The SDK alone cannot establish that
+    the Blueprint class is loaded at first tick or safe to create independently.
+*   **Bound the experiment.** An offline four-slot model placed the first send below
+    a native Heavy Axe, reserved new native slots ahead of sends, hid the display for
+    a full or unreadable stack, menus and dialogs, and cleared it on field exit and
+    unload. Five seconds after the last send it expired the group independently of
+    teardown. This policy can hide a whole send behind a busy stack or menu. A live
+    probe must check actual geometry, when the count changes relative to painting,
+    animation overlap, long names, scaling and overflow before deciding how to defer
+    a covered row. See [native timing](pickup-ui.md#lifetime-and-stacking-of-the-item-notice).
+*   **Source.** The approved icon and Archipelago
+    [data/icon.png](https://github.com/ArchipelagoMW/Archipelago/blob/54803be064fc7e80c4628777ed0b46a9390f255f/data/icon.png)
+    are byte-identical (512 × 512, SHA-256
+    `55b8e964106cde2f52839e9bb5cdcceb95e427dce00a71892b116c91118e9273`).
+    Checked the cached tree at that revision, including the
+    [MIT license](https://github.com/ArchipelagoMW/Archipelago/blob/54803be064fc7e80c4628777ed0b46a9390f255f/LICENSE).
+    No separate terms accompanied the app icon. Keep its source in `assets/README.md`
+    and include the copyright and permission notice with any distribution. No asset
+    is shipped here.
+*   **One possible runtime texture.** The SDK exposes
+    `KismetRenderingLibrary:CreateRenderTarget2D`, `BeginDrawCanvasToRenderTarget`,
+    `Canvas:K2_DrawTriangle` and `EndDrawCanvasToRenderTarget`.
+    `CanvasUVTri` has three positions, UVs and linear colors (96 bytes total).
+    An offline cost probe decoded the PNG with ImageMagick 7.1.2-37, at full size and
+    with Lanczos resizing to 48 × 48, eight-bit RGBA. ImageMagick warned about a
+    duplicate iCCP chunk. Group identical adjacent pixels horizontally, omit fully
+    transparent runs and use two triangles per remaining run. Reconstructing the
+    runs matched every alpha and every visible RGB byte in each decoded input.
+    At full size this needs 12,716 triangles (1,220,736 bytes), at 48 pixels 1,912
+    (183,552 bytes). This measures input size, **not** render cost or fidelity.
+    Try a single batch once on a disposable surface. Verify a white sample texture,
+    linear conversion, transparent edges, blending, filtering and the result against
+    the original PNG. Never rebuild it per frame or per row.
+*   **Resource lifetime is unresolved.** `Image:SetBrush` accepts a `SlateBrush` with
+    a reflected, protected `ResourceObject` of type `Object`. That makes a local
+    brush with a render target a hypothesis only. The brush also has internal state
+    (`bHasUObject`). A pointer alone proves neither Slate acceptance nor ownership
+    through garbage collection. Avoid altering an existing brush or the radar
+    material. Require a proven engine reference for the entire draw, pair every
+    successful begin with end, release on the game thread and verify removal on a
+    later tick. Reject the path on a stale resource, bad pixels or a budget overrun.
+    No render-thread callback may survive unload.
 
 ### Rendering and the icon
 
@@ -200,8 +250,8 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
     and is not pursued. No cooked package calls `CreateRenderTarget2D` or
     `BeginDrawCanvasToRenderTarget`, and a canvas could only draw shapes, not the mod's image.
 *   **The game's own icons.** The game sets icons with `Image:SetBrushFromTexture` on a `Texture2D`
-    (131 calls, for example `WDT_PageAttachAdvance_C` and the shop menu), so a Code Vein
-    recipient's item could show its own article's icon on the same row.
+    (131 calls, for example `WDT_PageAttachAdvance_C` and the shop menu), which remains the
+    path for actual local gains.
 
 *   **A native upload.** Static, from the strings of the Steam 1.53.93354 executable, without
     disassembly. The engine's ImageWrapper module and its PNG decoder (libpng) are linked in,
@@ -214,12 +264,9 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
     already exists. Strings and the SDK cannot prove that a function is absent or that an
     implementation is unique.
 
-No simple supported upload path was identified in the inspected build: each candidate needs
-render-thread code that writes a texture resource, or platform data built by hand. That
-investigation is parked. Until the icon's source is decided (a pak, as
-[the scope](../docs/scope.md#native-assets-run-time-first-pak-where-needed) allows where run time
-can't, or a later native path), the row is text only, and a Code Vein recipient's item may show
-its article's own icon.
+No supported PNG upload path was identified. The independent canvas probe above
+would still need a safe brush. Document a blocker before considering
+[a pak](../docs/scope.md#native-assets-run-time-first-pak-where-needed).
 
 ### On screen (live, text only)
 
