@@ -239,9 +239,10 @@ withheld win, and the already-owned control, did not run. They need the memory f
 
 ## Oliver: the reward replacement (#115)
 
-**Status: partial.** The assisted Steam 1.53.93354 win below verified the replacement and
-delivery to Script. The later change to keep the check directly in the award guard has portable
-tests only. The static findings use `llvm-objdump` and Dumper-7's `FunctionsInfo.json`.
+**Status: partial.** Two assisted Steam 1.53.93354 wins verified replacement and delivery
+to Script. The second exercised the revised guard that keeps the check before withholding.
+Reloading between the award and its journal event was tested on fakes only.
+The static findings use `llvm-objdump` and Dumper-7's `FunctionsInfo.json`.
 
 **The award call.** In the tail helper (stub at RVA `0x6AAD50`, body at `0x696BED0`; see "Native
 entry points"), the walk over `BossAreaRewards` awards each row with one direct call to
@@ -410,6 +411,19 @@ difference.
 Not covered: the Core, travel, a cold Continue and a revisit after the replaced win; a win
 without assistance; an own-world replacement's grant and notice; a player who already owns a
 Sledgehammer; `bGetAchievementAtPhase1End` on Oliver's arena.
+
+### Recording in the guard (#115, 2026-12-28)
+
+On `dd68ebb` the guard validated the slot and kept the check before skipping the award.
+The same assist and route ran on a fresh copy of fixture T in a fresh room `a`, Offline.
+The journal showed phase 1 and `award_withheld=1`. The mod sent and confirmed 611003.
+The server saw one `LocationChecks [611003]`. Script received exactly one Awake MJ018
+(610000) from Vein at that location. The game set `Boss_St02`. The Sledgehammer was
+still 0 carried and 0 stored, and `WAF_Hammer_A_Col2` stayed false.
+
+With Frida's `ProcessEvent` hook attached, the single reward observer call took 183.7 us
+(over the 10 us slow threshold). The award guard took 15.6 us on its one call (under 2 ms).
+These measurements include instrumentation. The unassisted cost remains unknown.
 
 ## Oliver: the entry path (#119)
 
