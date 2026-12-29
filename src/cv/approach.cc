@@ -40,8 +40,9 @@ static constexpr std::array kPoints = {
                   .evidence = "#69 chest probe position",
                   .arena = {}},
     // The west approach, on the ramp outside the west wall: the arena actor is ~2,700 units from
-    // it, past kMaxApproachOffset, so the wall is the anchor. The z is the ramp's floor as the
-    // character's own floor sweep found it, plus the pawn's floor gap (#134's floor window).
+    // it, past kMaxApproachOffset, so the wall is the anchor. The z is the standing centre the
+    // pawn's floor sweep predicts over the ramp, plus its 2.15 floor gap (research/engine.md,
+    // "Positions and approach points").
     ApproachPoint{.name = "oliver-outside",
                   .anchor = "St02_Underpass_Enemy.BossWall_Block01_2",
                   .target = std::nullopt,

@@ -115,6 +115,42 @@ ArenaObservation ObserveArena(ue::GameThread game_thread, ue::Object actor) {
 
 std::string Format(Vector v) { return std::format("({:.1f}, {:.1f}, {:.1f})", v.x, v.y, v.z); }
 
+// Where a refused point's anchor is, the player's offset from it and the guarded arena's reading,
+// for a calibration.
+std::string Located(Vector anchor, Vector player, const std::optional<ArenaObservation>& arena) {
+  const Vector offset{.x = player.x - anchor.x, .y = player.y - anchor.y, .z = player.z - anchor.z};
+  return std::format("anchor at {}, the player at offset {}{}", Format(anchor), Format(offset),
+                     arena ? ", " + Describe(arena) : "");
+}
+
+// The arena a point guards, as the walk found it: its state and its object-array slot; none
+// observed for a point that guards no arena.
+struct GuardedArena {
+  std::optional<ArenaObservation> observed;
+  int slot = 0;
+};
+
+[[nodiscard]] Result<GuardedArena> ObserveGuardedArena(ue::GameThread game_thread,
+                                                       const ApproachPoint& point,
+                                                       const Found& arena) {
+  if (point.arena.empty()) return GuardedArena{};
+  if (const Result<void> unique = CheckUnique(point, point.arena, arena.count); !unique) {
+    return std::unexpected(unique.error());
+  }
+  return GuardedArena{.observed = ObserveArena(game_thread, arena.object),
+                      .slot = ue::ObjectIndex(arena.object)};
+}
+
+// The guarded arena found again in its slot, without a second walk: empty if the engine destroyed
+// it or the point guards none.
+std::optional<ArenaObservation> ObserveArenaAgain(ue::GameThread game_thread,
+                                                  const GuardedArena& arena) {
+  if (!arena.observed) return std::nullopt;
+  const ue::Object again = ue::StillAt(game_thread, arena.slot, ue::Object(arena.observed->object));
+  if (!again) return std::nullopt;
+  return ObserveArena(game_thread, again);
+}
+
 // The modules that describe placements, whose refusal must not read as an empty field.
 [[nodiscard]] Result<void> PlacementsReady() {
   if (Result<void> ready = PickupDeclarations().Ready(); !ready) return ready;
@@ -181,35 +217,24 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
     return std::unexpected(unique.error());
   }
   const ue::Object anchor = actors.anchor.object;
-  std::optional<ArenaObservation> arena_before;
-  int arena_slot = 0;
-  if (!point.arena.empty()) {
-    if (const Result<void> unique = CheckUnique(point, point.arena, actors.arena.count); !unique) {
-      return std::unexpected(unique.error());
-    }
-    arena_slot = ue::ObjectIndex(actors.arena.object);
-    arena_before = ObserveArena(game_thread, actors.arena.object);
-  }
+  const Result<GuardedArena> arena = ObserveGuardedArena(game_thread, point, actors.arena);
+  if (!arena) return std::unexpected(arena.error());
+  const std::optional<ArenaObservation>& arena_before = arena->observed;
   const Vector anchor_location = types.actor.location.Call(game_thread, anchor);
   const Vector before = types.actor.location.Call(game_thread, *player);
 
   const Result<Vector> destination = ApproachDestination(point, anchor_location);
   if (!destination) {
-    const Vector offset{.x = before.x - anchor_location.x,
-                        .y = before.y - anchor_location.y,
-                        .z = before.z - anchor_location.z};
-    const std::string arena = arena_before ? ", " + Describe(arena_before) : "";
-    return Fail(std::format("{}; anchor at {}, the player at offset {}{}",
-                            destination.error().message, Format(anchor_location), Format(offset),
-                            arena));
+    return Fail(std::format("{}; {}", destination.error().message,
+                            Located(anchor_location, before, arena_before)));
   }
 
   const std::optional<TargetReading> target_before = ReadTarget(game_thread, anchor);
   if (const Result<void> target = CheckTargetBefore(point, target_before); !target) {
     return std::unexpected(target.error());
   }
-  if (const Result<void> arena = CheckArenaBefore(point, arena_before); !arena) {
-    return std::unexpected(arena.error());
+  if (const Result<void> guarded = CheckArenaBefore(point, arena_before); !guarded) {
+    return std::unexpected(guarded.error());
   }
   if (!types.actor.set_location.Call(game_thread, *player, *destination, false, {}, true)) {
     return Fail(
@@ -217,12 +242,7 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
   }
   const Vector after = types.actor.location.Call(game_thread, *player);
   const std::optional<TargetReading> target_after = ReadTarget(game_thread, anchor);
-  // The arena is found again in its slot, without a second walk: empty if the engine destroyed it.
-  std::optional<ArenaObservation> arena_after;
-  if (arena_before) {
-    const ue::Object arena = ue::StillAt(game_thread, arena_slot, ue::Object(arena_before->object));
-    if (arena) arena_after = ObserveArena(game_thread, arena);
-  }
+  const std::optional<ArenaObservation> arena_after = ObserveArenaAgain(game_thread, *arena);
   // Each failure after the move says where the player went and what the target and arena read as.
   const std::string arena_evidence =
       arena_before
@@ -234,8 +254,8 @@ Result<ApproachResult> Approach(ue::GameThread game_thread, const ApproachPoint&
   if (const Result<void> target = CheckTargetAfter(point, target_before, target_after); !target) {
     return Fail(std::format("{}; {}", target.error().message, evidence));
   }
-  if (const Result<void> arena = CheckArenaAfter(point, arena_before, arena_after); !arena) {
-    return Fail(std::format("{}; {}", arena.error().message, evidence));
+  if (const Result<void> guarded = CheckArenaAfter(point, arena_before, arena_after); !guarded) {
+    return Fail(std::format("{}; {}", guarded.error().message, evidence));
   }
   if (!Arrived(*destination, after)) {
     return Fail(std::format("{}: the player didn't arrive; {}", point.name, evidence));
