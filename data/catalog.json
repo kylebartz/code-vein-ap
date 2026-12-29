@@ -1,9 +1,10 @@
 {
-  "schema_version": 1,
-  "data_version": 1,
+  "schema_version": 2,
+  "data_version": 2,
   "goal_location": 611003,
   "features": {
-    "extra_pickups": false
+    "extra_pickups": false,
+    "oliver_seal": false
   },
   "regions": [
     {
@@ -14,7 +15,8 @@
   "groups": {
     "upgrade_materials": "Upgrade Materials",
     "weapons": "Weapons",
-    "valuables": "Valuables"
+    "valuables": "Valuables",
+    "seals": "Seals"
   },
   "items": [
     {
@@ -25,7 +27,8 @@
       "group": "upgrade_materials",
       "article": "CodeVein/Content/Items/Category/BuildUpBc/DA_Item_BuildUp_EnhanceBc_1",
       "count": 1,
-      "unique": false
+      "unique": false,
+      "feature": null
     },
     {
       "id": 610001,
@@ -35,7 +38,8 @@
       "group": "weapons",
       "article": "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_B",
       "count": 1,
-      "unique": false
+      "unique": false,
+      "feature": null
     },
     {
       "id": 610002,
@@ -45,7 +49,8 @@
       "group": "weapons",
       "article": "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_A_Col2",
       "count": 1,
-      "unique": false
+      "unique": false,
+      "feature": null
     },
     {
       "id": 610003,
@@ -55,7 +60,19 @@
       "group": "valuables",
       "article": "CodeVein/Content/Items/Category/NonEssential/DA_Item_Expendables_NonEssential_9",
       "count": 1,
-      "unique": false
+      "unique": false,
+      "feature": null
+    },
+    {
+      "id": 610004,
+      "key": "seal_oliver_collins",
+      "name": "Seal: Oliver Collins",
+      "kind": "seal",
+      "group": "seals",
+      "article": null,
+      "count": 1,
+      "unique": true,
+      "feature": "oliver_seal"
     }
   ],
   "locations": [
@@ -109,7 +126,9 @@
       "vanilla_count": 1,
       "flags": [],
       "feature": null,
-      "requires": {}
+      "requires": {
+        "610004": 1
+      }
     },
     {
       "id": 611004,

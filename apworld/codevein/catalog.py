@@ -4,8 +4,8 @@ import json
 import pkgutil
 
 CATALOG = json.loads(pkgutil.get_data(__package__, "world.json"))
-if CATALOG["schema_version"] != 1:
-    raise ValueError("Code Vein requires world.json schema version 1")
+if CATALOG["schema_version"] != 2:
+    raise ValueError("Code Vein requires world.json schema version 2")
 
 ITEMS = {row["id"]: row for row in CATALOG["items"]}
 LOCATIONS = {row["id"]: row for row in CATALOG["locations"]}

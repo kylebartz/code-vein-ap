@@ -147,16 +147,18 @@ class PackTest(unittest.TestCase):
         manifest = read(self.shipped, "manifest.json")
         self.assertEqual(manifest["game_name"], "Code Vein")
         self.assertEqual(set(manifest["variants"]), {"map", "checks"})
-        self.assertEqual({row["id"] for row in self.tracker["items"]}, set(range(610000, 610004)))
+        self.assertEqual({row["id"] for row in self.tracker["items"]}, set(range(610000, 610005)))
         self.assertEqual(
             {row["id"] for row in self.tracker["locations"]}, set(range(611000, 611005))
         )
         self.assertTrue(all("vanilla_item" not in row for row in self.tracker["locations"]))
 
     def test_no_reward_counters(self):
-        """The ungated seed ships only check rows, the status line and the setting."""
+        """The pack ships check rows, the status line, the settings and only the Seal's counter."""
         items = {row["codes"] for row in read(self.shipped, "data/items.json")}
-        self.assertEqual(items, {"tracking_status", "extra_pickups"})
+        self.assertEqual(
+            items, {"tracking_status", "extra_pickups", "oliver_seal", "seal_oliver_collins"}
+        )
         keys = [row["key"] for row in self.tracker["locations"]]
         rows = {f"check_{key}" for key in keys}
         checks = read(self.shipped, "checks/layout.json")
@@ -168,12 +170,18 @@ class PackTest(unittest.TestCase):
         self.assertEqual(layouts["tracker_default"]["type"], "map")
         self.assertEqual(set(layout_codes(layouts["tracker_default"])), set())
         self.assertEqual(
-            set(layout_codes(layouts["settings_popup"])), {"extra_pickups", "room_error"}
+            set(layout_codes(layouts["settings_popup"])),
+            {"extra_pickups", "oliver_seal", "room_error", "seal_oliver_collins"},
         )
-        self.assertNotIn('"text"', json.dumps(layouts))
-        # Each marker names its check once, in plain words: no section name without a rule.
+        # Each marker names its check once, in plain words: no section name without a rule, and
+        # Oliver's names the Seal and its setting.
         for location in read(self.shipped, "data/map_locations.json"):
-            self.assertEqual([section["name"] for section in location["sections"]], [""])
+            name = (
+                "Requires 1 × Seal: Oliver Collins when Oliver Seal is on"
+                if location["short_name"] == "oliver"
+                else ""
+            )
+            self.assertEqual([section["name"] for section in location["sections"]], [name])
         names = {path.name for path in (self.shipped / "images").iterdir()}
         for row in self.tracker["items"]:
             self.assertNotIn(f"{row['key']}.png", names)
@@ -196,7 +204,10 @@ class PackTest(unittest.TestCase):
     def test_gated_callbacks(self):
         directory = self.synthetic("gated", {"610000": 2, "610003": 1})
         items = {row["codes"] for row in read(directory, "data/items.json")}
-        self.assertEqual(items, {"tracking_status", "extra_pickups", "awake_mj018", "antique_coin"})
+        self.assertEqual(
+            items,
+            {"tracking_status", "extra_pickups", "oliver_seal", "awake_mj018", "antique_coin"},
+        )
         self.run_lua(directory, "gated")
 
     def test_unknown_rule_callbacks(self):

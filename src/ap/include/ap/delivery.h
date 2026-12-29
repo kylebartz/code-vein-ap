@@ -21,6 +21,7 @@ enum class GrantKind : uint8_t {
   kArticle,     // the article into inventory, `count` copies per receipt
   kActivation,  // a Regen Activation Factor: the consumable, or the heal level in auto mode
   kExtension,   // a Regen Extension Factor: the consumable, or the usage level in auto mode
+  kSeal,        // mod state: the applied receipt is the Seal (OliverSealReceived); no game effect
 };
 
 struct Delivery {

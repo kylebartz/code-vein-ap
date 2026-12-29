@@ -754,10 +754,11 @@ constexpr int64_t kHeavyAxeItem = 610001;
 constexpr std::string_view kHeavyAxe =
     "CodeVein/Content/Characters/Blueprints/Player/Weapons/Hammer/DA_WeaponArticle_Hammer_B";
 // The apworld's slot data for the sample YAML (apworld/codevein/__init__.py).
-const fake::json kGeneratedSlotData = {{"slot_data_version", 1},
-                                       {"data_version", 1},
-                                       {"goal", "oliver"},
-                                       {"features", {{"extra_pickups", false}}}};
+const fake::json kGeneratedSlotData = {
+    {"slot_data_version", 1},
+    {"data_version", 2},
+    {"goal", "oliver"},
+    {"features", {{"extra_pickups", false}, {"oliver_seal", false}}}};
 
 void GeneratedRoom(fake::Room& room) {
   RigRoom(room);
@@ -857,6 +858,26 @@ TEST_CASE("a generated room gets Add4 as its catalog check and gives the catalog
   }));
   CHECK_FALSE(Sent(server, ap::kRigPickup));
   CHECK_EQ(game->grants, 2);
+}
+
+TEST_CASE("a generated room's Seal is applied as the save's receipt with no game grant") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  // data/catalog.json: Oliver's Seal, sent by Script's UC4 before a Heavy Axe.
+  server.WithRoom([](fake::Room& room) {
+    GeneratedRoom(room);
+    room.items = {Remote(0, 611001, 610004), Remote(1, 611002, kHeavyAxeItem)};
+  });
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  CHECK(Live().held.empty());
+  CHECK_EQ(game->grants, 1);
+  CHECK_EQ(Count(kHeavyAxe), 1);
 }
 
 TEST_CASE("slot data the mod cannot read gives nothing and keeps the character offline") {
@@ -1005,9 +1026,9 @@ TEST_CASE("an unbound character binds only to a generated room whose slot data i
 constexpr int64_t kUc4 = 611001;
 constexpr int64_t kCoin = 611004;
 const fake::json kExtraSlotData = {{"slot_data_version", 1},
-                                   {"data_version", 1},
+                                   {"data_version", 2},
                                    {"goal", "oliver"},
-                                   {"features", {{"extra_pickups", true}}}};
+                                   {"features", {{"extra_pickups", true}, {"oliver_seal", false}}}};
 
 // The catalog's ground placements, all for Script, so no own-world item is given; the Coin is a
 // location only with `extra_pickups` (apworld/codevein/__init__.py).

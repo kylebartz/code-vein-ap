@@ -7,7 +7,10 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
+
+#include "gml/archipelago/items.h"
 
 #include "ap/delivery.h"
 #include "cv/bosses.h"
@@ -19,8 +22,16 @@ namespace cvap::ap {
 // without `checks=delivery-rig`. Its IDs never overlap the #19 rig's (data/README.md, "ID
 // allocation").
 
-// The shared item's article and grant count; every preview item is a plain article.
+// The shared item's article and grant count, or for a seal, mod state with no game effect.
 [[nodiscard]] std::optional<Delivery> GeneratedDelivery(int64_t item);
+
+// Whether the loaded save holds Oliver's Seal, mod state the save's receipts carry
+// (docs/scope.md, "What is randomized"): an applied receipt of it in `items`, the client's
+// ReceivedItems() (Received(k): below N and not held), or a Found Seal the binding's pickups
+// record before its server entry arrives. Both live in the binding, which rolls back with the
+// save. Whether the room needs the Seal is OliverSeal's.
+[[nodiscard]] bool OliverSealReceived(const gml::archipelago::SaveBinding& binding,
+                                      std::span<const gml::archipelago::Item> items);
 
 // The catalog's placements the mod reports (data/catalog.json): the ground placements, from
 // pickup evidence, which are the two Awake MJ018 actors, giving the same article and flag, and the
@@ -89,6 +100,9 @@ struct GroundActor {
 // Whether compatible slot data enables the locker Coin; empty for slot data the mod can't read,
 // so the Coin's availability is never guessed.
 [[nodiscard]] std::optional<bool> ExtraPickups(std::string_view slot_data);
+
+// Whether compatible slot data gates Oliver on his Seal; empty for slot data the mod can't read.
+[[nodiscard]] std::optional<bool> OliverSeal(std::string_view slot_data);
 
 // The room's `partner` option (docs/scope.md, "Partner"): kNone sets aside a partner the player
 // chose in the Underground, kVanilla leaves the game's own behaviour.

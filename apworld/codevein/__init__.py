@@ -44,11 +44,15 @@ class CodeVeinWorld(World):
     location_name_to_id = LOCATION_IDS
     location_name_groups = LOCATION_GROUPS
 
-    def _features(self):
-        return {"extra_pickups": bool(self.options.extra_pickups.value)}
+    def features(self):
+        """The packaged boolean features, as slot data gives them."""
+        return {
+            "extra_pickups": bool(self.options.extra_pickups.value),
+            "oliver_seal": bool(self.options.oliver_seal.value),
+        }
 
     def active_locations(self):
-        features = self._features()
+        features = self.features()
         return (
             row for row in LOCATIONS.values() if row["feature"] is None or features[row["feature"]]
         )
@@ -57,9 +61,15 @@ class CodeVeinWorld(World):
         regions.create_regions(self)
 
     def create_items(self):
-        self.multiworld.itempool.extend(
-            self.create_item(ITEMS[row["vanilla_item"]]["name"]) for row in self.active_locations()
-        )
+        # One receipt per active check; each enabled feature item, such as the Seal, takes the
+        # place of one filler receipt, so the pool stays as large as the checks (data/README.md).
+        names = [ITEMS[row["vanilla_item"]]["name"] for row in self.active_locations()]
+        features = self.features()
+        for row in ITEMS.values():
+            if row["feature"] is not None and features[row["feature"]]:
+                names.remove(self.get_filler_item_name())
+                names.append(row["name"])
+        self.multiworld.itempool.extend(self.create_item(name) for name in names)
 
     def create_item(self, name):
         return items.create_item(name, self.player)
@@ -75,6 +85,6 @@ class CodeVeinWorld(World):
             "slot_data_version": 1,
             "data_version": CATALOG["data_version"],
             "goal": GOAL["key"],
-            "features": self._features(),
+            "features": self.features(),
             "partner": self.options.partner.current_key,
         }

@@ -30,6 +30,8 @@ def player_yaml(name, extra_pickups):
     return (
         f"name: {name}\ngame: Code Vein\nCode Vein:\n"
         f"  extra_pickups: {str(extra_pickups).lower()}\n"
+        # Ungated: these rooms' placements stay as #79 and #113 chose them (data/README.md).
+        "  oliver_seal: false\n"
         "  partner: none\n"
     )
 

@@ -19,9 +19,15 @@ static_assert(kLocations[1].kind == LocationKind::kGround);
 static_assert(kLocations[1].vanilla_item == 610000);
 static_assert(kLocations[1].vanilla_count == 1);
 
-// data/README.md's preview slot data contract: Oliver is the goal and one feature is a setting.
+// data/README.md's preview slot data contract: Oliver is the goal and two features are settings.
+static_assert(kSchemaVersion == 2 && kDataVersion == 2);
 static_assert(kGoal == "oliver");
 static_assert(kGoalLocation == 611003);
-static_assert(kFeatures.size() == 1 && kFeatures[0] == "extra_pickups");
+static_assert(kFeatures.size() == 2 && kFeatures[0] == "extra_pickups" &&
+              kFeatures[1] == "oliver_seal");
+
+// Oliver's Seal is mod state, with no article (docs/scope.md, "What is randomized").
+static_assert(kItems[4].id == 610004 && kItems[4].kind == ItemKind::kSeal);
+static_assert(kItems[4].article.empty() && kItems[4].unique);
 
 }  // namespace cvap::shared_data

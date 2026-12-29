@@ -216,12 +216,12 @@ for key in pairs(bindings) do
 	assert(row(key).align == "left", key)
 end
 
-local function slotData(extraPickups)
+local function slotData(extraPickups, oliverSeal)
 	return {
 		slot_data_version = 1,
-		data_version = 1,
+		data_version = 2,
 		goal = "oliver",
-		features = { extra_pickups = extraPickups },
+		features = { extra_pickups = extraPickups, oliver_seal = oliverSeal == true },
 	}
 end
 
@@ -265,10 +265,12 @@ elseif scenario == "unknown" then
 end
 assert(scenario == "shipped", scenario)
 
--- The shipped seed has no item gates: no item counter exists at all.
+-- The only receipt counter is Oliver's Seal, the one item a rule names (data/catalog.json).
+local seal, sealSetting = objects.seal_oliver_collins, objects.oliver_seal
 for code, object in pairs(objects) do
-	assert(object.Type ~= "consumable", code .. " is a receipt counter")
+	assert(object.Type ~= "consumable" or object == seal, code .. " is a receipt counter")
 end
+assert(seal.Type == "consumable" and not objects.awake_mj018)
 
 -- Manual: four checks open with nothing collected; the locker is hidden until enabled.
 local defaults = { "awake_add4", "awake_uc4", "first_chest", "oliver" }
@@ -393,11 +395,25 @@ expectStatus("Room · 1/5 cleared · 4 reachable")
 -- Unrecognized slot data: every potential check is shown as unknown, nothing applies.
 for _, incompatible in ipairs({
 	{},
-	{ slot_data_version = 2, data_version = 1, goal = "oliver", features = other.features },
+	{ slot_data_version = 2, data_version = 2, goal = "oliver", features = other.features },
 	{ slot_data_version = 1, data_version = 99, goal = "oliver", features = other.features },
-	{ slot_data_version = 1, data_version = 1, goal = "other", features = other.features },
-	{ slot_data_version = 1, data_version = 1, goal = "oliver", features = { extra_pickups = 1 } },
-	{ slot_data_version = 1, data_version = 1, goal = "oliver", features = {} },
+	{ slot_data_version = 1, data_version = 2, goal = "other", features = other.features },
+	{
+		slot_data_version = 1,
+		data_version = 2,
+		goal = "oliver",
+		features = { extra_pickups = 1, oliver_seal = false },
+	},
+	{ slot_data_version = 1, data_version = 2, goal = "oliver", features = {} },
+	-- A room from before the Seal (data version 1), and the Seal setting missing or not a boolean.
+	{ slot_data_version = 1, data_version = 1, goal = "oliver", features = { extra_pickups = true } },
+	{ slot_data_version = 1, data_version = 2, goal = "oliver", features = { extra_pickups = true } },
+	{
+		slot_data_version = 1,
+		data_version = 2,
+		goal = "oliver",
+		features = { extra_pickups = true, oliver_seal = "on" },
+	},
 }) do
 	callbacks.clear(incompatible)
 	callbacks.location(611001)
@@ -420,4 +436,76 @@ for _, partner in ipairs({ "none", "vanilla" }) do
 	assert(visible("locker_coin") and access("locker_coin") == AccessibilityLevel.Normal, partner)
 	expectStatus("Room · 1/5 cleared · 4 reachable")
 end
+
+-- Oliver's Seal (#120). With the setting on, Oliver needs the Seal and nothing else: the same
+-- table as the world's (apworld/tests/test_underground.py), whether or not his check is cleared.
+local function expectSealRule(gated, held)
+	for _, key in ipairs(order) do
+		if visible(key) then
+			local open = key ~= "oliver" or not gated or held
+			local level = access(key)
+			assert(
+				level == (open and AccessibilityLevel.Normal or AccessibilityLevel.None),
+				key .. " gated " .. tostring(gated) .. " held " .. tostring(held)
+			)
+		end
+	end
+end
+
+-- Each room: its setting and the Seal's receipt decide Oliver's access; his check changes only
+-- his row. The mock fires PopTracker's watch for a count change by hand, as `changed` does.
+for _, gated in ipairs({ false, true }) do
+	for _, held in ipairs({ false, true }) do
+		Archipelago.CheckedLocations = {}
+		Archipelago.MissingLocations = { 611000, 611001, 611002, 611003 }
+		callbacks.clear(slotData(false, gated))
+		assert(sealSetting.Active == gated and seal.AcquiredCount == 0 and seal.IgnoreUserInput)
+		expectSealRule(gated, false)
+		if held then
+			callbacks.item(0, 610004)
+			callbacks.item(0, 610004)
+			assert(seal.AcquiredCount == 1, "a receipt index counts once")
+			changed("seal_oliver_collins")
+		end
+		expectSealRule(gated, held)
+		expectRow("oliver", (gated and not held) and "blocked" or "open")
+		-- A collected Oliver (his own play, or !collect) is DONE; his access is unchanged.
+		callbacks.location(611003)
+		assert(cleared("oliver"))
+		expectRow("oliver", "cleared")
+		expectSealRule(gated, held)
+		-- Ordinary receipts never open him.
+		for index = 1, 8 do
+			callbacks.item(index, 610000 + index % 4)
+		end
+		expectSealRule(gated, held)
+	end
+end
+
+-- Reconnect to the gated room: the snapshot starts from no Seal, the replayed receipt gives it.
+Archipelago.CheckedLocations = { 611003 }
+Archipelago.MissingLocations = { 611000, 611001, 611002 }
+callbacks.clear(slotData(false, true))
+assert(cleared("oliver") and seal.AcquiredCount == 0)
+expectSealRule(true, false)
+expectStatus("Room · 1/4 cleared · 3 reachable")
+callbacks.item(3, 610004)
+changed("seal_oliver_collins")
+expectSealRule(true, true)
+expectStatus("Room · 1/4 cleared · 3 reachable")
+Archipelago.CheckedLocations = {}
+Archipelago.MissingLocations = { 611000, 611001, 611002, 611003 }
+callbacks.clear(slotData(false, true))
+expectRow("oliver", "blocked")
+expectStatus("Room · 0/4 cleared · 3 reachable · 1 blocked")
+
+-- An incompatible room counts no Seal: everything is unknown.
+callbacks.clear({
+	slot_data_version = 1,
+	data_version = 2,
+	goal = "oliver",
+	features = { extra_pickups = false },
+})
+callbacks.item(0, 610004)
+assert(seal.AcquiredCount == 0 and access("oliver") == AccessibilityLevel.Inspect)
 print(variant .. " shipped callbacks passed")

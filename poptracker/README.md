@@ -9,8 +9,8 @@ PopTracker window. Open **Load**, select **Code Vein - Underground**, then choos
     active check, the Mistles, doors and ladders. Point at a marker to see its check. A grey
     marker is cleared; any other shows its reachability by colour: green reachable in the
     seed's logic, red blocked, blue unknown. The settings button in the toolbar opens
-    **Extra pickups** and, if the room's data can't be read, "Can't read room settings. Check
-    tracker and world versions."
+    **Extra pickups**, **Oliver Seal**, the Seal's counter and, if the room's data can't be
+    read, "Can't read room settings. Check tracker and world versions."
 *   **Checks Only** lists each active check as a row. A cleared row shows DONE with a grey
     checkmark. Any other row shows its reachability with a word, a shape and a colour: OPEN
     with a green circle, LOCKED with a red crossed square, UNKNOWN with a blue diamond. The
@@ -19,16 +19,18 @@ PopTracker window. Open **Load**, select **Code Vein - Underground**, then choos
     is reachable. The pack knows no out-of-logic routes, so it never shows yellow (sequence
     break). Inactive checks are hidden: the locker check appears only with **Extra pickups**.
     A check excluded from progression placement stays visible while it is active.
-*   For manual tracking, set **Extra pickups** to match the seed's option. Left-click a check,
-    its row or its map popup's, to mark it cleared, and right-click it to undo.
+*   For manual tracking, set **Extra pickups** and **Oliver Seal** to match the seed's options,
+    and count **Seal: Oliver Collins** once you have it. Left-click a check, its row or its map
+    popup's, to mark it cleared, and right-click it to undo.
 *   For direct tracking, click **AP** and enter the room address, slot name and optional
     password. Each connection replaces the checked state and the setting with the room's
     snapshot; clicks don't change it. The tracker keeps the last room snapshot when
     disconnected. To start over manually, disconnect, reload the pack with **Ctrl+F5**, and
     clear the saved state with **F5** if needed.
 *   The pack shows no rewards: no item tally, location contents or placement data. It only
-    counts receipts of items that a check's rule requires, each receipt index once. The preview
-    has no item gates, so it shows none; a required Seal (#120) will appear there.
+    counts receipts of items that a check's rule requires, each receipt index once: only
+    Seal: Oliver Collins. With **Oliver Seal** on, Oliver is LOCKED until it arrives; with it
+    off, the Seal plays no part. Whether Oliver's own check is cleared doesn't change that.
 *   Incompatible slot data means the seed's availability is unknown. Every potential check
     shows unknown until a compatible room connects. A room that doesn't list an active check
     also leaves that check unknown.

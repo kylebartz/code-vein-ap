@@ -5,7 +5,7 @@ writes three UTF-8 files with LF line endings into `build/shared-data/`. The gen
 Python 3.11+ and the standard library. Use `task shared-data -- --output <directory>` for a
 packaging build. Consume the artifacts only after the command succeeds.
 
-## Catalog schema 1
+## Catalog schema 2
 
 The catalog is curated JSON. The generator enforces the field sets, types and references.
 String keys use lower-case letters, digits and underscores and start with a letter. IDs are
@@ -18,15 +18,18 @@ suffixes for now.
 |---|---|
 | `schema_version` | Shape and interpretation of the generated data. Consumers must support this version. |
 | `data_version` | Revision of the shared game data. Increase it for any semantic catalog change. |
-| `regions` | Region keys and canonical display names. Schema 1 previews Underground as the starting region. |
+| `regions` | Region keys and canonical display names. The preview has Underground as the starting region. |
 | `groups` | Item group keys mapped to display names. |
-| `features` | Boolean option names mapped to defaults. |
+| `features` | Boolean option names mapped to defaults. No feature name is also an item key: both are tracker codes. |
 | `goal_location` | Numeric ID of an always-active boss location. |
 
-Each item has `id`, `key`, `name`, `kind` (`material`, `weapon`, `valuable`), `group`,
-`article`, `count` (game units granted per receipt) and `unique` (one owned copy). The article
-is the full census asset path. All four preview items can grant more than one copy over
-multiple receipts.
+Each item has `id`, `key`, `name`, `kind` (`material`, `weapon`, `valuable`, `seal`), `group`,
+`article`, `count` (game units granted per receipt), `unique` (one owned copy) and `feature`.
+The article is the full census asset path. The four article items can grant more than one copy
+over multiple receipts. A `seal` is mod state (docs/scope.md, "What is randomized"): its
+article is null, it is unique, and the save has it once it has received it. `feature` is null,
+or names the boolean setting that puts the item in the pool. Such an item is never a location's
+vanilla reward. Seal: Oliver Collins (610004) is the preview's one, under `oliver_seal`.
 
 Each location has `id`, `key`, `name`, `kind` (`ground`, `chest`, `boss`), `region`,
 `game_key`, `vanilla_item`, `vanilla_count`, `flags`, `feature` and `requires`.
@@ -37,8 +40,10 @@ Each location has `id`, `key`, `name`, `kind` (`ground`, `chest`, `boss`), `regi
 *   Flags are a set of tags drawn from `missable`, `depths`, `dlc` and `shop`.
 *   `feature` is null for an always-active check, or names the boolean setting that enables it.
 *   `requires` is an AND of minimum receipt counts keyed by decimal item ID strings. An empty
-    object is reachable once the region is reachable. Every location in the preview has an
-    empty rule. The rules express preview logic for #77 and #78.
+    object is reachable once the region is reachable. A requirement on an item whose feature
+    is off is dropped, as that item is not in the seed. Oliver requires one Seal: Oliver
+    Collins, so his check and the completion event need it only with `oliver_seal`. Every
+    other preview location has an empty rule. A sequence break never satisfies a rule.
 
 ## ID allocation
 
@@ -51,16 +56,24 @@ keys within each table. Review ID changes in the catalog diff.
 
 *   **Client mod** includes `shared_data.h`. The `cvap::shared_data` namespace exposes
     both versions and `constexpr` item and location tables sorted by ID for binary search.
-    Location rows carry kind, game key and vanilla reward. Item rows carry article, grant
-    count and uniqueness. `kGoal` is the goal location's key and `kFeatures` the sorted
+    Location rows carry kind, game key and vanilla reward. Item rows carry kind, article
+    (empty for a seal), grant count and uniqueness. A received seal changes nothing in the
+    game: delivery reports it applied (or found), and the library's binding then records it,
+    rolling back with the save. `ap::OliverSealReceived` reads it from the binding and the
+    client's `ReceivedItems()`: an applied receipt (Received(k): below N and not held), or a
+    Found Seal in the binding's pickups before its server entry arrives. After a reload
+    offline, the client's list comes from the library's item list cache. #121 enforces the
+    gate. `kGoal` is the goal location's key and `kFeatures` the sorted
     feature names, for checking slot data against the contract below. The `ap/` layer
     generates the header at configure time. It gives receipts as their articles and reports
     the ground placements (both Awake pickups, and the Coin where `extra_pickups` enables it)
     by their game keys in a generated room (#79, #109).
 *   **Apworld (#77)** packages `world.json` as a resource. Give the starting region its active
     locations and create one item receipt in the pool per active location using its
-    `vanilla_item`. This preview yields four checks and four items by default, five of each
-    with `extra_pickups`. The two Awake receipts occupy separate pool entries. Model
+    `vanilla_item`. Each enabled feature item then takes the place of one filler receipt
+    (Awake MJ018), so the pool stays as large as the active checks. This preview yields four
+    checks and four items by default, five of each with `extra_pickups`. The two Awake
+    receipts occupy separate pool entries; with `oliver_seal` one of them is the Seal. Model
     completion as a local event for defeating Oliver at the same access rule as the Oliver
     check. Keep the numeric Oliver location in the pool of checks. The world projection adds
     `location_groups`, mapping group display names to sorted location IDs. Every location
@@ -69,9 +82,10 @@ keys within each table. Review ID changes in the catalog diff.
     YAML selection. Group membership describes the catalog, including optional checks.
 *   **PopTracker (#78)** packages `tracker.json` and uses the stable row keys for tracker
     codes and the numeric IDs for server mappings. Region, flags, feature and rule fields
-    match the world projection. The tracker gets no vanilla associations or seed placements.
-    Count only items that some location's `requires` names, by distinct receipt index,
-    including repeated item IDs. Use the same feature and rule evaluation for manual tracking,
+    match the world projection, and items carry `feature`. The tracker gets no vanilla
+    associations or seed placements. Count only items that some location's `requires` names,
+    by distinct receipt index, including repeated item IDs, and drop a requirement whose
+    item's feature is off. Use the same feature and rule evaluation for manual tracking,
     and take checked state from the room on connect.
 
 ## Preview slot data contract for #77 and #78
@@ -81,10 +95,11 @@ The apworld and tracker exchange this seed metadata through Archipelago `slot_da
 ```json
 {
   "slot_data_version": 1,
-  "data_version": 1,
+  "data_version": 2,
   "goal": "oliver",
   "features": {
-    "extra_pickups": false
+    "extra_pickups": false,
+    "oliver_seal": false
   },
   "partner": "none"
 }
@@ -94,10 +109,24 @@ The apworld and tracker exchange this seed metadata through Archipelago `slot_da
 require supported slot and schema versions and an exact match to their packaged
 `data_version`. Require explicit booleans for the packaged feature keys. A missing or
 unsupported setting or rule means availability is unknown. `goal` names the catalog key
-at `goal_location`. Schema 1 takes access rules from the packaged data and has no additional
-seed-selected logic requirements. If their representation changes, version the slot contract.
-With extra pickups disabled, hide the Antique Coin check. A check excluded from
-progression placement is still active and visible. Slot data carries no item placements.
+at `goal_location`. Access rules come from the packaged data and the features; there are no
+other seed-selected logic requirements. If their representation changes, version the slot
+contract. With extra pickups disabled, hide the Antique Coin check. With `oliver_seal`, Oliver
+needs the Seal; without it, his rule is empty. Both default to false: `oliver_seal` waits for
+the game's gate (#121) before scope's default (on) applies. A check excluded from progression
+placement is still active and visible. Slot data carries no item placements.
+
+### Data version 2
+
+Data version 2 added the Seal and `oliver_seal` (#120). The slot data's shape and version are
+unchanged. A room generated with data version 1 is incompatible with this mod and tracker,
+whatever its settings: the mod stays offline for it (`SlotCompatible`) and the tracker shows
+every check unknown. There is no compatibility layer: generate the room again with the current
+apworld. With `oliver_seal` off, the generator's placements for a given seed are unchanged:
+rooms a–d of `tools/ap_generated_room.py` gave identical placements and identical seed names
+with both data versions; only the slot data's `data_version` and `oliver_seal` differ.
+`Generate.py` takes the seed name from `--seed` before reading options, so rooms with different
+settings can share a seed name: keep each generated fixture in its own folder.
 
 `partner` is the room's partner option (docs/scope.md, "Partner"): `"none"` (the default) or
 `"vanilla"`. It is optional within slot data version 1. A room generated before the option has

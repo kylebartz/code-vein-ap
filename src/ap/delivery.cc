@@ -124,6 +124,8 @@ static Outcome Apply(ue::GameThread game_thread, const Saves& state,
                      const archipelago::Client& client, const archipelago::Item& item) {
   const auto delivery = RigChecks(state) ? RigDelivery(item.item) : GeneratedDelivery(item.item);
   if (!delivery) return Hold(archipelago::HoldKind::kUnsupported, kUnknownItemReason);
+  // The binding records the applied receipt, which is the Seal itself (docs/scope.md).
+  if (delivery->kind == GrantKind::kSeal) return Applied();
   if (delivery->kind != GrantKind::kArticle && state.regen_mode != RegenMode::kManual) {
     return ApplyRegen(game_thread, state, client, *delivery, item);
   }

@@ -5,10 +5,16 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "doctest/doctest.h"
+#include "gml/archipelago/client.h"
+#include "gml/archipelago/item_list_cache.h"
+#include "gml/archipelago/items.h"
 
 #include "ap/delivery.h"
 #include "cv/events.h"
@@ -36,10 +42,10 @@ constexpr std::array kArticles{
         .path = "CodeVein/Content/Items/Category/NonEssential/DA_Item_Expendables_NonEssential_9"},
 };
 
-// Slot data from an apworld before the partner option (data/README.md): a legacy room.
+// Slot data without the optional partner option (data/README.md): a room that keeps the game's.
 constexpr const char* kSlotData =
-    R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-        "features": {"extra_pickups": false}})";
+    R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+        "features": {"extra_pickups": false, "oliver_seal": false}})";
 
 cv::PickupEvidence Pickup(const char* actor) {
   return {.actor = actor, .level = "St02_Underpass_GameBP", .held = true, .persistent = true};
@@ -58,8 +64,139 @@ TEST_CASE("each shared item is its article, once per receipt") {
   }
   // The rig's items and an unallocated ID are not the generated room's.
   CHECK_FALSE(GeneratedDelivery(590001).has_value());
-  CHECK_FALSE(GeneratedDelivery(610004).has_value());
+  CHECK_FALSE(GeneratedDelivery(610005).has_value());
   CHECK_FALSE(GeneratedDelivery(611000).has_value());
+}
+
+// --- Oliver's Seal, mod state the save's receipts carry (data/README.md, docs/scope.md).
+
+namespace {
+
+namespace archipelago = gml::archipelago;
+namespace fs = std::filesystem;
+
+constexpr int64_t kSeal = 610004;  // data/catalog.json
+constexpr int64_t kAwake = 610000;
+constexpr int kSlot = 1;
+constexpr std::string_view kSeed = "120";
+
+archipelago::Item Receipt(int64_t index, int64_t item, int64_t location, int player = 2) {
+  return {.index = index, .item = item, .location = location, .player = player, .flags = 1};
+}
+
+archipelago::SaveBinding Bound() {
+  auto binding = archipelago::SaveBinding::Create();
+  binding.seed = std::string(kSeed);
+  binding.slot = kSlot;
+  binding.slot_name = "Vein";
+  return binding;
+}
+
+// Reports every offered item as delivery would: the Seal applied with no game effect.
+void ApplyAll(archipelago::ItemTracker& tracker) {
+  for (auto batch = tracker.Take(8); !batch.items.empty(); batch = tracker.Take(8)) {
+    for (const auto& item : batch.items) {
+      CAPTURE(item.item);
+      REQUIRE(GeneratedDelivery(item.item).has_value());
+      const bool found = batch.mode == archipelago::ItemBatch::Mode::kFound;
+      REQUIRE((found ? tracker.MarkFound(item.location) : tracker.MarkApplied(item.index)));
+    }
+  }
+}
+
+// What the mod reads after the save is stored and loaded again offline by a new client, with the
+// library's item list cache holding `cached`: the binding as the save wrote it, through the
+// library's own encoding (SPEC.md, "Saves").
+bool SealAfterReload(const archipelago::SaveBinding& saved,
+                     const std::vector<archipelago::Item>& cached) {
+  const fs::path dir = fs::temp_directory_path() / "cvap-generated-test-seal";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  {
+    std::ofstream file(dir / archipelago::ItemListCache::FileName(kSeed, kSlot));
+    file << archipelago::ItemListCache::FormatHeader(kSeed, kSlot);
+    for (const auto& item : cached) file << archipelago::ItemListCache::FormatEntry(item);
+  }
+  const auto decoded = archipelago::SaveBinding::Decode(saved.Encode());
+  REQUIRE(decoded.has_value());
+  bool held = false;
+  {
+    archipelago::Config config;
+    config.game = "Code Vein";
+    config.check_log_dir = dir;
+    archipelago::Client client(config);
+    client.LoadSave(decoded.value_or(archipelago::SaveBinding{}));
+    held = OliverSealReceived(client.Binding(), client.ReceivedItems());
+  }
+  fs::remove_all(dir);
+  return held;
+}
+
+}  // namespace
+
+TEST_CASE("a received Seal is applied with no game effect and stays with the save's receipts") {
+  const auto delivery = GeneratedDelivery(kSeal);
+  REQUIRE(delivery.has_value());
+  CHECK_EQ(delivery.value_or(Delivery{}).kind, GrantKind::kSeal);
+  CHECK(delivery.value_or(Delivery{.asset = "x"}).asset.empty());
+
+  const std::vector items{Receipt(0, kAwake, 611000), Receipt(1, kSeal, 611001)};
+  archipelago::ItemTracker tracker;
+  tracker.Load(Bound());
+  CHECK_FALSE(OliverSealReceived(tracker.Binding(), items));
+  tracker.OnConnected();
+  REQUIRE_EQ(tracker.OnReceived(0, items), archipelago::ItemLedger::Result::kApplied);
+  ApplyAll(tracker);
+  CHECK(OliverSealReceived(tracker.Binding(), items));
+  CHECK(SealAfterReload(tracker.Binding(), items));
+
+  // An older save, written before the Seal's receipt, does not have it; nor does a held one.
+  auto older = tracker.Binding();
+  older.applied_count = 1;
+  older.fingerprint = archipelago::Fingerprint(std::span(items).first(1));
+  CHECK_FALSE(SealAfterReload(older, items));
+  auto held = tracker.Binding();
+  held.held.push_back({.index = 1, .kind = archipelago::HoldKind::kTemporary, .reason = "x"});
+  CHECK_FALSE(SealAfterReload(held, items));
+  // Another seed's cache is no evidence: the client's list is empty when it doesn't match.
+  CHECK_FALSE(SealAfterReload(tracker.Binding(), {Receipt(0, kSeal, 611000)}));
+}
+
+TEST_CASE("a Seal found in this world counts before and after its server entry arrives") {
+  archipelago::ItemTracker tracker;
+  tracker.Load(Bound());
+  tracker.UseCachedList({});  // offline, as at a pickup before the server knows of it
+  REQUIRE(tracker.Found(611000, kSeal, kSlot, 1));
+  ApplyAll(tracker);
+  REQUIRE_EQ(tracker.Binding().applied_count, 0);
+  CHECK(OliverSealReceived(tracker.Binding(), {}));
+  CHECK(SealAfterReload(tracker.Binding(), {}));
+
+  // The server's entry for that pickup is absorbed: N moves on and the receipt carries it.
+  const std::vector items{Receipt(0, kSeal, 611000, kSlot)};
+  tracker.OnConnected();
+  REQUIRE_EQ(tracker.OnReceived(0, items), archipelago::ItemLedger::Result::kApplied);
+  ApplyAll(tracker);
+  CHECK_EQ(tracker.Binding().applied_count, 1);
+  CHECK(tracker.Binding().pickups.empty());
+  CHECK(OliverSealReceived(tracker.Binding(), items));
+  CHECK(SealAfterReload(tracker.Binding(), items));
+}
+
+TEST_CASE("only compatible slot data says whether Oliver needs his Seal") {
+  CHECK_EQ(OliverSeal(kSlotData), false);
+  CHECK_EQ(OliverSeal(R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+                          "features": {"extra_pickups": false, "oliver_seal": true}})"),
+           true);
+  for (const char* text : {
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": false}})",
+           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
+               "features": {"extra_pickups": false, "oliver_seal": true}})",
+       }) {
+    CAPTURE(text);
+    CHECK_FALSE(OliverSeal(text).has_value());
+  }
 }
 
 TEST_CASE("each ground placement reports its own catalog check, matched by its actor") {
@@ -100,15 +237,15 @@ TEST_CASE("each ground placement reports its own catalog check, matched by its a
 
 TEST_CASE("only compatible slot data says whether the Coin is a check") {
   CHECK_EQ(ExtraPickups(kSlotData), false);
-  CHECK_EQ(ExtraPickups(R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-                            "features": {"extra_pickups": true}})"),
+  CHECK_EQ(ExtraPickups(R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+                            "features": {"extra_pickups": true, "oliver_seal": false}})"),
            true);
   for (const char* text : {
            "",
            R"({"auto_use_regen_factors": 1})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver", "features": {}})",
-           R"({"slot_data_version": 2, "data_version": 1, "goal": "oliver",
-               "features": {"extra_pickups": true}})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": {}})",
+           R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": true, "oliver_seal": false}})",
        }) {
     CAPTURE(text);
     CHECK_FALSE(ExtraPickups(text).has_value());
@@ -119,8 +256,8 @@ TEST_CASE("only compatible slot data says whether the Coin is a check") {
 // "Preview slot data contract").
 TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a legacy room lacks it") {
   const std::string prefix =
-      R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-          "features": {"extra_pickups": false})";
+      R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+          "features": {"extra_pickups": false, "oliver_seal": false})";
   const auto with = [&](const char* partner) { return prefix + partner + "}"; };
   CHECK_EQ(ParsePartner(with(R"(, "partner": "none")")), PartnerSetting::kNone);
   CHECK_EQ(ParsePartner(with(R"(, "partner": "vanilla")")), PartnerSetting::kVanilla);
@@ -130,8 +267,9 @@ TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a lega
            with(R"(, "partner": "None")"),
            with(R"(, "partner": 0)"),
            with(R"(, "partner": null)"),
-           std::string(R"({"slot_data_version": 2, "data_version": 1, "goal": "oliver",
-                           "features": {"extra_pickups": false}, "partner": "none"})"),
+           std::string(R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+                           "features": {"extra_pickups": false, "oliver_seal": false},
+                           "partner": "none"})"),
            std::string(R"({"auto_use_regen_factors": 1})"),
            std::string("not json"),
        }) {
@@ -145,8 +283,8 @@ TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a lega
 TEST_CASE("slot data must follow the preview contract exactly") {
   CHECK(SlotCompatible(kSlotData));
   CHECK(SlotCompatible(
-      R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-          "features": {"extra_pickups": true}})"));
+      R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+          "features": {"extra_pickups": true, "oliver_seal": false}})"));
   for (const char* text : {
            "",
            "not json",
@@ -154,20 +292,27 @@ TEST_CASE("slot data must follow the preview contract exactly") {
            "{}",
            // The rig's rooms (tools/README.md, "Extended rooms").
            R"({"auto_use_regen_factors": 1})",
-           R"({"data_version": 1, "goal": "oliver", "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 2, "data_version": 1, "goal": "oliver",
-               "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": "1", "data_version": 1, "goal": "oliver",
+           R"({"data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": false, "oliver_seal": false}})",
+           R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": false, "oliver_seal": false}})",
+           R"({"slot_data_version": "1", "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": false, "oliver_seal": false}})",
+           // An ungated room from before the Seal, data version 1 (data/README.md).
+           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
                "features": {"extra_pickups": false}})",
            R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
                "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "other",
-               "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 1, "data_version": 1, "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver", "features": {}})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-               "features": {"extra_pickups": 0}})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver", "features": []})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": false, "oliver_seal": "false"}})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "other",
+               "features": {"extra_pickups": false, "oliver_seal": false}})",
+           R"({"slot_data_version": 1, "data_version": 2,
+               "features": {"extra_pickups": false, "oliver_seal": false}})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": {}})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+               "features": {"extra_pickups": 0, "oliver_seal": false}})",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": []})",
        }) {
     CAPTURE(text);
     CHECK_FALSE(SlotCompatible(text));

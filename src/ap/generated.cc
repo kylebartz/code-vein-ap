@@ -7,8 +7,11 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+
+#include "gml/archipelago/items.h"
 
 #include "ap/delivery.h"
 #include "ap/rig.h"
@@ -23,6 +26,12 @@ namespace cvap::ap {
 namespace {
 
 namespace data = shared_data;
+namespace archipelago = gml::archipelago;
+
+// The catalog's one seal, Oliver's (data/catalog.json).
+static_assert(std::ranges::count(data::kItems, data::ItemKind::kSeal, &data::Item::kind) == 1);
+constexpr int64_t kOliverSeal =
+    std::ranges::find(data::kItems, data::ItemKind::kSeal, &data::Item::kind)->id;
 
 // The placements by their catalog placement keys and kinds (research/checks-rcu.md). Only the
 // Coin's catalog entry names a feature, `extra_pickups` (data/catalog.json).
@@ -83,7 +92,17 @@ std::optional<Ground> PlacementOf(data::LocationKind kind, std::string_view leve
 std::optional<Delivery> GeneratedDelivery(int64_t item) {
   const auto found = std::ranges::lower_bound(data::kItems, item, {}, &data::Item::id);
   if (found == data::kItems.end() || found->id != item) return std::nullopt;
+  if (found->kind == data::ItemKind::kSeal) return Delivery{.asset = {}, .kind = GrantKind::kSeal};
   return Delivery{.asset = found->article, .count = found->count, .kind = GrantKind::kArticle};
+}
+
+bool OliverSealReceived(const archipelago::SaveBinding& binding,
+                        std::span<const archipelago::Item> items) {
+  const bool received = std::ranges::any_of(items, [&](const archipelago::Item& item) {
+    return item.item == kOliverSeal && binding.Received(item.index);
+  });
+  return received ||
+         std::ranges::contains(binding.pickups, kOliverSeal, &archipelago::PickupGrant::item);
 }
 
 std::optional<Ground> GroundPickup(const cv::PickupEvidence& pickup) {
@@ -147,14 +166,23 @@ bool SlotCompatible(std::string_view slot_data) {
   });
 }
 
-std::optional<bool> ExtraPickups(std::string_view slot_data) {
+// A packaged feature's value in compatible slot data, which gives each one as a boolean.
+static std::optional<bool> Feature(std::string_view slot_data, std::string_view name) {
   if (!SlotCompatible(slot_data)) return std::nullopt;
   const auto data = nlohmann::json::parse(slot_data, nullptr, false);
   const auto features = data.find("features");
   if (features == data.end()) return std::nullopt;
-  const auto extra = features->find("extra_pickups");
-  if (extra == features->end() || !extra->is_boolean()) return std::nullopt;
-  return extra->get<bool>();
+  const auto value = features->find(name);
+  if (value == features->end() || !value->is_boolean()) return std::nullopt;
+  return value->get<bool>();
+}
+
+std::optional<bool> ExtraPickups(std::string_view slot_data) {
+  return Feature(slot_data, "extra_pickups");
+}
+
+std::optional<bool> OliverSeal(std::string_view slot_data) {
+  return Feature(slot_data, "oliver_seal");
 }
 
 std::optional<PartnerSetting> ParsePartner(std::string_view slot_data) {

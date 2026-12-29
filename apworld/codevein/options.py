@@ -16,6 +16,16 @@ class ExtraPickups(Toggle):
     default = int(CATALOG["features"]["extra_pickups"])
 
 
+class OliverSeal(Toggle):
+    """Oliver Collins's arena needs his Seal, an item in the pool in place of one Awake MJ018.
+
+    The generator's logic only: until the game's gate is in the mod (#121), the arena stays open.
+    """
+
+    display_name = "Oliver Seal"
+    default = int(CATALOG["features"]["oliver_seal"])
+
+
 class Partner(Choice):
     """Whether an AI partner joins you in the field.
 
@@ -33,4 +43,5 @@ class Partner(Choice):
 @dataclass
 class CodeVeinOptions(PerGameCommonOptions):
     extra_pickups: ExtraPickups
+    oliver_seal: OliverSeal
     partner: Partner

@@ -78,6 +78,21 @@ OPEN. Blocked rows were seen only in the callback test, because the preview has 
 With the previous layout, [#79's generated-room comparison](ap-test-rig.md#generated-rooms)
 found that every active check was reachable from the start in both seeds, matching the spoiler.
 
+## Oliver Seal (#120)
+
+The pack has a toggle for each packaged feature, now **Extra pickups** and **Oliver Seal**,
+and one receipt counter, Seal: Oliver Collins, the only item a rule names. A requirement on an
+item whose feature is off is dropped, as in the world. The
+[callback test](../poptracker/tests/callbacks.lua)
+runs the shipped pack through four room snapshots (gated or not, Seal received or not): only
+a gated room without the Seal blocks Oliver, the same table as the
+[world test](../apworld/tests/test_underground.py), and it holds after Oliver's check is
+cleared by the room and after eight ordinary receipts. A repeated receipt index counts once,
+a reconnect starts from no Seal until the replayed receipt arrives, and a data version 1 room,
+a missing or non-boolean `oliver_seal` show unknown and count no Seal. Oliver's map section
+names the rule and its setting. Making the pack always require the Seal, or never, failed the
+test. Not yet run in PopTracker itself.
+
 ## Map (#129)
 
 Checked on Steam 1.53.93354 with PopTracker 0.36.0 (Linux build, private Xvfb), December 2026.

@@ -76,6 +76,32 @@ class SharedDataTest(unittest.TestCase):
         self.catalog["locations"][0]["requires"] = {"610999": 1}
         self.rejects("unknown requirement item")
 
+    def test_item_key_that_names_a_feature_is_rejected(self):
+        self.catalog["items"][0]["key"] = "oliver_seal"
+        self.rejects("item key is a feature")
+
+    def test_seal_with_article_is_rejected(self):
+        seal = next(row for row in self.catalog["items"] if row["kind"] == "seal")
+        seal["article"] = self.catalog["items"][0]["article"] + "_2"
+        self.rejects("a seal is unique state")
+
+    def test_article_item_without_article_is_rejected(self):
+        self.catalog["items"][0]["article"] = None
+        self.rejects("invalid article path")
+
+    def test_feature_item_as_vanilla_reward_is_rejected(self):
+        seal = next(row for row in self.catalog["items"] if row["kind"] == "seal")
+        self.catalog["locations"][0]["vanilla_item"] = seal["id"]
+        self.rejects("invalid feature")
+
+    def test_item_with_unknown_feature_is_rejected(self):
+        self.catalog["items"][0]["feature"] = "missing"
+        self.rejects("invalid feature")
+
+    def test_schema_1_catalog_is_rejected(self):
+        self.catalog["schema_version"] = 1
+        self.rejects("unsupported schema_version")
+
     def test_same_article_has_two_checks_in_both_json_outputs(self):
         result = self.generate()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -100,13 +126,14 @@ class SharedDataTest(unittest.TestCase):
                 self.assertEqual(mapping["key"], key)
         self.assertNotIn("vanilla_item", tracker["locations"][0])
 
-    def test_preview_option_only_controls_coin_check(self):
+    def test_preview_options_control_coin_check_and_oliver_seal(self):
         result = self.generate()
         self.assertEqual(result.returncode, 0, result.stderr)
         for filename in ("world.json", "tracker.json"):
             with self.subTest(filename=filename):
                 data = json.loads((self.work / "out" / filename).read_text(encoding="utf-8"))
-                self.assertEqual(data["features"], {"extra_pickups": False})
+                # Both off by default: the Seal waits for #121's gate (data/README.md).
+                self.assertEqual(data["features"], {"extra_pickups": False, "oliver_seal": False})
                 locations = {row["key"]: row for row in data["locations"]}
                 self.assertEqual(
                     set(locations),
@@ -121,8 +148,16 @@ class SharedDataTest(unittest.TestCase):
                 self.assertEqual(locations["locker_coin"]["feature"], "extra_pickups")
                 for key in ("awake_add4", "awake_uc4", "first_chest", "oliver"):
                     self.assertIsNone(locations[key]["feature"])
-                for row in locations.values():
-                    self.assertEqual(row["requires"], {})
+                for key, row in locations.items():
+                    self.assertEqual(row["requires"], {"610004": 1} if key == "oliver" else {})
+                seal = next(row for row in data["items"] if row["id"] == 610004)
+                self.assertEqual(
+                    (seal["key"], seal["kind"], seal["feature"], seal["unique"]),
+                    ("seal_oliver_collins", "seal", "oliver_seal", True),
+                )
+                for row in data["items"]:
+                    if row["id"] != 610004:
+                        self.assertIsNone(row["feature"])
                 self.assertEqual(data["goal_location"], locations["oliver"]["id"])
 
     def test_world_uses_scope_names_and_location_groups(self):

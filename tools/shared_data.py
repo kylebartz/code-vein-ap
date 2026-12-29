@@ -9,8 +9,18 @@ import sys
 _ROOT = Path(__file__).resolve().parents[1]
 _ID_RANGES = {"items": range(610000, 611000), "locations": range(611000, 612000)}
 _ITEM_FIELDS = dict(
-    id=int, key=str, name=str, kind=str, group=str, article=str, count=int, unique=bool
+    id=int,
+    key=str,
+    name=str,
+    kind=str,
+    group=str,
+    article=(str, type(None)),
+    count=int,
+    unique=bool,
+    feature=(str, type(None)),
 )
+# Item kinds; a seal is mod state (docs/scope.md, "What is randomized"), with no article.
+_ITEM_KINDS = ("material", "weapon", "valuable", "seal")
 _LOCATION_FIELDS = dict(
     id=int,
     key=str,
@@ -67,6 +77,8 @@ def _rows(rows, fields, label, unique):
         _require(_KEY.fullmatch(row["key"]), f"{label}: invalid key")
         for field, values in seen.items():
             value = row[field]
+            if value is None:
+                continue  # a seal's absent article
             normalized = value.casefold() if isinstance(value, str) else value
             _require(normalized not in values, f"{label}: duplicate {field} {value}")
             values.add(normalized)
@@ -80,15 +92,28 @@ def _count(count, label):
 
 
 def _items(catalog):
+    vanilla = {row["vanilla_item"] for row in catalog["locations"]}
     for row in catalog["items"]:
         label = row["key"]
         _count(row["count"], label)
         _require(not row["unique"] or row["count"] == 1, f"{label}: unique grant count must be 1")
         _require(row["group"] in catalog["groups"], f"{label}: unknown group")
-        _require(row["kind"] in ("material", "weapon", "valuable"), f"{label}: unknown item kind")
+        _require(row["kind"] in _ITEM_KINDS, f"{label}: unknown item kind")
+        if row["kind"] == "seal":
+            _require(row["article"] is None and row["unique"], f"{label}: a seal is unique state")
+        else:
+            _require(
+                isinstance(row["article"], str)
+                and re.fullmatch(
+                    r"CodeVein/Content/(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]+", row["article"]
+                ),
+                f"{label}: invalid article path",
+            )
+        # A feature item joins the pool only with its feature, never as a vanilla reward.
         _require(
-            re.fullmatch(r"CodeVein/Content/(?:[A-Za-z0-9_]+/)+[A-Za-z0-9_]+", row["article"]),
-            f"{label}: invalid article path",
+            row["feature"] is None
+            or (row["feature"] in catalog["features"] and row["id"] not in vanilla),
+            f"{label}: invalid feature",
         )
 
 
@@ -143,7 +168,7 @@ def _validate(catalog):
         ),
         "catalog",
     )
-    _require(catalog["schema_version"] == 1, "unsupported schema_version")
+    _require(catalog["schema_version"] == 2, "unsupported schema_version")
     _count(catalog["data_version"], "data_version")
 
     for key, default in catalog["features"].items():
@@ -156,6 +181,9 @@ def _validate(catalog):
     for region in catalog["regions"]:
         _require(region["name"] not in reserved_groups, "region name collides with location group")
     _rows(catalog["items"], _ITEM_FIELDS, "items", ("id", "key", "name", "article"))
+    # Both are PopTracker codes (data/README.md).
+    for key in (row["key"] for row in catalog["items"]):
+        _require(key not in catalog["features"], f"{key}: item key is a feature")
     _rows(catalog["locations"], _LOCATION_FIELDS, "locations", ("id", "key", "name", "game_key"))
     for table, allowed in _ID_RANGES.items():
         for row in catalog[table]:
@@ -182,7 +210,10 @@ def _tracker(catalog):
     return {
         **catalog,
         "items": [
-            {key: row[key] for key in ("id", "key", "name", "kind", "group", "count", "unique")}
+            {
+                key: row[key]
+                for key in ("id", "key", "name", "kind", "group", "count", "unique", "feature")
+            }
             for row in catalog["items"]
         ],
         "locations": [
@@ -197,8 +228,8 @@ def _tracker(catalog):
 
 def _header(catalog):
     items = "\n".join(
-        f"""    Item{{{row["id"]},
-         "{row["article"]}",
+        f"""    Item{{{row["id"]}, ItemKind::k{row["kind"].title()},
+         "{row["article"] or ""}",
          {row["count"]}, {str(row["unique"]).lower()}}},"""
         for row in catalog["items"]
     )
@@ -235,9 +266,13 @@ inline constexpr std::array<std::string_view, {len(catalog["features"])}> kFeatu
 {features}
 }}}};
 
+// A seal is mod state: the save's receipts say whether it has one (data/README.md).
+enum class ItemKind {{ kMaterial, kWeapon, kValuable, kSeal }};
+
 struct Item {{
   std::int32_t id;
-  std::string_view article;
+  ItemKind kind;
+  std::string_view article;  // empty for a seal
   std::int32_t count;
   bool unique;
 }};

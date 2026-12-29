@@ -22,7 +22,7 @@ tasks:
         {{shellQuote .AP_PYTHON}} {{shellQuote .TASKFILE_DIR}}/../tools/shared_data.py --output {{shellQuote .OUTPUT}}
         cp {{shellQuote .OUTPUT}}/world.json worlds/codevein/
         rm -f build/apworlds/codevein.apworld
-        {{shellQuote .AP_PYTHON}} Launcher.py "Build APWorlds" "Code Vein"
+        {{shellQuote .AP_PYTHON}} Launcher.py "Build APWorlds" -- "Code Vein" --skip_open_folder
         cp build/apworlds/codevein.apworld {{shellQuote .OUTPUT}}/
 
   test:

@@ -62,7 +62,7 @@ Oliver's completion event is separate from his reward check. This covers offline
 | Key item, Depths map / key | dev | dev | n/a | |
 | Regen factor | dev | dev (direct upgrade only) | n/a | Vanilla consumable by default. Both unused factors persisted in carried inventory after cold Continue. The optional [direct upgrade](../research/regen.md) is replay-safe. Delivery follows the room's option and holds a factor until it is known ([Delivery](../research/regen.md#delivery)). |
 | Haze (Loss Shards) | dev | n/a | n/a | |
-| Mod items: Seal, access, Mistle, shop tier, level cap | — | — (derived from received items) | n/a | |
+| Mod items: Seal, access, Mistle, shop tier, level cap | n/a | n/a (derived from received items) | n/a | Seal: Oliver Collins is applied with no game effect and read from the save's receipts, also after an offline reload and as a Found item (portable tests, #120); not yet in the game. Access, Mistle, shop tier and level cap: — |
 | Other games' items (sent) | n/a | n/a | n/a | needs the AP icons and native notice |
 
 `dev` marks the Offline game-side implementation verified through the development commands.
@@ -73,7 +73,7 @@ Received items reach these grants through the [Archipelago runtime](#archipelago
 
 | Gate | Block | Notice | Unblocks live | Can't trap | Notes |
 |---|---|---|---|---|---|
-| Boss Seal | — | — | — | — | |
+| Boss Seal | — | — | — | — | Oliver's Seal in the generator's logic and the tracker under `oliver_seal`, off by default (#120); the game's gate is #121 |
 | Area access | — | — | — | — | [Static area graph](../research/story-order.md#static-area-graph) (#12); live classification #13 |
 | Mistle item | — | — | — | — | if R1 allows |
 | Shop tier | — | — | — | — | option |
@@ -120,8 +120,8 @@ the optional locker check, with access requirements and no reward tallies. A cle
 shows DONE; any other shows its reachability. Each state has a word, a shape and a colour, and
 clearing never changes reachability. Both variants support
 manual marking and direct Archipelago tracking. The optional check follows the world
-setting, and mismatched slot data shows unknown availability. The preview has no item gates,
-so no receipt is counted.
+setting, and mismatched slot data shows unknown availability. Its only gate is Oliver's Seal
+under **Oliver Seal**, whose receipts are the only ones it counts (#120).
 [Pack verification](../research/poptracker.md#check-state-128) used the packaged ZIP and a
 loopback room. The map variant shows the area drawn from the game's map meshes, with the five
 markers [calibrated](../research/poptracker.md#map-calibration) (#129); the other Underground

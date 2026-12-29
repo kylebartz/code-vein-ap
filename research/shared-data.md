@@ -15,10 +15,51 @@ and the optional coin uses `St02_Underpass_GameBP.FieldTrigger_Item_C11_12`.
 
 Offline tests drive the generator CLI, including reordered inputs, duplicate keys,
 invalid IDs and references, and the two separate Awake representations. Preview access rules leave
-every active check reachable from the starting region. The [static story audit](story-order.md)
+every active check reachable from the starting region, except Oliver with `oliver_seal`
+([below](#olivers-seal-120)). The [static story audit](story-order.md)
 records the area and the post-boss transition separately. The [packaged world](../apworld/README.md)
 was verified with Archipelago 0.6.7. The world framework reached every active check from an
 empty inventory in both option states. Sweeping the local Oliver event satisfied completion
 while leaving Oliver’s numbered reward check in the randomized pool. The release generator
 produced four checks solo and nine across two Code Vein players with different option values
 (#77). In-game behavior and parity across consumers remain with #79.
+
+## Oliver's Seal (#120)
+
+Data version 2 adds Seal: Oliver Collins (610004, kind `seal`, no article) and the
+`oliver_seal` setting, off by default until the game's gate exists (#121). Oliver's rule
+requires the Seal, and a requirement on an item whose feature is off is dropped, so the
+ungated rule is the earlier empty one. The pool gives the Seal one Awake MJ018's place.
+Verified offline on 2026-12-28 with Archipelago 0.6.8 (54803be) in an isolated headless
+checkout (`Build APWorlds -- --skip_open_folder`, no desktop session, stub openers, none
+called):
+
+*   **World tests.** 45 framework tests on the installed archive in five option sets (default,
+    extra pickups, vanilla partner, Seal, Seal with extra pickups): the active checks and a pool
+    as large as them, Oliver and the completion event blocked without the Seal and open with it,
+    with or without the ordinary rewards, and a fill that never puts the Seal at Oliver.
+*   **Generation.** Over 20 seeds each, a gated solo room, a two-slot room with one gated and
+    one ungated player with extra pickups, and a two-slot room with both gated kept every pool
+    as large as its checks, put exactly one Seal per gated player, gave the expected slot data,
+    and never put a player's Seal at their own Oliver. A Seal at the other player's Oliver
+    occurred, as it should; that Oliver needs no Seal of the first player.
+*   **Ungated rooms.** Rooms a–d of `tools/ap_generated_room.py` (seeds 79012, 79003, 113005,
+    113002), generated with main's apworld (bc9c6ab) and with data version 2, have identical
+    placements and identical `.archipelago` seed names. Their slot data differs only in
+    `data_version` (1 to 2) and the added `oliver_seal: false`. A data version 1 room is
+    rejected by the new mod and tracker ([contract](../data/README.md#data-version-2)).
+    `Generate.py` draws the seed name right after seeding the generator from `--seed`, before
+    it reads player files, so a seed name doesn't identify a room's settings.
+
+The mod never grants the Seal into inventory. Delivery reports it applied, or found, as the
+pinned library's specification (game-mod-libs 5aa6765, Part 1, "Handing items to the game"
+and "Own-world items at pickup") defines: Received(k) is exact, the binding (N, holds,
+pickups) is stored with the save and rolls back with it. `ap::OliverSealReceived` reads it
+from the binding and `ReceivedItems()`. The [client tests](../tests/ap/generated_test.cc)
+drive the library's real tracker and an offline `Client` loading the encoded binding with the
+item list cache: an applied Seal survives the reload, an older save, a held Seal and a foreign
+cache give none, and a Found Seal counts both before its server entry and after the library
+absorbs that entry. A runtime test gives a generated room's Seal with no game grant and no
+hold. Making the query ignore Found pickups, or holding the Seal as unknown, failed them.
+The tracker uses the same rule ([PopTracker](poptracker.md#oliver-seal-120)). Gating in the
+game is #121's.

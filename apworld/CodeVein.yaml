@@ -3,5 +3,8 @@ game: Code Vein
 Code Vein:
   # Enable the Antique Coin check and add one Coin to the item pool.
   extra_pickups: false
+  # Oliver's arena needs his Seal in logic; the Seal replaces one Awake MJ018 in the pool. The
+  # game doesn't block the arena yet (#121).
+  oliver_seal: false
   # none: no AI partner in the Underground (the story's own partners stay). vanilla: the game's.
   partner: none

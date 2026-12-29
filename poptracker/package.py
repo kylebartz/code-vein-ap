@@ -15,6 +15,8 @@ ROOT = PACK.parent
 
 # The map bundle's layout that this packager reads (tools/radar_map.py, BUNDLE_FORMAT).
 MAPS_FORMAT = 1
+# Each packaged feature's toggle: its name and images (images/<prefix>_on.png and _off.png).
+FEATURES = {"extra_pickups": ("Extra pickups", "extra"), "oliver_seal": ("Oliver Seal", "seal")}
 
 
 def lua(value):
@@ -43,7 +45,7 @@ def access_items(data):
 
 
 def requirement_widgets(data):
-    """Any items a rule requires, as a grid of icons (none in the preview)."""
+    """Any items a rule requires, as a grid of icons (Oliver's Seal in the preview)."""
     required = access_items(data)
     if not required:
         return []
@@ -62,8 +64,8 @@ def layout(data, with_map):
     """The variant's layout.
 
     Checks Only: the checks list over the options. The map variant: the map alone, each check in
-    its marker's popup, and in PopTracker's pack settings (settings_popup) the Extra pickups
-    setting, the room error when there is one, and any required items.
+    its marker's popup, and in PopTracker's pack settings (settings_popup) the feature settings,
+    the room error when there is one, and any required items.
     """
     if with_map:
         return {
@@ -75,7 +77,10 @@ def layout(data, with_map):
                 "background": "#151c20",
                 # Left-aligned: the popup is as wide as what it shows, the error only when set.
                 "content": [
-                    {**item_widget("extra_pickups", "182,29"), "item_h_alignment": "left"},
+                    *(
+                        {**item_widget(code, "182,29"), "item_h_alignment": "left"}
+                        for code in FEATURES
+                    ),
                     {**item_widget("room_error", "372,22"), "item_h_alignment": "left"},
                     *requirement_widgets(data),
                 ],
@@ -103,7 +108,7 @@ def layout(data, with_map):
         "margin": "12,0",
         "content": [
             item_widget("tracking_status", "386,30"),
-            item_widget("extra_pickups", "182,29"),
+            *(item_widget(code, "182,29") for code in FEATURES),
             *requirements,
         ],
     }
@@ -156,7 +161,11 @@ def read_maps(path, data):
 
 def location_rows(data, landmarks):
     """Checks Only's locations: each check's row (check_<key>) hosted in its one section."""
-    items = {str(row["id"]): row["name"] for row in data["items"]}
+    # An item with a feature is in the seed only while it is on: the label says so.
+    items = {}
+    for row in data["items"]:
+        setting = FEATURES[row["feature"]][0] if row["feature"] else None
+        items[str(row["id"])] = row["name"] + (f" when {setting} is on" if setting else "")
     for row in data["locations"]:
         key = row["key"]
         title, x, y = landmarks[key]
@@ -218,7 +227,7 @@ def build(output, projection=None, maps=None):
             projection = (Path(directory) / "tracker.json").read_bytes()
 
     data = json.loads(projection)
-    if data["schema_version"] != 1:
+    if data["schema_version"] != 2 or set(data["features"]) != set(FEATURES):
         raise ValueError("Unsupported tracker schema")
     landmarks = json.loads((PACK / "landmarks.json").read_text(encoding="utf-8"))
     replaced = {}
@@ -256,14 +265,17 @@ def build(output, projection=None, maps=None):
             overlay_font_size=14,
             overlay_align="center",
         ),
+    ]
+    items += [
         item(
-            "extra_pickups",
-            "Extra pickups",
-            "extra_on",
+            code,
+            name,
+            f"{prefix}_on",
             "toggle",
-            disabled_img="images/extra_off.png",
-            initial_active_state=data["features"]["extra_pickups"],
-        ),
+            disabled_img=f"images/{prefix}_off.png",
+            initial_active_state=data["features"][code],
+        )
+        for code, (name, prefix) in FEATURES.items()
     ]
     generated = {
         "data/items.json": items,

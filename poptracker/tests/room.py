@@ -102,9 +102,9 @@ def connected(connection, room):
         missing_locations=room["missing"],
         slot_data={
             "slot_data_version": 1,
-            "data_version": room.get("data_version", 1),
+            "data_version": room.get("data_version", 2),
             "goal": "oliver",
-            "features": {"extra_pickups": room["extra"]},
+            "features": {"extra_pickups": room["extra"], "oliver_seal": room.get("seal", False)},
         },
     )
 

@@ -1,12 +1,13 @@
 local catalog = require("catalog")
 
 -- Only items that a location's rule counts are tracked; other receipts never change access.
-local accessItems, locations, locationsById = {}, {}, {}
+local accessItems, itemsById, locations, locationsById = {}, {}, {}, {}
 for _, location in ipairs(catalog.locations) do
 	locations[location.key] = location
 	locationsById[location.id] = location
 end
 for _, item in ipairs(catalog.items) do
+	itemsById[item.id] = item
 	for _, location in ipairs(catalog.locations) do
 		if location.requires[tostring(item.id)] then
 			accessItems[item.id] = item.key
@@ -30,6 +31,13 @@ function IsVisible(key)
 	return not slotCompatible() or not feature or Tracker:ProviderCountForCode(feature) > 0
 end
 
+-- Whether a rule's item is in this seed: an item with a feature, such as Oliver's Seal, only
+-- while its feature is on. A requirement on an item that isn't is dropped (data/README.md).
+local function inSeed(id)
+	local item = itemsById[tonumber(id)]
+	return not (item and item.feature) or Tracker:ProviderCountForCode(item.feature) > 0
+end
+
 -- Reachability only: whether a check is cleared never enters it.
 function Access(key)
 	if not slotCompatible() then
@@ -48,7 +56,7 @@ function Access(key)
 		end
 	end
 	for id, count in pairs(location.requires) do
-		if Tracker:ProviderCountForCode(accessItems[tonumber(id)]) < count then
+		if inSeed(id) and Tracker:ProviderCountForCode(accessItems[tonumber(id)]) < count then
 			return AccessibilityLevel.None
 		end
 	end

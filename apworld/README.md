@@ -22,7 +22,8 @@ task -d apworld test
 
 Build before installing. The package task stages the world in the clean source checkout's
 `worlds/codevein`, generates `world.json` from the shared catalog, and invokes Archipelago's
-**Build APWorlds** component. The task removes its staging folder on exit. The test task
+**Build APWorlds** component with `--skip_open_folder`, so it opens no file manager. The task
+removes its staging folder on exit. The test task
 exercises the installed ZIP through Archipelago's world test framework with both option values.
 
 ## Generate with a clean install
@@ -36,6 +37,9 @@ that copy. From the install directory on Linux:
 ./ArchipelagoGenerate --player_files_path solo-players --outputpath solo-output --seed 77 --spoiler 2
 ./ArchipelagoGenerate --player_files_path duo-players --outputpath duo-output --seed 77 --spoiler 2
 ```
+
+The `oliver_seal` option (#120) was built and tested with Archipelago 0.6.8 only
+([evidence](../research/shared-data.md#olivers-seal-120)).
 
 The solo output has four randomized checks. The two-player output has nine across both
 players. Each player has a local Oliver completion event and slot metadata that follows
