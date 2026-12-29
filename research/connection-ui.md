@@ -553,8 +553,9 @@ treat closing a dialog as approval.
 `ap::ReadMenuIdentity` is a read on demand for the attached Offline character.
 `CharacterReady` checks attachment, session and native slot. Re-read the live progress
 record because another character can occupy the same slot. Decode it with the existing
-carrier and library readers. Require the same save ID, seed, AP player number and slot
-name as the attached binding. Item progress can change without changing identity.
+carrier and library readers. Require a 16-hex-digit save ID per the pinned specification.
+Require the same ID, seed, AP player number and slot name as the attached binding.
+Item progress can change without changing identity.
 
 *   A complete bound match supplies the full seed and slot name together. Keep both
     read-only even disconnected. Only the endpoint and masked password are editable.

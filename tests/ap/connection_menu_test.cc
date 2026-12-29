@@ -154,6 +154,11 @@ TEST_CASE("connection menu withholds incomplete saved identities without a confi
   binding.seed = "81884490062645558975";
   binding.slot = 7;
   binding.slot_name = "Vein";
+  SUBCASE("short save ID") { binding.save_id = "x"; }
+  SUBCASE("nonhex save ID on an unbound character") {
+    binding = SaveBinding::Create();
+    binding.save_id = "0123456789abcdeg";
+  }
   SUBCASE("missing name") { binding.slot_name.clear(); }
   SUBCASE("partial unbound") { binding.seed.clear(); }
   SUBCASE("invalid player") { binding.slot = 0; }

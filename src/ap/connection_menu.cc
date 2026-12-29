@@ -42,7 +42,12 @@ MenuIdentity ReadMenuIdentity(ue::GameThread game_thread) {
   const auto encoded = cv::DecodeSaveRecord(*state.slot, *record);
   if (!encoded || !*encoded) return UnverifiedCharacter{};
   const auto saved = gml::archipelago::SaveBinding::Decode(**encoded);
-  if (!saved || saved->save_id.empty()) return UnverifiedCharacter{};
+  // Decode accepts arbitrary IDs. The binding contract requires 16 hex digits
+  // (game-mod-libs archipelago/SPEC.md, "The binding").
+  if (!saved || saved->save_id.size() != 16 ||
+      saved->save_id.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos) {
+    return UnverifiedCharacter{};
+  }
 
   const auto attached = state.client->Binding();
   if (saved->save_id != attached.save_id || saved->slot != attached.slot ||
