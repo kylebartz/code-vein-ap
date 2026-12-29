@@ -534,9 +534,11 @@ with different active checks. Record any vanilla awards separately until M4 supp
 The M3 room test (#79) can use diagnostic logs. For the M4 demo, a player with a configured
 connection should be able to bind a new save, explore Underground, collect randomized
 items, exchange them with another slot and defeat Oliver without a console, logs or development
-commands. Suppress the original awards. When a Seal is required, explain the missing Seal in
-chat and allow entry as soon as it arrives. Confirm goal completion in chat. Test the
-[UI](#ui) with PopTracker closed as well as connected.
+commands. Suppress the original awards. For Oliver, show a centered native warning only when a
+missing Seal blocks an entry attempt. Warn once through sustained pressure and again after
+retreat and another denied attempt. Loading, resting at a Mistle, travel, reconnect, reload
+and proximity alone stay silent. Allow entry as soon as the Seal arrives. Confirm goal
+completion in chat. Test the [UI](#ui) with PopTracker closed as well as connected.
 
 ## PopTracker pack (`poptracker/`)
 

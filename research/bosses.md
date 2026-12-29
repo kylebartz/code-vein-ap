@@ -1176,6 +1176,62 @@ with no second receipt, and a retry that starts the fight and can be won. The ga
 *   the notice after a reload;
 *   whether a level reload restores the cooked profile.
 
+### Warning on denied entry (#121, proposal only)
+
+The current rule warns on close. W1 showed the warning at the Mistle, then none at the
+blocked push. B2 and W1 agree on the west stop at x -17040.1. Neither traced a player hit on
+the brush. B2 watched arena overlaps and wall pass-through. A successful overlap starts the
+entry and cannot identify a refusal. W2 tested an open gate. None of these runs proves a
+denial signal, including on another approach.
+
+**Passive test, pending a live window.** Steam 1.53.93354's generated SDK lists
+`/Script/Engine.Actor:ReceiveHit`, with `MyComp`, `Other`, `OtherComp`, `bSelfMoved` and
+`Hit` (`Engine.HitResult`), and `/Script/Engine.Pawn:GetLastMovementInputVector`. Whether
+the game dispatches that hit for this sweep, and whether the input belongs to that movement,
+are unknown. On a disposable Offline copy with the existing gate, observe one west approach
+for up to 30 seconds. Resolve the identities and parameter layout once before sampling.
+Filter by function and receiver on the game thread. Count matches and keep at most 32
+samples, with frame, components, hit flags, sweep direction, impact normal, input and
+capsule position. No per-frame searches, writes, collision changes or injected movement.
+Stop on stale identities, unexpected activation, damage or save changes.
+
+1.  Compare standing clear, an approach stopping short, a push held for two seconds,
+    release without moving, retreat and a second push. Compare the log with video and
+    the gate's close and open times. Check movement along the face and a nearby solid wall.
+2.  Require the local player moving its own capsule into the exact held `AreaActivate`
+    brush, a blocking hit without initial penetration, and both the sweep and player input
+    directed into the surface. Reject partner hits, knockback and floor contacts. Verify
+    the input timing and normal orientation. If the signal is absent or ambiguous, stop.
+    Distance, a stalled pawn and a wall hit alone cannot prove denial.
+3.  Compare a successful entry after the Seal arrives. Repeat separately after a loss,
+    on the other approaches and with the gate disabled. Detach before any reload. These
+    paths and the hit source all remain unverified.
+
+**Proposed behavior if proved.** Leave the brush block, continuous idle check, safety
+checks and named profile restore unchanged. Remove the warning from close. Record only
+one pending denial for the held brush and player. Show the existing centered field notice
+once on the game thread after rechecking the same character, pawn, brush, idle arena,
+missing Seal, quiet Offline field and grant readiness. Discard stale or unsafe work.
+Opening takes priority even with a notice pending. On receipt, discard the attempt and
+restore through the existing path immediately, without waiting for retreat or the popup.
+
+Latch the attempt through repeated hits, pauses in input, sliding and reconnect. Rearm only
+after the capsule separates from the brush by more than measured contact jitter. Test the
+outward displacement from the contact plane against actual separation, including corners,
+before choosing a margin. Use separation only to rearm. On hot reload discard pending UI
+work and preserve the latch for the same contact through the unload restore and reclose,
+using plain host state with revalidated identities. Invalidate it on pawn or field replacement.
+A load, Mistle, travel, reconnect or reload alone must never enqueue a notice.
+
+**Proof before adoption.** On fakes first reproduce the unwanted close notice. Inject
+denials, sustained contact, retreat and retry, a reload under pressure and a receipt between
+hit and display. Expect zero notices on close or successful entry, one per denied attempt
+and an immediate open on delivery. Repeat W1 and W2 with video, including a remote reward
+check without a Seal. Compare `perf` before and after without the probe and run
+`task game-test`. Keep constant work per tick, no new actor walk, a hook mean at most 1 µs,
+the 2 ms queue budget and 10 ms step ceiling. Check the original profile and responses,
+normal entry, save restoration and absence of simulated story writes.
+
 ## Open
 
 *   After a withheld win (above), are the Berserker Core, travel and a cold Continue unchanged,
