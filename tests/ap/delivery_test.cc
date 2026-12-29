@@ -2492,11 +2492,18 @@ TEST_CASE("a changed character slot leaves Oliver vanilla and reports the missed
   WinOliver(false);
   game->slot = kSlot;
   for (int tick = 0; tick < 40; ++tick) Tick();
-  CHECK_EQ(std::ranges::count_if(
-               test::Logged(), [](const std::string& line) { return line.starts_with("error:"); }),
-           1);
+  // One error for the check, one for the goal: neither is the other character's.
+  const auto errors = std::ranges::count_if(
+      test::Logged(), [](const std::string& line) { return line.starts_with("error:"); });
+  CHECK_EQ(errors, 2);
+  CHECK(std::ranges::contains(test::Logged(), std::string(kOliverVanillaError)));
+  CHECK(std::ranges::contains(
+      test::Logged(), std::string("error: recording the Archipelago goal: BP_BossArea_St02 was "
+                                  "defeated, but the goal is not recorded: the active character "
+                                  "slot changed")));
   CHECK_EQ(SentChecks(kOliverCheck), 0);
   CHECK_FALSE(Sent(server, kOliverCheck));
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
 }
 
 TEST_CASE("Oliver's check survives a reload before the arena event runs") {
@@ -2601,6 +2608,108 @@ TEST_CASE("Oliver won offline reaches the server from the check log after the ga
   }));
   for (int tick = 0; tick < 20; ++tick) Tick();
   CHECK_EQ(SentChecks(kOliverCheck), 0);
+}
+
+// --- The goal (data/catalog.json, goal_location): Oliver's final-phase reward call, and only it.
+
+constexpr int kGoalStatus = 30;  // ClientStatus.CLIENT_GOAL
+constexpr std::string_view kGoalReported =
+    "info: Archipelago: goal reached; reported to the client library";
+
+int GoalStatus(fake::Server& server) {
+  return server.WithRoom([](const fake::Room& room) { return room.goal_status; });
+}
+
+TEST_CASE("only Oliver's victory reports the goal, whether or not his award was withheld") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2, {.checked = true, .sledgehammer_received = true});
+
+  // His check already on the server (a release or !collect), his weapon received, another arena
+  // won and no win at all, as in a lost fight: none is the goal.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Count(kSledgehammer) == 1;
+  }));
+  WinOliver(true, "Boss_St02_Sub1");
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(GoalStatus(server), 0);
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+
+  // The game's own award, as when the check couldn't be kept: still his victory.
+  WinOliver(false);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
+TEST_CASE("Oliver won in a busy session or before the outro ends reports the goal once quiet") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2);
+  game->session_busy = true;
+  WinOliver();
+  game->field = false;  // the outro
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  game->session_busy = false;
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(server.Count("StatusUpdate"), 0U);
+  CHECK_FALSE(std::ranges::contains(test::Logged(), std::string(kGoalReported)));
+
+  game->field = true;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
+}
+
+TEST_CASE("Oliver won offline reaches the server as the goal after the game exits") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  WinOliver();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string(kGoalReported));
+  }));
+
+  // The game exits: only the check log on disk is left, and the library replays its goal.
+  test::Jobs().clear();
+  ap::Stop();
+  fixture.saved_state.clear();
+  test::Logged().clear();
+  server.Start();
+  REQUIRE(ap::Start(saves));
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus;
+  }));
+
+  // A later, replayed win only repeats the idempotent report.
+  WinOliver();
+  for (int tick = 0; tick < 40; ++tick) Tick();
+  CHECK_EQ(GoalStatus(server), kGoalStatus);
+  CHECK_EQ(std::ranges::count(test::Logged(), std::string(kGoalReported)), 1);
 }
 
 TEST_CASE("Oliver stays vanilla without a config, in the rig and for another kind of room") {

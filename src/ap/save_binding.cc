@@ -93,7 +93,8 @@ Saves& State() {
 static void Unload(Saves& state, bool new_game) {
   if (state.client && !state.departing) {
     // Finish validation and any pending check before reusing this client for another save.
-    state.departing = state.log_validation.has_value() || HasUnreportedPickup(state);
+    state.departing =
+        state.log_validation.has_value() || HasUnreportedPickup(state) || state.goal_pending;
     if (state.snapshot_blocked) state.attached_pickup = nullptr;
     if (!state.departing) {
       state.attached_pickup = nullptr;
@@ -164,6 +165,8 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
                [&] { return RecordChest(game_thread, state, *opened); });
   } else if (const auto* rewards = std::get_if<cv::BossRewards>(&event.data)) {
     entry::Run("recording Archipelago boss check", [&] { return CheckBossAward(state, *rewards); });
+    entry::Run("recording the Archipelago goal",
+               [&] { return RecordGoal(game_thread, state, *rewards); });
   }
 }
 
@@ -262,6 +265,7 @@ static void FinishOnGameThread(ue::GameThread game_thread) {
     FinishDeparture(game_thread, state);
   } else if (cv::RequireQuietSession(game_thread)) {
     ReportActivePickup(state);
+    ReportActiveGoal(game_thread, state);
   }
 }
 
@@ -365,7 +369,8 @@ void OnTick(ue::GameThread game_thread) {
         ue::QueueOnGameThread("validate unbound Archipelago log", &ValidateLogOnGameThread)
             .has_value();
   }
-  if (state.client && !state.log_validation && (state.departing || HasUnreportedPickup(state)) &&
+  if (state.client && !state.log_validation &&
+      (state.departing || HasUnreportedPickup(state) || state.goal_pending) &&
       !state.pickup_queued) {
     state.pickup_queued =
         ue::QueueOnGameThread("Archipelago pickup check", &SendPickupOnGameThread).has_value();

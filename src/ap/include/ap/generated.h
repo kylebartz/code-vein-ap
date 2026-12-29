@@ -62,6 +62,10 @@ using GroundSet = uint8_t;
 // award withheld is its check (KeepOliverCheck); a defeat alone never is.
 [[nodiscard]] std::optional<Ground> BossOf(std::string_view defeat_symbol);
 
+// Whether `defeat_symbol` is the catalog goal's boss (`goal_location`). Its final-phase reward
+// call is the goal's victory, whether the award was withheld or the game's; nothing else is.
+[[nodiscard]] bool IsGoal(std::string_view defeat_symbol);
+
 // cv/'s rule for a boss placement's vanilla reward: its defeat symbol and the catalog's vanilla
 // item and count, which the arena's one host row must be.
 [[nodiscard]] cv::BossRule BossRuleOf(Ground placement);

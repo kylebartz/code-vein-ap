@@ -257,6 +257,39 @@ Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards) 
                   rewards.actor, GroundLocation(*boss)));
 }
 
+Result<void> RecordGoal(ue::GameThread game_thread, Saves& state, const cv::BossRewards& rewards) {
+  if (!IsGoal(rewards.defeat_symbol) || !state.connection || RigChecks(state)) return {};
+  const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
+  if (unattached) {
+    if (UnattachedAward(state) == cv::GroundAward::kVanilla) return {};
+    return Fail(
+        std::format("{} was defeated with no attached character, so the goal is not "
+                    "recorded",
+                    rewards.actor));
+  }
+  if (!state.pickup_eligible) return {};
+  if (const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot); !field) {
+    return Fail(std::format("{} was defeated, but the goal is not recorded: {}", rewards.actor,
+                            field.error().message));
+  }
+  state.goal_pending = true;
+  return {};
+}
+
+// Gives the kept victory to the library. Goal() returns nothing, so the log says only that.
+static void ReportGoal(Saves& state) {
+  if (!state.goal_pending || !state.client) return;
+  state.goal_pending = false;
+  state.client->Goal();
+  gml::mod::CurrentHost().Info("Archipelago: goal reached; reported to the client library");
+}
+
+void ReportActiveGoal(ue::GameThread game_thread, Saves& state) {
+  if (state.goal_pending && state.slot && RequireAttachedField(game_thread, *state.slot)) {
+    ReportGoal(state);
+  }
+}
+
 static void LogCheck(archipelago::CheckResult result, int64_t location) {
   const auto& host = gml::mod::CurrentHost();
   switch (result) {
@@ -367,9 +400,17 @@ void ReportDepartingPickup(Saves& state) {
 }
 
 void FinishDeparture(ue::GameThread game_thread, Saves& state) {
-  // A busy session detaches without the report: the evidence stays in the host, by character,
-  // for that character's next attachment.
-  if (cv::RequireQuietSession(game_thread)) ReportDepartingPickup(state);
+  // A busy session detaches without the report: the pickup evidence stays in the host, by
+  // character, for that character's next attachment. A pending goal is lost (research/bosses.md,
+  // "Oliver: the goal").
+  if (cv::RequireQuietSession(game_thread)) {
+    ReportDepartingPickup(state);
+    ReportGoal(state);
+  }
+  if (std::exchange(state.goal_pending, false)) {
+    gml::mod::CurrentHost().Error(
+        "Archipelago: the character left during a busy session; its goal is not reported");
+  }
   state.attached_pickup = nullptr;
   state.departing = false;
   Detach(state, true);
@@ -385,6 +426,7 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
     // Retried every tick while the evidence is unreported.
     const std::size_t first = state.outbound.size();
     ReportActivePickup(state);
+    ReportActiveGoal(game_thread, state);
     ShowOutbound(game_thread, state, first);
   }
   return ue::Step::kDone;

@@ -425,6 +425,69 @@ With Frida's `ProcessEvent` hook attached, the single reward observer call took 
 (over the 10 us slow threshold). The award guard took 15.6 us on its one call (under 2 ms).
 These measurements include instrumentation. The unassisted cost remains unknown.
 
+## Oliver: the goal (#116)
+
+**Status: partial.** Built and tested on fakes only. No game run yet.
+
+**The victory signal.** The goal is the catalog's `goal_location` (611003, key `oliver`, defeat
+symbol `Boss_St02`). The mod's evidence for it is the `BossRewards` event of that arena, which
+`cv/bosses.cc` emits only for a reward multicast at the last phase: `IsLastPhase` read inside the
+call when the award was withheld, read again when the job runs otherwise. It counts with the award
+withheld or given by the game, so it doesn't depend on check 611003. #114 showed that a lost fight
+makes no reward call, only `OnAbortByPleyerCharacterDeath`
+([lost fight](#oliver-lost-fight-and-the-boss-checkpoint-114)). In #115 each of the two assisted
+wins emitted one such event ([real win](#the-replacement-in-a-real-win-115-2026-12-28),
+[recording in the guard](#recording-in-the-guard-115-2026-12-28)). None of these produce the event,
+so none can claim the goal: 611003 already checked on the server (a release or `!collect`),
+`Collected()`, a received Sledgehammer, `Boss_St02` or any other flag, a grant, or another
+arena's reward.
+
+**Recording and reporting.** No new hook or store. At the event the AP layer keeps the victory
+(`goal_pending`) only for the attached character of a generated room, in its Offline field,
+with the same active slot (`RequireAttachedSlotForEvidence`). Otherwise:
+
+*   no config, the rig, or a character proven to have no binding: nothing is recorded, as for the
+    check;
+*   unattached while that isn't known, or a changed slot: an error (`recording the Archipelago goal:
+    ... the goal is not recorded`).
+
+The report waits on the existing pickup job. It runs in the field once the session is quiet and
+the slot is unchanged (`RequireAttachedField`). A busy session or a time out of the field, such
+as a cutscene, only delays it.
+It then calls the library's `Goal()` once and logs `goal reached; reported to the client
+library`.
+
+`Goal()` returns nothing, so the mod says no more than that. The library writes the `goal` line to
+the slot's check log and sends `StatusUpdate` (`CLIENT_GOAL`) if connected. It sends both again on
+every connection (game-mod-libs' `archipelago/SPEC.md` at the pinned commit, "Checks belong
+to the slot"). That covers offline, reconnect and a cold restart. An unbound
+character's goal goes in its unbound log, which is merged when it binds. A replayed or later win
+reports again, and the server treats that as idempotent. Log warnings come out through the existing
+diagnostics, and chat can show the log line. There is no popup.
+
+**Where it can be lost.**
+
+*   A character that leaves while the session is busy logs
+    `the character left during a busy session; its goal is not reported`.
+*   `goal_pending` isn't host state. A development hot reload in the short window before the
+    report loses it: after the reward call and before its queued `BossRewards` job, or while the
+    session is busy. A normal shutdown reports it if the session is quiet. Release builds have no
+    reload. The same win replayed after a reload reports it.
+
+Portable tests (`tests/ap/delivery_test.cc`), proved red once (`local/116/red-goal.log`,
+`local/116/red-busy.log`, ignored):
+
+*   only the goal arena's call reports it, with the award withheld or the game's; 611003 already
+    on the server, a received Sledgehammer, another arena or no win send no `StatusUpdate`;
+*   a busy session, then a time out of the field (standing in for the outro), sends nothing,
+    and the goal is sent once in the quiet field;
+*   offline, then the game exits with the host's state wiped: the goal reaches the server from
+    the check log alone, and a replayed win only repeats it;
+*   a changed slot logs one error for the check and one for the goal, and sends neither.
+
+Not run in the game: a real win's goal on the server, a loss before a later win, disconnect and
+cold Continue, and the outro's timing.
+
 ## Oliver: the entry path (#119)
 
 **Status: partial.** The code path is static: `llvm-objdump` of the Steam 1.53.93354 exe, the
@@ -659,6 +722,8 @@ whether the next entry after the gate opens runs the vanilla intro.
     change, and the next entry works normally? In window A no wall hit came before activation,
     and a refused overlap would leave the player inside an inactive arena (#119).
 
+*   Does a real Oliver win reach the server as the goal once, also after a loss, a disconnect and
+    a cold Continue, and how long does the outro delay the report (#116)?
 *   Which ending signal can identify Gaol's symbol-less final defeat after a load (#9)?
 *   How does the last-phase predicate behave through a full two-phase battle? The two live
     samples ended in Phase 1. The unit test exercises Phase 1 followed by Phase 2 (#9).

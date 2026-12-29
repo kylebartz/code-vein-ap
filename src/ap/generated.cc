@@ -104,6 +104,11 @@ std::optional<Ground> BossOf(std::string_view defeat_symbol) {
   return found->placement;
 }
 
+bool IsGoal(std::string_view defeat_symbol) {
+  const auto boss = BossOf(defeat_symbol);
+  return boss && GroundLocation(*boss) == data::kGoalLocation;
+}
+
 cv::BossRule BossRuleOf(Ground placement) {
   const data::Location& location = Find(placement);
   const std::string_view article =

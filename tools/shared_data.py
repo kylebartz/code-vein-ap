@@ -228,6 +228,8 @@ inline constexpr std::int32_t kSchemaVersion = {catalog["schema_version"]};
 inline constexpr std::int32_t kDataVersion = {catalog["data_version"]};
 // The slot data's `goal`: the key of the goal location (data/README.md).
 inline constexpr std::string_view kGoal = "{goal["key"]}";
+// The goal location's ID (`goal_location`).
+inline constexpr std::int32_t kGoalLocation = {goal["id"]};
 // The boolean settings slot data must give explicitly, sorted.
 inline constexpr std::array<std::string_view, {len(catalog["features"])}> kFeatures{{{{
 {features}

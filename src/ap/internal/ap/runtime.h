@@ -168,6 +168,9 @@ struct Saves {
   // The character is unbound or bound to a room of the configured kind of checks.
   bool pickup_eligible = true;
   bool pickup_queued = false;
+  // The goal boss's victory, kept for the attached character until a quiet session reports it.
+  // Not in host state: a reload before then loses it (research/bosses.md, "Oliver: the goal").
+  bool goal_pending = false;
   bool departing = false;
   bool retiring_queued = false;
   bool polling_queued = false;
@@ -238,6 +241,13 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
                                        const cv::ChestOpened& opened);
 // Report unexpected vanilla awards. A withheld reward was recorded in the guard itself.
 [[nodiscard]] Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards);
+// Keeps the victory of the goal boss's final-phase reward call (IsGoal), withheld or not, for
+// the attached character in its Offline field; never from its check, a flag, a grant or the
+// server. A win the mod can't attribute is an error: no goal is recorded.
+[[nodiscard]] Result<void> RecordGoal(ue::GameThread game_thread, Saves& state,
+                                      const cv::BossRewards& rewards);
+// Reports the kept victory once the attached character's Offline field is quiet.
+void ReportActiveGoal(ue::GameThread game_thread, Saves& state);
 // Oliver's rule: replaced for an attached character of the configured kind of room in which he
 // is a check; none (vanilla) without a config, for the rig, for a character proven to have no
 // binding, for one of another kind of room, and while the attachment isn't known. A boss can't be
