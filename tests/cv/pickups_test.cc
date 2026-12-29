@@ -136,7 +136,8 @@ std::function<void()>& DuringReward() {
   return during;
 }
 void GainRewards(void* /*area*/) {
-  if (DuringReward()) DuringReward()();
+  const auto during = DuringReward();
+  if (during) during();
 }
 bool& LastPhase() {
   static bool last = true;
@@ -695,8 +696,10 @@ void CallAward(Address target, Address award_article, int32_t count = 1, int32_t
          cv::ArmamentDegenerationBuildType{0}, grind);
 }
 // Oliver's reward as the AP layer names it (data/catalog.json, 611003).
-constexpr cv::BossRule kOliver{
-    .defeat_symbol = "Boss_St02", .article = "DA_WeaponArticle_Hammer_A_Col2", .count = 1};
+constexpr cv::BossRule kOliver{.defeat_symbol = "Boss_St02",
+                               .article = "DA_WeaponArticle_Hammer_A_Col2",
+                               .count = 1,
+                               .keep_check = [](ue::GameThread) noexcept { return true; }};
 void ReplaceBoss(std::optional<cv::BossRule> rule) {
   test::OnGameThread([&](ue::GameThread game_thread) { cv::SetBossRule(game_thread, rule); });
 }
@@ -1757,6 +1760,30 @@ TEST_CASE("Oliver's host award to the player is withheld once, inside his final-
   Awarded().clear();
   CallAward(e.player, e.hammer);
   CHECK_EQ(Awarded().size(), 1);
+}
+
+TEST_CASE("Oliver keeps the check before the next tick even if another reward call follows") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+  static int kept;
+  kept = 0;
+  auto rule = kOliver;
+  rule.keep_check = [](ue::GameThread) noexcept {
+    ++kept;
+    return true;
+  };
+  ReplaceBoss(rule);
+  e.GainBossRewards(120, [&] {
+    CallAward(e.player, e.hammer);
+    CHECK_EQ(kept, 1);
+    e.GainBossRewards(120, [] {});
+  });
+  Tick(121);
+  REQUIRE_EQ(Received().size(), 2);
+  CHECK(std::get<cv::BossRewards>(Received().front().data).award_withheld);
+  CHECK_EQ(kept, 1);
 }
 
 TEST_CASE("a withheld boss award keeps its evidence when the phase changes before its job") {

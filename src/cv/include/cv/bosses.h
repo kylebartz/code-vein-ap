@@ -24,6 +24,8 @@ struct BossRule {
   std::string_view defeat_symbol;
   std::string_view article;
   int32_t count = 0;
+  // Keep the check for this character before withholding. A queued event can be lost on reload.
+  bool (*keep_check)(ue::GameThread) noexcept = nullptr;
 };
 
 // On the game thread: the rule now, or none, which leaves every boss reward vanilla. Without the

@@ -2121,6 +2121,9 @@ void OliverRoom(fake::Room& room, int receiver) {
 // battles"), with the host row's award withheld or the game's.
 void WinOliver(bool withheld = true, std::string_view symbol = "Boss_St02") {
   test::OnGameThread([&](ue::GameThread token) {
+    if (withheld && game->boss_rule && game->boss_rule->defeat_symbol == symbol) {
+      REQUIRE(game->boss_rule->keep_check(token));
+    }
     cv::Emit(token, {.data = cv::BossRewards{
                          .actor = "BP_BossArea_St02",
                          .level = "St02_Underpass_Enemy",
@@ -2281,6 +2284,29 @@ TEST_CASE("Oliver's evidence taken while a report blocks the snapshot waits and 
   for (int tick = 0; tick < 20; ++tick) Tick();
   CHECK_EQ(Reports(server, kOliverCheck), 1);
   CHECK_EQ(Count(kSledgehammer), 1);
+}
+
+TEST_CASE("Oliver's check survives a reload before the arena event runs") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { OliverRoom(room, 2); });
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && OliverReplaced();
+  }));
+  const auto keep = game->boss_rule.value_or(cv::BossRule{}).keep_check;
+  REQUIRE(keep != nullptr);
+  test::OnGameThread([keep](ue::GameThread token) { REQUIRE(keep(token)); });
+  HotReload(saves);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server).contains(kOliverCheck);
+  }));
+  CHECK_EQ(Reports(server, kOliverCheck), 1);
 }
 
 TEST_CASE("Oliver won offline is logged, survives a reload and is sent once on reconnect") {

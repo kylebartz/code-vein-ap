@@ -144,8 +144,6 @@ struct RewardCalls {
   std::array<RewardCall, 16> entries{};
   std::size_t size = 0;
   int dropped = 0;
-  // Withheld awards whose call was no longer the last one recorded when it returned.
-  int lost_withheld = 0;
 };
 
 constinit thread_local RewardCalls pending;
@@ -163,7 +161,7 @@ struct ArmedReward {
   memory::Address recipient = 0;
   memory::Address article = 0;
   int32_t count = 0;
-  bool withheld = false;
+  RewardCall* call = nullptr;
 };
 constinit thread_local ArmedReward armed;
 
@@ -194,7 +192,7 @@ std::optional<ArmedReward> RuledAward(ue::GameThread game_thread, ue::Object are
                      .recipient = player->Character().Address(),
                      .article = article.Address(),
                      .count = rule->count,
-                     .withheld = false};
+                     .call = &pending.entries.at(pending.size - 1)};
 }
 BossRewards ReadArea(ue::Object area, BossAreaPhase phase) {
   const auto& fields = Types().area;
@@ -219,9 +217,7 @@ BossRewards ReadArea(ue::Object area, BossAreaPhase phase) {
 static void EmitRewards(ue::GameThread game_thread, RewardCall call) {
   const ue::Object area = ue::StillAt(game_thread, call.slot, ue::Object(call.address));
   if (!area) {
-    gml::mod::CurrentHost().Error(
-        "bosses: the area was gone before its reward job ran{}",
-        call.award_withheld ? ", so its withheld award gives no check" : "");
+    gml::mod::CurrentHost().Error("bosses: the area was gone before its journal event");
     return;
   }
 
@@ -253,16 +249,9 @@ static void RecordRewardCall(ue::Object& area) {
   if (const auto award = RuledAward(*game_thread, area)) armed = *award;
 }
 
-// After the original: the call's armed award ends with it, and its call records what happened.
+// The award guard already recorded the result, even if the original made a nested call.
 static void EndRewardCall(ue::Object area) {
-  if (!ue::IsGameThread() || armed.area == 0 || armed.area != area.Address()) return;
-  const ArmedReward award = std::exchange(armed, {});
-  RewardCall* call = pending.size == 0 ? nullptr : &pending.entries.at(pending.size - 1);
-  if (call == nullptr || call->address != award.area || call->tick != ue::TickCount()) {
-    if (award.withheld) ++pending.lost_withheld;
-    return;
-  }
-  call->award_withheld = award.withheld;
+  if (ue::IsGameThread() && armed.area == area.Address()) armed = {};
 }
 
 void OnBossTick(ue::GameThread game_thread) {
@@ -270,10 +259,6 @@ void OnBossTick(ue::GameThread game_thread) {
   if (pending.dropped != 0) {
     gml::mod::CurrentHost().Error("bosses: dropped {} reward calls from one tick",
                                   std::exchange(pending.dropped, 0));
-  }
-  if (pending.lost_withheld != 0) {
-    gml::mod::CurrentHost().Error("bosses: {} withheld boss award(s) lost their call, so no check",
-                                  std::exchange(pending.lost_withheld, 0));
   }
   if (pending.size == 0) return;
 
@@ -288,8 +273,7 @@ void OnBossTick(ue::GameThread game_thread) {
   if (!queued && std::ranges::any_of(calls, &RewardCall::award_withheld)) {
     // The queue is closing: an unload or a reload in this tick.
     gml::mod::CurrentHost().Error(
-        "bosses: the queue closed before a withheld award's job, so no "
-        "check");
+        "bosses: the queue closed before a withheld award's journal event");
   }
 }
 
@@ -298,12 +282,17 @@ using RewardHook =
                             &RecordRewardCall, &EndRewardCall>;
 
 bool AllowBossAward(ue::Object target, ue::Object article, int32_t count) noexcept {
-  if (armed.area == 0 || armed.withheld || !ue::IsGameThread()) return true;
+  if (armed.call == nullptr || !ue::IsGameThread()) return true;
   if (target.Address() != armed.recipient || article.Address() != armed.article ||
       count != armed.count) {
     return true;
   }
-  armed.withheld = true;
+  // Consume the match before calling back into the game. A reload can discard the
+  // journal job, so let the weapon through unless the check has already been kept.
+  RewardCall* call = std::exchange(armed, {}).call;
+  const auto thread = ue::GameThread::Current();
+  if (!thread || !rule || rule->keep_check == nullptr || !rule->keep_check(*thread)) return true;
+  call->award_withheld = true;
   return false;
 }
 

@@ -225,13 +225,8 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
 // got neither the item nor the check.
 [[nodiscard]] Result<void> RecordChest(ue::GameThread game_thread, Saves& state,
                                        const cv::ChestOpened& opened);
-// Oliver's evidence: his reward call with the award withheld (cv::BossRewards), kept for the
-// attached character as long as its slot is the one attached, even while a report waits, the log is
-// being validated or the room is unreachable: the fight can't be offered again. A vanilla award of
-// a randomized Oliver whose character's state wasn't known, or a withheld one whose character's
-// attachment changed before its event, is an error: no check was recorded.
-[[nodiscard]] Result<void> RecordBoss(ue::GameThread game_thread, Saves& state,
-                                      const cv::BossRewards& rewards);
+// Report unexpected vanilla awards. A withheld reward was recorded in the guard itself.
+[[nodiscard]] Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards);
 // Oliver's rule: replaced for an attached character of the configured kind of room in which he
 // is a check; none (vanilla) without a config, for the rig, for a character proven to have no
 // binding, for one of another kind of room, and while the attachment isn't known. A boss can't be

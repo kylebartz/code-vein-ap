@@ -59,7 +59,7 @@ using GroundSet = uint8_t;
 [[nodiscard]] std::optional<Ground> OpenedChest(const cv::ChestOpened& opened);
 
 // The boss placement whose catalog key is `defeat_symbol`. Only its reward call with the game's
-// award withheld is its check (RecordBoss); a defeat alone never is.
+// award withheld is its check (KeepOliverCheck); a defeat alone never is.
 [[nodiscard]] std::optional<Ground> BossOf(std::string_view defeat_symbol);
 
 // cv/'s rule for a boss placement's vanilla reward: its defeat symbol and the catalog's vanilla

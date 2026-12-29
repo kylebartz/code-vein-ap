@@ -163,8 +163,7 @@ static void OnEvent(ue::GameThread game_thread, const cv::Event& event) {
     entry::Run("recording Archipelago chest check",
                [&] { return RecordChest(game_thread, state, *opened); });
   } else if (const auto* rewards = std::get_if<cv::BossRewards>(&event.data)) {
-    entry::Run("recording Archipelago boss check",
-               [&] { return RecordBoss(game_thread, state, *rewards); });
+    entry::Run("recording Archipelago boss check", [&] { return CheckBossAward(state, *rewards); });
   }
 }
 

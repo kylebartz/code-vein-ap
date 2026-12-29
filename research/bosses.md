@@ -239,10 +239,9 @@ withheld win, and the already-owned control, did not run. They need the memory f
 
 ## Oliver: the reward replacement (#115)
 
-**Status: static and portable only.** The award call and its target come from `llvm-objdump` of the
-Steam 1.53.93354 exe and the Dumper-7 `FunctionsInfo.json` (each function's exec thunk). The mod's
-replacement is unit-tested on fakes. Nothing here ran in the game: the mod's withheld win, its
-feedback, the Core afterwards, a cold Continue and the owned-weapon case are open (below).
+**Status: partial.** The assisted Steam 1.53.93354 win below verified the replacement and
+delivery to Script. The later change to keep the check directly in the award guard has portable
+tests only. The static findings use `llvm-objdump` and Dumper-7's `FunctionsInfo.json`.
 
 **The award call.** In the tail helper (stub at RVA `0x6AAD50`, body at `0x696BED0`; see "Native
 entry points"), the walk over `BossAreaRewards` awards each row with one direct call to
@@ -283,17 +282,18 @@ doesn't prove a final-phase win.
 *   Inside the call, the guard withholds the first award that matches the armed target, article and
     count, once, on the game thread. Other awards go through: the co-op row, a second identical
     call, another recipient, another article, and the mod's own grants, which pass the guard first.
-*   After the call, the hook disarms. The call's event carries `award_withheld`. The final phase
-    was read in the call itself, so the queued job emits a withheld event even if the phase has
-    changed by then. A matching call that made no award gives no check, and the AP layer logs that once.
+*   The guard first keeps the check in the attached character's placement set. If that fails,
+    the game gives the weapon. The guard marks the call's journal entry immediately. A later
+    nested reward or a phase change cannot undo it. The hook disarms on return.
 *   The original always runs, so Haze, `Boss_St02`, the battle's end and the story stay the game's.
     Without the award guard, every boss stays vanilla, and the first tick logs why.
 
 **The check.** Oliver is one more placement in #111/#113's set (`Ground::kOliver`, catalog
-location 611003, key `Boss_St02`). His only evidence is a `BossRewards` with `award_withheld` and his
-defeat symbol. A defeat, a vanilla award, another arena or a received Sledgehammer never counts. The
-library's check log does the reporting: log first, send when connected, replay on reconnect
-(idempotent). The library also delivers the replacement item, as a Found item for an own-world
+location 611003, key `Boss_St02`). The matched host award is the evidence. A defeat flag,
+a vanilla award, another arena or a received Sledgehammer never counts. The journal's
+`BossRewards` reports `award_withheld` for inspection. Reporting to the server uses the
+placement set and the library's check log.
+The library also delivers the replacement item, as a Found item for an own-world
 placement or as the server's item otherwise. The goal is #116's and isn't reported here.
 
 The rule depends on the state, since a boss can't be refused at its reward: the fight is the point
@@ -313,40 +313,25 @@ exists there because a refused pickup can be taken again later. In the unattache
 the mod whose check it would be, so it gives the vanilla weapon and logs an error. The fix belongs
 to the entry gate (#119, #121), which should refuse the fight in that state. It isn't handled here.
 
-**Where a win is durable.** Two stages:
+**Where a win is durable.** The guard sets the placement bit before skipping the award.
+The host keeps it by save ID and kind of room across a hot reload. Losing the queued journal
+event on reload or losing the arena before inspection no longer loses the check. The server
+report still waits for a quiet session. A normal shutdown tries to report when safe.
 
-1.  **Logged.** Once `ReportActivePickup` gives the win to `Check()`, the library has appended it to
-    the slot's check log on disk and flushed it. That includes an ordinary offline win (`queued for
-    reconnect`). A restarted game reads that log and sends it on the next connection. The portable
-    restart test wipes the host's state and still sees 611003 reach the server with no new report
-    from the mod. With the log folder deleted as well, the same test fails
-    (`local/115/red-ap-durable-log.log`).
-2.  **Held in host memory only.** Before that, the evidence is a bit in the host's state, keyed by
-    save ID and kind of room. It survives a hot reload and an unload, not a process exit. A quiet
-    session reaches `Check()` within a few ticks of the win. The bit waits longer while the
-    snapshot is blocked by an unrecorded report, while the unbound log is being validated or can't
-    be read, and while the session is busy (another player, a rescue signal, or co-op). A normal
-    shutdown reports it only when that is safe: `FinishChecks` at the mod's stop, or
-    `FinishDeparture` on leaving the character, reports in a quiet session, and keeps the bit in
-    the host otherwise. **If the game exits while the win is held only in memory, the win is lost.**
-    The Sledgehammer stays withheld, `Boss_St02` is set, the fight can't be replayed, and 611003 is
-    never reported. The mod has no second store and doesn't infer the check from `Boss_St02`.
+Once the library successfully writes the check log, the check can survive process exit.
+A bound character uses the slot log. An unbound character uses its save-specific log until
+binding. The portable offline restart test wipes the host's state and still sees 611003 reach
+the server. Deleting the log as well makes that test fail.
 
-**Paths that lose a withheld win**, none of them on the normal path, each logged as an error
-except where it says otherwise:
-
-*   The reward job finds the arena gone. The job runs on the tick after the call, while the outro
-    plays in the same level.
-*   An unload or a hot reload closes the queue in the tick between the call and its job. The job
-    can't be queued (logged), or it was queued and is discarded with the queue. That discard
-    isn't logged.
-*   The armed call isn't the last one recorded when it returns, for example after a nested reward
-    call. The next tick logs it.
-*   The character's attachment changes between the tick's rule and the event, for example an unload
-    or a room-kind change in that tick. The withheld award is then no one's check.
-*   `RequireAttachedSlotForEvidence` refuses: the attached slot isn't in a settled Offline field.
+**Risk on process exit.** A check accepted in memory by `Check()` can still fail to reach disk.
+If the game exits before the check is persisted or received by the server, the win can be lost.
+The same risk applies while a report is blocked or a session is busy. The fight may already be
+saved as defeated. The mod has no second store and never infers a reward from `Boss_St02`.
 
 A reward call that the 16-entry buffer per tick can't record is never armed, so it stays vanilla.
+
+Two additional portable cases cover a nested call after withholding and a hot reload before
+the arena event runs. Both keep the check. The assisted win below predates this change.
 
 Portable tests (`tests/cv/pickups_test.cc`, `tests/ap/delivery_test.cc`), each proved red once
 (`local/115/red-*.log`, ignored). The cv tests: one withheld award inside the call; a second

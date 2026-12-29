@@ -21,6 +21,7 @@
 #include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
+#include "base/entry.h"
 #include "base/error.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
@@ -128,10 +129,30 @@ static bool AttachedEligible(const Saves& state) {
   return state.client && state.slot && state.attached_pickup != nullptr && state.pickup_eligible;
 }
 
+// The guard must keep the evidence before it skips the weapon. The later arena job can
+// disappear on reload. Reporting still waits for HasUnreportedPickup and a quiet session.
+// std-exception: performance -- check the slot here, once at the matching award, so a
+// character switch cannot transfer a win. No server or disk access inside the guard.
+static bool KeepOliverCheck(ue::GameThread game_thread) noexcept {
+  return entry::Run("keeping Oliver's check", [&]() -> Result<void> {
+    Saves& state = State();
+    const std::scoped_lock lock(state.mutex);
+    if (!AttachedEligible(state) || !state.connection || !PickupLocation(state, Ground::kOliver)) {
+      return Fail("Oliver's character is no longer attached to a randomized room");
+    }
+    const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
+    if (!field) return field;
+    *state.attached_pickup |= Bit(Ground::kOliver);
+    return {};
+  });
+}
+
 std::optional<cv::BossRule> BossRuleFor(const Saves& state) {
   if (!state.connection || !PickupLocation(state, Ground::kOliver)) return std::nullopt;
   if (!AttachedEligible(state)) return std::nullopt;
-  return BossRuleOf(Ground::kOliver);
+  auto rule = BossRuleOf(Ground::kOliver);
+  rule.keep_check = &KeepOliverCheck;
+  return rule;
 }
 
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
@@ -216,33 +237,18 @@ Result<void> RecordChest(ue::GameThread game_thread, Saves& state, const cv::Che
   return RecordPlacement(game_thread, state, *placement);
 }
 
-Result<void> RecordBoss(ue::GameThread game_thread, Saves& state, const cv::BossRewards& rewards) {
+Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards) {
+  if (rewards.award_withheld) return {};
   const auto boss = BossOf(rewards.defeat_symbol);
   if (!boss || !state.connection || !PickupLocation(state, *boss)) return {};
-  if (!rewards.award_withheld) {
-    // Vanilla by design: a character proven to have no binding, or one of another kind of room.
-    const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
-    if ((unattached && UnattachedAward(state) == cv::GroundAward::kVanilla) ||
-        (!unattached && !state.pickup_eligible)) {
-      return {};
-    }
-    return Fail(
-        std::format("{}'s reward call recorded no withheld award, so check {} is not recorded",
-                    rewards.actor, GroundLocation(*boss)));
+  const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
+  if ((unattached && UnattachedAward(state) == cv::GroundAward::kVanilla) ||
+      (!unattached && !state.pickup_eligible)) {
+    return {};
   }
-  if (!AttachedEligible(state)) {
-    // The attachment changed between the rule and the call: no character is known to own it.
-    return Fail(
-        std::format("{}'s award was withheld after its character's attachment changed, so "
-                    "check {} is not recorded",
-                    rewards.actor, GroundLocation(*boss)));
-  }
-  // The fight can't be repeated, so the evidence stays with the attached character while a
-  // report, a validation or a connection waits; HasUnreportedPickup holds its report until then.
-  const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
-  if (!field) return field;
-  *state.attached_pickup |= Bit(*boss);
-  return {};
+  return Fail(
+      std::format("{}'s reward call recorded no withheld award, so check {} is not recorded",
+                  rewards.actor, GroundLocation(*boss)));
 }
 
 static void LogCheck(archipelago::CheckResult result, int64_t location) {
