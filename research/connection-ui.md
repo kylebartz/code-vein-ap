@@ -873,7 +873,7 @@ Keep release and listener exclusivity unknown in both trials.
 
 ## Stats preview
 
-**Offline preparation only (#97, #99).** Both builds check the previous host record
+**Development preview (#97, #99).** Both builds check the previous host record
 once after title declarations resolve. Require live border and tree slots, widget type,
 exact Border class and matching outer before removal. The release has no preview
 command, preview declaration group, inspection or caption reader. Opening the field
@@ -925,18 +925,82 @@ client showed the configured Choose Offline label. No Continue, connection,
 preview command, timing comparison, reload or game-test. The title screenshot
 cannot establish field layout or input behavior.
 
-For a separately authorized Offline proof, capture untouched tutorial and Mistle
-Stats first. Require no automatic mount on any tab. Run the command on settled
-Stats, compare full frames against the map, Switch Display, HUD, quick slots,
-Haze, notices and send rows. Record the full pair and actual viewport. Check stock
-Down and Back, field exit, child and dialog transitions, repeated open, unload
-and hot reload. Require zero panels after each dismissal and no duplicate on a
-second request. Check the title label, queue, command cost and first tick before
-and after reload. Separately reject different selections and viewport scales,
-oversize Unicode text, same-slot replacement, fresh and damaged bindings.
-Stop on overlap, stale text, changed focus, save activity, Online state, errors
-or failed cleanup. The clickable strip and dimmed dialog still need
-independent mouse capture, dismissal and focus proof before submission.
+### Steam Stats trial
+
+**Steam 1.53.93354, 2026-12-30.** Revision `b5fff6473c466b89466f3de7c42c750c8b66d1a9`,
+strict development DLL SHA-256
+`9a6f650a16c48f6041ae790e7507d21e6a4bde7d24685e30eeec1376e1fd8eb6`.
+Use a disposable copy of T, the isolated room95 fixture without collection,
+slot Vein and the native Offline title choice. The client bound slot 1 with
+zero merged checks. From the movement tutorial, one `teleport 1 0` reached the
+Underground Entrance Mistle. Wait for settled play and verify Offline, rescue
+Idle, no multiplay and zero other players before commands.
+
+With the menu closed, `preview-stats` returned the expected stable Offline Stats
+error (Task exit 201). Open the stock inventory. The first Stats frame had no
+card. The native CountedVoiceNum change from 0 to 15 preceded the preview.
+On settled Stats the same command returned `Stats preview shown`. The green
+card read `Archipelago · Online | Slot Vein` and `Seed 85606265051996587371`.
+The 3840×2160 frame and command's 2× viewport gate agreed. Compare the original
+stock and shown frames (SHA-256 prefixes `e2661bfc` and `32822447`). The
+green region spanned [2188, 3548) × [1848, 2016), with 24 pixels below the
+Switch Display exclusion before the card. Neither the map nor its prompt was
+covered.
+
+The interval up to the initial stock menu sample averaged 25.4 µs of tick
+work over 1,719 ticks. Through the preview sample it averaged 33.5 µs over
+1,406 ticks, worst 466.2 µs. No queue carry in either interval. The longest
+job step during the second interval was progress at 109.4 µs. One of 443
+session reads took 28.9 µs, over the 20 µs diagnostic threshold. The mean
+was 6.3 µs. These intervals include other work and cannot isolate the cost
+of the synchronous command.
+
+Stock Back removed the card. With Stats closed and the field quiet, the one
+`task game-test` ran 15/16 successfully (Task exit 201). Only performance
+failed, on the first tick after reload at 57.2 ms against 50 ms (#89).
+The cold first tick took 66.2 ms. Both loads resolved 30 declaration groups
+without errors. During the suite the worst tick took 217.9 ms, of which
+217.8 ms was queue work. There were 28 ticks with work carried over. The
+longest individual step was character save hooks at 3.9 ms. The first-tick
+failure alone does not certify the remaining budgets.
+
+The client reconnected once without another bind. Reopening Stats showed no
+card until a fresh command displayed the same two lines in the same bounds
+(frame SHA-256 prefix `17d0c891`). The second preview interval averaged
+53.6 µs over 993 ticks, worst 496.7 µs. The longest job step was 123.9 µs.
+Four of 962 session reads exceeded 20 µs, mean 7.0 µs and peak 42.4 µs.
+The two Back intervals peaked at 462.9 and 520.1 µs of tick work. Session
+reads exceeded 20 µs 15 and 11 times respectively, peaking at 29.8 and 72.2 µs.
+Stock Back again cleared the card. Neither preview interval carried queue
+work over. The room saw two joins and no checks or deliveries.
+
+This verifies only a passive, explicit Online snapshot at the tested resolution.
+Test smaller viewports, long names, other statuses, child transitions, tab
+changes, travel, unload with a mounted card and overlapping notices separately.
+Check dismissal on stock Down, field exit, same-slot replacement and a
+second request. Check other scales, oversized Unicode and damaged bindings.
+The clickable strip and dimmed dialog still need input isolation, focus and
+teardown proof.
+
+### Steam idle clock
+
+**Steam 1.53.93354, static check plus desktop observations.** The title trial
+showed repeated idle resets with the cursor parked. The Windows idle counter
+alone cannot distinguish the player's input from input sent by software.
+
+Find the UTF-16 string `ScreenSaverInhibitor` used to name the worker. Follow the
+worker table to its run loop. The loop signature on this build is
+`31 DB 80 7F 08 00 74 0F 0F 28 C6 E8 ?? ?? ?? ?? FF C3 83 FB 32 7C EB E8`.
+At offset 11 the call sleeps for 1.0 × 1000 ms. The loop at RVA `0x10033a51`
+counts 50 sleeps while enabled. At offset 23 follow the call and jump to the
+`SendInput` import. The function submits one 40-byte mouse input with zero
+horizontal and vertical movement and the move flag. The loop repeats. Offline
+checks rejected changes to the count, time multiplier, mouse flags or call.
+
+The observed cadence is consistent with that path. There was no live tracing
+of individual inputs. Check desktop availability before launch. During the game
+keep the idle samples alongside the foreground window, cursor, visible menu and
+selection. Stop on unexplained actions or any sign of another user.
 
 ## Controller Back and button prompts
 
@@ -1076,6 +1140,33 @@ A new receiver must prevent stock dispatch before down, handle capture loss
 and retain the matching release even if the pointer leaves the dialog. Prove
 that it disconnects safely during paused unload. Neither the stock click
 delegates nor a hit-test-invisible preview establish these properties.
+
+### Native checkbox as a possible Settings control
+
+**Static only, Steam 1.53.93354.** A private native checkbox could supply a
+completed toggle without installing a callback into the mod. Start from
+`/Script/UMG.CheckBox:GetCheckedState` and compare `IsPressed`. The first
+reads the live Slate checked attribute if the child exists, otherwise the
+stored state. The second reads a pressed bit and returns false without the
+child. A false pressed bit alone cannot identify a click.
+
+Follow the ASCII `SCheckBox` reference in the builder that reads the UMG
+widget's style and focusability. The default arguments supply zero for
+`EButtonClickMethod` (DownAndUp). Compare the left-button paths with
+`/Script/UMG.WidgetBlueprintLibrary:CaptureMouse` and
+`/Script/UMG.Widget:HasMouseCapture`. On this build the native down path
+requests capture using the same function as CaptureMouse. The up path clears
+the pressed bit, checks geometry and, in the default mode, requires capture
+before taking the toggle path. The UMG callback stores the new value before
+broadcasting the state change. Local instruction checks rejected six mutations
+covering the default, pressed bit, capture gate and state write.
+
+This is a candidate for **opening Settings only**. A sampled value is a
+level, so two toggles can cancel between reads. It cannot identify a unique
+press or prove that no other widget saw the gesture. Check the actual click
+mode and focus, right-button routing, capture loss, mouse release outside,
+stock selection and cleanup in isolation before considering it for display.
+No connection action should follow from a polled state change.
 
 ### Offline policy and integration boundary
 

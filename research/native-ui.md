@@ -573,8 +573,40 @@ first traced store lost the item. Forcing it just after that store retained it.
 This identifies where protection must begin if collection is possible. It does
 not establish when Steam can collect or whether the factory is safe.
 
-Before a game trial, establish scoped initialization and destruction of the
-context, texts and input and output arrays even on failure. The page queue has
+##### Direct item assignment
+
+**Steam 1.53.93354, static evidence and fake operations only (#107).**
+A shorter path after successful construction would change just the display
+name and icon on a fresh private article. Resolve
+`/Script/Extensions.ItemArticleBase:ArticleContext` and check the nested
+`ItemContext` owner, `Name` text property and `Icon` object property targeting
+Texture2D. Keep every other constructor default. Never change a shared item.
+
+Follow the text property implementation from the Steam property table.
+Initialization and destruction use virtual offsets `+0x2d8` and `+0x2d0`.
+The non-POD copy path goes from `+0x2a8` to `+0x298`, reaching the same text
+assignment as `DebugCreateItemList`. Compare the object property setter at
+`+0x328` with the call from `SetObjectPropertyByName`. A private fixture used
+the client's typed struct lookup and a single parameter block for the
+borrowed string and owned `Conv_StringToText` result. Fake value operations
+destroyed the temporary once even on failure. The six cases passed. Replacing
+the owner with a sibling, accepting the wrong texture property, allowing
+address wrap, using a retired owner or omitting cleanup each broke a test.
+No article was submitted. The native calling conventions remain untested.
+
+**Creation remains unresolved.** Follow the persistent frame archive from
+its diagnostic at RVA `0x9f75fd8` to the slot visitor at `0x9f638e0`. The
+visitor skips null before testing `StrongRefOnFrame`. A populated slot can
+reach the collector. This does not register the caller's return buffer.
+In the initial mark pass, follow the zero keep mask branch at `0x9c0260e`.
+For an ordinary unclustered object without root or internal keep flags it
+skips the public flag test. Later traversal can still find the object.
+Fresh index flags are cleared before creation listeners and computed flags
+applied afterward. No collection during construction was observed. None of
+these paths establishes protection through the first reachable store.
+
+The list factory would also require scoped initialization and destruction
+of the context, texts and input and output arrays even on failure. The page queue has
 a reflected object reference. Verify reachability through handoff and overflow,
 then release after removal. The visible row receives text and texture without
 the article identity. The [selective cleanup problem](#retiring-sends-on-the-shared-page)
