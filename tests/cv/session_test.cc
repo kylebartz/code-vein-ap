@@ -21,7 +21,6 @@
 #include "cv/cv.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
-#include "cv/menu_sample.h"
 #include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/fake_engine.h"
@@ -287,76 +286,6 @@ TEST_CASE("each guard reads the network mode once") {
 }
 
 #ifdef CVAP_DEV
-namespace test {
-// Reuse the real session guard fixture with the menu SDK in menu_sample_test.cc.
-// NOLINTNEXTLINE(misc-use-internal-linkage) -- called from menu_sample_test.cc
-void WithOfflineSession(void (*run)(FakeEngine&)) {
-  SessionEngine engine;
-  run(engine.fake);
-}
-}  // namespace test
-
-TEST_CASE("menu sample checks the actual session and host field before any UI lookup") {
-  SessionEngine engine;
-  SUBCASE("online") { answers.online = true; }
-  SUBCASE("rescue") { answers.rescue = 1; }
-  SUBCASE("unknown rescue") { answers.rescue = 5; }
-  SUBCASE("multiplay") { answers.multiplay = true; }
-  SUBCASE("other players") { answers.other_players = 1; }
-  SUBCASE("synthetic refusal") {
-    test::OnGameThread([](ue::GameThread thread) { cv::SetSyntheticRefusal(thread, true); });
-  }
-  SUBCASE("title") { engine.SetFlow(engine.title_name); }
-  SUBCASE("transition") { engine.memory.Write(engine.flow_object + 0x30, engine.flow_object); }
-
-  test::OnGameThread([](ue::GameThread thread) {
-    const auto guard = cv::RequireOfflineField(thread);
-    REQUIRE_FALSE(guard);
-    const auto sample = cv::ReadMenuSample(thread);
-    REQUIRE_FALSE(sample);
-    CHECK_EQ(sample.error(), guard.error());
-  });
-}
-
-TEST_CASE("menu sample refuses a pending kill instance before session queries") {
-  SessionEngine engine;
-  test::OnGameThread([&](ue::GameThread thread) {
-    const auto type = ue::FindClass(thread, "AppGameInstance");
-    REQUIRE(type);
-    const auto dying =
-        engine.fake.AddObject("Dying", type.Address(), 0, 0, FakeEngine::kIfPendingKill);
-    engine.memory.Write(dying + 0x28, engine.flow_object);
-    engine.memory.Write(ue::Engine(thread).Address() + 0x28, dying);
-    const auto reads = answers.mode_reads;
-    const auto sample = cv::ReadMenuSample(thread);
-    REQUIRE_FALSE(sample);
-    CHECK_EQ(sample.error().message, "game instance unavailable");
-    CHECK_EQ(answers.mode_reads, reads);
-  });
-}
-
-TEST_CASE("menu sample keeps a wrong game instance path out of the error") {
-  SessionEngine engine;
-  const auto other = engine.fake.AddObject("PrivateName", engine.fake.ObjectClass());
-  test::OnGameThread([&](ue::GameThread thread) {
-    engine.memory.Write(ue::Engine(thread).Address() + 0x28, other);
-    const auto sample = cv::ReadMenuSample(thread);
-    REQUIRE_FALSE(sample);
-    CHECK_EQ(sample.error().message, "game instance unavailable");
-  });
-}
-
-TEST_CASE("menu sample refuses missing declarations even after quiet preflight") {
-  bool session = true;
-  SUBCASE("missing session") { session = false; }
-  SUBCASE("missing UI") {}
-  const SessionEngine engine(session);
-  test::OnGameThread([session](ue::GameThread thread) {
-    CHECK_EQ(cv::RequireOfflineField(thread).has_value(), session);
-    CHECK_FALSE(cv::ReadMenuSample(thread));
-  });
-}
-
 namespace {
 
 void SetSynthetic(bool refuse) {

@@ -146,7 +146,6 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 | `teleport <FieldID> <PointIndex>` | Request a spawn at the given checkpoint. The arguments are the game's zero-based checkpoint indices. |
 | `kill` | Start the current player character's death sequence. |
 | `session` | Read the game's network mode and session queries (rescue state, multiplay, other players) and their verdict; read only. |
-| `menu-sample` | Read FieldMenu and Status once in a settled Offline field. Start without `archipelago.cfg` and keep it absent. Check `session` first for a quiet verdict and synthetic refusal off. Reports independent menu flags and the settled field selection. Stop on refusal or unreadable state. [Limits](research/connection-ui.md#single-menu-sample) |
 | `session-refuse <0-or-1>` | Test only: 1 makes Archipelago's guards refuse a session that reads quiet, with a refusal named synthetic; it never lets an unsafe one through. 0 or a reload turns it off. |
 | `position` | Report the player character, its world, location and facing. |
 | `nearest <radius>` | List up to 10 ground items and chests within the radius (cm): distance, placement key, location and state (untouched, taken, opening, opened, or state unavailable). Walks the object array once. |
