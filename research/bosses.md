@@ -1184,28 +1184,52 @@ the brush. B2 watched arena overlaps and wall pass-through. A successful overlap
 entry and cannot identify a refusal. W2 tested an open gate. None of these runs proves a
 denial signal, including on another approach.
 
-**Passive test, pending a live window.** Steam 1.53.93354's generated SDK lists
-`/Script/Engine.Actor:ReceiveHit`, with `MyComp`, `Other`, `OtherComp`, `bSelfMoved` and
-`Hit` (`Engine.HitResult`), and `/Script/Engine.Pawn:GetLastMovementInputVector`. Whether
-the game dispatches that hit for this sweep, and whether the input belongs to that movement,
-are unknown. On a disposable Offline copy with the existing gate, observe one west approach
-for up to 30 seconds. Resolve the identities and parameter layout once before sampling.
-Filter by function and receiver on the game thread. Count matches and keep at most 32
-samples, with frame, components, hit flags, sweep direction, impact normal, input and
-capsule position. No per-frame searches, writes, collision changes or injected movement.
-Stop on stale identities, unexpected activation, damage or save changes.
+**Passive test E, verified on the west approach.** Steam 1.53.93354, 2026-12-29,
+dev `14b97f6` generation 0, disposable tutorial save T, Offline slot 1, seed
+`30997681394277782889`, Oliver Seal on, no partner or extra pickups. C stopped when
+two capture workers exited without frames or diagnostics. D stopped before staging
+when a marker worker could not load the security module to read execution policy.
+Neither measured contact. E passed a marker without that query and a stationary
+capture. Continue, teleport to field 1 point 0, wait for the named close, then
+`goto oliver-outside`. Facing west, W 200 ms, S twice for 600 ms each and S 200 ms
+stopped short at x -17303.0. All positions below had y -10341.
 
-1.  Compare standing clear, an approach stopping short, a push held for two seconds,
-    release without moving, retreat and a second push. Compare the log with video and
-    the gate's close and open times. Check movement along the face and a nearby solid wall.
-2.  Require the local player moving its own capsule into the exact held `AreaActivate`
-    brush, a blocking hit without initial penetration, and both the sweep and player input
-    directed into the surface. Reject partner hits, knockback and floor contacts. Verify
-    the input timing and normal orientation. If the signal is absent or ambiguous, stop.
-    Distance, a stalled pawn and a wall hit alone cannot prove denial.
-3.  Compare a successful entry after the Seal arrives. Repeat separately after a loss,
-    on the other approaches and with the gate disabled. Detach before any reload. These
-    paths and the hit source all remain unverified.
+Observe `/Script/Engine.Actor:ReceiveHit` at Actor dispatch and sample movement at
+the base engine tick. One passive attachment, 3600 ticks, maximum gap 18 ms, 60 s
+cutoff (end reported at 60002 ms). The probe checked the possessed pawn, its root
+`CollisionCylinder` and the held `BossArea_ActivateVolume_2.BrushComponent0` each tick.
+It counted 294 hits on the player with that pair, 294 reciprocal hits on the volume
+and 169 other hits on those receivers. It retained 27 records including motion,
+sampling each hit stream at most once per 400 ms. These counts exclude other actors.
+
+*   S for 2 s stopped at x -17040.1. At frame 346 the player moved its capsule
+    against the exact volume and brush. `bSelfMoved` was true, `Hit.bBlockingHit` set,
+    `bStartPenetrating` clear, impact x -16985, normal (-1, 0, 0). The sweep ran
+    from x -17042.125 to -17039.979. Input x was +1 and acceleration x +2048.
+    Frames 370, 394 and 419 repeated the hit with sweep time zero under pressure.
+    Frame 426 had zero input and velocity at the stop.
+*   W for 600 ms moved away. Frame 925 showed input x -1 at x -17194.44.
+    The settled position was -17375.2. S for 2 s returned to the same stop.
+    Frames 1473, 1497 and 1521 matched the first push's components, flags, normal
+    and intent. Frame 1542 showed release. Across the seven samples the capsule's
+    x spread was under 0.3 units. Four retained unrelated hits had different
+    components and upward normals. The 149-frame capture, unchanged journal and
+    save hashes, 845 HP and idle arena agreed with the holds and releases.
+*   After clean detach, stationary at the stop, Script checked 611000 once.
+    Vein received 610004 at index 0. Receipt at 17:40:09.006, named restore
+    `Custom` Pawn 2 to `GEZ_BossWall_OverlapPawn` Pawn 1 at 17:40:09.022, no entry,
+    status or Vein checks. Both independent comparisons after normal exit matched
+    all 190 baseline entries. No reload, fight or warning change in E.
+
+**Event source.** All 18 retained hits returned to Steam 1.53.93354 RVA
+`0x10126C7F`. The wrapper at RVA `0x10126B00` calls vtable slot `0x3F` at +0x179
+with the reflected 0xC8-byte parameter block (`MyComp`, `Other`, `OtherComp`,
+`bSelfMoved` at 0, 8, 16, 24 and 136-byte `Hit` at 64). The first 39 bytes matched
+once in the executable. This identifies a candidate for a narrow observer. The
+probe measured dispatch, not the cost or correctness of a production wrapper hook.
+Before attachment the first tick was 73.2 ms and the queue reported three steps
+over budget, longest 8.0 ms (Archipelago events). The later interval included the
+probe. A separate 338 quiet ticks after detach averaged 24.6 µs of tick work.
 
 **Proposed behavior if proved.** Leave the brush block, continuous idle check, safety
 checks and named profile restore unchanged. Remove the warning from close. Record only
