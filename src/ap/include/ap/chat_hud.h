@@ -5,6 +5,7 @@
 #define SRC_AP_INCLUDE_AP_CHAT_HUD_H_
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -29,9 +30,9 @@ class ChatHud {
 
   // Supply snapshots of that feed in order, monotonic time and each visibility edge.
   // Older generations return no rows and leave the current state alone. Return the current
-  // visible rows in reading order. The reference lasts until the next update.
-  [[nodiscard]] const std::vector<ChatLine>& Update(const ChatFeed& feed, ChatSurface surface,
-                                                    Clock::time_point now);
+  // visible rows in reading order. The span lasts until the next update.
+  [[nodiscard]] std::span<const ChatLine> Update(const ChatFeed& feed, ChatSurface surface,
+                                                 Clock::time_point now);
 
  private:
   uint64_t generation_ = 0;

@@ -4,9 +4,9 @@
 #include "ap/chat_hud.h"
 
 #include <chrono>
+#include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "doctest/doctest.h"
 #include "gml/archipelago/client.h"
@@ -44,8 +44,8 @@ struct Field {
   ChatFeed feed;
   ChatHud hud;
 
-  const std::vector<ChatLine>& Show(std::chrono::milliseconds elapsed = 0s,
-                                    ChatSurface surface = ChatSurface::kClear) {
+  std::span<const ChatLine> Show(std::chrono::milliseconds elapsed = 0s,
+                                 ChatSurface surface = ChatSurface::kClear) {
     return hud.Update(feed, surface, kStart + elapsed);
   }
 
@@ -61,7 +61,7 @@ TEST_CASE("room bursts retain one local row and only the last two admitted messa
   field.Receive(Connected());
   for (int i = 0; i < 1000; ++i) field.Receive(Speech(std::to_string(i)));
 
-  const auto& lines = field.Show();
+  const auto lines = field.Show();
   REQUIRE_EQ(lines.size(), 3U);
   CHECK(lines[0].text == u"Connected");
   CHECK(lines[1].text == u"Player 7: 2");
@@ -78,9 +78,12 @@ TEST_CASE(
   CHECK(field.Show(30s, ChatSurface::kObstructed).empty());
 
   REQUIRE_EQ(field.Show(60s).size(), 2U);
-  CHECK_EQ(field.Show(62s)[0].opacity, 0.5F);
-  REQUIRE_EQ(field.Show(63s).size(), 1U);
-  CHECK(field.Show(63s).front().text == u"Missing Oliver's Seal");
+  const auto fading = field.Show(62s);
+  REQUIRE_EQ(fading.size(), 2U);
+  CHECK_EQ(fading[0].opacity, 0.5F);
+  const auto remaining = field.Show(63s);
+  REQUIRE_EQ(remaining.size(), 1U);
+  CHECK(remaining.front().text == u"Missing Oliver's Seal");
   CHECK(field.Show(68s).empty());
   CHECK_EQ(field.feed.Entries().size(), 2U);
 }
@@ -102,8 +105,9 @@ TEST_CASE("hidden HUD and travel retire rows without replay, detach discards his
   CHECK(field.Show().empty());
   CHECK(field.feed.Entries().empty());
   field.Receive(Connected());
-  REQUIRE_EQ(field.Show().size(), 1U);
-  CHECK(field.Show().front().text == u"Connected");
+  const auto attached = field.Show();
+  REQUIRE_EQ(attached.size(), 1U);
+  CHECK(attached.front().text == u"Connected");
 }
 
 TEST_CASE("only consumed rows show sends even across reconnect and replay") {
@@ -123,16 +127,18 @@ TEST_CASE("only consumed rows show sends even across reconnect and replay") {
   const auto row = SelectOutboundRow(contents);
   REQUIRE(row);
   field.feed.Sent(*row);
-  REQUIRE_EQ(field.Show().size(), 2U);
-  CHECK(field.Show().back().text == u"Sent to Alice · Axe");
+  const auto sent = field.Show();
+  REQUIRE_EQ(sent.size(), 2U);
+  CHECK(sent.back().text == u"Sent to Alice · Axe");
   field.Receive(ev::Disconnected{});
   field.Receive(Connected());
   field.Receive(confirmed);
   field.Receive(ev::PickupsConfirmed{});
-  REQUIRE_EQ(field.Show().size(), 3U);
-  CHECK(field.Show()[0].text == u"Sent to Alice · Axe");
-  CHECK(field.Show()[1].text == u"Disconnected");
-  CHECK(field.Show()[2].text == u"Connected");
+  const auto replay = field.Show();
+  REQUIRE_EQ(replay.size(), 3U);
+  CHECK(replay[0].text == u"Sent to Alice · Axe");
+  CHECK(replay[1].text == u"Disconnected");
+  CHECK(replay[2].text == u"Connected");
 }
 
 TEST_CASE(
@@ -147,8 +153,9 @@ TEST_CASE(
   REQUIRE_EQ(field.Show(7s).size(), 3U);
   field.feed.Summarize({0});
   field.feed.Observe(ev::CheckConfirmed{}, kStart + 8s);
-  REQUIRE_EQ(field.Show(8s).size(), 1U);
-  CHECK_EQ(field.Show(8s).back().opacity, 1.F);
+  const auto fresh = field.Show(8s);
+  REQUIRE_EQ(fresh.size(), 1U);
+  CHECK_EQ(fresh.back().opacity, 1.F);
   CHECK(field.Show(15s).empty());
 }
 
@@ -163,21 +170,24 @@ TEST_CASE(
   CHECK_EQ(field.feed.Entries().size(), 1U);
   field.Receive(Speech("Sent Axe to Alice! 1/2"));
   field.Receive(ev::Refused{{"private"}});
-  REQUIRE_EQ(field.Show().size(), 3U);
-  CHECK(field.Show()[1].text == u"Player 7: Sent Axe to Alice! 1/2");
-  CHECK(field.Show()[1].room);
-  CHECK(field.Show()[2].text == u"Connection refused");
+  const auto speech = field.Show();
+  REQUIRE_EQ(speech.size(), 3U);
+  CHECK(speech[1].text == u"Player 7: Sent Axe to Alice! 1/2");
+  CHECK(speech[1].room);
+  CHECK(speech[2].text == u"Connection refused");
 }
 
 TEST_CASE("long Unicode clips before a surrogate pair and retains both outbound labels") {
   Field field;
   field.Receive(Connected());
   field.Receive(Speech(std::string(60, 'a') + "😀" + std::string(300, 'b')));
-  REQUIRE_EQ(field.Show().size(), 2U);
-  CHECK(field.Show().back().text == u"Player 7: " + std::u16string(60, u'a') + u"…");
+  const auto message = field.Show();
+  REQUIRE_EQ(message.size(), 2U);
+  CHECK(message.back().text == u"Player 7: " + std::u16string(60, u'a') + u"…");
   field.feed.Sent({.item = std::string(200, 'x'), .destination = "Sent to 凛"});
-  REQUIRE_EQ(field.Show().size(), 3U);
-  CHECK(field.Show().back().text == u"Sent to 凛 · " + std::u16string(33, u'x') + u"…");
+  const auto labels = field.Show();
+  REQUIRE_EQ(labels.size(), 3U);
+  CHECK(labels.back().text == u"Sent to 凛 · " + std::u16string(33, u'x') + u"…");
 }
 
 TEST_CASE("hint, held reason, applied retry and catch-up remain distinct") {
@@ -190,8 +200,9 @@ TEST_CASE("hint, held reason, applied retry and catch-up remain distinct") {
   hint.item = gml::archipelago::Item{.index = 1, .item = 71, .location = 83, .player = 7};
   field.Receive(hint);
   field.Receive(hint);
-  REQUIRE_EQ(field.Show().size(), 2U);
-  CHECK(field.Show().back().text == u"Hint: item 71 for 2 at 83 in world 7");
+  const auto hint_rows = field.Show();
+  REQUIRE_EQ(hint_rows.size(), 2U);
+  CHECK(hint_rows.back().text == u"Hint: item 71 for 2 at 83 in world 7");
   field.feed.Recorded({.item = *hint.item, .status = DeliveryStatus::kNotGiven});
   field.Show();
   field.feed.Recorded({.item = *hint.item, .status = DeliveryStatus::kApplied});
@@ -199,10 +210,11 @@ TEST_CASE("hint, held reason, applied retry and catch-up remain distinct") {
   field.feed.Recorded({.item = *hint.item, .status = DeliveryStatus::kNotGiven});
   field.Show();
   field.feed.Summarize({4});
-  REQUIRE_EQ(field.Show().size(), 3U);
-  CHECK(field.Show()[0].text == u"Held 71: the game did not give the item");
-  CHECK(field.Show()[1].text == u"Received item 71");
-  CHECK(field.Show()[2].text == u"Caught up: 4 applied");
+  const auto outcomes = field.Show();
+  REQUIRE_EQ(outcomes.size(), 3U);
+  CHECK(outcomes[0].text == u"Held 71: the game did not give the item");
+  CHECK(outcomes[1].text == u"Received item 71");
+  CHECK(outcomes[2].text == u"Caught up: 4 applied");
 }
 
 TEST_CASE("multiple identical appends at capacity replace exactly two aging rows") {
@@ -213,8 +225,9 @@ TEST_CASE("multiple identical appends at capacity replace exactly two aging rows
   field.feed.Sent({.item = "Axe", .destination = "Sent to Alice"});
   field.feed.Observe(Speech("!admin"), kStart + 7s);
   field.feed.Sent({.item = "Axe", .destination = "Sent to Alice"});
-  REQUIRE_EQ(field.Show(7s).size(), 3U);
-  CHECK_EQ(field.Show(7s)[0].opacity, 0.5F);
+  const auto aging = field.Show(7s);
+  REQUIRE_EQ(aging.size(), 3U);
+  CHECK_EQ(aging[0].opacity, 0.5F);
   CHECK_EQ(field.Show(8s).size(), 2U);
   CHECK(field.Show(15s).empty());
 }
@@ -230,9 +243,10 @@ TEST_CASE("selective eviction inside full history cannot replay old local or roo
   field.feed.Observe(Speech("new room"), kStart + 8s);
   field.feed.Observe(Speech("/admin"), kStart + 8s);
   field.feed.Observe(Speech("last room"), kStart + 8s);
-  REQUIRE_EQ(field.Show(8s).size(), 2U);
-  CHECK(field.Show(8s)[0].text == u"Player 7: new room");
-  CHECK(field.Show(8s)[1].text == u"Player 7: last room");
+  const auto room = field.Show(8s);
+  REQUIRE_EQ(room.size(), 2U);
+  CHECK(room[0].text == u"Player 7: new room");
+  CHECK(room[1].text == u"Player 7: last room");
   CHECK(field.Show(16s).empty());
 }
 
@@ -246,11 +260,13 @@ TEST_CASE("reset and identical refill supersede stale attachment snapshots") {
   field.feed.Reset();
   field.feed.Observe(Connected(), kStart + 7s);
   field.feed.Observe(Speech("hello"), kStart + 7s);
-  REQUIRE_EQ(field.Show(7s).size(), 2U);
-  CHECK_EQ(field.Show(7s)[0].opacity, 1.F);
+  const auto refill = field.Show(7s);
+  REQUIRE_EQ(refill.size(), 2U);
+  CHECK_EQ(refill[0].opacity, 1.F);
   CHECK(field.hud.Update(stale, ChatSurface::kClear, kStart + 8s).empty());
-  REQUIRE_EQ(field.Show(8s).size(), 2U);
-  CHECK(field.Show(8s).back().text == u"Player 7: hello");
+  const auto current = field.Show(8s);
+  REQUIRE_EQ(current.size(), 2U);
+  CHECK(current.back().text == u"Player 7: hello");
   field.feed.Reset();
   CHECK(field.Show(8s).empty());
 }
@@ -263,8 +279,9 @@ TEST_CASE("hidden intervals consume unseen appends before the next clear frame")
   for (int i = 0; i < 1000; ++i) field.feed.MissingSeal();
   CHECK(field.Show(2s).empty());
   field.feed.GoalConfirmed();
-  REQUIRE_EQ(field.Show(2s).size(), 1U);
-  CHECK(field.Show(2s).front().text == u"Goal complete");
+  const auto visible = field.Show(2s);
+  REQUIRE_EQ(visible.size(), 1U);
+  CHECK(visible.front().text == u"Goal complete");
 }
 
 TEST_CASE("a new room line evicted before reading cannot revive the preceding local line") {
@@ -275,8 +292,9 @@ TEST_CASE("a new room line evicted before reading cannot revive the preceding lo
 
   field.feed.Observe(Speech("lost"), kStart + 9s);
   field.feed.Observe(Speech("retained"), kStart + 9s);
-  REQUIRE_EQ(field.Show(9s).size(), 1U);
-  CHECK(field.Show(9s).front().text == u"Player 7: retained");
+  const auto retained = field.Show(9s);
+  REQUIRE_EQ(retained.size(), 1U);
+  CHECK(retained.front().text == u"Player 7: retained");
 }
 
 TEST_CASE("first clear frame resumes a fading line and shows fresh menu traffic at full opacity") {
@@ -284,11 +302,30 @@ TEST_CASE("first clear frame resumes a fading line and shows fresh menu traffic 
   field.Receive(Connected());
   CHECK(field.Show(7s, ChatSurface::kObstructed).empty());
   field.feed.GoalConfirmed();
-  REQUIRE_EQ(field.Show(600s).size(), 2U);
-  CHECK_EQ(field.Show(600s)[0].opacity, 0.5F);
-  CHECK_EQ(field.Show(600s)[1].opacity, 1.F);
-  REQUIRE_EQ(field.Show(601s).size(), 1U);
-  CHECK(field.Show(601s).front().text == u"Goal complete");
+  const auto resumed = field.Show(600s);
+  REQUIRE_EQ(resumed.size(), 2U);
+  CHECK_EQ(resumed[0].opacity, 0.5F);
+  CHECK_EQ(resumed[1].opacity, 1.F);
+  const auto final_rows = field.Show(601s);
+  REQUIRE_EQ(final_rows.size(), 1U);
+  CHECK(final_rows.front().text == u"Goal complete");
+}
+
+TEST_CASE("an obstruction cannot end suppression before the first clear frame") {
+  for (auto surface : {ChatSurface::kAbsent, ChatSurface::kHidden}) {
+    Field field;
+    field.Receive(Connected());
+    CHECK(field.Show(1s, surface).empty());
+    CHECK(field.Show(2s, ChatSurface::kObstructed).empty());
+    field.feed.MissingSeal();
+    CHECK(field.Show(3s, ChatSurface::kObstructed).empty());
+    field.feed.GoalConfirmed();
+    CHECK(field.Show(4s).empty());
+    field.feed.Observe(Speech("fresh"), kStart + 5s);
+    const auto fresh = field.Show(5s);
+    REQUIRE_EQ(fresh.size(), 1U);
+    CHECK(fresh.front().text == u"Player 7: fresh");
+  }
 }
 
 }  // namespace cvap::ap

@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -119,10 +120,9 @@ bool Suppressed(ChatSurface surface) {
 
 }  // namespace
 
-const std::vector<ChatLine>& ChatHud::Update(const ChatFeed& feed, ChatSurface surface,
-                                             Clock::time_point now) {
-  static const std::vector<ChatLine> kEmpty;
-  if (feed.Generation() < generation_) return kEmpty;
+std::span<const ChatLine> ChatHud::Update(const ChatFeed& feed, ChatSurface surface,
+                                          Clock::time_point now) {
+  if (feed.Generation() < generation_) return {};
   if (feed.Generation() != generation_) {
     lines_.clear();
     generation_ = feed.Generation();
@@ -130,7 +130,7 @@ const std::vector<ChatLine>& ChatHud::Update(const ChatFeed& feed, ChatSurface s
   }
   const auto& entries = feed.Entries();
   const auto newest = entries.empty() ? 0 : feed.EntryId(entries.size() - 1);
-  if (newest < revision_) return kEmpty;
+  if (newest < revision_) return {};
 
   // A silent read still advances time. A menu pauses it. Consume both edges of a
   // hidden interval so messages accumulated out of sight never play on return.
@@ -144,8 +144,9 @@ const std::vector<ChatLine>& ChatHud::Update(const ChatFeed& feed, ChatSurface s
   }
   revision_ = newest;
   last_ = now;
-  surface_ = surface;
-  return surface == ChatSurface::kClear ? lines_ : kEmpty;
+  if (surface != ChatSurface::kObstructed || !Suppressed(surface_)) surface_ = surface;
+  if (surface != ChatSurface::kClear) return {};
+  return lines_;
 }
 
 }  // namespace cvap::ap

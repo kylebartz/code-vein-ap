@@ -122,7 +122,9 @@ as new messages.
 A long obstruction pauses existing rows and admits new ones within the same limits.
 On the first clear frame, surviving older lines resume at their previous opacity
 and new lines appear at full opacity. Hidden or absent instead clears the rows.
-The first clear frame after either is empty, even if the feed changed while hidden.
+The first clear frame after either is empty, even if a menu intervenes. A regression
+test showed two hidden messages leaking through an intervening obstruction before
+suppression lasted all the way to clear.
 
 ### Proposed handoff
 
