@@ -35,20 +35,31 @@ constexpr std::u16string_view kSpaces =
     u" \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f"
     u"\u3000";
 
-bool Sensitive(std::u16string text) {
+// An invisible prefix can precede the marker. Check the command word itself, allowing
+// ordinary punctuation such as "Good luck!" and numeric fractions such as "1/2".
+bool ContainsCommand(std::u16string_view text) {
+  for (auto i = text.find_first_of(u"!/"); i != std::u16string_view::npos;
+       i = text.find_first_of(u"!/", i + 1)) {
+    if (i + 1 < text.size() && text[i + 1] >= u'a' && text[i + 1] <= u'z') return true;
+  }
+  return false;
+}
+
+bool Sensitive(std::u16string text, bool speech) {
   for (char16_t& c : text) {
     if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + (u'a' - u'A'));
     if (kSpaces.contains(c)) c = u' ';
   }
-  if (text.contains(u"bearer ")) return true;
+  if (text.contains(u"bearer ") || (speech && ContainsCommand(text))) return true;
   std::erase(text, u' ');
-  return text.contains(u"://") || text.contains(u"password") || text.contains(u"token=") ||
-         text.contains(u"token:");
+  return text.contains(u"!admin") || text.contains(u"/login") || text.contains(u"://") ||
+         text.contains(u"password") || text.contains(u"token=") || text.contains(u"token:");
 }
 
 bool Control(char16_t c) {
-  return c < 0x20 || c == 0x061c || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) ||
-         (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
+  return c < 0x20 || c == 0x00ad || c == 0x061c || (c >= 0x7f && c <= 0x9f) ||
+         (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) ||
+         (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
 }
 
 // Bound work before transcoding. Cut before a partial UTF-8 sequence, then reject malformed
@@ -61,7 +72,7 @@ std::string DisplayText(std::string_view text, bool speech) {
   }
   const auto wide = ue::ToUtf16(text);
   if (ue::ToUtf8(wide) != text) return {};
-  if (std::ranges::any_of(wide, Control) || Sensitive(wide)) return {};
+  if (std::ranges::any_of(wide, Control) || Sensitive(wide, speech)) return {};
 
   // MultiServer broadcasts commands as Chat too (research/archipelago-chat.md).
   const auto first = wide.find_first_not_of(kSpaces);

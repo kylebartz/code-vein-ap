@@ -15,7 +15,9 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
     `Chat` with team, slot and the raw `message`. This includes commands. The admin handler
     can also broadcast a version of a command. Accept the message from a positive slot on the
     connected team. Reject blank text, leading `!` or `/` even after whitespace, embedded
-    controls and malformed UTF-8. A line saying someone sent an item remains player speech.
+    controls and malformed UTF-8. Invisible prefixes can hide commands. Reject a marker
+    immediately followed by an ASCII letter anywhere in speech, even at the cost of
+    filtering wording like `and/or`. A line saying someone sent an item remains speech.
 *   In the same version, `NetUtils.py`'s `Hint` emits `receiving`, `item` and `found`
     without a team. Require those fields and a positive finder, receiver and location.
     The finder is `item.player`. Keep the hint when this slot finds or receives the item.
@@ -57,7 +59,9 @@ For the red run, an observer that appended connected for every event and ignored
 inputs failed all eleven cases.
 Two more cases exposed an Arabic letter mark hiding an admin command and spaced or
 colon-delimited token assignments in player speech. The filter now rejects those inputs.
-The native ASan and UBSan run passed all 13 cases and 113 assertions.
+A further case exposed commands after a soft hyphen, combining grapheme joiner, variation
+selector or language tag. All four inputs added a line before the command check changed.
+The native ASan and UBSan run passed all 14 cases and 117 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.

@@ -286,4 +286,13 @@ TEST_CASE("chat drops token assignments with spaces or a colon") {
   }
 }
 
+TEST_CASE("chat rejects commands hidden by formatting even beyond the first character") {
+  for (const auto* text : {"\u00ad!admin login private", "\u034f!admin login private",
+                           "\ufe0f!hint Axe", "\U000e0001/login private"}) {
+    auto feed = ConnectedFeed();
+    feed.Observe(Chat(text), kStart);
+    CHECK_EQ(feed.Entries().size(), 1U);
+  }
+}
+
 }  // namespace cvap::ap
