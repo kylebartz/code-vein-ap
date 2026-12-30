@@ -1008,6 +1008,68 @@ a config. Reject names that would change during conversion to native text. The r
 neither attaches nor writes. Only an explicit dev preview reads it for display.
 It cannot establish which character a title row represents.
 
+## Inventory mouse policy
+
+The target for #97 and #99 is a clickable AP strip below the map and its prompt. Measure
+the icon, Settings and wrapped plain text in the same scaled coordinates as the map and
+safe area. Preserve the full verified slot and seed. A string test cannot establish fit.
+See the earlier [overlap](#field-menu-panel).
+
+### Stock mouse evidence
+
+Steam 1.53.93354, static only. Repeat the [dispatch probe](#reproduce-the-dispatch-probe)
+on the effective menu packages and sidecars. Compare function exports, widget defaults
+and the SDK declarations in Extensions. Numbers below are logical Kismet offsets within
+the named widget's event graph unless marked serialized bytes. Account for widened
+references and names and check jump targets against instruction boundaries.
+
+*   At serialized byte 25 of `BP_FieldMenuUIComponent.Open`, `OpenTopMenu` requests
+    `WDT_FieldMenu_C`, layer 6, with ShowCursor true. Left-click enters at 5905,
+    selects a piece and reaches `SwitchToAnotherMenu` at 5946. Right-click at 5999
+    reaches `Deactivate` at 5974. Mouse enter at 6403 can change selection at 6814.
+    Prevent behind-dialog dispatch before these handlers, including hover and right-click.
+*   `WDT_ConfigHeader` checks the Back subpiece at 417 and sends CloseMenu at 469.
+    `WDT_ConfigNetworkPage` handles left-click at 2434. The branches at 2555 and 2945
+    lead to password and code-name editing via separate `WDT_CommonMouseArea` targets.
+    The boxes start read-only and hit-test invisible. Borrow the pattern with independent
+    editors. `WDT_PasswordInputDialog` can write the game's matching password at 1194.
+    Set the password mask before showing the box. See [dummy entry](#keyboard-back-with-dummy-text).
+*   That dialog and `WDT_YesNoDialog` both default to `bEnableMouseEventBlocking`.
+    Their LeaveDialog functions call EndListeningInput, DiscardActionInput and
+    StartClosing at serialized bytes 0, 47 and 68. The SDK shows additional piece
+    registration on MenuBase without an evident remove-one inverse. Verify top listener,
+    blocking owner, capture, full-screen shield, caret and exact removal independently.
+    A dim image and a detached widget alone prove none of these.
+
+### Offline policy and integration boundary
+
+`ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.
+Supply a unique nonzero generation for every root or attachment replacement. Use
+`ReadMenuIdentity` and refresh before input, handoff and completion. Losing the owner
+or changing even the opaque token retires the model. Carry capture through the final
+release even then. Preserve both halves of stock gestures begun outside Settings.
+Restore the original selection and actual focus only after revalidating both targets.
+
+Use `MenuServerStatus` for the AP label. Connected is green Online, Connecting or a
+known retry gap yellow Connecting, refused or known stopped red Offline. The library
+can be disconnected between attempts. Without retry evidence keep that case neutral
+and unavailable. Never infer retry or success from a request. Keep verified identity
+visible even when controls are disabled.
+
+Prefill only a separately verified bare host or ws/wss host with optional numeric port.
+Unsupported forms require entry. Keep drafts in native editors. Supply only endpoint
+presence to the policy and freeze edits while a ticket is pending. Disconnect opens
+Yes/No with No selected. Only a fresh Yes click queues intent. Take a matching ticket
+once, hand the original snapshot and any edits directly to the [request APIs](#field-connection-requests)
+and clear drafts even on failure. Those APIs retain authority. Back cancels queued work
+and discards late replies. It cannot retract a sent request. Only correlate a result
+with independent evidence. Never surface raw errors or the character token.
+
+No native receiver or client action runs here. Mouse blocking, original focus, actual
+release, resize, travel, unload and reload remain unproved. Unbound permits slot editing
+only. First connect needs separate review of exact unbound attachment, session eligibility,
+library proposal consent and persistence before submission can be enabled.
+
 ## Field connection requests
 
 **Portable only (#99).** The field menu can pass its original bound snapshot to
