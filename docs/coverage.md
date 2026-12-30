@@ -114,8 +114,8 @@ seen live. The [outbound notice](../research/pickup-ui.md#outbound-notice-123) w
 a confirmed local check and both names. In the [Steam drop test](../research/pickup-ui.md#confirmed-send-on-steam-2026-12-29)
 the chest opened silently. One temporary centered popup appeared after confirmation
 on reconnect. Neither the next reconnect nor a hot reload repeated it.
-The later guard against announcing a remote collection before the first send has
-portable tests only. The earlier popup
+Portable tests cover remote collection before the first send and a stale handshake.
+An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
 ([live window](../research/pickup-ui.md#live-window-room-d-2026-12-29)). For another game it

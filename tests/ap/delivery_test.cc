@@ -1513,6 +1513,51 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
   CHECK_EQ(game->grants, 0);
 }
 
+TEST_CASE("an earlier handshake cannot announce a later offline pickup collected remotely") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  server.Stop();
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  Settle();
+
+  // No game ticks while the first connection opens and drops. Hold the next handshake
+  // until the offline pickup has been logged. The first missing list is now stale.
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] { return server.Count("LocationScouts") > 0; }));
+  const auto connects = server.Count("Connect");
+  server.SetHook(
+      [](fake::Conn&, const fake::json& command) { return command.value("cmd", "") == "Connect"; });
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] { return server.Count("Connect") > connects; }));
+  CHECK_FALSE(Connected(server));
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611001 queued for reconnect"));
+  }));
+  Settle();
+  CHECK(game->notices.empty());
+
+  server.WithRoom([](fake::Room& room) { room.checked.insert(kUc4); });
+  AnswerOutbound(server, hold);
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Sent(server, kUc4) && CachedReward(saves, kGeneratedSeed, kUc4, "Bow", "Script") &&
+           std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611001"));
+  }));
+  Settle();
+  CHECK(game->notices.empty());
+}
+
 TEST_CASE("an outbound pickup whose names are pending shows them once, at its confirmation") {
   const RuntimeFixture fixture;
   fake::Server server;

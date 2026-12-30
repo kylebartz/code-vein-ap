@@ -335,6 +335,9 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   if (state.next_event == state.events.size()) {
     if (state.confirmation_events.empty()) {
       state.events = state.client->Poll();
+      // Even the client's buffer can hold a handshake older than an offline pickup.
+      // After an empty poll only later handshakes can arm its notice (research/pickup-ui.md).
+      if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, 0);
       state.event_diagnostic = BindingDiagnostic::kDefault;
     } else {
       state.events = std::move(state.confirmation_events.front().events);
@@ -375,6 +378,7 @@ void Detach(Saves& state, bool attached) {
   }
   ResetDelivery(state);
   // Another character's notices, or another slot's, are not this one's.
+  state.awaiting_poll = 0;
   state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.awaiting_names = 0;

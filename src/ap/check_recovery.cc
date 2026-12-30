@@ -419,7 +419,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
         state.awaiting_confirmation |= bit;
       } else if (result == archipelago::CheckResult::kSavedOffline ||
                  result == archipelago::CheckResult::kSavedUnbound) {
-        state.awaiting_connection |= bit;
+        state.awaiting_poll |= bit;
       }
     }
     reported.handled |= bit;
@@ -481,6 +481,7 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
 }
 
 void RestoreOutbound(Saves& state, const archipelago::Client& client) {
+  state.awaiting_poll = 0;
   state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.awaiting_names = 0;

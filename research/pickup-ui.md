@@ -444,6 +444,17 @@ the report and may have lost the reply. Keep that check eligible in this attachm
 even if reconnect already lists it as checked. These rules only gate the notice.
 The library still owns the log, reporting and confirmation.
 
+**Which connection counts.** A matching handshake can already be in the current
+event batch, a binding follow-up or the client's buffer when the pickup job runs.
+The pinned `Client::Poll` exchanges its event vector under the client lock. For a
+new offline or unbound check, wait for the regular poll to return empty after
+the older batches drain. Only then can a matching connection arm its notice.
+This adds one placement mask and a constant-time transfer, with no extra poll,
+log scan or retry. If a genuine reconnect beats that empty poll, its notice can
+be missed. An earlier missing list cannot prove that this pickup sent anything.
+Restored checks start at attachment, before connecting, and do not wait for this
+extra boundary.
+
 **Portable evidence.** `tests/ap/delivery_test.cc` uses the pinned client and loopback
 fixture. With the old path, dropping `LocationChecks` after the name cache filled still
 showed the send, UC4 showed a queued message, and a disconnect before package delivery
@@ -458,8 +469,11 @@ In a separate loopback case, the character took UC4 and Add4 offline. Another pl
 collected UC4 before the first send. The original guard announced both the Bow
 and Hookshot. The updated guard permits only Add4's Hookshot, with both checks
 still reported and UC4 confirmed by replay. The test covers bound and unbound
-characters, with and without a cold restart. This guard postdates the Steam run
-below and has portable coverage only. The right-hand
+characters, with and without a cold restart. A further test connected and dropped
+without game ticks, took UC4 offline and let the server collect it before reconnect.
+The stale handshake announced the Bow before the poll guard. The same confirmation
+now stays silent. Both guards postdate the Steam run
+below and have portable coverage only. The right-hand
 [display probe](native-ui.md#outbound-row-107) remains separate.
 
 #### Confirmed send on Steam (2026-12-29)

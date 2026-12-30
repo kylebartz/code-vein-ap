@@ -128,6 +128,7 @@ struct Saves {
   std::optional<int64_t> retry_grant_report;
   // Presentation only. Unsent and restored checks must still be missing on connection.
   // Checks already sent in this attachment wait for CheckConfirmed, then for both names.
+  GroundSet awaiting_poll = 0;
   GroundSet awaiting_connection = 0;
   GroundSet awaiting_confirmation = 0;
   GroundSet awaiting_names = 0;
