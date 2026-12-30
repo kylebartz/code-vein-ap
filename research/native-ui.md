@@ -736,6 +736,56 @@ replay cannot establish that Unreal visits the reference during collection
 or that the factory protects the object before it returns. No cancellation
 or extra reference after submission is part of the proposed mod.
 
+##### How collection can reach the queued article
+
+**Steam 1.53.93354, static analysis and offline replay (#107).** A reachable
+pickup page can keep a delayed article alive through the ordinary reflected
+array path. The expected reference stream visits the object in each occupied
+entry. This narrows the question after submission. It gives no protection
+during [creation](#direct-item-assignment) or immediate display.
+
+1.  Follow `WDT_NoticeGetItemPage_C.NotifyItemQueue` in the cooked page and
+    SDK. The array at byte 856 contains 24-byte `STR_ItemGetNotifyEntry`
+    structs. The first field, `ArticleObject_11_…`, is an ObjectProperty
+    targeting Object. The count, degeneration and grind fields add no object
+    references. Check the SDK property tables at virtual byte offset
+    `0x2f8`. ObjectProperty returns true and WeakObjectProperty returns false.
+2.  Find the class field loop with
+    `48 8B 07 4C 8D 4C 24 30 45 31 C0 48 89 DA 48 89 F9 FF 90 08 03 00 00`.
+    The call at +17 dispatches through slot `0x308`. Follow ArrayProperty
+    (RVA `0x9be2140`) through the inner reference test and StructProperty
+    class check. It emits an array token, the inner stride and a skip word,
+    then passes offset zero to the inner emitter. On the ordinary field path
+    of StructProperty (`0x9be3b55`), follow the property chain at +88 and
+    next links at +80. ObjectProperty (`0x9be2d80`) emits a single reference
+    here. WeakObjectProperty returns without emitting it.
+3.  For a single array with no enclosing loop, predict these four 32-bit
+    words in hex: `00358400 00000018 00000200 00000101`. The first token
+    packs the page offset above bit 11 and kind 4 at bit 8. The skip word
+    advances two words from its own index for an empty array. The last token
+    reads an object at offset zero (kind 1) and returns one loop level.
+    See the return increment at `0x9be3faa` and skip patch at `0x9c3647a`.
+4.  Find the reader with
+    `8B 1C 88 89 D8 C1 E8 08 83 E0 0F FF C8 83 F8 0A 0F 87 EB 3D 00 00`.
+    The table at RVA `0xe42a58` dispatches kind 4 to `0x9c0ad3a` and kind 1
+    to `0x9c089e7`. The first reads data and count, skipping empty arrays.
+    The loop advances by the recorded stride at `0x9c08912`. For an ordinary
+    valid unreachable object, the second can clear bit 28 in the object
+    entry at `0x9c08b14`, the bit set by the initial mark at `0x9c02810`.
+
+Repeat the mixed orders above with only the article pointer at byte zero
+of each simulated queue record. Use the predicted words to find queued
+references at each getter and row bind. Compare the visited identities
+with all occupied entries on append and before and after removal. All 188
+placements passed, including empty queues and depths up to eight. A missing
+reference, 16-byte stride, offset eight, lost loop return, one-word skip or
+wrong page offset each broke the check.
+
+The words are a prediction. We have not sampled the live class stream,
+confirmed that the collector visits this page while overflow waits, or
+observed release after drain. A matching sequence alone could be unrelated
+data. Check the actual class and token boundaries before relying on it.
+
 ##### Stock display control
 
 The development command `preview-pickup <count>` submits the stock Chemical
