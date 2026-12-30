@@ -1026,8 +1026,9 @@ Otherwise the record is dropped and nothing is touched. There is only ever one r
 response read back. Only those four values are read, not all 32 responses.
 
 **Each tick.** The gate checks two slots and the arena's three fields in O(1). After a hit,
-the warning also tracks that capsule until separation (below). An arena that becomes non-idle behind the block queues an open. A record whose objects
-are gone is dropped at the next open or close.
+the warning also tracks that capsule until separation (below). An arena that becomes
+non-idle behind the block queues an open. A record whose objects are gone is dropped at
+the next open or close.
 
 **Limits:**
 
@@ -1272,7 +1273,11 @@ warning and takes precedence, including the named restore on receipt.
 **Tests and limits.** The old close notice failed the silent-close and reconnect
 expectations. The contact tests use E's geometry, pressure, jitter, release,
 tangential movement, retreat and a copied latch. The fake host checked hook
-refusal and argument forwarding. Loopback tests cover deferred close, missing and
+refusal and argument forwarding. In a separate offline replay through the registered
+detour with fake objects, E's seven player hits produced two pending denials at
+frames 346 and 1473. A disarm and reclose after the first hit preserved the latch.
+Wrong capsule, volume, brush and self-moved controls produced none.
+Loopback tests cover deferred close, missing and
 unknown policy, unsafe or stale work and a Seal delivered before the warning job
 runs. Disabling registration, allowing unknown policy or letting a pending notice
 block delivery failed the corresponding tests.
