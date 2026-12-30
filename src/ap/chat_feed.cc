@@ -1,0 +1,173 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "ap/chat_feed.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include "gml/archipelago/client.h"
+#include "gml/archipelago/session.h"
+
+#include "ap/outbound_row.h"
+#include "ue/ue.h"
+
+namespace cvap::ap {
+namespace {
+
+namespace ev = gml::archipelago::event;
+
+constexpr std::size_t kHistory = 32;
+constexpr int kRoomHistory = 8;
+constexpr int kPrintsPerSecond = 4;
+constexpr std::size_t kTextBytes = 256;
+
+bool RoomMessage(const ChatEntry& entry) {
+  return std::holds_alternative<PlayerChat>(entry) || std::holds_alternative<ChatHint>(entry);
+}
+
+bool Sensitive(std::string_view text) {
+  if (text.contains("://")) return true;
+  std::string lower(text);
+  for (char& c : lower) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+  }
+  return lower.contains("password") || lower.contains("token=") || lower.contains("bearer ");
+}
+
+bool Control(char16_t c) {
+  return c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) ||
+         (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
+}
+
+// Bound work before transcoding. Cut before a partial UTF-8 sequence, then reject malformed
+// input, embedded line breaks and invisible controls in the retained portion.
+std::string DisplayText(std::string_view text, bool speech) {
+  if (text.size() > kTextBytes) {
+    auto end = kTextBytes;
+    while (end != 0 && (static_cast<unsigned char>(text[end]) & 0xc0U) == 0x80U) --end;
+    text = text.substr(0, end);
+  }
+  const auto wide = ue::ToUtf16(text);
+  if (ue::ToUtf8(wide) != text) return {};
+  if (std::ranges::any_of(wide, Control) || Sensitive(text)) return {};
+
+  // MultiServer broadcasts commands as Chat too (research/archipelago-chat.md).
+  constexpr std::u16string_view kSpaces =
+      u" \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f"
+      u"\u3000";
+  const auto first = wide.find_first_not_of(kSpaces);
+  if (first == std::u16string::npos) return {};
+  if (speech && (wide[first] == u'!' || wide[first] == u'/')) return {};
+  return std::string(text);
+}
+
+bool Relevant(const ev::PrintJSON& packet, int slot) {
+  return packet.type == "Hint" && packet.receiving && *packet.receiving > 0 && packet.item &&
+         packet.item->player > 0 && packet.item->location > 0 && packet.found.has_value() &&
+         (*packet.receiving == slot || packet.item->player == slot);
+}
+
+bool SameReceipt(const gml::archipelago::Item& a, const gml::archipelago::Item& b) {
+  if (a.index >= 0 && b.index >= 0) return a.index == b.index;
+  // A Found hold can gain its index before the next retry.
+  return a.location > 0 && a.location == b.location && a.player == b.player && a.item == b.item;
+}
+
+}  // namespace
+
+void ChatFeed::Reset() { *this = ChatFeed{}; }
+
+void ChatFeed::Append(ChatEntry entry) {
+  if (RoomMessage(entry) && (entries_.size() == kHistory ||
+                             std::ranges::count_if(entries_, RoomMessage) >= kRoomHistory)) {
+    const auto oldest = std::ranges::find_if(entries_, RoomMessage);
+    if (oldest != entries_.end()) entries_.erase(oldest);
+  }
+  if (entries_.size() == kHistory) entries_.pop_front();
+  entries_.push_back(std::move(entry));
+}
+
+void ChatFeed::Observe(const gml::archipelago::Event& event, Clock::time_point now) {
+  ChatStatus status{};
+  if (const auto* connected = std::get_if<ev::Connected>(&event)) {
+    if (connected->slot <= 0 || connected->team < 0) return;
+    team_ = connected->team;
+    slot_ = connected->slot;
+    status = ChatStatus::kConnected;
+  } else if (std::holds_alternative<ev::Disconnected>(event)) {
+    status = ChatStatus::kDisconnected;
+  } else if (std::holds_alternative<ev::Refused>(event)) {
+    status = ChatStatus::kRefused;
+  } else {
+    const auto* packet = std::get_if<ev::PrintJSON>(&event);
+    if (packet != nullptr && connection_ == ChatStatus::kConnected) Print(*packet, now);
+    return;
+  }
+
+  if (connection_ == status) return;
+  connection_ = status;
+  Append(status);
+}
+
+void ChatFeed::Print(const ev::PrintJSON& packet, Clock::time_point now) {
+  if (packet.team && *packet.team != team_) return;
+  if (prints_ == 0 || now - window_ >= std::chrono::seconds(1)) {
+    window_ = now;
+    prints_ = 0;
+  }
+  if (prints_ >= kPrintsPerSecond) return;
+
+  if (packet.type == "Chat" && packet.team && packet.slot && *packet.slot > 0) {
+    auto message = DisplayText(packet.message, true);
+    if (message.empty()) return;
+    Append(PlayerChat{.slot = *packet.slot, .message = std::move(message)});
+  } else if (Relevant(packet, slot_)) {
+    const auto& item = *packet.item;
+    const ChatHint hint{.receiver = *packet.receiving,
+                        .finder = item.player,
+                        .location = item.location,
+                        .item = item.item,
+                        .found = *packet.found};
+    for (const auto& entry : entries_) {
+      const auto* old = std::get_if<ChatHint>(&entry);
+      if (old != nullptr && *old == hint) return;
+    }
+    Append(hint);
+  } else {
+    return;
+  }
+  ++prints_;
+}
+
+void ChatFeed::Sent(const OutboundRow& row) {
+  OutboundRow bounded{.item = DisplayText(row.item, false),
+                      .destination = DisplayText(row.destination, false)};
+  if (!bounded.item.empty() && !bounded.destination.empty()) Append(std::move(bounded));
+}
+
+void ChatFeed::Recorded(ChatDelivery delivery) {
+  for (const auto& entry : entries_) {
+    const auto* old = std::get_if<ChatDelivery>(&entry);
+    if (old != nullptr && SameReceipt(old->item, delivery.item) &&
+        (old->status == delivery.status || old->status == DeliveryStatus::kApplied)) {
+      return;
+    }
+  }
+  Append(delivery);
+}
+
+void ChatFeed::Summarize(CatchUpSummary summary) {
+  if (summary.applied != 0) Append(summary);
+}
+
+void ChatFeed::MissingSeal() { Append(ChatStatus::kMissingSeal); }
+
+void ChatFeed::GoalConfirmed() { Append(ChatStatus::kGoalConfirmed); }
+
+}  // namespace cvap::ap

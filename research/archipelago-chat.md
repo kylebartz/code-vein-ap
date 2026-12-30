@@ -1,0 +1,78 @@
+# Archipelago chat
+
+Partial (#92, #122). The portable filter accepts typed events and produces a short history
+for one attached character. Only the tests call it. There is no in-game chatbox yet.
+
+## Which packets count
+
+Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
+`archipelago/SPEC.md`, `session.h`, `client.h` and `Session::Impl::OnPrint` in
+`archipelago/src/session.cc`. The session preserves the fields below separately from
+`parts`. The client passes `PrintJSON` through unfiltered. It offers items through
+`PendingItems()` separately.
+
+*   In Archipelago 0.6.8, `MultiServer.py`'s `ClientMessageProcessor.__call__` broadcasts
+    `Chat` with team, slot and the raw `message`. This includes commands. The admin handler
+    can also broadcast a version of a command. Accept the message from a positive slot on the
+    connected team. Reject blank text, leading `!` or `/` even after whitespace, embedded
+    controls and malformed UTF-8. A line saying someone sent an item remains player speech.
+*   In the same version, `NetUtils.py`'s `Hint` emits `receiving`, `item` and `found`
+    without a team. Require those fields and a positive finder, receiver and location.
+    The finder is `item.player`. Keep the hint when this slot finds or receives the item.
+    Reject a conflicting team if present. Retain the IDs for later name resolution.
+    A repeated hint stays quiet while the same state remains visible. A change to found
+    can appear separately.
+*   Ignore other prints, including `ItemSend`, `ItemCheat`, `ServerChat` and command results.
+    Use fixed statuses for connection changes and refusal. Never forward raw refusal details,
+    logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
+    The filter has no configuration input. It also drops text containing URL schemes,
+    `password`, `token=` or `bearer` followed by a space regardless of ASCII case. This can hide innocent
+    speech. A secret typed as ordinary prose cannot reliably be identified.
+
+## Local evidence required for later wiring
+
+*   Follow [the confirmed send](pickup-ui.md#outbound-notice-123). `CheckConfirmed` lacks a
+    seed. Even a confirmed ID with both names cannot by itself establish a local action.
+    `ConfirmOutbound` checks local eligibility and the attached log. `ShowOutbound` consumes
+    a ready placement after the bound lookup and `SelectOutboundRow`. Pass that row once
+    at consumption. Two separate sends can have identical labels. Chat has no send ledger,
+    check queue or pickup popup. Pending checks, approach and remote collections stay silent.
+*   Follow [acquisition feedback](pickup-ui.md#acquisition-feedback-127). In `delivery.cc`,
+    a successful report in `Record` covers both initial delivery and `RepeatReport`.
+    Only then pass the outcome with its fixed hold reason or applied status. A held receipt
+    may later apply. A matching `PickupsConfirmed` is silent. Keep the existing applied
+    catch-up summary, including when index zero is the whole batch. Native notices and
+    dialogs stay with the grant.
+*   Repeated outcomes within history use the receipt index. A Found hold without an index
+    can match its indexed retry by finder, positive location and item. This comparison only
+    shapes visible history. The library decides what to grant. A missing Seal and confirmed
+    goal have synthetic inputs. A queued goal alone cannot confirm completion.
+
+## Portable fixture
+
+Run `build/native/tests/test_ap --source-file='*chat_feed_test.cc'` after building the
+native test target. The fixture uses the pinned event types and a supplied monotonic time.
+For the red run, an observer that appended connected for every event and ignored all local
+inputs failed all eleven cases.
+The native ASan and UBSan run passed all 11 cases and 109 assertions with the filter.
+
+The prototype accepts four room messages per one-second window and keeps up to eight
+among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.
+Later messages replace old room traffic first. A full history of local events gives up
+its oldest entry for new speech. Local events can evict the oldest entry at capacity.
+Each speech or outbound label retains up to 256 UTF-8 bytes on a code point boundary.
+The tests split two-, three- and four-byte characters at the limit. Reset clears the
+history, connection and quota even when the next attachment has the same slot.
+
+## Open
+
+*   Review event routing, attachment lifetime, error codes and name lookup before wiring.
+    Replay after history eviction relies on the existing confirmation and delivery paths.
+    The filter cannot identify an old attachment from a bare packet.
+*   Study the Lies of P reference. Start with the [native UMG findings](native-ui.md#what-the-hud-work-should-do)
+    on Steam 1.53.93354. Measure cost, wrapping, colors, fade, scrollback, keyboard and
+    controller focus, text entry and dismissal. Check placement beside menu shortcuts,
+    pickup notices and acquisition dialogs.
+*   Exercise a generated room on a disposable Offline save. Check held delivery and retry,
+    reconnect, remote replay, bursts and delayed names. Verify removal at field exit,
+    title and unload, a single feed after travel and hot reload, and save restoration.

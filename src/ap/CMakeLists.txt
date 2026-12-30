@@ -5,6 +5,7 @@ if(TARGET gml::archipelago)
     PRIVATE
       save_binding.cc
       character.cc
+      chat_feed.cc
       check_recovery.cc
       collected_triggers.cc
       connection.cc
