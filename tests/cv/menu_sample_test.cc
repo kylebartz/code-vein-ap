@@ -284,7 +284,11 @@ TEST_CASE("menu sample distinguishes absence from stale or foreign owners and re
     CHECK_EQ(sample.field.state, State::kPresent);
     CHECK_EQ(sample.selection, Selection::kUnreadable);
     replies.manager = 0;
-    OnGameThread([](ue::GameThread thread) { CHECK_FALSE(cv::ReadMenuSample(thread)); });
+    OnGameThread([](ue::GameThread thread) {
+      const auto missing = cv::ReadMenuSample(thread);
+      REQUIRE_FALSE(missing);
+      CHECK_EQ(missing.error().message, "menu manager unavailable");
+    });
   });
 }
 
@@ -328,7 +332,11 @@ TEST_CASE("menu sample refuses unavailable lookup sources even when both menus a
         }
       }
     }
-    OnGameThread([](ue::GameThread thread) { CHECK_FALSE(cv::ReadMenuSample(thread)); });
+    OnGameThread([](ue::GameThread thread) {
+      const auto failed = cv::ReadMenuSample(thread);
+      REQUIRE_FALSE(failed);
+      if (!replies.field_name) CHECK_EQ(failed.error().message, "menu names unavailable");
+    });
   });
 }
 

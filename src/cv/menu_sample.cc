@@ -91,6 +91,11 @@ Result<MenuSample> ReadMenuSample(ue::GameThread game_thread) {
       !StaticQueriesReady(game_thread, SessionDeclarations())) {
     return Fail("session declarations unavailable");
   }
+  // GameInstance errors can contain object paths. Check the same root immediately before
+  // the guard on this game thread so only the session refusal reaches the command.
+  const auto instance = GameInstance(game_thread);
+  if (!instance || !*instance) return Fail("game instance unavailable");
+  if (!FlowDeclarations().Ready()) return Fail("field declarations unavailable");
   const auto ready = RequireOfflineField(game_thread);
   if (!ready) return std::unexpected(ready.error());
 
@@ -100,8 +105,6 @@ Result<MenuSample> ReadMenuSample(ue::GameThread game_thread) {
       !ue::LiveObject(game_thread, ui.ui_helper.DefaultObject().Address())) {
     return Fail("menu declarations unavailable");
   }
-  const auto instance = GameInstance(game_thread);
-  if (!instance || !*instance) return Fail("game instance unavailable");
   const auto manager = ui.ui_helper.get_ui_manager.Call(game_thread, *instance);
   if (!ue::LiveObject(game_thread, manager.Address()) || !ui.ui_manager.Is(manager)) {
     return Fail("menu manager unavailable");

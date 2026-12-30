@@ -318,6 +318,17 @@ TEST_CASE("menu sample checks the actual session and host field before any UI lo
   });
 }
 
+TEST_CASE("menu sample keeps a wrong game instance path out of the error") {
+  SessionEngine engine;
+  const auto other = engine.fake.AddObject("PrivateName", engine.fake.ObjectClass());
+  test::OnGameThread([&](ue::GameThread thread) {
+    engine.memory.Write(ue::Engine(thread).Address() + 0x28, other);
+    const auto sample = cv::ReadMenuSample(thread);
+    REQUIRE_FALSE(sample);
+    CHECK_EQ(sample.error().message, "game instance unavailable");
+  });
+}
+
 TEST_CASE("menu sample refuses missing declarations even after quiet preflight") {
   bool session = true;
   SUBCASE("missing session") { session = false; }

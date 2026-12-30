@@ -430,7 +430,7 @@ static std::string_view DescribeSelection(cv::MenuSample::Selection selection) {
     return Fail("menu-sample requires a verified no-config load");
   }
   const auto sample = RunCommand<cv::MenuSample>(&cv::ReadMenuSample);
-  if (!sample) return Fail("menu-sample unavailable: check session, field and declarations");
+  if (!sample) return std::unexpected(sample.error());
   call.Reply().Print(
       "FieldMenu {} selected={}\nStatus {}\nfocus=unknown release=unknown "
       "listener=unknown\n",
