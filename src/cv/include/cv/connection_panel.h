@@ -9,14 +9,17 @@
 #include <functional>
 #include <string>
 
+#include "base/error.h"
 #include "ue/game_thread.h"
 
+#ifdef CVAP_DEV
 namespace cvap::cv {
 
 // Only RequestStop runs off the game thread. A queued inspection can outlive the field
 // that requested it. After departure it may remove an old panel, never mount one.
 class ConnectionPanelWatch {
  public:
+  [[nodiscard]] bool PreviewTick(bool shown, bool in_field, uint64_t tick);
   [[nodiscard]] bool Tick(bool in_field, uint64_t tick);
   enum class Work : uint8_t { kInspect, kRemove, kSkip };
   [[nodiscard]] Work Begin();
@@ -43,11 +46,17 @@ struct PanelCaption {
 };
 using ReadPanelText = PanelCaption (*)(ue::GameThread);
 
-// After the flow tick, queue at most one inspection. The menu owns input and Back.
-void OnConnectionPanelTick(ue::GameThread game_thread, ReadPanelText read);
+[[nodiscard]] bool PreviewFits(float width, float height, float scale, float text_width,
+                               float text_height);
+// Installed before starting the game thread. Only the dev command can mount a preview.
+void SetPreviewReader(ReadPanelText read);
+[[nodiscard]] Result<void> PreviewConnectionPanel(ue::GameThread game_thread);
+// After the flow tick, queue at most one inspection while shown. The menu owns input and Back.
+void OnConnectionPanelTick(ue::GameThread game_thread);
 // From shutdown before the game thread stops. Removes only the panel we mounted.
 void RemoveConnectionPanel();
 
 }  // namespace cvap::cv
+#endif
 
 #endif  // SRC_CV_INCLUDE_CV_CONNECTION_PANEL_H_

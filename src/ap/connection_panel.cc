@@ -30,17 +30,16 @@ uint64_t Generation() {
 
 bool Ready(ue::GameThread thread) { return !cv::AtTitle(thread) && CharacterReady(thread); }
 
-}  // namespace
-
-cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {
+cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
   const auto held = [generation = Generation(), ready = Ready(game_thread)](ue::GameThread thread) {
     return Ready(thread) == ready && Generation() == generation;
   };
   const MenuIdentity identity = ReadMenuIdentity(game_thread);
   if (const auto* bound = std::get_if<BoundCharacter>(&identity)) {
-    auto text = u"Archipelago\nSlot name   " + ue::ToUtf16(bound->slot_name) + u"\nSeed   " +
-                ue::ToUtf16(bound->seed);
-    if (Configured()) {
+    auto text =
+        u"Slot name   " + ue::ToUtf16(bound->slot_name) + u"\nSeed   " + ue::ToUtf16(bound->seed);
+    if (!preview) text.insert(0, u"Archipelago\n");
+    if (!preview && Configured()) {
       text += u"\nServer at open   " + ue::ToUtf16(MenuServerStatus(game_thread, *bound));
     }
     return {
@@ -48,6 +47,7 @@ cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {
         .current = [shown = *bound](ue::GameThread thread) { return MatchesPanel(thread, shown); },
         .held = held};
   }
+  if (preview) return {};
   if (std::holds_alternative<UnboundCharacter>(identity)) {
     return {.text = u"Archipelago\nUnbound",
             .current =
@@ -57,6 +57,16 @@ cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {
             .held = held};
   }
   return {.text = u"Archipelago\nUnverified", .current = {}, .held = held};
+}
+
+}  // namespace
+
+cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread) {
+  return ReadCaption(game_thread, true);
+}
+
+cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {
+  return ReadCaption(game_thread, false);
 }
 
 }  // namespace cvap::ap

@@ -3,9 +3,43 @@
 
 #include "cv/connection_panel.h"
 
+#include <limits>
+
 #include "doctest/doctest.h"
 
 namespace cvap::cv {
+
+TEST_CASE("only a measured Stats footer inside the observed Steam frame fits") {
+  CHECK(PreviewFits(3840, 2160, 2, 680, 84));
+  CHECK_FALSE(PreviewFits(1920, 1080, 1, 600, 60));
+  CHECK_FALSE(PreviewFits(3840, 2160, 1, 600, 60));
+  CHECK_FALSE(PreviewFits(3840, 2160, 2, 681, 60));
+  CHECK_FALSE(PreviewFits(3840, 2160, 2, 600, 85));
+  CHECK_FALSE(PreviewFits(3840, 2160, 2, 0, 0));
+  CHECK_FALSE(PreviewFits(3840, 2160, 2, 40, 8));
+  CHECK_FALSE(PreviewFits(3840, 2160, 2, std::numeric_limits<float>::quiet_NaN(), 60));
+}
+
+TEST_CASE("departure before the first preview inspection still retires the panel") {
+  ConnectionPanelWatch watch;
+  REQUIRE(watch.PreviewTick(true, false, 1));
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
+}
+
+TEST_CASE("an explicit preview monitors every frame until dismissal") {
+  ConnectionPanelWatch watch;
+  CHECK_FALSE(watch.PreviewTick(false, true, 1));
+  REQUIRE(watch.PreviewTick(true, true, 2));
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kInspect);
+  REQUIRE(watch.PreviewTick(true, true, 3));
+  CHECK_FALSE(watch.PreviewTick(true, false, 4));
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
+  CHECK_FALSE(watch.PreviewTick(false, true, 5));
+  watch.RequestStop();
+  REQUIRE(watch.PreviewTick(true, true, 6));
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
+  CHECK_FALSE(watch.PreviewTick(true, true, 7));
+}
 
 TEST_CASE("the field panel queues once and cleans up even across a fast return") {
   ConnectionPanelWatch watch;

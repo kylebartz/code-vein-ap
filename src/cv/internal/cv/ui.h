@@ -19,8 +19,9 @@
 
 namespace cvap::cv {
 
+#ifdef CVAP_DEV
 // ESlateVisibility in Steam 1.53.93354's UMG declarations (research/connection-ui.md).
-enum class SlateVisibility : uint8_t { kHitTestInvisible = 3 };
+enum class SlateVisibility : uint8_t { kHidden = 2, kHitTestInvisible = 3 };
 // UMG and Slate classes and parameters from the Steam 1.53.93354 SDK.
 // LinearColor is CoreUObject's four consecutive float channels, Margin is SlateCore's
 // left, top, right, bottom (research/connection-ui.md, "Field menu panel").
@@ -32,8 +33,10 @@ struct Margin {
   static constexpr std::string_view kName = "Margin";
   float left, top, right, bottom;
 };
-enum class Stretch : uint8_t { kScaleToFit = 2 };
-enum class StretchDirection : uint8_t { kDownOnly = 1 };
+struct Vector2D {
+  static constexpr std::string_view kName = "Vector2D";
+  float x, y;
+};
 
 }  // namespace cvap::cv
 
@@ -41,21 +44,12 @@ template <>
 struct cvap::ue::GameEnum<cvap::cv::SlateVisibility> {
   static constexpr auto kName = "ESlateVisibility";
   static constexpr std::array kValues{
+      ue::EnumValueName{cv::SlateVisibility::kHidden, "Hidden"},
       ue::EnumValueName{cv::SlateVisibility::kHitTestInvisible, "HitTestInvisible"}};
-};
-template <>
-struct cvap::ue::GameEnum<cvap::cv::Stretch> {
-  static constexpr auto kName = "EStretch";
-  static constexpr std::array kValues{ue::EnumValueName{cv::Stretch::kScaleToFit, "ScaleToFit"}};
-};
-template <>
-struct cvap::ue::GameEnum<cvap::cv::StretchDirection> {
-  static constexpr auto kName = "EStretchDirection";
-  static constexpr std::array kValues{
-      ue::EnumValueName{cv::StretchDirection::kDownOnly, "DownOnly"}};
 };
 
 namespace cvap::cv {
+#endif
 
 // UMG's FAnchorData: Offsets (an FMargin: left, top, right, bottom; with autosize, the position
 // in its first two) at 0x0, Anchors (minimum, maximum) at 0x10, Alignment at 0x20, 0x28 bytes:
@@ -145,18 +139,36 @@ struct UiTypes {
         *this, "SpawnObject", {"ObjectClass", "Outer"}};
   } statics{group};
 
+#ifdef CVAP_DEV
   ue::Declarations panel_group{"connection panel"};
   struct Visibility : ue::Bind {
     explicit Visibility(ue::Declarations& g) : Bind(g, "Widget") {}
     ue::MemberFunction<void(SlateVisibility)> set_visibility{
         *this, "SetVisibility", {"InVisibility"}};
+    ue::MemberFunction<void()> force_layout_prepass{*this, "ForceLayoutPrepass", {}};
+    ue::MemberFunction<Vector2D()> get_desired_size{*this, "GetDesiredSize", {}};
   } visibility{panel_group};
+
+  struct WidgetLayoutLibrary : ue::Bind {
+    explicit WidgetLayoutLibrary(ue::Declarations& g) : Bind(g, "WidgetLayoutLibrary") {}
+    ue::StaticFunction<Vector2D(ue::Object)> get_viewport_size{
+        *this, "GetViewportSize", {"WorldContextObject"}};
+    ue::StaticFunction<float(ue::Object)> get_viewport_scale{
+        *this, "GetViewportScale", {"WorldContextObject"}};
+  } layout{panel_group};
+
+  ue::Bind piece{panel_group, "MenuPieceBase"};
 
   struct MenuBase : ue::Bind {
     explicit MenuBase(ue::Declarations& g) : Bind(g, "MenuBase") {}
     ue::MemberFunction<bool()> is_active{*this, "IsActive", {}};
     ue::MemberFunction<bool()> is_open{*this, "IsMenuOpen", {}};
     ue::MemberFunction<bool()> is_closing{*this, "IsMenuClosing", {}};
+    ue::MemberFunction<bool()> is_opening{*this, "IsMenuOpening", {}};
+    ue::MemberFunction<bool()> is_returning{*this, "IsMenuReturning", {}};
+    ue::MemberFunction<bool()> is_visible{*this, "IsMenuVisible", {}};
+    ue::MemberFunction<bool()> is_top{*this, "IsTopMenu", {}};
+    ue::MemberFunction<ue::Object()> get_selected_menu_piece{*this, "GetSelectedMenuPiece", {}};
   } menu{panel_group};
 
   struct Content : ue::Bind {
@@ -169,13 +181,7 @@ struct UiTypes {
     ue::MemberFunction<void(LinearColor)> set_brush_color{*this, "SetBrushColor", {"InBrushColor"}};
     ue::MemberFunction<void(Margin)> set_padding{*this, "SetPadding", {"InPadding"}};
   } border{panel_group};
-
-  struct ScaleBox : ue::Bind {
-    explicit ScaleBox(ue::Declarations& g) : Bind(g, "ScaleBox") {}
-    ue::MemberFunction<void(Stretch)> set_stretch{*this, "SetStretch", {"InStretch"}};
-    ue::MemberFunction<void(StretchDirection)> set_stretch_direction{
-        *this, "SetStretchDirection", {"InStretchDirection"}};
-  } scale{panel_group};
+#endif
 };
 
 [[nodiscard]] UiTypes& Ui();

@@ -207,12 +207,18 @@ TEST_CASE("field panel reads the full saved pair on each open and drops stale la
     CHECK(shown.current(token));
     CHECK(shown.text == u"Archipelago\nSlot name   Étoile 🌙 " + std::u16string(120, u'x') +
                             u"\nSeed   81884490062645558975");
+    const auto preview = ap::ReadStatsPreview(token);
+    CHECK(preview.text ==
+          u"Slot name   Étoile 🌙 " + std::u16string(120, u'x') + u"\nSeed   81884490062645558975");
     aptest::game->table = *fresh;
+    CHECK_FALSE(preview.current(token));
+    CHECK(ap::ReadStatsPreview(token).text.empty());
     CHECK_FALSE(shown.current(token));
     CHECK(ap::ReadConnectionPanelText(token).text == u"Archipelago\nUnverified");
     aptest::Enter(token, 2, *fresh);
     aptest::Tick();
     aptest::Tick();
+    CHECK(ap::ReadStatsPreview(token).text.empty());
     const auto unbound = ap::ReadConnectionPanelText(token);
     CHECK(unbound.text == u"Archipelago\nUnbound");
     REQUIRE(unbound.current);

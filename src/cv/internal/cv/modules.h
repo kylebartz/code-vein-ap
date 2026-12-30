@@ -70,6 +70,9 @@ void ForgetSyntheticRefusal();
                                                            ue::Object actor);
 #endif
 
+// connection_panel.cc: retire an earlier host generation's passive widget once on load.
+void RemovePriorConnectionPanel(ue::GameThread game_thread);
+
 // title.cc: the title label's declarations, and its part of each tick: O(1), queues an attempt
 // to mount the label when the game is settled at the title and it isn't up.
 [[nodiscard]] ue::Declarations& TitleDeclarations();

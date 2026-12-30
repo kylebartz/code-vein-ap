@@ -122,7 +122,9 @@ void RetireCurrentEvents(Saves& state) {
 [[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
                                   const archipelago::SaveBinding& binding) {
   Retire(state, client.Poll());
+#ifdef CVAP_DEV
   ++state.identity_generation;
+#endif
   client.LoadSave(binding);
   state.seal_received.reset();
   auto events = client.Poll();
@@ -195,7 +197,9 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
 
 static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
   if (outcome == Confirmation::kExpired) return;
+#ifdef CVAP_DEV
   ++state.identity_generation;
+#endif
   auto events = state.client->Poll();
   if (events.empty()) return;
   const auto diagnostic = outcome == Confirmation::kBound && !state.snapshot_blocked

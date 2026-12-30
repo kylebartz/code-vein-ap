@@ -45,12 +45,12 @@ std::span<ue::Declarations* const> Declarations() {
       &RestorationDeclarations(),
       &ShopDeclarations(),
       &TitleDeclarations(),
-      &Ui().panel_group,
       &WorldDeclarations(),
       &BossTriggerDeclarations(),
       &ArenaGateDeclarations(),
       &CollectedTriggerDeclarations(),
 #ifdef CVAP_DEV
+      &Ui().panel_group,
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &PositioningDeclarations(),
@@ -70,6 +70,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
 
   // The parts of the first tick, for its budget (docs/standards/performance.md).
   const timing::Clock::time_point start = timing::Clock::now();
+  RemovePriorConnectionPanel(game_thread);
   Result<void> installed;
   if (DeathDeclarations().Ready()) installed = InstallDeathHooks(host);  // else logged above
   if (installed && ProgressDeclarations().Ready() && FlowDeclarations().Ready()) {

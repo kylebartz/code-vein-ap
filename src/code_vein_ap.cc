@@ -36,7 +36,9 @@ namespace cvap {
 static void OnTick(ue::GameThread game_thread) {
   cv::OnEveryTick(game_thread);
   ap::OnTick(game_thread);
-  cv::OnConnectionPanelTick(game_thread, &ap::ReadConnectionPanelText);
+#ifdef CVAP_DEV
+  cv::OnConnectionPanelTick(game_thread);
+#endif
 }
 
 static Result<void> Start(const gml::mod::Host& host) {
@@ -75,6 +77,9 @@ static Result<void> Start(const gml::mod::Host& host) {
   // A configured room asks for Offline before the choice (#117): Online play gives no checks.
   cv::SetTitleLabel(ap::Configured() ? u"Archipelago " CVAP_VERSION u" \u00B7 Choose Offline"
                                      : u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");
+#ifdef CVAP_DEV
+  cv::SetPreviewReader(&ap::ReadStatsPreview);
+#endif
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);
 
 #ifdef CVAP_DEV
@@ -90,8 +95,8 @@ static void Stop() {
 #ifdef CVAP_DEV
   dev::StopJournal();
   dev::StopDiagnostics();
-#endif
   cv::RemoveConnectionPanel();
+#endif
   cv::RemoveTitleLabel();  // needs the game thread
   ap::FinishChecks();      // so does this
   ue::StopGameThread();    // then this: it waits for cv/'s tick functions, which may install hooks

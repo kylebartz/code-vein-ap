@@ -519,7 +519,8 @@ or that a production form can consume every stock action.
 
 ## Field menu panel
 
-**Status:** Steam tutorial Back verified once. The panel covers the field map (#97, #99).
+**Status:** Steam tutorial Back verified once. The original panel covered the field map.
+Automatic display has been removed (#97, #99).
 In the cooked Steam build, `BP_PlayerIndicatorUIComponent_C` compares the opening menu
 to `FieldMenu`. The field component's Open passes the menu name and `WDT_FieldMenu_C`
 to OpenTopMenu. The keyboard trial confirmed the name on the live owner. The tutorial open exercised
@@ -528,7 +529,7 @@ lookup through `UIManagerComponent:GetMenu`. The cooked tree has a canvas and a
 (left, top, right, bottom) and brush color (RGBA), ScaleBox ScaleToFit (2) and DownOnly
 (1), and Widget HitTestInvisible (3). Test each reflected declaration after a reload.
 
-The read-only panel leaves focus, button prompts and Back to the native field menu.
+The two Steam trials below used an earlier design. The read-only panel leaves focus, button prompts and Back to the native field menu.
 Inspect only in queued work spaced six ticks apart in the field. Check a generation on load, departure,
 attachment and binding change, plus current slot and session readiness. Drop an expired
 panel and read again on its next open, including when an unverified wait ends. A held
@@ -607,17 +608,47 @@ and skill controls during play. Other selections, transitions, notice rows,
 long names and other viewport sizes remain unverified. A separate native
 menu action could give the pair its own view without covering the map.
 
-For a separately authorized Offline proof, use a disposable verified character, a
-fresh binding and a damaged copy. Record the untouched menu first, then each open,
-selection, submenu, dialog and close. At 1080p and 4K compare the upper right against
-the tabs, field name, prompts, notices and send rows. Check both full lines and glyphs
-with a long Unicode name. Scaling can preserve the string yet make it unreadable.
-Verify stock Down, Back and mouse hit testing, then repeated open, close, field exit,
-return to title, same-slot replacement, unload with the menu open and reload. Count
-zero panels on exit and exactly one after reopening. Check the title label, queue
-budget and first tick before and after reload. Stop on stale text, overlap, duplicate,
-focus change, unexpected save, Online state or failed cleanup. Do not add a shortcut
-for actions. Prove native controls and their prompts separately before submission.
+## Stats preview
+
+**Offline preparation only (#97, #99).** Both builds check the previous host record
+once after title declarations resolve. Require live border and tree slots, widget type,
+exact Border class and matching outer before removal. The release has no preview
+command, preview declaration group, inspection or caption reader. Opening the field
+menu alone does nothing in either build.
+
+Only the dev command `preview-stats` requests a mount. The Steam 1.53.93354 SDK
+declares `MenuBase:GetSelectedMenuPiece` with one MenuPieceBase pointer return at
+offset zero, eight bytes. The keyboard trial sampled this getter. The cooked
+`SelectFocusSlot` calls SetSelectedMenuPiece with FieldMenu02_Status at byte 144.
+WDT_FieldMenuMainItem_C derives through ThumbnailPieceBase and SelectablePieceBase
+from MenuPieceBase. Require that exact instance by class, name, outer and pointer
+under the current canvas. The field menu must be active, open, visible, topmost
+and neither opening, returning nor closing. Actual selection and transition timing
+still need Steam proof. Focus alone did not identify the selection.
+
+Check WidgetLayoutLibrary viewport size (3840×2160) and scale (2), independent of
+desktop size. The SDK's Vector2D is two floats. Stage a Hidden (2) border at the
+bottom right, inset 146 and 72 layout units. ForceLayoutPrepass then GetDesiredSize
+must show the full two-line caption including padding fits 680×84. Reject unknown
+dimensions or overflow. Keep the native font, with no scaling or server line.
+Recheck the selection and verified binding before making it HitTestInvisible.
+Unverified and unbound remain distinct in the identity reader. Neither gets a preview.
+While shown, request inspection each tick. Losing the selection, owner, view,
+viewport, Offline state or character dismisses it on inspection. No automatic return.
+Queue latency and a close followed by immediate reopen between samples remain risks.
+
+For a separately authorized Offline proof, capture untouched tutorial and Mistle
+Stats first. Require no automatic mount on any tab. Run the command on settled
+Stats, compare full frames against the map, Switch Display, HUD, quick slots,
+Haze, notices and send rows. Record the full pair and actual viewport. Check stock
+Down and Back, field exit, child and dialog transitions, repeated open, unload
+and hot reload. Require zero panels after each dismissal and no duplicate on a
+second request. Check the title label, queue, command cost and first tick before
+and after reload. Separately reject different selections and viewport scales,
+oversize Unicode text, same-slot replacement, fresh and damaged bindings.
+Stop on overlap, stale text, changed focus, save activity, Online state, errors
+or failed cleanup. A separate native Archipelago action and child view remain
+the player-facing goal. Prove native focus, Back and prompts before submission.
 
 ## Controller Back and button prompts
 
@@ -700,7 +731,7 @@ Item progress can change without changing identity.
 long saved name with a different configured slot and an unavailable endpoint, a replacement
 in the same native slot, a changed name, title and unload. Valid Unicode survives without
 a config. Reject names that would change during conversion to native text. The reader
-neither attaches nor writes. The field panel calls it on open.
+neither attaches nor writes. Only an explicit dev preview reads it for display.
 It cannot establish which character a title row represents.
 
 ## Field connection requests

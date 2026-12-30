@@ -29,22 +29,6 @@
 namespace cvap::cv {
 namespace {
 
-// Steam 1.53.93354, cooked BP_PlayerIndicatorUIComponent and WDT_FieldMenu
-// (research/connection-ui.md, "Field menu panel"). Target only the active top-level
-// field menu. Keep its native selection, action routing and Close prompt untouched.
-constexpr std::u16string_view kMenu = u"FieldMenu";
-constexpr std::string_view kOwner = "WDT_FieldMenu_C";
-constexpr std::string_view kStyle = "FieldName";
-constexpr std::size_t kSearchLimit = 256;
-// At 90 the tutorial camera glyph touched the border (Steam, Field menu panel).
-constexpr AnchorData kPlacement{.left = -236,
-                                .top = 110,
-                                .right = 680,
-                                .bottom = 144,
-                                .minimum_x = 1,
-                                .maximum_x = 1,
-                                .alignment_x = 1};
-
 // If shutdown timed out while the game was paused, the next load must remove
 // our passive border before mounting anything. No callback lives in the widget.
 struct MountedPanel {
@@ -62,8 +46,59 @@ MountedPanel& Mounted() {
   return local;
 }
 
+ue::Object LiveBorder(ue::GameThread thread) {
+  const auto& panel = Mounted();
+  if (!panel.border) return {};
+  const auto border = ue::StillAt(thread, panel.index, panel.border);
+  const auto tree = ue::StillAt(thread, panel.tree_index, panel.tree);
+  if (!border || !tree || !Ui().widget.Is(border) || ue::ClassName(border) != "Border" ||
+      !Ui().widget_tree.Is(tree) || ue::Outer(border) != tree) {
+    return {};
+  }
+  return border;
+}
+
+}  // namespace
+
+void RemovePriorConnectionPanel(ue::GameThread game_thread) {
+  if (!Ui().group.Ready()) return;
+  if (const auto border = LiveBorder(game_thread)) {
+    Ui().widget.remove_from_parent.Call(game_thread, border);
+  }
+  Mounted() = {};
+}
+
+#ifdef CVAP_DEV
+namespace {
+// Steam 1.53.93354, cooked BP_PlayerIndicatorUIComponent and WDT_FieldMenu
+// (research/connection-ui.md, "Field menu panel"). Target only the active top-level
+// field menu. Keep its native selection, action routing and Close prompt untouched.
+constexpr std::u16string_view kMenu = u"FieldMenu";
+constexpr std::string_view kOwner = "WDT_FieldMenu_C";
+constexpr std::string_view kStyle = "FieldName";
+constexpr std::size_t kSearchLimit = 256;
+// Observed Stats footer and Switch Display bounds (research/connection-ui.md).
+constexpr Margin kPadding{.left = 20, .top = 4, .right = 20, .bottom = 4};
+constexpr AnchorData kPlacement{.left = -146,
+                                .top = -72,
+                                .right = 680,
+                                .bottom = 84,
+                                .minimum_x = 1,
+                                .minimum_y = 1,
+                                .maximum_x = 1,
+                                .maximum_y = 1,
+                                .alignment_x = 1,
+                                .alignment_y = 1};
+
+struct Stats {
+  ue::Object tree;
+  ue::Object selected;
+};
+
 struct Panel {
   ConnectionPanelWatch watch;
+  ReadPanelText read = nullptr;
+  Stats owner;
   std::optional<ue::FName> name;
   std::map<std::u16string, ue::FText> captions;
   std::optional<PanelCaption> shown;
@@ -74,43 +109,49 @@ Panel& State() {
   return panel;
 }
 
-ue::Object LiveBorder(ue::GameThread thread) {
-  const auto& panel = Mounted();
-  if (!panel.border) return {};
-  const auto border = ue::StillAt(thread, panel.index, panel.border);
-  const auto tree = ue::StillAt(thread, panel.tree_index, panel.tree);
-  if (!border || !tree || !Ui().border.Is(border) || ue::Outer(border) != tree) return {};
-  return border;
-}
-
 void Remove(ue::GameThread thread) {
-  const auto border = LiveBorder(thread);
   State().shown.reset();
-  if (border) Ui().widget.remove_from_parent.Call(thread, border);
-  Mounted() = {};
+  State().owner = {};
+  RemovePriorConnectionPanel(thread);
 }
 
-[[nodiscard]] Result<ue::Object> FieldTree(ue::GameThread thread) {
+bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
+  const auto& type = Ui().menu;
+  return type.Is(menu) && ue::ClassName(menu) == kOwner && type.is_active.Call(thread, menu) &&
+         type.is_open.Call(thread, menu) && type.is_visible.Call(thread, menu) &&
+         type.is_top.Call(thread, menu) && !type.is_closing.Call(thread, menu) &&
+         !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
+}
+
+[[nodiscard]] Stats Selection(ue::GameThread thread) {
   const auto& ui = Ui();
-  if (!InField(thread) || !RequireOfflineField(thread)) return ue::Object{};
+  if (!InField(thread) || !RequireOfflineField(thread)) return {};
   const auto instance = GameInstance(thread);
-  if (!instance || !*instance) return instance;
+  if (!instance || !*instance) return {};
   const auto manager = ui.ui_helper.get_ui_manager.Call(thread, *instance);
-  if (!ui.ui_manager.Is(manager)) return ue::Object{};
+  if (!ui.ui_manager.Is(manager)) return {};
 
   Panel& panel = State();
   if (!panel.name) {
     const auto name = StringToName(thread, kMenu);
-    if (!name) return std::unexpected(name.error());
+    if (!name) return {};
     panel.name = *name;
   }
   const auto menu = ui.ui_manager.get_menu.Call(thread, manager, *panel.name);
-  if (!ui.menu.Is(menu) || ue::ClassName(menu) != kOwner || !ui.menu.is_active.Call(thread, menu) ||
-      !ui.menu.is_open.Call(thread, menu) || ui.menu.is_closing.Call(thread, menu)) {
-    return ue::Object{};
+  if (!OpenStatsMenu(thread, menu)) return {};
+  const auto size = ui.layout.get_viewport_size.Call(thread, menu);
+  if (size.x != 3840 || size.y != 2160 || ui.layout.get_viewport_scale.Call(thread, menu) != 2) {
+    return {};
   }
   const auto tree = ui.user_widget.widget_tree.Read(menu);
-  return ui.widget_tree.Is(tree) ? tree : ue::Object{};
+  const auto selected = ui.menu.get_selected_menu_piece.Call(thread, menu);
+  // Steam cooked SelectFocusSlot passes this widget to SetSelectedMenuPiece.
+  if (!ui.widget_tree.Is(tree) || !ui.piece.Is(selected) || ue::Outer(selected) != tree ||
+      ue::ClassName(selected) != "WDT_FieldMenuMainItem_C" ||
+      ue::ObjectName(selected) != "FieldMenu02_Status") {
+    return {};
+  }
+  return {.tree = tree, .selected = selected};
 }
 
 // ue::FText retains one reference per conversion until process exit. Reuse
@@ -132,81 +173,111 @@ void Remove(ue::GameThread thread) {
     return ui.statics.spawn_object.Call(thread, ue::Class(type.Type().Address()), tree);
   };
   const auto border = spawn(ui.border);
-  const auto scale = spawn(ui.scale);
   const auto block = spawn(ui.text_block);
-  if (!ui.border.Is(border) || !ui.scale.Is(scale) || !ui.text_block.Is(block)) {
+  if (!ui.border.Is(border) || !ui.text_block.Is(block)) {
     return Fail("could not create the connection panel widgets");
   }
 
-  ui.visibility.set_visibility.Call(thread, border, SlateVisibility::kHitTestInvisible);
+  ui.visibility.set_visibility.Call(thread, border, SlateVisibility::kHidden);
   ui.border.set_brush_color.Call(
       thread, border, LinearColor{.red = 0.012F, .green = 0.012F, .blue = 0.014F, .alpha = 0.92F});
-  ui.border.set_padding.Call(thread, border,
-                             Margin{.left = 20, .top = 10, .right = 20, .bottom = 10});
-  ui.scale.set_stretch.Call(thread, scale, Stretch::kScaleToFit);
-  ui.scale.set_stretch_direction.Call(thread, scale, StretchDirection::kDownOnly);
+  ui.border.set_padding.Call(thread, border, kPadding);
   ui.text_block.set_font.Call(thread, block, ui.text_block.font.Read(style));
   ui.text_block.set_color.Call(thread, block, ui.text_block.color.Read(style));
   ui.text_block.set_text.Call(thread, block, text);
 
-  if (!ui.content.add_child.Call(thread, scale, block) ||
-      !ui.content.add_child.Call(thread, border, scale)) {
+  if (!ui.content.add_child.Call(thread, border, block)) {
     return Fail("could not assemble the connection panel");
   }
   return border;
 }
 
-[[nodiscard]] Result<void> Mount(ue::GameThread thread, ue::Object tree, ReadPanelText read) {
+bool Current(ue::GameThread thread, Stats owner, const PanelCaption& shown) {
+  const auto now = Selection(thread);
+  return now.tree && now.tree == owner.tree && now.selected == owner.selected &&
+         LiveBorder(thread) && shown.held(thread);
+}
+
+[[nodiscard]] Result<void> Mount(ue::GameThread thread, Stats owner, ReadPanelText read) {
+  const auto tree = owner.tree;
   const auto& ui = Ui();
   const auto root = ui.widget_tree.root_widget.Read(tree);
   const auto canvas = FindWidget(thread, root, kSearchLimit,
                                  [&](ue::Object widget) { return ui.canvas.Is(widget); });
   if (!canvas) return Fail("field menu canvas missing");
+  if (!FindWidget(thread, canvas, kSearchLimit,
+                  [&](ue::Object widget) { return widget == owner.selected; })) {
+    return Fail("Stats selection outside the field canvas");
+  }
   const auto style = FindWidget(thread, canvas, kSearchLimit, [&](ue::Object widget) {
     return ui.text_block.Is(widget) && ue::ObjectName(widget) == kStyle;
   });
   if (!style) return Fail("field menu style missing");
 
   auto shown = read(thread);
+  if (shown.text.empty() || !shown.current || !shown.held) {
+    return Fail("verified character required");
+  }
   const auto text = Caption(thread, shown.text);
   if (!text) return std::unexpected(text.error());
   const auto card = MakeCard(thread, tree, style, *text);
   if (!card) return std::unexpected(card.error());
-  const auto current = FieldTree(thread);
-  if (!current) return std::unexpected(current.error());
-  if (*current != tree || !shown.held(thread) || (shown.current && !shown.current(thread))) {
-    return {};
-  }
-
-  if (State().watch.Stopping()) return {};
+  if (State().watch.Stopping()) return Fail("preview stopping");
   Mounted() = {.border = *card,
                .index = ue::ObjectIndex(*card),
                .tree = tree,
                .tree_index = ue::ObjectIndex(tree)};
-  State().shown = std::move(shown);
   const auto slot = ui.canvas.add_child_to_canvas.Call(thread, canvas, *card);
   if (!ui.canvas_slot.Is(slot)) return Fail("connection panel canvas slot missing");
   ui.canvas_slot.set_layout.Call(thread, slot, kPlacement);
+  ui.visibility.force_layout_prepass.Call(thread, *card);
+  const auto measured = ui.visibility.get_desired_size.Call(thread, *card);
+  const auto viewport = ui.layout.get_viewport_size.Call(thread, owner.selected);
+  const auto scale = ui.layout.get_viewport_scale.Call(thread, owner.selected);
+  if (!PreviewFits(viewport.x, viewport.y, scale, measured.x, measured.y)) {
+    return Fail("Stats preview does not fit");
+  }
+  if (!Current(thread, owner, shown) || !shown.current(thread) || State().watch.Stopping()) {
+    return Fail("Stats preview expired");
+  }
+  State().owner = owner;
+  State().shown = std::move(shown);
+  ui.visibility.set_visibility.Call(thread, *card, SlateVisibility::kHitTestInvisible);
   return {};
 }
 
-[[nodiscard]] Result<void> Inspect(ue::GameThread thread, ReadPanelText read) {
-  const auto tree = FieldTree(thread);
-  if (!tree) return std::unexpected(tree.error());
-  const auto border = LiveBorder(thread);
-  const auto& shown = State().shown;
-  if (*tree && border && ue::Outer(border) == *tree && shown) {
-    if (shown->held(thread)) return {};
-    // Discard an invalid snapshot before doing anything with the new character.
-    Remove(thread);
-    return {};
-  }
-  Remove(thread);
-  if (!*tree) return {};
-  return Mount(thread, *tree, read);
+}  // namespace
+
+bool PreviewFits(float width, float height, float scale, float text_width, float text_height) {
+  return width == 3840 && height == 2160 && scale == 2 &&
+         text_width > kPadding.left + kPadding.right &&
+         text_height > kPadding.top + kPadding.bottom && text_width <= kPlacement.right &&
+         text_height <= kPlacement.bottom;
 }
 
-}  // namespace
+void SetPreviewReader(ReadPanelText read) { State().read = read; }
+
+Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
+  auto& panel = State();
+  if (!Ui().group.Ready() || !Ui().panel_group.Ready() || panel.read == nullptr ||
+      panel.watch.Stopping()) {
+    return Fail("Stats preview unavailable");
+  }
+  if (panel.shown) return Fail("Stats preview already in use");
+  const auto owner = Selection(game_thread);
+  if (!owner.tree) return Fail("open stable Offline Stats at 3840x2160 with 2x UI scale");
+  const auto mounted = Mount(game_thread, owner, panel.read);
+  if (!mounted) Remove(game_thread);
+  return mounted;
+}
+
+bool ConnectionPanelWatch::PreviewTick(bool shown, bool in_field, uint64_t tick) {
+  if (!shown) return false;
+  // The command mounted in the field. Departure can precede the very first inspection.
+  in_field_ = true;
+  next_ = 0;
+  return Tick(in_field, tick);
+}
 
 bool ConnectionPanelWatch::Tick(bool in_field, uint64_t tick) {
   if (stopped_) return false;
@@ -235,25 +306,25 @@ ConnectionPanelWatch::Work ConnectionPanelWatch::Begin() {
 
 void ConnectionPanelWatch::Stop() { stopped_ = true; }
 
-void OnConnectionPanelTick(ue::GameThread game_thread, ReadPanelText read) {
-  auto& watch = State().watch;
-  if (!Ui().group.Ready() || !Ui().panel_group.Ready() ||
-      !watch.Tick(InField(game_thread), ue::TickCount())) {
-    return;
-  }
-  const auto queued = ue::QueueOnGameThread("connection panel", [read](ue::GameThread thread) {
-    auto& pending = State().watch;
-    const auto work = pending.Begin();
+void OnConnectionPanelTick(ue::GameThread game_thread) {
+  auto& panel = State();
+  const bool shown = panel.shown.has_value();
+  if (!panel.watch.PreviewTick(shown, shown && InField(game_thread), ue::TickCount())) return;
+  const auto queued = ue::QueueOnGameThread("connection panel", [](ue::GameThread thread) {
+    const auto work = State().watch.Begin();
     using Work = ConnectionPanelWatch::Work;
     if (work == Work::kRemove) Remove(thread);
-    if (work == Work::kInspect &&
-        !entry::Run("connection panel", [&] { return Inspect(thread, read); })) {
-      pending.Stop();
-      Remove(thread);
+    if (work == Work::kInspect) {
+      bool keep = false;
+      entry::Run("connection panel", [&] {
+        const auto& active = State();
+        keep = active.shown && Current(thread, active.owner, *active.shown);
+      });
+      if (!keep) Remove(thread);
     }
     return ue::Step::kDone;
   });
-  if (!queued) watch.Stop();
+  if (!queued) Remove(game_thread);
 }
 
 void RemoveConnectionPanel() {
@@ -264,10 +335,11 @@ void RemoveConnectionPanel() {
   const auto ran = ue::RunOnGameThread(
       [](ue::GameThread thread) {
         State().watch.Stop();
-        if (Ui().group.Ready() && Ui().panel_group.Ready()) Remove(thread);
+        Remove(thread);
       },
       std::chrono::seconds(2));
   if (!ran) gml::mod::CurrentHost().Error("connection panel: {}", ran.error().message);
 }
 
+#endif
 }  // namespace cvap::cv

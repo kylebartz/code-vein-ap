@@ -94,9 +94,11 @@ struct Saves {
   // Protects the client and reload state against shutdown during a save hook. A nested
   // save request on the game thread enters recursively and is rejected during preparation.
   std::recursive_mutex mutex;
+#ifdef CVAP_DEV
   // Invalidate open field panels on departure, load, attachment and binding.
   // This can reject a snapshot. Only reading the carrier can verify one.
   uint64_t identity_generation = 0;
+#endif
   std::unique_ptr<archipelago::Client> client;
   std::optional<archipelago::Config> client_config;
   std::optional<archipelago::SaveBinding> initial_binding;
