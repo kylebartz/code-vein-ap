@@ -578,6 +578,10 @@ and compares the opaque ID, seed and slot name. A stale panel or a busy session 
 switch the connection. Only configured, eligible generated characters can use these
 requests. The incompatible-room refusal stays in effect.
 
+`MenuServerStatus` rechecks the numeric AP slot, name, seed and character ID on open or
+refresh. It reports the library connection state. This does not authorize play or
+prove the room matches. Stale snapshots show `Unavailable`.
+
 A manual disconnect asks game-mod-libs to stop retrying and leaves the save attached.
 A connection request uses the verified slot name with the new endpoint and password.
 These actions do not edit the config or the character. The endpoint change lasts for

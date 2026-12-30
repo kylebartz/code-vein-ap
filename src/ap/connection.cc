@@ -19,6 +19,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/connection_menu.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
 #include "ap/rig.h"
@@ -391,8 +392,8 @@ namespace {
 bool MatchesPanel(ue::GameThread game_thread, const BoundCharacter& shown) {
   const auto current = ReadMenuIdentity(game_thread);
   const auto* bound = std::get_if<BoundCharacter>(&current);
-  return bound && bound->save_id == shown.save_id && bound->seed == shown.seed &&
-         bound->slot_name == shown.slot_name;
+  return bound != nullptr && bound->slot == shown.slot && bound->save_id == shown.save_id &&
+         bound->seed == shown.seed && bound->slot_name == shown.slot_name;
 }
 
 bool CanChangeConnection(const runtime::Saves& state) {
@@ -401,6 +402,25 @@ bool CanChangeConnection(const runtime::Saves& state) {
 }
 
 }  // namespace
+
+std::string_view MenuServerStatus(ue::GameThread game_thread, const BoundCharacter& shown) {
+  if (!MatchesPanel(game_thread, shown)) return "Unavailable";
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return "Unavailable";
+  using gml::archipelago::ConnectionState;
+  switch (state.client->State()) {
+    case ConnectionState::kConnected:
+      return "Connected";
+    case ConnectionState::kConnecting:
+      return "Connecting";
+    case ConnectionState::kDisconnected:
+      return "Disconnected";
+    case ConnectionState::kRefused:
+      return "Connection refused";
+  }
+  return "Unavailable";
+}
 
 Result<void> RequestMenuDisconnect(ue::GameThread game_thread, const BoundCharacter& shown) {
   if (!MatchesPanel(game_thread, shown)) return Fail("reopen the menu on the active character");

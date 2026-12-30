@@ -26,6 +26,7 @@
 #include "gml/archipelago/items.h"
 #include "gml/archipelago/location_cache.h"
 
+#include "ap/connection_menu.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
@@ -1067,6 +1068,7 @@ bool Connected(fake::Server& server) {
                                std::string("info: Archipelago: connected as slot 1")) &&
          server.Count("LocationScouts") > 0;
 }
+
 TEST_CASE("field menu disconnects and changes endpoints for the displayed character only") {
   const RuntimeFixture fixture;
   fake::Server original;
@@ -1089,11 +1091,27 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
     const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
     REQUIRE(bound != nullptr);
     auto shown = *bound;
+    CHECK(ap::MenuServerStatus(token, shown) == "Connected");
+    SUBCASE("refused by the replacement endpoint") {
+      other.SetHook({});
+      other.WithRoom([](fake::Room& room) { room.slot_name = "Script"; });
+      REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return std::ranges::contains(
+            test::Logged(),
+            std::string(
+                "error: Archipelago: room refused the connection. Check your slot and password"));
+      }));
+      CHECK(ap::MenuServerStatus(token, shown) == "Connection refused");
+      CHECK(game->table == carrier);
+    }
     SUBCASE("closing the socket leaves the character attached for an explicit reconnect") {
       REQUIRE(ap::RequestMenuDisconnect(token, shown));
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return original.OpenConnections() == 0;
+        return original.OpenConnections() == 0 &&
+               ap::MenuServerStatus(token, shown) == "Disconnected";
       }));
       REQUIRE(ap::CharacterReady(token));
       test::Logged().clear();
@@ -1102,6 +1120,7 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
         Tick();
         return Connected(other);
       }));
+      CHECK(ap::MenuServerStatus(token, shown) == "Connected");
       const auto requests = other.Commands("Connect");
       REQUIRE(requests.size() == 1);
       CHECK(requests.front().at("name") == "Vein");
@@ -1121,6 +1140,8 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
       SUBCASE("different character in the same slot") { shown.save_id = "not-this-save"; }
       SUBCASE("different room") { shown.seed = "old"; }
       SUBCASE("different slot name") { shown.slot_name = "Script"; }
+      SUBCASE("different slot number") { ++shown.slot; }
+      CHECK(ap::MenuServerStatus(token, shown) == "Unavailable");
       CHECK_FALSE(ap::RequestMenuDisconnect(token, shown));
       CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
       CHECK(original.OpenConnections() == 1);
