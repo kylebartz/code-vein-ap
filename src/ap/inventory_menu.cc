@@ -115,15 +115,18 @@ InventoryView InventoryMenu::View() const {
   InventoryView view;
   ShowStatus(view, status_);
   view.error = error_;
+
   view.focus = focus_;
   view.dimmed = focus_ != kInventory;
   view.confirm_disconnect = focus_ == kNo;
   const bool editing = view.dimmed && !view.confirm_disconnect && !request_;
   view.edit_credentials = editing;
+
   if (const auto* bound = std::get_if<BoundCharacter>(&shown_)) {
     view.character = "Bound";
     view.slot = bound->slot_name;
     view.seed = bound->seed;
+
     view.settings = status_ != InventoryStatus::kUnavailable;
     view.connect = editing && server_present_ && status_ == InventoryStatus::kOffline;
     view.reconnect = editing && server_present_ && status_ == InventoryStatus::kOnline;
@@ -136,6 +139,7 @@ InventoryView InventoryMenu::View() const {
   } else {
     view.character = "Unverified";
   }
+
   return view;
 }
 

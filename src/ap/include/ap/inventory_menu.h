@@ -61,6 +61,8 @@ struct MenuTicket {
   bool operator==(const MenuTicket&) const = default;
 };
 
+// Apply effects before the next event. Clear drafts immediately after any synchronous
+// handoff, including on failure. Restore only after revalidating both focus targets.
 struct MenuEffect {
   bool consumed = false;
   bool clear_drafts = false;
@@ -87,6 +89,10 @@ class InventoryMenu {
                                    std::string_view server_status, Retry retry);
   [[nodiscard]] InventoryView View() const;
   void SetServerPresent(bool present);
+
+  // Serialize all calls on one thread. Press returns true to consume the down event.
+  // Deliver exactly one Release to this instance before the next Press, even for a
+  // stock drag, after Back or after retirement. Suppress stock up if consumed is true.
   [[nodiscard]] bool Press(MenuTarget target, InventoryFocus original);
   [[nodiscard]] MenuEffect Release(MenuTarget target);
   [[nodiscard]] MenuEffect Back();
