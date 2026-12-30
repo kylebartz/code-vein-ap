@@ -68,7 +68,11 @@ A copied JSON token and four other credential examples also entered history befo
 normalizing labels. The fixture checks that each leaves the connection entry alone.
 Two consumed rows with rejected labels initially produced zero entries. The regression
 case checks both remain visible with the safe half of each label pair unchanged.
-The native ASan and UBSan run passed all 16 cases and 137 assertions.
+Four invisible lines could exhaust the quota before visible speech arrived. Check
+`Default_Ignorable_Code_Point` with Node's Unicode 17.0 property escape over code points
+0 through 0x10FFFF. Skip those characters and the blank braille cell in the prefix check.
+Keep variation selectors in the displayed text.
+The native ASan and UBSan run passed all 17 cases and 141 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.

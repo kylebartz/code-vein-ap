@@ -358,4 +358,16 @@ TEST_CASE("chat keeps consumed confirmations while withholding unsafe labels") {
   CHECK_EQ(Entry<OutboundRow>(feed, 1).destination, "Sent to another player");
 }
 
+TEST_CASE("chat leaves the quota for visible messages and preserves variation selectors") {
+  auto feed = ConnectedFeed();
+
+  for (const auto* text : {"\u034f", " \ufe0f", "\u3164", "\U000e0001", "\U000e0100"}) {
+    feed.Observe(Chat(text), kStart);
+  }
+  feed.Observe(Chat("Hello \u2764\ufe0f"), kStart);
+
+  REQUIRE_EQ(feed.Entries().size(), 2U);
+  CHECK_EQ(Entry<PlayerChat>(feed, 1).message, "Hello \u2764\ufe0f");
+}
+
 }  // namespace cvap::ap

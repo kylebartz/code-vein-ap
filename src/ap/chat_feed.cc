@@ -70,6 +70,29 @@ bool Control(char16_t c) {
          (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
 }
 
+// Unicode 17 Default_Ignorable_Code_Point ranges outside Control, checked with the
+// dev shell's Node Unicode property escapes (research/archipelago-chat.md).
+bool Ignorable(char32_t c) {
+  return c == 0x034f || (c >= 0x115f && c <= 0x1160) || (c >= 0x17b4 && c <= 0x17b5) ||
+         (c >= 0x180b && c <= 0x180f) || c == 0x3164 || (c >= 0xfe00 && c <= 0xfe0f) ||
+         c == 0xffa0 || (c >= 0xfff0 && c <= 0xfff8) || (c >= 0x1bca0 && c <= 0x1bca3) ||
+         (c >= 0x1d173 && c <= 0x1d17a) || (c >= 0xe0000 && c <= 0xe0fff);
+}
+
+// Text has passed the UTF-8 round trip. Skip whole code points for the prefix check
+// only, keeping variation selectors inside the original message.
+char32_t FirstVisible(std::u16string_view text) {
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if (kSpaces.contains(text[i]) || text[i] == 0x2800) continue;
+    char32_t c = text[i];
+    if (c >= 0xd800 && c < 0xdc00 && i + 1 < text.size()) {
+      c = 0x10000 + ((c - 0xd800) << 10) + (text[++i] - 0xdc00);
+    }
+    if (!Ignorable(c)) return c;
+  }
+  return 0;
+}
+
 // Bound work before transcoding. Cut before a partial UTF-8 sequence, then reject malformed
 // input, embedded line breaks and invisible controls in the retained portion.
 std::string DisplayText(std::string_view text, bool speech) {
@@ -83,9 +106,9 @@ std::string DisplayText(std::string_view text, bool speech) {
   if (std::ranges::any_of(wide, Control) || Sensitive(wide, speech)) return {};
 
   // MultiServer broadcasts commands as Chat too (research/archipelago-chat.md).
-  const auto first = wide.find_first_not_of(kSpaces);
-  if (first == std::u16string::npos) return {};
-  if (speech && (wide[first] == u'!' || wide[first] == u'/')) return {};
+  const auto first = FirstVisible(wide);
+  if (first == 0) return {};
+  if (speech && (first == U'!' || first == U'/')) return {};
   return std::string(text);
 }
 
