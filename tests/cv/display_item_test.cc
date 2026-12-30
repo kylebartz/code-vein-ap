@@ -197,7 +197,7 @@ struct Trial final : cv::DisplayItemScope {
 
 TEST_CASE("pickup preview rejects counts outside the eight-row trial before touching the field") {
   test::OnGameThread([](ue::GameThread thread) {
-    for (int count : {-1, 0, 9}) {
+    for (const int count : {-1, 0, 9}) {
       const auto result = cv::PreviewPickup(thread, count);
       REQUIRE_FALSE(result);
       CHECK_EQ(result.error().message, "invalid preview count");
