@@ -51,10 +51,12 @@ thousand.
     tick, which resolves every declaration and installs the hooks, takes at most **50 ms**, one hitch
     (measured 35.5 ms after a start, with 331,429 objects, and 32.3 to 33.5 ms after a hot reload
     at a Mistle, with about 501,000, seven groups and four hooks; once per load; research/engine.md,
-    "The first tick, part by part"). The walk of the object array is most of it, 48 to 69 ns per
-    object as measured, then installing the hooks, 8 to 11 ms; the declarations' members took 0.3
-    to 0.5 ms. At a start
-    it runs behind the Continue loading screen, so only a hot reload during play shows it. The
+    "The first tick, part by part"). The walk took most of that early build's time.
+    With 30 groups, stopping at the last requested type took the walk down to 1.1 ms cold
+    and 952.1 µs on reload in one Steam trial. Installing hooks took 38.1 and 28.8 ms
+    respectively. The whole first tick took 43.8 and 33.4 ms
+    ([measurements](../../research/engine.md#stopping-the-type-walk-early-89)).
+    The engine already ticks at the cold title before Continue. The
     queue starts no new step once it has used **2 ms** of a tick (`ue::kTickBudget`, 12% of a
     16.7 ms frame; it always runs one step), and a step of the mod's jobs takes at most **10 ms**,
     5 times that: a longer one must be split. The commands and suites a caller waits for

@@ -947,6 +947,62 @@ This trial keeps the W18 geometry and mouse transparency. Check the first
 opening, Back, a reload with Stats closed, default-off behavior after reload
 and a fresh opt-in. Measure timing with automatic mode both off and on.
 
+### Automatic Stats on Steam
+
+**Steam 1.53.93354, 2026-12-30.** Revision `c158dcbffdd25480bc61f3f36a9088ed79265f58`,
+strict development DLL SHA-256
+`112313fe75148ebe51aef931e36402a87fd749f91a8dd6b05de677a7346520cd`.
+Used a fresh copy of the [same fixture](#steam-stats-trial), native Offline
+and one teleport from the tutorial to the Underground Entrance Mistle.
+The game and the local Archipelago connection have separate network states.
+
+With Stats closed in the settled field, `auto-stats 1` left the HUD clear.
+Opened inventory with Escape. The card appeared without a preview command.
+Stock Back cleared it. Left automatic mode armed with Stats closed for the
+one [game-test reload](engine.md#stopping-the-type-walk-early-89). The same
+process reconnected. Stats opened without a card after reload, including
+two settled samples 323 ticks apart. Closed it with Back.
+
+A fresh `auto-stats 1` in closed play restored the automatic card on opening.
+While still on Stats, `auto-stats 0` removed the card and left the stock
+menu open with Status selected. Back returned to the field. No manual
+`preview-stats` command was used. The two automatic cards both read
+`Archipelago · Online | Slot Vein` and `Seed 85606265051996587371`.
+The green bands in both 3840×2160 captures spanned [2188, 3548) × [1848, 2016),
+24 pixels below the prompt reserve. These are settled frames. They give
+no exact latency to first paint.
+
+Selected `perf` intervals at the same Mistle, in microseconds of mod tick work.
+Each reading resets the interval. The opening intervals include the stock
+transition. No queue carry in the intervals below.
+
+| Interval | Ticks | Mean | Worst |
+|---|---:|---:|---:|
+| Closed, off | 281 | 26.7 | 367.1 |
+| Closed, on | 323 | 32.7 | 415.5 |
+| First opening | 957 | 53.7 | 454.9 |
+| First card held | 1,212 | 79.5 | 406.0 |
+| After reload, Stats open with mode off | 323 | 26.9 | 368.9 |
+| Opening after fresh opt-in | 1,093 | 52.9 | 426.2 |
+| Second card held | 306 | 88.6 | 414.7 |
+| Disabled, still on Stats | 463 | 25.8 | 404.3 |
+
+The longest panel steps on the two openings were 421.0 and 401.4 µs.
+Of 912 and 992 session reads during those intervals, three and four exceeded
+the 20 µs diagnostic threshold respectively. The first held interval had
+six such reads out of 2,426, peaking at 49.2 µs. These samples include
+diagnostics. The card reports a snapshot. No test exercised status changes,
+a simultaneous pickup or mouse handling. Travel and unload with the card
+visible remain untested.
+
+The isolated room recorded two joins and disconnects, no checks or deliveries.
+Returned to the title after disabling the card and quit normally (exit 0).
+The desktop and remote shell independently compared the original and final
+hashes of the Saved tree (384 entries), scripts, loader and log, crash dumps,
+deployment metadata and executable. All matched. Both channels also verified
+the full backup and the seven-entry SaveGames backup. Steam Cloud remained
+off at both checks. No new crash directory, configuration or stash remained.
+
 ### Steam Stats trial
 
 **Steam 1.53.93354, 2026-12-30.** Revision `b5fff6473c466b89466f3de7c42c750c8b66d1a9`,

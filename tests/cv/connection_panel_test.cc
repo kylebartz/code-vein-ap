@@ -95,22 +95,26 @@ TEST_CASE("automatic Stats settles the same tree and selection between actual in
   const StatsOwner third{.tree = ue::Object{3}, .selected = ue::Object{4}};
   CHECK_FALSE(watch.Automatic());
   CHECK_FALSE(watch.ShouldMount(first, 0));
+
   watch.SetAutomatic(true);
   REQUIRE(watch.PreviewTick(false, true, 1));
   CHECK_FALSE(watch.PreviewTick(false, true, 35));
   REQUIRE(watch.Begin() == Work::kInspect);
   CHECK_FALSE(watch.ShouldMount(first, 35));
   CHECK_FALSE(watch.PreviewTick(false, true, 40));
+
   auto inspect = [&](StatsOwner owner, uint64_t tick) {
     REQUIRE(watch.PreviewTick(false, true, tick));
     REQUIRE(watch.Begin() == Work::kInspect);
     return watch.ShouldMount(owner, tick);
   };
+
   CHECK_FALSE(inspect(second, 41));
   CHECK_FALSE(inspect(third, 47));
   CHECK(inspect(third, 53));
   REQUIRE(watch.PreviewTick(true, true, 54));
   CHECK(watch.Begin() == Work::kInspect);
+
   // After dismissal, a new owner or one missing sample cannot start a remount loop.
   watch.SetAutomatic(true);
   CHECK_FALSE(inspect(first, 60));

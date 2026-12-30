@@ -699,8 +699,8 @@ counted in the game.
     every jump of the first tick under one suspension would cut more, but it changes the host's
     interface to the mod, and it hasn't been made or measured. The mod keeps the pinned host
     (game-mod-libs 5aa6765, its list starting with room for 64), and the 50 ms budget
-    (docs/standards/performance.md) stays as it is, so the `performance` suite still fails on
-    the first tick on this build.
+    (docs/standards/performance.md) stays as it is, so the `performance` suite still failed on
+    the first tick in that trial.
 *   **What wouldn't help.** Spreading the hooks over ticks would leave events unseen for those
     ticks after a reload. It would also split hooks that must go on together, such as the
     chests' award guard and input. Installing them from another thread would still suspend the
@@ -761,6 +761,28 @@ log's object count means objects visited after the load guard, so it no
 longer estimates the array size. Hook installation and the 50 ms limit are
 unchanged. Compare the visited count and timings at cold start and reload with
 the same configuration before judging #89.
+
+**Live check, Steam 1.53.93354, 2026-12-30.** On `c158dcb`, repeat the
+[automatic Stats trial](connection-ui.md#automatic-stats-on-steam) with T
+and room95. Compare the mod's first-tick line with `perf` at cold start and
+the automatic report from the one closed-menu `task game-test` reload at the
+Underground Entrance Mistle. Automatic mode starts disabled on both loads.
+
+| Load | Visited | Types | Members | Hooks | First tick |
+|---|---:|---:|---:|---:|---:|
+| Cold | 10,696 | 1.1 ms | 4.1 ms | 38.1 ms | 43.8 ms |
+| Reload | 10,696 | 952.1 µs | 3.3 ms | 28.8 ms | 33.4 ms |
+
+Both loads resolved 30 groups without errors. The visited counts matched the
+offline prediction. Both first ticks were below 50 ms. The suite passed 16/16,
+including performance (Task exit 0). The parts are separately timed and do
+not include all first-tick work. Other timings also varied between trials.
+Repeat cold starts and hot reloads before closing #89.
+
+During the suite the worst frame was 221.6 ms, the worst tick and queue tick
+both 216.5 ms. The queue carried work over on 28 ticks. The longest job step
+was character save hooks at 4.4 ms. These whole-suite measurements include
+synchronous work and are separate from the performance suite's bulk test.
 
 ## The player character across a death
 
