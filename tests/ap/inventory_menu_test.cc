@@ -56,15 +56,15 @@ struct Dialog {
 TEST_CASE("inventory menu keeps a full bound pair even when status is unavailable") {
   Dialog dialog;
   auto& menu = dialog.menu;
-  CHECK(menu.View().status == "AP Online");
-  CHECK(menu.View().color == "green");
+  CHECK_EQ(menu.View().status, "AP Online");
+  CHECK_EQ(menu.View().color, "green");
   for (const std::string_view link : {"Unavailable", "Disconnected", "unexpected"}) {
     dialog.Apply(menu.Refresh(1, Character(), link, Retry::kUnknown));
     auto view = menu.View();
-    CHECK(view.status == "AP Unavailable");
+    CHECK_EQ(view.status, "AP Unavailable");
     CHECK_FALSE(view.settings);
-    CHECK(view.seed == Character().seed);
-    CHECK(view.slot == Character().slot_name);
+    CHECK_EQ(view.seed, Character().seed);
+    CHECK_EQ(view.slot, Character().slot_name);
     CHECK_FALSE(view.edit_slot);
   }
 }
@@ -74,38 +74,38 @@ TEST_CASE("inventory menu retries and manual disconnect depend on independent ev
   auto& menu = dialog.menu;
   dialog.Apply(menu.Refresh(1, Character(), "Disconnected", Retry::kRetrying));
   dialog.Click(kSettings);
-  CHECK(menu.View().status == "AP Connecting");
-  CHECK(menu.View().color == "yellow");
+  CHECK_EQ(menu.View().status, "AP Connecting");
+  CHECK_EQ(menu.View().color, "yellow");
   CHECK(menu.View().disconnect);
   CHECK_FALSE(menu.View().connect);
   dialog.Apply(menu.Refresh(1, Character(), "Connecting", Retry::kUnknown));
   CHECK(menu.View().disconnect);
   dialog.Apply(menu.Refresh(1, Character(), "Disconnected", Retry::kStopped));
-  CHECK(menu.View().status == "AP Offline");
-  CHECK(menu.View().color == "red");
+  CHECK_EQ(menu.View().status, "AP Offline");
+  CHECK_EQ(menu.View().color, "red");
   CHECK_FALSE(menu.View().disconnect);
   CHECK_FALSE(menu.View().connect);
   menu.SetServerPresent(true);
   auto request = dialog.Click(kConnect);
   REQUIRE(request.ticket);
-  CHECK(menu.Take(*request.ticket).action == kConnect);
-  CHECK(menu.View().status == "AP Offline");
+  CHECK_EQ(menu.Take(*request.ticket).action, kConnect);
+  CHECK_EQ(menu.View().status, "AP Offline");
 }
 
 TEST_CASE("inventory menu disables unverified and never submits an unbound draft") {
   InventoryMenu unknown(1, UnverifiedCharacter{});
   CHECK_FALSE(unknown.Refresh(1, UnverifiedCharacter{}, "Connected", Retry::kStopped).ticket);
-  CHECK(unknown.View().character == "Unverified");
+  CHECK_EQ(unknown.View().character, "Unverified");
   CHECK_FALSE(unknown.View().settings);
   InventoryMenu menu(2, UnboundCharacter{});
   CHECK_FALSE(menu.Refresh(2, UnboundCharacter{}, "Unavailable", Retry::kUnknown).ticket);
   CHECK(menu.Press(kSettings, {1, 2}));
   CHECK(menu.Release(kSettings).consumed);
-  CHECK(menu.View().character == "Unbound");
+  CHECK_EQ(menu.View().character, "Unbound");
   CHECK(menu.View().edit_slot);
   CHECK(menu.Press(kSlot, {}));
   CHECK(menu.Release(kSlot).consumed);
-  CHECK(menu.View().focus == kSlot);
+  CHECK_EQ(menu.View().focus, kSlot);
   menu.SetServerPresent(true);
   for (auto action : {kConnect, kReconnect, kDisconnect, kYes}) {
     CHECK(menu.Press(action, {}));
@@ -116,7 +116,7 @@ TEST_CASE("inventory menu disables unverified and never submits an unbound draft
 TEST_CASE("inventory menu accepts only a safe verified prefill and requires entry otherwise") {
   for (const std::string_view endpoint :
        {"room.test:38281", "wss://room.test:38281", "localhost"}) {
-    CHECK(InventoryPrefill(endpoint) == endpoint);
+    CHECK_EQ(InventoryPrefill(endpoint), endpoint);
   }
   for (const std::string_view unsafe :
        {"", "wss://a:b@host", "user@host", "host?password=a", "host/path", "host#key", "host%40x",
@@ -149,13 +149,13 @@ TEST_CASE("inventory menu stock gestures pass both halves even across a boundary
   }
   dialog.Click(kPassword);
   CHECK(menu.View().mask_password);
-  CHECK(menu.View().focus == kPassword);
+  CHECK_EQ(menu.View().focus, kPassword);
   dialog.password = "dummy";
   CHECK(menu.Press(kServer, {}));
   auto close = dialog.Apply(menu.Back());
   REQUIRE(close.restore);
-  CHECK(close.restore.value_or(InventoryFocus{}).selection == 5);
-  CHECK(close.restore.value_or(InventoryFocus{}).focus == 6);
+  CHECK_EQ(close.restore.value_or(InventoryFocus{}).selection, 5);
+  CHECK_EQ(close.restore.value_or(InventoryFocus{}).focus, 6);
   CHECK(dialog.password.empty());
   CHECK(menu.Release(kInventory).consumed);
   CHECK_FALSE(menu.Back().restore);
@@ -172,7 +172,7 @@ TEST_CASE("inventory menu disconnect defaults to No and needs a new complete Yes
     CHECK_FALSE(dialog.Click(kDisconnect).ticket);
     CHECK(dialog.password.empty());
     CHECK(menu.View().confirm_disconnect);
-    CHECK(menu.View().focus == kNo);
+    CHECK_EQ(menu.View().focus, kNo);
     CHECK_FALSE(dialog.Click(cancel).ticket);
     CHECK(menu.View().dimmed);
     CHECK_FALSE(menu.View().confirm_disconnect);
@@ -184,11 +184,11 @@ TEST_CASE("inventory menu disconnect defaults to No and needs a new complete Yes
   auto yes = dialog.Click(kYes);
   REQUIRE(yes.ticket);
   CHECK_FALSE(menu.Release(kYes).ticket);
-  CHECK(menu.Take(*yes.ticket).action == kDisconnect);
+  CHECK_EQ(menu.Take(*yes.ticket).action, kDisconnect);
   CHECK_FALSE(menu.Take(*yes.ticket).action);
   CHECK_FALSE(dialog.Click(kDisconnect).ticket);
   menu.Finish(*yes.ticket, MenuResult::kAccepted);
-  CHECK(menu.View().status == "AP Online");
+  CHECK_EQ(menu.View().status, "AP Online");
 }
 
 TEST_CASE("inventory menu retires on owner loss or any changed identity component") {
@@ -224,15 +224,15 @@ TEST_CASE("inventory menu tickets cannot cross roots even with reused serial") {
   CHECK_FALSE(first.menu.Take(stale).action);
   Dialog next(2);
   auto current = next.Queue();
-  CHECK(stale.serial == current.serial);
+  CHECK_EQ(stale.serial, current.serial);
   CHECK_FALSE(next.menu.Take(stale).action);
-  CHECK(next.menu.Take(current).action == kReconnect);
+  CHECK_EQ(next.menu.Take(current).action, kReconnect);
   next.menu.Finish(stale, MenuResult::kRejected);
   CHECK(next.menu.View().error.empty());
   CHECK_FALSE(next.menu.View().disconnect);
   next.menu.Finish(current, MenuResult::kWrongSeed);
-  CHECK(next.menu.View().error == "Seed mismatch");
-  CHECK(next.menu.View().seed == Character().seed);
+  CHECK_EQ(next.menu.View().error, "Seed mismatch");
+  CHECK_EQ(next.menu.View().seed, Character().seed);
 }
 
 TEST_CASE("inventory menu cancels unsent work and ignores late rejection after Back") {
@@ -243,15 +243,15 @@ TEST_CASE("inventory menu cancels unsent work and ignores late rejection after B
   CHECK_FALSE(menu.Take(queued).action);
   auto sent = dialog.Queue();
   menu.Finish(sent, MenuResult::kAccepted);
-  CHECK(menu.Take(sent).action == kReconnect);
+  CHECK_EQ(menu.Take(sent).action, kReconnect);
   CHECK_FALSE(menu.Take(sent).action);
   dialog.Click(kBack);
   auto fresh = dialog.Queue();
   menu.Finish(sent, MenuResult::kRejected);
   CHECK(menu.View().error.empty());
-  CHECK(menu.Take(fresh).action == kReconnect);
+  CHECK_EQ(menu.Take(fresh).action, kReconnect);
   menu.Finish(fresh, MenuResult::kPassword);
-  CHECK(menu.View().error == "Check password");
+  CHECK_EQ(menu.View().error, "Check password");
   CHECK_FALSE(menu.View().reconnect);
 }
 TEST_CASE("inventory menu cannot expose a character without a root") {
@@ -272,13 +272,13 @@ TEST_CASE("inventory menu freezes edits until one handoff clears credentials") {
   CHECK_FALSE(dialog.menu.View().edit_credentials);
   CHECK_FALSE(dialog.password.empty());
   auto handoff = dialog.Apply(dialog.menu.Take(*effect.ticket));
-  CHECK(handoff.action == kReconnect);
+  CHECK_EQ(handoff.action, kReconnect);
   CHECK(dialog.password.empty());
   CHECK_FALSE(dialog.menu.View().edit_credentials);
 
   dialog.menu.Finish(*effect.ticket, MenuResult::kUnreachable);
   CHECK(dialog.menu.View().edit_credentials);
-  CHECK(dialog.menu.View().error == "Server unreachable");
+  CHECK_EQ(dialog.menu.View().error, "Server unreachable");
 }
 
 TEST_CASE("inventory menu loss of status during confirmation consumes release") {
@@ -297,7 +297,7 @@ TEST_CASE("inventory menu loss of status during confirmation consumes release") 
 TEST_CASE("inventory menu never arms a disabled button across a completion") {
   Dialog dialog;
   auto ticket = dialog.Queue();
-  CHECK(dialog.menu.Take(ticket).action == kReconnect);
+  CHECK_EQ(dialog.menu.Take(ticket).action, kReconnect);
 
   CHECK(dialog.menu.Press(kDisconnect, {}));
   dialog.menu.Finish(ticket, MenuResult::kRejected);
