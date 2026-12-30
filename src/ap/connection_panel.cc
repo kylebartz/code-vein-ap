@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "ap/connection_menu.h"
+#include "ap/inventory_menu.h"
 #include "ap/menu_actions.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
@@ -30,20 +31,51 @@ uint64_t Generation() {
 
 bool Ready(ue::GameThread thread) { return !cv::AtTitle(thread) && CharacterReady(thread); }
 
+struct Badge {
+  const char16_t* label;
+  cv::PanelTint tint;
+};
+
+Badge PreviewBadge(ue::GameThread thread, const BoundCharacter& bound) {
+  using enum cv::PanelTint;
+  const auto link = MenuServerStatus(thread, bound);
+  switch (InventoryLinkStatus(link, Retry::kUnknown)) {
+    case InventoryStatus::kOnline:
+      return {u"Online", kGreen};
+    case InventoryStatus::kConnecting:
+      return {u"Connecting", kYellow};
+    case InventoryStatus::kOffline:
+      return {u"Offline", kRed};
+    case InventoryStatus::kRetryUnknown:
+    case InventoryStatus::kUnavailable:
+      return {u"Unavailable", kNeutral};
+  }
+  return {u"Unavailable", kNeutral};
+}
+
 cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
   const auto held = [generation = Generation(), ready = Ready(game_thread)](ue::GameThread thread) {
     return Ready(thread) == ready && Generation() == generation;
   };
   const MenuIdentity identity = ReadMenuIdentity(game_thread);
   if (const auto* bound = std::get_if<BoundCharacter>(&identity)) {
-    auto text =
-        u"Slot name   " + ue::ToUtf16(bound->slot_name) + u"\nSeed   " + ue::ToUtf16(bound->seed);
-    if (!preview) text.insert(0, u"Archipelago\n");
+    const auto badge =
+        preview ? PreviewBadge(game_thread, *bound) : Badge{u"", cv::PanelTint::kNeutral};
+    std::u16string text = u"Archipelago";
+    if (preview) {
+      text += u"   ·   ";
+      text += badge.label;
+      text += u"    |    Slot   ";
+    } else {
+      text += u"\nSlot name   ";
+    }
+    text += ue::ToUtf16(bound->slot_name) + u"\nSeed   " + ue::ToUtf16(bound->seed);
     if (!preview && Configured()) {
       text += u"\nServer at open   " + ue::ToUtf16(MenuServerStatus(game_thread, *bound));
     }
     return {
         .text = std::move(text),
+        .tint = badge.tint,
         .current = [shown = *bound](ue::GameThread thread) { return MatchesPanel(thread, shown); },
         .held = held};
   }

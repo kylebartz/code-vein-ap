@@ -21,6 +21,10 @@ enum class InventoryStatus : std::uint8_t {
   kConnecting,
   kOffline
 };
+// Shared by the passive preview and interactive menu. A dropped socket alone
+// does not tell us whether the client will retry.
+[[nodiscard]] InventoryStatus InventoryLinkStatus(std::string_view link, Retry retry);
+
 enum class MenuTarget : std::uint8_t {
   kInventory,
   kSettings,

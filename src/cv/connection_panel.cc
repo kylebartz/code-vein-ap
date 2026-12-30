@@ -77,7 +77,8 @@ constexpr std::u16string_view kMenu = u"FieldMenu";
 constexpr std::string_view kOwner = "WDT_FieldMenu_C";
 constexpr std::string_view kStyle = "FieldName";
 constexpr std::size_t kSearchLimit = 256;
-// Observed Stats footer and Switch Display bounds (research/connection-ui.md).
+// The cooked 1920x1080 canvas reserves through y=912 for Switch Display.
+// Inset the card below it at y=924 (research/connection-ui.md, "Stats preview").
 constexpr Margin kPadding{.left = 20, .top = 4, .right = 20, .bottom = 4};
 constexpr AnchorData kPlacement{.left = -146,
                                 .top = -72,
@@ -170,8 +171,23 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   return text;
 }
 
+// Tint the border only. The native FieldName font and foreground stay intact.
+LinearColor Background(PanelTint tint) {
+  switch (tint) {
+    case PanelTint::kGreen:
+      return {.red = 0.013F, .green = 0.14F, .blue = 0.068F, .alpha = 0.96F};
+    case PanelTint::kYellow:
+      return {.red = 0.18F, .green = 0.125F, .blue = 0.008F, .alpha = 0.96F};
+    case PanelTint::kRed:
+      return {.red = 0.23F, .green = 0.018F, .blue = 0.022F, .alpha = 0.96F};
+    case PanelTint::kNeutral:
+      return {.red = 0.025F, .green = 0.025F, .blue = 0.03F, .alpha = 0.96F};
+  }
+  return {};
+}
+
 [[nodiscard]] Result<ue::Object> MakeCard(ue::GameThread thread, ue::Object tree, ue::Object style,
-                                          const ue::FText& text) {
+                                          const ue::FText& text, PanelTint tint) {
   const auto& ui = Ui();
   const auto spawn = [&](const ue::Bind& type) {
     return ui.statics.spawn_object.Call(thread, ue::Class(type.Type().Address()), tree);
@@ -183,8 +199,7 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   }
 
   ui.visibility.set_visibility.Call(thread, border, SlateVisibility::kHidden);
-  ui.border.set_brush_color.Call(
-      thread, border, LinearColor{.red = 0.012F, .green = 0.012F, .blue = 0.014F, .alpha = 0.92F});
+  ui.border.set_brush_color.Call(thread, border, Background(tint));
   ui.border.set_padding.Call(thread, border, kPadding);
   ui.text_block.set_font.Call(thread, block, ui.text_block.font.Read(style));
   ui.text_block.set_color.Call(thread, block, ui.text_block.color.Read(style));
@@ -228,12 +243,30 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   return {};
 }
 
+// The effective Steam WDT_FieldMenu trees have a single child at both levels
+// above the design canvas (research/connection-ui.md, "Stats preview").
+ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
+  const auto& ui = Ui();
+  const auto child = [&](ue::Object parent, std::string_view type, std::string_view name) {
+    if (!ui.panel.Is(parent) || ue::Outer(parent) != tree || ue::ClassName(parent) != type ||
+        ue::ObjectName(parent) != name || ui.panel.get_children_count.Call(thread, parent) != 1) {
+      return ue::Object{};
+    }
+    return ui.panel.get_child_at.Call(thread, parent, 0);
+  };
+  const auto root = ui.widget_tree.root_widget.Read(tree);
+  const auto box = child(root, "ScaleBox", "ScaleBox_1");
+  const auto canvas = child(box, "SizeBox", "SizeBox_0");
+  if (!ui.canvas.Is(canvas) || ue::Outer(canvas) != tree ||
+      ue::ObjectName(canvas) != "CanvasPanel_0")
+    return {};
+  return canvas;
+}
+
 [[nodiscard]] Result<void> Mount(ue::GameThread thread, Stats owner, ReadPanelText read) {
   const auto tree = owner.tree;
   const auto& ui = Ui();
-  const auto root = ui.widget_tree.root_widget.Read(tree);
-  const auto canvas = FindWidget(thread, root, kSearchLimit,
-                                 [&](ue::Object widget) { return ui.canvas.Is(widget); });
+  const auto canvas = StatsCanvas(thread, tree);
   if (!canvas) return Fail("field menu canvas missing");
   if (!FindWidget(thread, canvas, kSearchLimit,
                   [&](ue::Object widget) { return widget == owner.selected; })) {
@@ -251,7 +284,7 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   }
   const auto text = Caption(thread, shown.text);
   if (!text) return std::unexpected(text.error());
-  const auto card = MakeCard(thread, tree, style, *text);
+  const auto card = MakeCard(thread, tree, style, *text, shown.tint);
   if (!card) return std::unexpected(card.error());
 
   const auto inserted = InsertHiddenCard(thread, owner, canvas, *card);

@@ -28,6 +28,7 @@
 #include "gml/archipelago/location_cache.h"
 
 #include "ap/connection_menu.h"
+#include "ap/connection_panel.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
@@ -1128,6 +1129,9 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
     REQUIRE(bound != nullptr);
     auto shown = *bound;
     CHECK_EQ(ap::MenuServerStatus(token, shown), "Connected");
+    const auto preview = ap::ReadStatsPreview(token);
+    CHECK(preview.tint == cv::PanelTint::kGreen);
+    CHECK(preview.text.starts_with(u"Archipelago   ·   Online    |    Slot   Vein\nSeed   "));
     SUBCASE("refused by the replacement endpoint") {
       other.SetHook({});
       other.WithRoom([](fake::Room& room) { room.slot_name = "Script"; });
@@ -1140,6 +1144,9 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
                 "error: Archipelago: room refused the connection. Check your slot and password"));
       }));
       CHECK_EQ(ap::MenuServerStatus(token, shown), "Connection refused");
+      const auto refused = ap::ReadStatsPreview(token);
+      CHECK(refused.text.starts_with(u"Archipelago   ·   Offline"));
+      CHECK(refused.tint == cv::PanelTint::kRed);
       CHECK_EQ(game->table, carrier);
     }
     SUBCASE("closing the socket leaves the character attached for an explicit reconnect") {
@@ -1150,6 +1157,7 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
                ap::MenuServerStatus(token, shown) == "Disconnected";
       }));
       REQUIRE(ap::CharacterReady(token));
+      CHECK(ap::ReadStatsPreview(token).text.starts_with(u"Archipelago   ·   Unavailable"));
       test::Logged().clear();
       REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), "menu-secret"));
       REQUIRE(fake::WaitUntil([&] {

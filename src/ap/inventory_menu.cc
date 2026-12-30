@@ -24,19 +24,6 @@ bool SameCharacter(const MenuIdentity& shown, const MenuIdentity& current) {
          left->slot == right->slot && left->save_id == right->save_id;
 }
 
-// MenuServerStatus cannot distinguish stopped from between attempts.
-InventoryStatus Status(std::string_view link, Retry retry) {
-  if (link == "Connected") return InventoryStatus::kOnline;
-  if (link == "Connecting") return InventoryStatus::kConnecting;
-  if (link == "Connection refused") return InventoryStatus::kOffline;
-  if (link == "Disconnected") {
-    if (retry == Retry::kRetrying) return InventoryStatus::kConnecting;
-    if (retry == Retry::kStopped) return InventoryStatus::kOffline;
-    return InventoryStatus::kRetryUnknown;
-  }
-  return InventoryStatus::kUnavailable;
-}
-
 bool HasLinkStatus(InventoryStatus status) {
   return status != InventoryStatus::kUnavailable && status != InventoryStatus::kRetryUnknown;
 }
@@ -64,6 +51,19 @@ void ShowStatus(InventoryView& view, InventoryStatus status) {
 }
 
 }  // namespace
+
+// MenuServerStatus cannot distinguish stopped from between attempts.
+InventoryStatus InventoryLinkStatus(std::string_view link, Retry retry) {
+  if (link == "Connected") return InventoryStatus::kOnline;
+  if (link == "Connecting") return InventoryStatus::kConnecting;
+  if (link == "Connection refused") return InventoryStatus::kOffline;
+  if (link == "Disconnected") {
+    if (retry == Retry::kRetrying) return InventoryStatus::kConnecting;
+    if (retry == Retry::kStopped) return InventoryStatus::kOffline;
+    return InventoryStatus::kRetryUnknown;
+  }
+  return InventoryStatus::kUnavailable;
+}
 
 std::string_view InventoryPrefill(std::string_view verified_endpoint) {
   auto host = verified_endpoint;
@@ -102,8 +102,9 @@ MenuEffect InventoryMenu::Refresh(std::uint64_t generation, const MenuIdentity& 
     generation_ = 0;
     shown_ = UnverifiedCharacter{};
   }
-  auto next = std::holds_alternative<BoundCharacter>(shown_) ? Status(server_status, retry)
-                                                             : InventoryStatus::kUnavailable;
+  auto next = std::holds_alternative<BoundCharacter>(shown_)
+                  ? InventoryLinkStatus(server_status, retry)
+                  : InventoryStatus::kUnavailable;
   if (generation_ != 0 && next == status_) return {};
   status_ = next;
 

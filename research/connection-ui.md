@@ -889,16 +889,34 @@ under the current canvas. The field menu must be active, open, visible, topmost
 and neither opening, returning nor closing. Actual selection and transition timing
 still need Steam proof. Focus alone did not identify the selection.
 
-Check WidgetLayoutLibrary viewport size (3840×2160) and scale (2), independent of
-desktop size. The SDK's Vector2D is two floats. Stage a Hidden (2) border at the
-bottom right, inset 146 and 72 layout units. ForceLayoutPrepass then GetDesiredSize
-must show the full two-line caption including padding fits 680×84. Reject unknown
-dimensions or overflow. Keep the native font, with no scaling or server line.
-Recheck the selection and verified binding before making it HitTestInvisible.
-Unverified and unbound remain distinct in the identity reader. Neither gets a preview.
-While shown, request inspection each tick. Losing the selection, owner, view,
-viewport, Offline state or character dismisses it on inspection. No automatic return.
-Queue latency and a close followed by immediate reopen between samples remain risks.
+The Steam WDT_FieldMenu archetype has ScaleBox_1 around SizeBox_0 (1920×1080)
+around CanvasPanel_0. Follow the single child at each step and require the same
+tree. Border_RadarTestBG anchors to the top right with offsets (-870, 484, 768, 768)
+and alignment (0, 0.5). Its right and bottom edges are at 1818 and 868. Reserve
+another 44 units below it for the translated Border_ChengeOrthoWidthCtrl. On the
+archived Underground Stats frame at 3840×2160, adjacent luminance differences
+put the sides at x=2100 and 3636 and the bottom at y=1736. The bright prompt
+pixels end before y=1804. Keep the full exclusion through y=1824 even when hidden.
+
+Require WidgetLayoutLibrary viewport size 3840×2160 and scale 2. The SDK's Vector2D
+is two floats. Stage the Hidden (2) border inset 146 and 72 layout units from the
+bottom right. At that scale it spans [2188, 3548) × [1848, 2016) in pixels.
+ForceLayoutPrepass then GetDesiredSize must show the complete caption with padding
+fits 680×84. Reject unknown dimensions or overflow. Keep the native FieldName font
+and foreground. This checks desired size only. Actual clearance still needs a frame.
+
+The first line shows Archipelago, the status sampled at command time and the full
+slot name. The second shows the full seed. Use the existing Border brush for green
+Online, yellow Connecting and red Offline. A refusal is Offline. A disconnected
+socket alone cannot distinguish a retry from a manual stop, so the preview uses
+neutral Unavailable. Loopback checks cover connection, refusal and disconnect.
+This passive preview has no icon, mouse handler, settings or live status updates.
+
+Recheck selection and verified binding before making it HitTestInvisible. Unverified
+and unbound remain distinct in the identity reader. Neither gets a preview. While
+shown, request inspection each tick. Loss of selection, owner, view, viewport,
+Offline state or character dismisses it on inspection. No automatic return. Queue
+latency and a close followed by immediate reopen between samples remain risks.
 
 For a separately authorized Offline proof, capture untouched tutorial and Mistle
 Stats first. Require no automatic mount on any tab. Run the command on settled
@@ -910,8 +928,8 @@ second request. Check the title label, queue, command cost and first tick before
 and after reload. Separately reject different selections and viewport scales,
 oversize Unicode text, same-slot replacement, fresh and damaged bindings.
 Stop on overlap, stale text, changed focus, save activity, Online state, errors
-or failed cleanup. A separate native Archipelago action and child view remain
-the player-facing goal. Prove native focus, Back and prompts before submission.
+or failed cleanup. The clickable strip and dimmed dialog still need
+independent mouse capture, dismissal and focus proof before submission.
 
 ## Controller Back and button prompts
 

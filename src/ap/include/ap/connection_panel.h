@@ -10,7 +10,7 @@
 #ifdef CVAP_DEV
 namespace cvap::ap {
 
-// Only the saved pair, empty on any other state. Never includes server status.
+// One status snapshot and the full verified pair. Empty for other characters.
 [[nodiscard]] cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread);
 
 // Text for a fresh field panel. Read once on opening in a queued game-thread job.

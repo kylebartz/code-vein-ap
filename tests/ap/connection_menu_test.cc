@@ -208,8 +208,9 @@ TEST_CASE("field panel reads the full saved pair on each open and drops stale la
     CHECK(shown.text == u"Archipelago\nSlot name   Étoile 🌙 " + std::u16string(120, u'x') +
                             u"\nSeed   81884490062645558975");
     const auto preview = ap::ReadStatsPreview(token);
-    CHECK(preview.text ==
-          u"Slot name   Étoile 🌙 " + std::u16string(120, u'x') + u"\nSeed   81884490062645558975");
+    CHECK(preview.tint == cv::PanelTint::kNeutral);
+    CHECK(preview.text == u"Archipelago   ·   Unavailable    |    Slot   Étoile 🌙 " +
+                              std::u16string(120, u'x') + u"\nSeed   81884490062645558975");
     aptest::game->table = *fresh;
     CHECK_FALSE(preview.current(token));
     CHECK(ap::ReadStatsPreview(token).text.empty());

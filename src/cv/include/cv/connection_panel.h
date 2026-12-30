@@ -36,11 +36,14 @@ class ConnectionPanelWatch {
   uint64_t next_ = 0;
 };
 
+enum class PanelTint : uint8_t { kNeutral, kGreen, kYellow, kRed };
+
 // "current" rechecks the full identity once before publishing a new widget, after
 // the game calls that built it. Only "held" runs on subsequent inspections. It
 // checks the character lifecycle without touching the carrier or server.
 struct PanelCaption {
   std::u16string text;
+  PanelTint tint = PanelTint::kNeutral;
   std::function<bool(ue::GameThread)> current;
   std::function<bool(ue::GameThread)> held;
 };
