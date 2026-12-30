@@ -56,7 +56,7 @@ bool Wall(Vector normal) {
 
 bool ArenaContact::Deny(const ArenaSweep& hit) {
   if (latched || !hit.moved || !hit.blocking || hit.penetrating) return false;
-  if (!(hit.time >= 0 && hit.time <= 1)) return false;
+  if (!std::isfinite(hit.time) || hit.time < 0 || hit.time > 1) return false;
   const Vector face = hit.impact_normal;
   if (!Wall(face) || !Wall(hit.normal) || Dot(hit.normal, face) < 0.8F ||
       !Into(Difference(hit.to, hit.from), face) || !Into(hit.input, face) ||
