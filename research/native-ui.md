@@ -545,6 +545,34 @@ to one broke the comparison. A Chemical Light fixture shared the test icon
 without sharing a label. The icon choice is provisional. External calls and
 expiry used supplied values. No game code ran.
 
+To check the handoff, follow the Steam thunks through the first caller-visible
+store. Start at `/Script/Extensions.UIHelper:DebugCreateItemList` and
+`/Script/Engine.GameplayStatics:SpawnObject`. The helper assigns the context
+at RVA `0x72fb951` and can grow a private
+array before publishing the result. Protecting the caller's empty array cannot
+cover that work. The shorter `GameplayStatics.SpawnObject` path uses the same
+builder. On the successful return, twelve instructions restore registers, unwind
+two frames and store the result at `0x106c4ee1`. Inserting a call at any of the
+twelve positions broke the static comparison. The successful return has no
+ordinary synchronous call that could start collection on the same thread.
+Earlier, the fresh allocation path can notify object-array listeners after
+index assignment and before the class constructor (virtual call at RVA
+`0x9f6d3d0`). We did not establish which listeners run or observe any nested
+collection.
+
+`ItemArticleBase` accepts an Object outer. That permits a GameInstance by type,
+but supplies no demonstrated reference from it to the article. The guard examined skips
+locking on the game thread. Neither the full nor the try path established an
+exclusive game-thread guarantee in the code examined.
+The standalone native collector examined traces replication records. Its append
+path checks `CPF_Net`. Both single-slot collectors examined were embedded in
+other owners. No independently scoped article owner was identified.
+
+In an offline weak-reference model, forcing collection immediately before the
+first traced store lost the item. Forcing it just after that store retained it.
+This identifies where protection must begin if collection is possible. It does
+not establish when Steam can collect or whether the factory is safe.
+
 Before a game trial, establish scoped initialization and destruction of the
 context, texts and input and output arrays even on failure. The page queue has
 a reflected object reference. Verify reachability through handoff and overflow,

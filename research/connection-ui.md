@@ -918,6 +918,13 @@ shown, request inspection each tick. Loss of selection, owner, view, viewport,
 Offline state or character dismisses it on inspection. No automatic return. Queue
 latency and a close followed by immediate reopen between samples remain risks.
 
+The Steam 1.53.93354 trial on `8febf7c` (strict DLL SHA-256
+`73b397b061a033f024a5dcc13eb13e284084c56bf4a810597202eadbcc4df57f`)
+stopped at the title after an unexpected desktop idle reset. The 3840×2160
+client showed the configured Choose Offline label. No Continue, connection,
+preview command, timing comparison, reload or game-test. The title screenshot
+cannot establish field layout or input behavior.
+
 For a separately authorized Offline proof, capture untouched tutorial and Mistle
 Stats first. Require no automatic mount on any tab. Run the command on settled
 Stats, compare full frames against the map, Switch Display, HUD, quick slots,
@@ -1047,6 +1054,28 @@ references and names and check jump targets against instruction boundaries.
     registration on MenuBase without an evident remove-one inverse. Verify top listener,
     blocking owner, capture, full-screen shield, caret and exact removal independently.
     A dim image and a detached widget alone prove none of these.
+
+### Native mouse routing
+
+Steam 1.53.93354, static. Compare the registered class constructors and virtual
+tables with the UUserWidget wrappers for `/Script/UMG.UserWidget:OnMouseButtonUp`
+and its down, preview and capture-loss counterparts. Start the blocking-owner
+comparison at `/Script/Extensions.BaseInputController:GetMouseEventBlockingMenu`.
+Follow the final table installed by the subclass. For example, DialogBase
+installs its own table after the MenuBase constructor. The UMG bridge dispatches down, preview
+down, up and capture loss through slots at byte offsets 0x350, 0x358, 0x360 and
+0x3f0 respectively. These are observations on this executable only.
+
+MenuBase, DialogBase, MenuPieceBase and ButtonPieceBase all route up to the
+default reply at RVA `0xef7e80`. The menu and piece down paths compare the
+current blocking menu with the owner at `0x71482e7` and `0x7148e3c`. On the
+dispatch path the left, right and middle callbacks precede the consume flags.
+Consuming a click there can be too late to prevent a selection or dismissal.
+
+A new receiver must prevent stock dispatch before down, handle capture loss
+and retain the matching release even if the pointer leaves the dialog. Prove
+that it disconnects safely during paused unload. Neither the stock click
+delegates nor a hit-test-invisible preview establish these properties.
 
 ### Offline policy and integration boundary
 

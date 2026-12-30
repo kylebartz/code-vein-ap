@@ -57,6 +57,7 @@ cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
   const auto held = [generation = Generation(), ready = Ready(game_thread)](ue::GameThread thread) {
     return Ready(thread) == ready && Generation() == generation;
   };
+
   const MenuIdentity identity = ReadMenuIdentity(game_thread);
   if (const auto* bound = std::get_if<BoundCharacter>(&identity)) {
     const auto badge = preview ? PreviewBadge(game_thread, *bound)
@@ -73,12 +74,14 @@ cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
     if (!preview && Configured()) {
       text += u"\nServer at open   " + ue::ToUtf16(MenuServerStatus(game_thread, *bound));
     }
+
     return {
         .text = std::move(text),
         .tint = badge.tint,
         .current = [shown = *bound](ue::GameThread thread) { return MatchesPanel(thread, shown); },
         .held = held};
   }
+
   if (preview) return {};
   if (std::holds_alternative<UnboundCharacter>(identity)) {
     return {.text = u"Archipelago\nUnbound",
