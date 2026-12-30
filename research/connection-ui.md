@@ -590,7 +590,12 @@ and reports connection failures asynchronously. A submitted request does not est
 that the server accepted the player.
 
 The field menu test in `tests/ap/delivery_test.cc` uses two loopback servers. It checks
-socket closure and the second handshake without reloading. No Steam menu has invoked
+socket closure and the second handshake without reloading. A separate test sets the
+configured slot to Script and verifies that the replacement server receives Vein, the
+name bound to the character. No Steam menu has invoked
+Changing the test carrier to Script makes the handshake assertion fail. Changing only
+the name passed to Connect does not. The library chooses the bound name itself
+(game-mod-libs archipelago/SPEC.md, "A bound save").
 these requests yet.
 
 ## Bounded Offline proof plan

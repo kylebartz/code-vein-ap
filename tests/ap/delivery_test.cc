@@ -1069,6 +1069,41 @@ bool Connected(fake::Server& server) {
          server.Count("LocationScouts") > 0;
 }
 
+TEST_CASE("field menu uses the bound slot when the development config names another player") {
+  const RuntimeFixture fixture;
+  fake::Server original;
+  const auto endpoint = original.Url();
+  original.Stop();
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << endpoint << "\nslot=Script\n";
+    REQUIRE(config.good());
+  }
+  fake::Server replacement;
+  replacement.WithRoom(GeneratedRoom);
+  AnswerWithSlotData(replacement, kExtraSlotData);
+  REQUIRE(ap::Start(saves));
+  const auto record = Carrier(kGeneratedSeed);
+  EnterBound(record);
+  Tick();
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto identity = ap::ReadMenuIdentity(token);
+    const auto* shown = std::get_if<ap::BoundCharacter>(&identity);
+    REQUIRE(shown != nullptr);
+    REQUIRE(ap::RequestMenuConnection(token, *shown, replacement.Url(), ""));
+  });
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return replacement.Count("Connect") != 0;
+  }));
+  const auto requests = replacement.Commands("Connect");
+  REQUIRE(requests.size() == 1);
+  CHECK_EQ(requests.front().at("name"), "Vein");
+  CHECK(game->table == record);
+}
+
 TEST_CASE("field menu disconnects and changes endpoints for the displayed character only") {
   const RuntimeFixture fixture;
   fake::Server original;
