@@ -39,7 +39,10 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
     `ConfirmOutbound` checks local eligibility and the attached log. `ShowOutbound` consumes
     a ready placement after the bound lookup and `SelectOutboundRow`. Pass that row once
     at consumption. Two separate sends can have identical labels. Chat has no send ledger,
-    check queue or pickup popup. Pending checks, approach and remote collections stay silent.
+    check queue or pickup popup. If a resolved label fails the text filter, chat keeps
+    the confirmation with generic wording for that label alone. This can happen for
+    innocent names like `Secret Key` or `Bearer`.
+    Pending checks, approach and remote collections stay silent.
 *   Follow [acquisition feedback](pickup-ui.md#acquisition-feedback-127). In `delivery.cc`,
     a successful report in `Record` covers both initial delivery and `RepeatReport`.
     Only then pass the outcome with its fixed hold reason or applied status. A held receipt
@@ -63,7 +66,9 @@ A further case exposed commands after a soft hyphen, combining grapheme joiner, 
 selector or language tag. All four inputs added a line before the command check changed.
 A copied JSON token and four other credential examples also entered history before
 normalizing labels. The fixture checks that each leaves the connection entry alone.
-The native ASan and UBSan run passed all 15 cases and 122 assertions.
+Two consumed rows with rejected labels initially produced zero entries. The regression
+case checks both remain visible with the safe half of each label pair unchanged.
+The native ASan and UBSan run passed all 16 cases and 137 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.

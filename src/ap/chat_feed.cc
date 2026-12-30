@@ -170,7 +170,10 @@ void ChatFeed::Print(const ev::PrintJSON& packet, Clock::time_point now) {
 void ChatFeed::Sent(const OutboundRow& row) {
   OutboundRow bounded{.item = DisplayText(row.item, false),
                       .destination = DisplayText(row.destination, false)};
-  if (!bounded.item.empty() && !bounded.destination.empty()) Append(std::move(bounded));
+  // Both names were resolved before consumption. Withhold only the label that failed.
+  if (bounded.item.empty()) bounded.item = "Item";
+  if (bounded.destination.empty()) bounded.destination = "Sent to another player";
+  Append(std::move(bounded));
 }
 
 void ChatFeed::Recorded(ChatDelivery delivery) {
