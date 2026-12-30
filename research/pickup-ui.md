@@ -161,13 +161,10 @@ silent for missing names and own-world inputs. The original fixture's AP icon ta
 models the later #135 resource. It cannot verify pixels or identify a prologue
 send that shares an icon with a gain.
 
-For the prologue fixture all eight rows share a stock icon and `x 1`. Supply
-`Row.send` from the confirmed submission independently of the visible row. The
-two queued Hookshots at ordinals 5 and 7 must keep their respective destinations
-Alice and Bob. Normal overflow shows 8, 7, 6, 5. Detaching both sends leaves 8,
-6 behind the first four gains. Classifying by icon failed both `check_detach`
-and `check_retirement` on this trace. The checks now use the submission flags.
-Row comparison still checks every displayed field and ordinal.
+In the prologue fixture all eight rows share a stock icon and `x 1`. The queued
+Hookshots at ordinals 5 and 7 keep their respective destinations Alice and Bob.
+Normal overflow shows 8, 7, 6, 5 even if the mod detaches before expiry and the
+page survives. No sender flag or removal list is needed.
 
 For a later capture, record a unique submission ordinal independently of the
 text, the initial admissions (exclude internal drain calls) and one complete
@@ -177,22 +174,15 @@ overflow to FIFO made the test fail. The validator also rejects missing or
 repeated pages, swapped identities, wrong counts or icons, a stale recipient and
 a shortened destination.
 
-All six tests failed as intended on altered copies of the fixture. Besides FIFO,
-accepting duplicate ordinals broke the ambiguous capture test. Skipping the
-page comparison broke both the identical-send and reused-slot tests. Ignoring
-admissions during silence broke the menu and replay test. Ignoring later pages
-broke the detach test. All six passed again with the original validator.
-
 Use `check_silent` for an initially empty field with work held behind a menu and
 again for replay after completion. Resume once and compare the whole burst.
-For the archived AP-tagged fixture, detach during page one of twelve submissions.
-Use `check_detach` on a prologue capture only with a validator that takes the
-attachment's send ordinals independently of the icons. For the archived trace it expects
-only pickups 1 and 3 still visible, then 12, 10, 9, 7 together and finally 5 alone.
-It rejects a surviving send or lost gain. These are checks on supplied evidence,
-not tests of a running page or changes to eligibility. Verify timing, motion,
-focus and page ownership separately. A recorder must distinguish hiding a row
-from releasing its resources.
+For detach during page one of twelve submissions, use the same `check_pages`
+comparison. The previous detach validator rejected a complete native trace for
+keeping the sends. The regression now accepts that trace and rejects missing
+sends or gains from each page. If the game destroys the page, do not replay it.
+
+These tests compare supplied observations. Verify timing, motion, focus and
+[ownership after submission](native-ui.md#native-expiry-after-submission) separately.
 
 ### Acquisition feedback (#127)
 
@@ -491,8 +481,8 @@ records calls only. The [shared pickup page](native-ui.md#shared-pickup-page-90-
 remains open for sends.
 
 **Limits.** Another popup source can still replace a send. The clock keeps advancing
-while the game is paused. A confirmed
-but unseen notice is lost across detach, reload or process exit, including a stop between
+while the game is paused. A confirmed notice still
+waiting in the mod is lost across detach, reload or process exit, including a stop between
 the log append and event delivery. There is no presentation journal. As the pinned spec
 notes, an unwritable confirmation followed by process exit can allow a repeat event.
 A real opening after a remote collect still reports

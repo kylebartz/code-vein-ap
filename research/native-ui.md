@@ -479,10 +479,16 @@ both immediate display and overflow drain without changing shared definitions.
 No such operation surfaced in the inspected bindings. `SetText` alone can
 overwrite a real gain's label while leaving its icon and count in place.
 The next native bind can replace the text, and clearing a reused row can
-erase a later pickup. Both routes must also preserve the
-[native pickup order](#retiring-sends-on-the-shared-page) during cleanup.
+erase a later pickup. Both routes must preserve the
+[recorded pickup order](pickup-ui.md#mixed-page-regression).
 
-#### Retiring sends on the shared page
+#### Native expiry after submission
+
+Check the attachment, confirmation and both names before submission. Discard
+work still in the mod on detach. After submission leave the row and overflow
+entirely to the game. A confirmed send may still appear after a disconnect,
+character switch or hot reload if the game keeps that page. If the game
+destroys it, let the notice go. Never resubmit to compensate.
 
 **Offline, Steam 1.53.93354, #90, #107, #123.** A bounded branch walk of the
 [retained page trace](#what-the-page-accepts) resolved jump targets against
@@ -494,51 +500,10 @@ entry after re-entry even if binding failed. `OnHide` (185) reports the end of
 the exclusive effect. Neither branch of `OnAnimationFinished` (282) drains.
 These are graph paths. Callback delivery and what a player sees remain open.
 
-**Middle removal.** Start with gains 1, 3 and 4 around send 2, with gain 5
-queued. Detach the sender's attachment, then submit gains 6 and 7 before expiry.
-Collapsing only row 2 leaves three visible children. Index 3 still holds gain 4,
-so the next gain overwrites it. Moving the cleared child to the end preserves
-the other children, but gain 6 now paints immediately and resets the timer.
-The next page becomes 7, 5. To preserve the original full page's boundary,
-gain 6 must join overflow and the next page must be **7, 6, 5**.
-
-**Proposed rule, tested in a model.** Compact surviving children in order,
-release the departing sends' resources and filter only their queued entries.
-Count retired visible admissions until the native hide callback. Use visible
-plus retired for the admission limit and empty-page test, and visible alone
-for the next physical child. Keep one queue and the page's own timer.
-With four sends retired, a gain before expiry waits in overflow even while
-no row is visible. Without overflow, expect hide and effect end before testing
-a new gain on a fresh page. A partially filled page can still admit a gain
-and rearm. This is a proposed mixed-page policy, never observed in Steam.
-
-The local model checked 2,550 combinations of one to eight gain/send inputs
-and zero to four later gains against the original first four positions and
-the surviving reversed tail. It also checked the [recorded orders](pickup-ui.md#mixed-page-regression),
-repeated detach, a replacement attachment and missing callbacks. The portable
-[retirement validator](../tools/test_pickup_page.py) compares supplied survivors,
-stored overflow, the following rows and timer and hide events. Its three tests
-failed independently when refilling the first page, skipping expiry on an empty
-page or removing another attachment's send.
-
-**Decision gates.** Neither route is ready for a playtest.
-
-*   **Compatible authoring or validated writer.** First demonstrate that both
-    [indicator tree paths](#how-the-hud-binds-the-pickup-page) bind the intended
-    typed page and that visible and drained entries reach it. Require a matching
-    cooker or independently checked class, template and script serialization.
-    A [texture](#pickup-texture-inputs) alone cannot do this. Keep the real
-    article branch and its count, icon, motion and sound intact.
-*   **Existing instance.** Panel operations alone cannot change the admission
-    predicate or introduce typed resolution on internal re-entry. No supported
-    instance-specific dispatch was found. Stop unless both paths can be handled
-    without changing shared functions or classes. Require engine-owned payload,
-    text and texture lifetimes and selective teardown across unload.
-
-For either path, prove timer progress on a retained page with zero visible
-children, absence of empty chrome, preserved motion, balanced exclusive effects
-and cleanup on field exit. A modeled arm does not prove expiry, and a hide
-request does not prove `OnHide`. A destroyed page cannot be assumed to drain.
+Removing a middle row would leave a hole. The next gain uses the visible count
+as its index and could overwrite another gain. Compacting the page would let a
+later pickup display early and reset the timer. Leave the game's rows, queue
+indices and timer untouched. No attachment bookkeeping is needed inside the page.
 
 #### Smallest design and gates
 
@@ -555,10 +520,9 @@ an object, edit a template, grant an item or change inventory, storage or saves.
 
 Fill the four visible slots, then queue two sends with different recipients and
 two gains. Check the recorded [eight-item order](pickup-ui.md#mixed-page-regression)
-through garbage collection and row reuse. Identify each send by submission and
-attachment independently of its icon and count. Check that each name stays intact
-and that stale sends can be removed without disturbing gains. All stop conditions
-below apply. Construction, label resolution and selective cleanup remain unproven.
+through garbage collection and row reuse. Record each submission independently
+of its icon and count for the test. Verify full names and natural expiry on a
+surviving page after detach. Construction, lifetime and live fit remain unproven.
 
 ##### Temporary item evidence
 
@@ -656,9 +620,10 @@ these paths establishes protection through the first reachable store.
 The list factory would also require scoped initialization and destruction
 of the context, texts and input and output arrays even on failure. The page queue has
 a reflected object reference. Verify reachability through handoff and overflow,
-then release after removal. The visible row receives text and texture without
-the article identity. The [selective cleanup problem](#retiring-sends-on-the-shared-page)
-therefore remains, as do actual timing and full label fit.
+then let the engine reclaim the object when it drops its last reference.
+Rows can retain text and textures after the article is gone. Those resources
+must also outlive the mod. Verify [natural expiry](#native-expiry-after-submission)
+and full label fit.
 
 ##### Alternative if the stock branch fails
 
@@ -680,7 +645,7 @@ is the acceptance order. A second queue or timer cannot satisfy it.
 
 | Candidate | Evidence needed before implementation |
 |---|---|
-| Runtime binding | Prove a supported way to admit a non-article and resolve it both immediately and from the page's internal Blueprint calls. Observing an outer reflected call misses the distinction. Prove typed text construction and destruction, a safe texture upload and selective teardown without editing native fields. No such binding was found. |
+| Runtime binding | Prove a supported way to admit a non-article and resolve it both immediately and from the page's internal Blueprint calls. Observing an outer reflected call misses the distinction. Prove typed text construction and destruction, a safe texture upload and native expiry without editing shared fields. No such binding was found. |
 | Cooked extension | Prove the field indicator actually instantiates the extended page and that the row branch runs at both resolutions. A standalone texture or sibling widget cannot change the page's cast chain. A new cooked `Texture2D` from the [approved PNG](#independent-display-probe-90-107) fits the stock brush type. Check load, tint, alpha and release. This is a dependency of this candidate, not proof that every runtime approach is impossible. |
 
 Under the [asset rules](../docs/scope.md#native-assets-run-time-first-pak-where-needed),
@@ -710,13 +675,11 @@ to build that change locally from their own install. No pak was built or approve
 *   Require engine-traced references through queuing, rendering and animation.
     Prove text, texture and brush lifetimes across GC and reuse. A pointer,
     an outer or a copied struct alone proves none of these. Require no callbacks
-    into unloaded code. Reject stale attachment identities on every drain.
-*   On detach, unload or field exit, require page-owned cleanup of only the
-    outgoing attachment's sends, including queued payloads and hidden resources.
-    Simply collapsing a middle row leaves a hole. The next visible-count index
-    could overwrite a real pickup. Prove a contiguous native prefix, preserved
-    native overflow order, motion, expiry and balanced exclusive effect, including
-    when only sends remain. If the page cannot guarantee this, stop.
+    into unloaded code. All text and resources needed at drain must already be
+    available to the game without a client, active character or loaded mod.
+*   Verify [native expiry](#native-expiry-after-submission) across detach, unload
+    and field exit. Check native order, animation and balanced exclusive effects
+    even when only sends remain.
 *   A later cleared test needs cold entry, travel, death, cutscene, title,
     controller and keyboard focus, an acquisition dialog, reload and shutdown.
     Compare actual admission, queue drain, paint, sound, final hide, reference
@@ -759,16 +722,12 @@ output dimensions, channels, alpha, color space and sampling with that reference
 Verify the actual brush at 48 × 48 through motion and tint. No cooked asset,
 package, new runtime path or live result comes from this step.
 
-**Proposed boundary.** Pass the current attachment identity, location and two
-owned texts from the confirmed selection to a typed page operation on the game
-thread. Return admitted only after the page owns the distinct payload in a bound
-slot or its existing overflow. A refusal must leave both untouched. Validate the
-attachment before resolving either path. The stock drain removes even a failed
-entry, so a temporary inability to bind must be handled before removal. Retire
-stale sends selectively. Test the [mixed bursts](pickup-ui.md#mixed-page-regression)
-and detach with the same native timer, preserving gain icons and counts.
-The [adoption gates](#stop-conditions-before-adoption) still apply. Leave
-`Pick Up`, `Open`, real acquisitions and confirmation replay handling alone.
+**Proposed boundary.** Validate the attachment and resolve both names before
+submission. Hand the page a self-contained display object. The stock drain
+removes even a failed entry, so verify both immediate and delayed binding with
+[mixed bursts](pickup-ui.md#mixed-page-regression). Keep the native timer,
+gain icons and counts. The [adoption gates](#stop-conditions-before-adoption)
+still apply. Leave `Pick Up`, `Open`, real acquisitions and replay handling alone.
 
 ### Rendering and the icon
 
@@ -886,6 +845,6 @@ These general messages and decisions are separate from the
 *   Controller input on the dialog and the field menu with the feed up.
 *   The [historical text fixtures](#on-screen-live-text-only) left the shared
     page untested. Check a real confirmed send interleaved with pickups, including
-    overflow, selective cleanup and hot reload (#107, #123).
+    overflow, natural expiry and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
     identified in the inspected build. Investigate the texture after the prologue (#135).

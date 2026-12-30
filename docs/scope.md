@@ -742,8 +742,10 @@ The item received determines how to present it (#126). There is no visibility se
     insert a display item into inventory.
 
 Use the same native queue, animation, sound and expiry for sends and receipts (#90, #107).
-Preserve the order of real pickups when removing stale sends, including during a burst
-larger than the visible stack. Never add a second acquisition popup.
+Check the active character before submission. On detach, discard only notices still in the mod.
+Once submitted, leave visible and queued notices to the game, even across disconnect,
+character change or mod reload. Let the game drain or discard its own page naturally.
+Never retract, reorder or replay a submitted notice. Never add a second acquisition popup.
 
 #### Archipelago commands
 

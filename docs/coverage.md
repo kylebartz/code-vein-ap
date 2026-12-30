@@ -118,6 +118,9 @@ on reconnect. Neither the next reconnect nor a hot reload repeated it.
 Portable tests cover remote collection before the first send, a stale handshake and
 two confirmed sends held alongside two incoming items. The temporary send popups
 are spaced three seconds apart. Only real gains use the native pickup stack today.
+The [mixed burst check](../research/pickup-ui.md#mixed-page-regression) expects a
+surviving page to keep all submitted rows across detach. Native expiry for sends
+still needs live verification.
 The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
 stopped on a crash during the text trial. The right-hand row and icon remain unverified.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup
