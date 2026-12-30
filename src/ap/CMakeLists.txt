@@ -6,6 +6,7 @@ if(TARGET gml::archipelago)
       save_binding.cc
       character.cc
       chat_feed.cc
+      chat_hud.cc
       check_recovery.cc
       collected_triggers.cc
       connection.cc

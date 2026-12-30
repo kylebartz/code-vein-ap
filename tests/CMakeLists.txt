@@ -75,6 +75,7 @@ if(TARGET gml::archipelago)
       ap/fake_runtime.cc
       ap/binding_budget_test.cc
       ap/chat_feed_test.cc
+      ap/chat_hud_test.cc
       ap/connection_menu_test.cc
       ap/delivery_test.cc
       ap/generated_test.cc

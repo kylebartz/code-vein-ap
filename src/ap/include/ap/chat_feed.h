@@ -4,6 +4,7 @@
 #ifndef SRC_AP_INCLUDE_AP_CHAT_FEED_H_
 #define SRC_AP_INCLUDE_AP_CHAT_FEED_H_
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -66,6 +67,11 @@ class ChatFeed {
   void Reset();
   [[nodiscard]] const std::deque<ChatEntry>& Entries() const { return entries_; }
 
+  // Reset starts a new generation. Entry IDs increase within it, including for
+  // identical rows. The index must be in Entries() for this read.
+  [[nodiscard]] uint64_t Generation() const { return generation_; }
+  [[nodiscard]] uint64_t EntryId(std::size_t index) const { return ids_.at(index); }
+
   // Pass events in poll order for the current attachment only.
   void Observe(const gml::archipelago::Event& event, Clock::time_point now);
   // Once per row consumed by ShowOutbound, including separate sends with identical labels.
@@ -79,7 +85,11 @@ class ChatFeed {
  private:
   void Append(ChatEntry entry);
   void Print(const gml::archipelago::event::PrintJSON& packet, Clock::time_point now);
+  static constexpr std::size_t kHistory = 32;
   std::deque<ChatEntry> entries_;
+  std::array<uint64_t, kHistory> ids_{};
+  uint64_t generation_ = 0;
+  uint64_t next_id_ = 1;
   std::optional<ChatStatus> connection_;
   int team_ = -1;
   int slot_ = 0;

@@ -1,7 +1,7 @@
 # Archipelago chat
 
 Partial (#92, #122). The portable filter accepts typed events and produces a short history
-for one attached character. Only the tests call it. There is no in-game chatbox yet.
+for one attached character. Only tests drive the feed and its portable HUD.
 
 ## Which packets count
 
@@ -85,6 +85,74 @@ its oldest entry for new speech. Local events can evict the oldest entry at capa
 Each speech or outbound label retains up to 256 UTF-8 bytes on a code point boundary.
 The tests split two-, three- and four-byte characters at the limit. Reset clears the
 history, connection and quota even when the next attachment has the same slot.
+
+## Passive field HUD trial
+
+Portable only (#92, #122). The [Steam 1.53.93354 trial](native-ui.md#the-live-window)
+showed three native lines with no sampled focus, but the viewport widget overlapped
+shortcuts and persisted on the title. Use one composed UMG `UIBase` with a
+`VerticalBox` of plain `TextBlock` children, styled from `WDT_Message_C.T_Message`.
+Keep the root `HitTestInvisible` (Steam SDK `ESlateVisibility`). Leave pickup notices,
+icons, dialogs and the right-hand stack with their native owners. The dedicated
+Archipelago menu owns history navigation, input, settings and decisions. No stock
+renderer B, extra popup, focus changes or widget calls in this trial.
+
+`ChatHud::Update` reads one feed on one thread. Supply monotonic time and every
+visibility transition. Each accepted entry has an increasing ID within a generation.
+When the feed evicts a room entry in the middle, the surviving IDs move with their
+entries. Reset advances the generation even if the next slot and contents match.
+Use the same feed across resets. A snapshot from an earlier generation yields no
+rows after the presenter sees the reset. The caller must reject stale packets before
+they enter the feed.
+
+Each read scans back through at most 32 retained entries to the last seen ID.
+Only the unseen suffix can start new lines. Entries already evicted are lost to
+presentation. No queue drains later. Up to three lines survive, including at most
+two room lines. Each gets six seconds at full opacity and a two-second linear fade
+from its first presentation, independent of later appends. These are trial values.
+Speech and hints clip at 72 UTF-16 units. The two send labels get separate budgets.
+Clipping preserves surrogate pairs. Glyph coverage, grapheme clusters, actual widths,
+wrapping and contrast still need review in game.
+
+Numeric item, player and location IDs are prototype placeholders. Deployment requires
+player-facing names resolved against the current attachment and game, with filtered
+labels and safe wording when a name is unavailable. Name updates must never count
+as new messages.
+
+A long obstruction pauses existing rows and admits new ones within the same limits.
+On the first clear frame, surviving older lines resume at their previous opacity
+and new lines appear at full opacity. Hidden or absent instead clears the rows.
+The first clear frame after either is empty, even if the feed changed while hidden.
+
+### Proposed handoff
+
+*   In `connection.cc`, use the existing `PollOnGameThread` event dispatch beside
+    `ReportEvent`, after validating the active attachment and room. Skip retired
+    buffers and proposals. Let the feed filter typed events. Use fixed statuses
+    only. Keep raw logs, error strings, credentials and binding decisions out.
+*   In `check_recovery.cc`, keep `ConfirmOutbound` and the existing attachment checks.
+    `ShowOutbound` retries the bound lookup while either name is missing. Pass
+    `Sent(*row)` once at the successful selection's erase, independently of native
+    drawing success. Never infer a send from a packet, a retry or a rendered label.
+*   In `delivery.cc`, call `Recorded` inside the success arm of `Record`, including
+    success through `RepeatReport`. Translate held reasons to the fixed enum.
+    Route applied catch-up counts only through `SummarizeCatchUp` at its exchange.
+    Keep Seal and goal inputs synthetic until their owners confirm the exact events.
+*   The field owner must supply visibility and clearance. Pause behind menus,
+    dialogs, cutscenes or uncertain obstruction. Suppress on HUD hide. On travel
+    or leaving settled `FieldAsHost`, remove the widget with `RemoveFromParent`
+    and report absence. Consume unseen entries through the transition back to
+    clear. Recreate at most one widget. Remove before title, unload and reload,
+    invalidate deferred work and reset the feed at `Detach`. No widget reference
+    may survive its owner. Scheduling, cost and cleanup remain unverified.
+
+Run `build/native/tests/test_ap --source-file='*chat_*test.cc'`. An empty presenter
+failed the first twelve HUD cases while the eighteen feed cases passed. Two further
+cases failed with a count-only cursor and a clock that advanced under obstruction.
+The former revived a local line after room eviction. The latter lost a fading line
+during a ten-minute menu hold. The fixtures use
+handwritten expectations and supplied times, including identical sends at capacity,
+middle eviction, hidden bursts, same-content refill and an old attachment snapshot.
 
 ## Open
 

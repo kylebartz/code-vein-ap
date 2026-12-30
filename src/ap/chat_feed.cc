@@ -23,7 +23,6 @@ namespace {
 
 namespace ev = gml::archipelago::event;
 
-constexpr std::size_t kHistory = 32;
 constexpr int kRoomHistory = 8;
 constexpr int kPrintsPerSecond = 4;
 constexpr std::size_t kTextBytes = 256;
@@ -134,15 +133,26 @@ bool SameReceipt(const gml::archipelago::Item& a, const gml::archipelago::Item& 
 
 }  // namespace
 
-void ChatFeed::Reset() { *this = ChatFeed{}; }
+void ChatFeed::Reset() {
+  const auto next = generation_ + 1;
+  *this = ChatFeed{};
+  generation_ = next;
+}
 
 void ChatFeed::Append(ChatEntry entry) {
+  auto evict = entries_.end();
   if (RoomMessage(entry) && (entries_.size() == kHistory ||
                              std::ranges::count_if(entries_, RoomMessage) >= kRoomHistory)) {
-    const auto oldest = std::ranges::find_if(entries_, RoomMessage);
-    if (oldest != entries_.end()) entries_.erase(oldest);
+    evict = std::ranges::find_if(entries_, RoomMessage);
   }
-  if (entries_.size() == kHistory) entries_.pop_front();
+  if (evict == entries_.end() && entries_.size() == kHistory) evict = entries_.begin();
+  if (evict != entries_.end()) {
+    // Room traffic can evict an entry in the middle. Keep each survivor's identity.
+    const auto id = ids_.begin() + (evict - entries_.begin());
+    std::move(id + 1, ids_.end(), id);
+    entries_.erase(evict);
+  }
+  ids_.at(entries_.size()) = next_id_++;
   entries_.push_back(std::move(entry));
 }
 
