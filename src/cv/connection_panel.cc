@@ -440,6 +440,7 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
   const bool shown = panel.shown.has_value();
   if (!shown && !panel.watch.Automatic()) return;
   if (!panel.watch.PreviewTick(shown, InField(game_thread), ue::TickCount())) return;
+
   const auto queued = ue::QueueOnGameThread("connection panel", [](ue::GameThread thread) {
     auto& watch = State().watch;
     const auto work = watch.Begin();

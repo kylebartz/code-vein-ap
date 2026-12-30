@@ -71,6 +71,8 @@ using ReadPanelText = PanelCaption (*)(ue::GameThread);
 // Installed before starting the game thread. Previews require explicit opt-in.
 void SetPreviewReader(ReadPanelText read);
 [[nodiscard]] Result<void> PreviewConnectionPanel(ue::GameThread game_thread);
+// Enable only in a quiet Offline field with no explicit preview. Field departure or reload
+// clears the opt-in. Disabling removes only an automatic card and leaves the menu open.
 [[nodiscard]] Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled);
 // Queue at most one inspection while armed or shown. The menu owns input and Back.
 void OnConnectionPanelTick(ue::GameThread game_thread);
