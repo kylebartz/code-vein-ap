@@ -781,10 +781,37 @@ placements passed, including empty queues and depths up to eight. A missing
 reference, 16-byte stride, offset eight, lost loop return, one-word skip or
 wrong page offset each broke the check.
 
-The words are a prediction. We have not sampled the live class stream,
-confirmed that the collector visits this page while overflow waits, or
-observed release after drain. A matching sequence alone could be unrelated
-data. Check the actual class and token boundaries before relying on it.
+Steam 1.53.93354, 2026-12-30, development build `57e399b`. In two
+disposable Offline sessions with no AP configuration, an external read-only
+observer found the live `WDT_NoticeGetItemPage_C` at the Underground Entrance
+Mistle. Follow its outer chain to the field indicator and game instance.
+Check that the indicator's member at +0x350 points back to that page.
+Read the class stream at +0x1b0 twice around an empty queue sample.
+
+Both runs gave 36 words. Walk from word zero, counting kinds 1–3 as single
+words. Each kind 4 here has a stride, a skip and one object reference with
+one return. At word 8 the array is at +392 with stride 16 and reference at
++8. At word 27 the four predicted words match exactly. Kind 7 follows at
+31 with a two-word pointer, then kinds 10 and 11. Flipping any one bit in
+words 27–30 failed the offline layout check on each capture.
+
+The first run timed out with no submission because the readiness line was
+buffered. In the second we submitted stock Chemical Light counts 1–8 once
+each after readiness. Screenshots showed 1–4 then 8–5 from top to bottom,
+then a clear page. Carried and stored counts stayed zero. First ticks took
+43.9 and 43.7 ms respectively. During the second run's burst interval the
+worst queue tick took 786.8 µs with no carryover. Neither run included a
+reload or game-test. Both exited normally and the original saves and
+deployment matched after restoration.
+
+The observer saw a nonempty queue but stopped at the first combined stock
+name and class check before recording counts. It omitted the numeric part
+of the object name. As in `ue::Name`, number 2 adds the suffix `_1`.
+A corrected offline check accepted that form and a literal suffixed name
+with number zero, and rejected five invalid cases. The log cannot identify
+which comparison failed. The class stream describes the references available
+to collection. We have yet to observe collection during overflow, release
+after drain or the lifetime of a newly created article.
 
 ##### Stock display control
 

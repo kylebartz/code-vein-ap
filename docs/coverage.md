@@ -139,7 +139,8 @@ The [name and texture checks](../research/native-ui.md#direct-item-assignment) p
 for the stock item before and after reload. Both loads resolved the stock fields at
 startup. Only offline fixtures exercised relocated fields.
 [Queue retention](../research/native-ui.md#how-collection-can-reach-the-queued-article)
-has static and replay evidence. Live collection and custom text remain untested.
+has replay evidence and a matching live class stream. Collection during overflow
+and custom text remain untested.
 An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
 and one indicator call per item with fake ownership.
 The [temporary display article
