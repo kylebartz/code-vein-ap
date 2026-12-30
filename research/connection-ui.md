@@ -519,7 +519,7 @@ or that a production form can consume every stock action.
 
 ## Field menu panel
 
-**Status:** one Steam tutorial open. Revised placement and removal unverified (#97, #99).
+**Status:** Steam tutorial Back verified once. The panel covers the field map (#97, #99).
 In the cooked Steam build, `BP_PlayerIndicatorUIComponent_C` compares the opening menu
 to `FieldMenu`. The field component's Open passes the menu name and `WDT_FieldMenu_C`
 to OpenTopMenu. The keyboard trial confirmed the name on the live owner. The tutorial open exercised
@@ -561,6 +561,51 @@ Long-name readability under ScaleToFit remains unproven. To reach the Mistle
 from T, first confirm quiet Offline tutorial play, a clean ledger and stable
 position. Use one authorized `teleport 1 0`, wait at least 25 seconds and verify
 the destination, quiet session and idle saves again before opening the menu.
+
+**Steam 1.53.93354, 2026-12-29, 7da5af4.** Development DLL SHA-256
+`c6fe172d8b2455e1804d2f97ef56951e582626ce3c67a9b30d333962e408f3e7`,
+generation 0. Offline at both titles, disposable T, fresh room95, Vein bound
+to slot 1 with zero checks merged. All 29 declaration groups resolved. On
+the 3840×2160 client the panel began at y=220, clear of the camera glyph.
+Stats retained focus. Escape returned to tutorial play with no panel. After
+the quiet checks, one checkpoint spawn as above and another quiet interval,
+the next Escape opened Stats at the Underground Entrance Mistle. Both opens
+showed one panel, the same full pair as above and `Server at open  Connected`.
+
+**Placement failed.** The panel (x=2008–3367, y=220–507) covered the upper
+part of the native map (about x=2100–3635, y=200–1735). The field name, 16%,
+player marker, Switch Display and a voiced phrase notice remained visible.
+Stopped before Down, Back at the Mistle or game-test. Normal quit returned
+to the title label and exited with code 0. No pickups, local reports or
+deliveries. Both independent restoration manifests matched. Evidence in
+`local/panel97c/run/` includes `tutorial-stats.png`, `tutorial-back.png`,
+`mistle.png`, `open.png`, the host log and the performance samples.
+
+First tick 64.7 ms (#89). The longest job step on each open was the panel,
+310.0 µs in the tutorial and 293.2 µs at the Mistle. On tutorial Back the
+longest job step was progress at 104.3 µs, an upper bound for the panel.
+No tick work or queue overruns in those three samples. Session reads in
+µs (mean / peak, the 20 µs diagnostic threshold in `flow.cc`):
+
+| Sample | Mean | Peak |
+| --- | ---: | ---: |
+| Cold load through binding | 11.5 | 45.5 |
+| Settled tutorial | 10.2 | 17.3 |
+| Tutorial Stats | 9.0 | 26.0 |
+| Tutorial Back | 7.5 | 20.5 |
+| After Back | 10.3 | 44.7 |
+| Before travel | 9.4 | 23.9 |
+| Travel | 11.2 | 76.4 |
+| Settled Mistle | 12.3 | 17.0 |
+| Mistle Stats | 9.1 | 19.4 |
+
+Comparing the stock menu at the same Mistle with the two Mistle frames,
+Switch Display ends around y=1816. A two-line footer at x=2188–3547,
+y=1848–2015 would clear that prompt, the left tabs, quick slots, HP, Haze
+and the center notice in these Stats frames. The same area contains ichor
+and skill controls during play. Other selections, transitions, notice rows,
+long names and other viewport sizes remain unverified. A separate native
+menu action could give the pair its own view without covering the map.
 
 For a separately authorized Offline proof, use a disposable verified character, a
 fresh binding and a damaged copy. Record the untouched menu first, then each open,
