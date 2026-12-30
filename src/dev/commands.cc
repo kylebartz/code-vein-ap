@@ -388,6 +388,15 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> PreviewPickup(const Call& call) {
+  const int count = call.Arguments().Integer(0);
+  const auto sent =
+      RunCommand<void>([count](ue::GameThread thread) { return cv::PreviewPickup(thread, count); });
+  if (!sent) return sent;
+  call.Reply().Print("indicator accepted Chemical Light x {}\n", count);
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewStats(const Call& call) {
   const auto shown = RunCommand<void>(&cv::PreviewConnectionPanel);
   if (!shown) return shown;
@@ -509,6 +518,8 @@ static constexpr std::array kGiveLevelArguments = {
     kGiveArguments[0], kGiveArguments[1],
     Argument{
         .name = "level", .kind = Argument::Kind::kInteger, .min = 0, .max = cv::kMaxGrantLevel}};
+static constexpr std::array kPreviewArguments = {Argument{
+    .name = "count", .kind = Argument::Kind::kInteger, .min = 1, .max = cv::kMaxPreviewCount}};
 static constexpr std::array kInventoryArguments = {kGiveArguments[0]};
 static constexpr std::array kRegenArguments = {kGiveArguments[0],
                                                Argument{.name = "level",
@@ -605,6 +616,11 @@ static constexpr std::array kCommands = {
             .help = "enables or disables automatic Stats snapshots until field exit or reload",
             .needs_game_thread = true,
             .run = &AutoStats},
+    Command{.name = "preview-pickup",
+            .arguments = kPreviewArguments,
+            .help = "submits one Chemical Light notice without granting the item",
+            .needs_game_thread = true,
+            .run = &PreviewPickup},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity and AP status at open on 4K field Stats",

@@ -282,6 +282,28 @@ Result<void> CallAwardGuardIdle(ue::GameThread game_thread, int calls) {
   return {};
 }
 
+#ifdef CVAP_DEV
+Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
+  // Chemical Light in the Steam article census (research/native-ui.md, Temporary item evidence).
+  constexpr std::string_view kLight =
+      "CodeVein/Content/Items/Category/GameSystem/DA_Item_GameSystem_Milestone_1";
+  if (count < 1 || count > kMaxPreviewCount) return Fail("invalid preview count");
+
+  const auto before = GrantTarget(thread);
+  if (!before) return std::unexpected(before.error());
+  const auto article = LoadArticle(thread, kLight);
+  if (!article) return std::unexpected(article.error());
+  if (article->kind != ArticleKind::kItem) return Fail("expected an ordinary item for the preview");
+
+  const auto target = GrantTarget(thread);
+  if (!target) return std::unexpected(target.error());
+  if (*target != *before) return Fail("the player changed during the asset load");
+  const auto indicator = PickupIndicator(thread, *target);
+  if (!indicator) return std::unexpected(indicator.error());
+  return Types().indicator_interface.Show(thread, *indicator, article->object, count);
+}
+#endif
+
 Result<void> GrantReady(ue::GameThread game_thread) {
   return GrantTarget(game_thread).transform([](ue::Object) {});
 }

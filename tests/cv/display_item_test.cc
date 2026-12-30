@@ -19,6 +19,7 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "cv/fake_game_thread.h"
+#include "cv/grants.h"
 #include "support/fake_memory.h"
 #include "ue/declare.h"
 #include "ue/fake_engine.h"
@@ -193,6 +194,16 @@ struct Trial final : cv::DisplayItemScope {
                                  label);
   }
 };
+
+TEST_CASE("pickup preview rejects counts outside the eight-row trial before touching the field") {
+  test::OnGameThread([](ue::GameThread thread) {
+    for (int count : {-1, 0, 9}) {
+      const auto result = cv::PreviewPickup(thread, count);
+      REQUIRE_FALSE(result);
+      CHECK_EQ(result.error().message, "invalid preview count");
+    }
+  });
+}
 
 TEST_CASE("display item creates one private instance per notice through the stock indicator") {
   Trial t;

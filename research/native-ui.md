@@ -679,6 +679,22 @@ replay cannot establish that Unreal visits the reference during collection
 or that the factory protects the object before it returns. No cancellation
 or extra reference after submission is part of the proposed mod.
 
+##### Stock display control
+
+The development command `preview-pickup <count>` submits the stock Chemical
+Light article directly to the current field indicator. It accepts counts 1–8
+to identify individual rows in the [eight-item
+burst](pickup-ui.md#mixed-page-regression). It checks the settled Offline
+field before loading the asset and checks the same player again afterward.
+It calls neither an inventory operation nor the temporary item factory.
+Each command makes one attempt. Never repeat an uncertain submission.
+
+On a disposable character, compare carried and stored Chemical Lights before
+and after. Submit counts 1 through 8 while the page starts empty and no menu
+is open. Capture both pages through expiry, compare their quantities with
+the recorded order, and check for replay after reload. Even a successful
+stock display cannot establish temporary item ownership.
+
 ##### Alternative if the stock branch fails
 
 A cooked extension could give the existing page and row

@@ -137,6 +137,7 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 
 | Command (after `task host --`) | Action |
 |---|---|
+| `preview-pickup <count>` | Submit one Chemical Light notice with count 1–8 to the field HUD without awarding anything. Acceptance alone does not establish that a row appeared. |
 | `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Weapons and veils arrive at +0. Use count 1 for keys, maps, vestiges, Blood Codes and gifts. |
 | `give-level <asset-path> <count> <level>` | Grant a weapon or Blood Veil at an explicit reinforcement level for testing. |
 | `inventory <asset-path>` | Read current carried and stored counts, including equipped copies. An acquired Blood Code or gift counts as one. |

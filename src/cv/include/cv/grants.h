@@ -29,6 +29,14 @@ inline constexpr int32_t kMaxGrantLevel = 10;
 inline constexpr int32_t kMaxActivationLevel = 6;
 inline constexpr int32_t kMaxExtensionLevel = 7;
 
+#ifdef CVAP_DEV
+// Label eight notices by count to check the stock page order (research/pickup-ui.md, #126).
+inline constexpr int32_t kMaxPreviewCount = 8;
+
+// One Chemical Light notice, with no inventory change. Acceptance does not prove display.
+[[nodiscard]] Result<void> PreviewPickup(ue::GameThread thread, int32_t count);
+#endif
+
 // Succeeds when a grant could run now: a live player in a settled, unfaded Offline field with no
 // cutscene, exclusive menu or dialog (research/granting.md, "Timing").
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
