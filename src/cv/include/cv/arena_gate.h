@@ -14,6 +14,7 @@
 #include <string_view>
 
 #include "base/error.h"
+#include "base/memory.h"
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
@@ -52,6 +53,15 @@ enum class ArenaGate : uint8_t {
 // Whether this module holds an arena closed, by its record in the host's state: also one an
 // earlier load of the DLL closed, which SetArenaGate checks against the game before it opens it.
 [[nodiscard]] bool ArenaGateHeld();
+
+// Optional, set before the game thread starts. Without it the gate still blocks and opens.
+void SetReceiveHit(memory::Address address);
+
+// The first direct hit of an attempt, consumed only on the game thread. Taking it rechecks
+// the pawn and the held brush. Dropping a notice never rearms a player still in contact.
+[[nodiscard]] bool ArenaDenialPending();
+[[nodiscard]] bool TakeArenaDenial(ue::GameThread game_thread);
+void DropArenaDenial(ue::GameThread game_thread);
 
 // On the game thread, before the mod unloads: opens an arena this module closed, as SetArenaGate
 // does. Logs a failure, as nothing after it can.

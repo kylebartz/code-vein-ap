@@ -62,6 +62,9 @@ struct Engine {
 // an unknown build, tries the signatures of the known ones.
 [[nodiscard]] Result<Engine> FindEngine(const gml::mod::Host& host);
 
+// Optional actor hit notification for the Seal warning (research/bosses.md, E).
+[[nodiscard]] Result<memory::Address> FindReceiveHit(const gml::mod::Host& host);
+
 // Finds the native typed trade data table lookup (research/shops.md).
 [[nodiscard]] Result<memory::Address> FindTradeItemRow(const gml::mod::Host& host);
 

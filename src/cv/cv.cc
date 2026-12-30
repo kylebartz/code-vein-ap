@@ -10,6 +10,7 @@
 
 #include "gml/mod.h"
 
+#include "base/entry.h"
 #include "base/error.h"
 #include "base/timing.h"
 #include "cv/events.h"
@@ -46,6 +47,7 @@ std::span<ue::Declarations* const> Declarations() {
       &TitleDeclarations(),
       &WorldDeclarations(),
       &BossTriggerDeclarations(),
+      &ArenaContactDeclarations(),
       &ArenaGateDeclarations(),
       &CollectedTriggerDeclarations(),
 #ifdef CVAP_DEV
@@ -103,6 +105,8 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
   }
   if (installed && ShopDeclarations().Ready()) installed = InstallShopHooks(host);
   if (installed) installed = InstallPartnerHooks(host);
+  entry::Run("installing the optional Seal warning hook",
+             [&] { return InstallArenaContactHook(host); });
   host.Info("first tick: {} objects; types {}, members {}, hooks {}", resolved.objects,
             timing::Describe(resolved.types), timing::Describe(resolved.members),
             timing::Describe(timing::Clock::now() - start));
@@ -134,6 +138,7 @@ void OnEveryTick(ue::GameThread game_thread) {
 
 void Stop() {
   ForgetSaveHooks();
+  ForgetArenaContactHook();
   ForgetBossHooks();
   ForgetChestHooks();
   ForgetAwardGuard();

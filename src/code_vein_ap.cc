@@ -14,6 +14,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
+#include "cv/arena_gate.h"
 #include "cv/cv.h"
 #include "cv/save.h"
 #include "cv/shops.h"
@@ -69,6 +70,14 @@ static Result<void> Start(const gml::mod::Host& host) {
                       task ? &build::CharacterSaveActive : nullptr);
     return {};
   });
+  if (ap::Configured()) {
+    entry::Run("finding the optional Seal warning hook", [&]() -> Result<void> {
+      const auto hit = build::FindReceiveHit(host);
+      if (!hit) return std::unexpected(hit.error());
+      cv::SetReceiveHit(*hit);
+      return {};
+    });
+  }
   // A configured room asks for Offline before the choice (#117): Online play gives no checks.
   cv::SetTitleLabel(ap::Configured() ? u"Archipelago " CVAP_VERSION u" \u00B7 Choose Offline"
                                      : u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");

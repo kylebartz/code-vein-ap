@@ -348,6 +348,11 @@ Result<bool> CharacterSaveActive() {
   return memory::Read<Address>(character_save_task) != 0;
 }
 
+Result<Address> FindReceiveHit(const gml::mod::Host& host) {
+  if (Detect() != &kBuilds.front()) return Fail("unknown ReceiveHit calling convention");
+  return Find(host, MainModule(), kSignatures.receive_hit);
+}
+
 Result<Address> FindTradeItemRow(const gml::mod::Host& host) {
   return Find(host, MainModule(), kSignatures.trade_item_row);
 }

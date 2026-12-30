@@ -31,13 +31,12 @@ constexpr cv::ArenaGateRule kOliverArena{
 // connection, character or Seal is tried at the next tick.
 constexpr uint32_t kGateRetryTicks = 30;
 
-// Shown once per field when the arena closes for a missing Seal, by the item's catalog name. An
-// unknown entry closes it silently: it is the wait for the room's answer at every connection.
+// Only on a denied attempt with a known missing Seal (research/bosses.md, E).
 constexpr std::u16string_view kSealMissingNotice =
     u"Oliver's arena is closed until you receive Seal: Oliver Collins.";
 
 // One step of the gate for `entry`; whether it is still due.
-Result<bool> ApplyGate(ue::GameThread game_thread, Saves& state, OliverEntry entry) {
+Result<bool> ApplyGate(ue::GameThread game_thread, OliverEntry entry) {
   if (entry == OliverEntry::kOpen) {
     if (!cv::ArenaGateHeld()) return false;
     const Result<cv::ArenaGate> opened = cv::SetArenaGate(game_thread, kOliverArena, false);
@@ -52,12 +51,6 @@ Result<bool> ApplyGate(ue::GameThread game_thread, Saves& state, OliverEntry ent
   if (!gate) return std::unexpected(gate.error());
   switch (*gate) {
     case cv::ArenaGate::kClosed:
-      if (entry == OliverEntry::kSealMissing && !std::exchange(state.gate_noticed, true)) {
-        if (const Result<void> shown = cv::ShowFieldNotice(game_thread, kSealMissingNotice);
-            !shown) {
-          return std::unexpected(shown.error());
-        }
-      }
       return false;
     case cv::ArenaGate::kNotLoaded:
     case cv::ArenaGate::kOccupied:
@@ -87,10 +80,9 @@ OliverEntry GateEntry(ue::GameThread game_thread, Saves& state) {
 void QueueOliverGate(Saves& state) {
   if (!std::exchange(state.gate_in_field, true)) {
     state.gate_due = true;
-    state.gate_noticed = false;
     state.gate_wait_ticks = 0;
   }
-  if (!state.gate_due || state.gate_queued) return;
+  if (state.gate_queued || (!state.gate_due && !cv::ArenaDenialPending())) return;
   if (state.gate_wait_ticks > 0) {
     --state.gate_wait_ticks;
     return;
@@ -104,7 +96,20 @@ ue::Step OliverGateOnGameThread(ue::GameThread game_thread) {
   const std::scoped_lock lock(state.mutex);
   state.gate_queued = false;
   entry::Run("gating Oliver's arena", [&]() -> Result<void> {
-    const Result<bool> due = ApplyGate(game_thread, state, GateEntry(game_thread, state));
+    // A policy or character change cancels the old attempt's UI. Always handle
+    // delivery first, even if this job was originally queued by a collision.
+    if (!state.gate_due) {
+      if (!state.gate_in_field || !state.slot ||
+          GateEntry(game_thread, state) != OliverEntry::kSealMissing ||
+          !RequireAttachedField(game_thread, *state.slot) || !cv::GrantReady(game_thread)) {
+        cv::DropArenaDenial(game_thread);
+        return {};
+      }
+      if (!cv::TakeArenaDenial(game_thread)) return {};
+      return cv::ShowFieldNotice(game_thread, kSealMissingNotice);
+    }
+    cv::DropArenaDenial(game_thread);
+    const Result<bool> due = ApplyGate(game_thread, GateEntry(game_thread, state));
     state.gate_due = due.value_or(false);  // a failure is logged once; the next change tries again
     state.gate_wait_ticks = state.gate_due ? kGateRetryTicks : 0;
     if (!due) return std::unexpected(due.error());

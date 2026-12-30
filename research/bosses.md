@@ -1025,8 +1025,8 @@ Otherwise the record is dropped and nothing is touched. There is only ever one r
 `arena gate: opened ...`. Each gives the profile name, object type, collision kind and Pawn
 response read back. Only those four values are read, not all 32 responses.
 
-**Each tick.** While the gate is held, each tick costs O(1): two slots and the arena's three
-fields. An arena that becomes non-idle behind the block queues an open. A record whose objects
+**Each tick.** The gate checks two slots and the arena's three fields in O(1). After a hit,
+the warning also tracks that capsule until separation (below). An arena that becomes non-idle behind the block queues an open. A record whose objects
 are gone is dropped at the next open or close.
 
 **Limits:**
@@ -1036,13 +1036,12 @@ are gone is dropped at the next open or close.
     checked.
 *   A busy or online session doesn't close the gate; the close stays due until the session is
     quiet.
-*   The notice "Oliver's arena is closed until you receive Seal: Oliver Collins." shows once per
-    field, and only for a missing Seal. An unknown answer closes silently, because it is the wait
-    for the room's answer at every connection.
+*   An unknown answer closes silently. The centered notice now requires a denied attempt
+    with a known missing Seal (below). The earlier W1 build warned once per field on close.
 
 **Tests on fakes:**
 
-*   The gate closes once, with one notice (not repeated on a reconnect in the same field), and
+*   The gate closes once, silently even on reconnect, and
     opens at the next tick after the Seal is delivered.
 *   A loaded level without the arena is tried once, not retried.
 *   No config, the rig and a room with the gate off end open.
@@ -1061,7 +1060,7 @@ Each of these went red under a mutation (`local/121/red-gate-*.log`):
     arrival);
 *   unknown treated as open (`red-gate-unknown`: the rig's character, no connection, the first
     bind);
-*   the notice on every close (`red-gate-notice`, the reconnect);
+*   the old once-per-field notice on every close (`red-gate-notice`, the reconnect);
 *   a kAbsent retried (`red-gate-absent`).
 
 The line numbers in the logs taken before the reconnect step was added are off by its length.
@@ -1176,9 +1175,9 @@ with no second receipt, and a retry that starts the fight and can be won. The ga
 *   the notice after a reload;
 *   whether a level reload restores the cooked profile.
 
-### Warning on denied entry (#121, proposal only)
+### Warning on denied entry (#121)
 
-The current rule warns on close. W1 showed the warning at the Mistle, then none at the
+The original rule warned on close. W1 showed the warning at the Mistle, then none at the
 blocked push. B2 and W1 agree on the west stop at x -17040.1. Neither traced a player hit on
 the brush. B2 watched arena overlaps and wall pass-through. A successful overlap starts the
 entry and cannot identify a refusal. W2 tested an open gate. None of these runs proves a
@@ -1231,30 +1230,61 @@ Before attachment the first tick was 73.2 ms and the queue reported three steps
 over budget, longest 8.0 ms (Archipelago events). The later interval included the
 probe. A separate 338 quiet ticks after detach averaged 24.6 µs of tick work.
 
-**Proposed behavior if proved.** Leave the brush block, continuous idle check, safety
-checks and named profile restore unchanged. Remove the warning from close. Record only
-one pending denial for the held brush and player. Show the existing centered field notice
-once on the game thread after rechecking the same character, pawn, brush, idle arena,
-missing Seal, quiet Offline field and grant readiness. Discard stale or unsafe work.
-Opening takes priority even with a notice pending. On receipt, discard the attempt and
-restore through the existing path immediately, without waiting for retreat or the popup.
+**Wrapper and arguments, checked offline.** Find `receive_hit` in
+`src/build/internal/build/signatures.inc`. On this Steam executable the file offset
+is 0xFB83700 and the image base is 0x140000000, giving VA 0x150126B00 after mapping
+the executable section. The caller at RVA 0xDF6B455 goes through the jump at
+0x22D2760. The wrapper saves RCX, RDX, R8 and R9 as actor, own component, other actor
+and other component. At entry RSP+0x28 is the self-moved byte, +0x30, +0x38 and
++0x40 point at the three vectors (location, normal and impulse), +0x48 points at
+the hit. Each vector supplies 12 bytes. The wrapper copies the hit fields into
+the parameter block above. Steam's SDK names the normals `Vector_NetQuantizeNormal`
+and the trace ends `Vector_NetQuantize`. Each is 12 bytes. Declaring them as plain
+`Vector` failed resolution against those names on the fake engine.
+The hook forwards all nine arguments once, unchanged.
+The live probe verified the resulting event. The actual wrapper detour still
+needs a live check.
 
-Latch the attempt through repeated hits, pauses in input, sliding and reconnect. Rearm only
-after the capsule separates from the brush by more than measured contact jitter. Test the
-outward displacement from the contact plane against actual separation, including corners,
-before choosing a margin. Use separation only to rearm. On hot reload discard pending UI
-work and preserve the latch for the same contact through the unload restore and reclose,
-using plain host state with revalidated identities. Invalidate it on pawn or field replacement.
-A load, Mistle, travel, reconnect or reload alone must never enqueue a notice.
+**Implemented, tested offline.** Only a configured client looks up the wrapper.
+The optional hook goes on through the host at first tick, with its own declarations
+and timing. A lookup, layout or hook failure leaves the gate and rewards independent.
+There is no event dispatcher hook. The observer records on the game thread while
+watching the closed brush. It checks the moving player-controlled character's
+unattached root capsule and movement component, the other actor and brush, and
+the reflected hit flags, sweep time and vectors. Only a blocking sweep without
+initial penetration against a wall qualifies. The two unit normals must agree
+(dot at least 0.8). Sweep, last movement input and acceleration each need an
+inward projection above 10% of their length. That provisional margin rejects
+floating-point noise along the face. E saw a lateral input component around
+7e-7. No game calls, locks or per-hit jobs in the observer.
 
-**Proof before adoption.** On fakes first reproduce the unwanted close notice. Inject
-denials, sustained contact, retreat and retry, a reload under pressure and a receipt between
-hit and display. Expect zero notices on close or successful entry, one per denied attempt
-and an immediate open on delivery. Repeat W1 and W2 with video, including a remote reward
-check without a Seal. Compare `perf` before and after without the probe and run
-`task game-test`. Keep constant work per tick, no new actor walk, a hook mean at most 1 µs,
-the 2 ms queue budget and 10 ms step ceiling. Check the original profile and responses,
-normal entry, save restoration and absence of simulated story writes.
+The first denial latches the capsule center and outward impact normal. While held
+and idle the existing gate tick checks the same pawn and capsule. More than eight
+units of outward displacement from that plane rearms the warning. This provisional
+margin exceeds E's sampled spread and is well inside its measured retreat.
+A pause, release, re-press, tangential movement or reconnect cannot rearm by itself.
+The host retains the latch across reload, rechecked against the brush, trigger,
+pawn and capsule. Pending UI stays in the current DLL. The gate job checks the
+current player, held collision, idle arena, slot, Offline field, safe point and
+missing Seal before showing the centered notice. A due policy change cancels the
+warning and takes precedence, including the named restore on receipt.
+
+**Tests and limits.** The old close notice failed the silent-close and reconnect
+expectations. The contact tests use E's geometry, pressure, jitter, release,
+tangential movement, retreat and a copied latch. The fake host checked hook
+refusal and argument forwarding. Loopback tests cover deferred close, missing and
+unknown policy, unsafe or stale work and a Seal delivered before the warning job
+runs. Disabling registration, allowing unknown policy or letting a pending notice
+block delivery failed the corresponding tests.
+
+Still verify on Steam with the probe absent. Compare `perf` and `task game-test`
+before and after reload, including all wrapper calls and the rejected fast path
+(1 µs observer mean, 50 ms first tick, 2 ms queue budget, 10 ms step ceiling).
+Confirm one centered warning per push separated by retreat, none at the Mistle,
+on travel, reload under pressure, reconnect, a nearby wall or successful passage.
+Check input freshness on release, slides, corners, knockback, partners, other
+approaches, loss and retry. Repeat arrival during pressure and check the original
+profile and responses. E's stationary unlock predates the new observer.
 
 ## Open
 

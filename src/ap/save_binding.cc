@@ -394,6 +394,7 @@ void OnTick(ue::GameThread game_thread) {
   if (!field) {
     state.partner_in_field = false;
     state.gate_in_field = false;
+    cv::DropArenaDenial(game_thread);
     state.collected_in_field = false;
   }
   if (!title && !field) return;

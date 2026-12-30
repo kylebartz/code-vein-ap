@@ -16,6 +16,7 @@
 
 #include "gml/mod.h"
 
+#include "base/entry.h"
 #include "base/error.h"
 #include "base/memory.h"
 #include "base/timing.h"
@@ -342,6 +343,7 @@ Result<ArenaGate> Close(ue::GameThread game_thread, const Found& found) {
 
 // Opens what this module closed, if it is still there and still as left.
 Result<void> Open(ue::GameThread game_thread) {
+  WatchArenaBrush(game_thread, {});
   const ue::Object brush = HeldNow(game_thread);
   if (!brush) return {};
   const ue::FName original = std::exchange(Held(), {}).original;
@@ -394,10 +396,29 @@ Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& 
   const auto found = FindArena(game_thread, rule);
   if (!found) return std::unexpected(found.error());
   if (const auto* gate = std::get_if<ArenaGate>(&*found)) return *gate;
-  return Close(game_thread, std::get<Found>(*found));
+  const auto& arena = std::get<Found>(*found);
+  const auto result = Close(game_thread, arena);
+  if (result && *result == ArenaGate::kClosed) {
+    entry::Run("watching the closed arena", [&] { WatchArenaBrush(game_thread, arena.brush); });
+  }
+  return result;
 }
 
 bool ArenaGateHeld() { return Held().held; }
+
+bool TakeArenaDenial(ue::GameThread game_thread) {
+  const auto& held = Held();
+  if (!held.held) {
+    DropArenaDenial(game_thread);
+    return false;
+  }
+  const auto brush = ue::StillAt(game_thread, held.brush_slot, ue::Object(held.brush));
+  if (!ConsumeArenaContact(game_thread, brush)) return false;
+  const auto area = ue::StillAt(game_thread, held.area_slot, ue::Object(held.area));
+  if (!area || BossArenaIdle(area) != true) return false;
+  const auto own = ArenaBrush(game_thread, area);
+  return own && *own == brush && ReadCollision(game_thread, brush).Closed();
+}
 
 void ReleaseArenaGate(ue::GameThread game_thread) {
   game_thread.Check();
@@ -443,7 +464,12 @@ void OnArenaGateTick(ue::GameThread game_thread) {
   // the game is dropped by the next HeldNow, at an open or a close.
   const ue::Object area = ue::StillAt(game_thread, held.area_slot, ue::Object(held.area));
   if (!area || !ue::StillAt(game_thread, held.brush_slot, ue::Object(held.brush))) return;
-  if (BossArenaIdle(area) != false) return;
+  const auto idle = BossArenaIdle(area);
+  if (idle == true) {
+    entry::Run("tracking arena contact", [&] { OnArenaContactTick(game_thread); });
+    return;
+  }
+  if (!idle) return;
   // A fight began behind a closed trigger, which B2 never saw: the trigger goes back to vanilla.
   release_queued = ue::QueueOnGameThread("arena gate: release", [](ue::GameThread thread) {
                      release_queued = false;

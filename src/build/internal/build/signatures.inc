@@ -39,6 +39,10 @@ CVAP_EXPECT(guobjectarray, "Steam 1.53.93354", 0x429EC40)
 CVAP_SIGNATURE(process_event, "UObject::ProcessEvent", "40 55 56 57 41 54 41 55 41 56 41 57 48 81 EC ?? ?? ?? ?? 48 8D 6C 24 ?? 48 89 9D ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 31 E8 48 89 85 ?? ?? ?? ?? 48 63 59 0C", 0, kNone)
 CVAP_EXPECT(process_event, "Steam 1.53.93354", 0x9F35790)
 
+// Actor:ReceiveHit wrapper, before its call to the actor's event dispatcher (research/bosses.md, E).
+CVAP_SIGNATURE(receive_hit, "Actor:ReceiveHit wrapper", "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8D 6C 24 D1 48 81 EC F0 00 00 00 4C 89 C7 48 89 D3", 0, kNone)
+CVAP_EXPECT(receive_hit, "Steam 1.53.93354", 0x10126B00)
+
 // Implementations. Thunks lie back to back, so `within` stops short of the next one's call.
 
 // AIDataManager:OnPlayerDeath(WorldContextObject, target): the thunk's call to the C++ function,

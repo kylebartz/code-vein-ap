@@ -184,6 +184,14 @@ Result<ArenaGate> SetArenaGate(ue::GameThread /*game_thread*/, const ArenaGateRu
   return ArenaGate::kClosed;
 }
 
+bool ArenaDenialPending() { return game != nullptr && game->arena_denied; }
+void DropArenaDenial(ue::GameThread /*game_thread*/) {
+  if (game != nullptr) game->arena_denied = false;
+}
+bool TakeArenaDenial(ue::GameThread /*game_thread*/) {
+  return game != nullptr && std::exchange(game->arena_denied, false) && game->arena_closed;
+}
+
 bool ArenaGateHeld() { return game != nullptr && game->arena_closed; }
 
 void ReleaseArenaGate(ue::GameThread game_thread) {

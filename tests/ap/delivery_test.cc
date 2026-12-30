@@ -3002,12 +3002,11 @@ TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens
   for (int tick = 0; tick < 40; ++tick) Tick();
   CHECK_EQ(Entry(), ap::OliverEntry::kSealMissing);
   CHECK_EQ(server.Count("StatusUpdate"), 0U);
-  // Closed once, told once, and not asked again while nothing changes.
+  // A missing Seal enforces the block continuously. No entry has been attempted.
   CHECK(game->arena_closed);
   CHECK_EQ(game->arena_closes, 1);
-  CHECK_EQ(game->notices, std::vector<std::string>{
-                              "Oliver's arena is closed until you receive Seal: Oliver Collins."});
-  // A reconnect in the same field asks again: still closed, and not told again.
+  CHECK(game->notices.empty());
+  // A reconnect in the same field asks again without an attempt.
   const auto connects = server.Count("Connect");
   const int attempts = game->arena_attempts;
   server.Stop();
@@ -3025,7 +3024,7 @@ TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens
     return game->arena_attempts > attempts;
   }));
   CHECK(game->arena_closed);
-  CHECK_EQ(game->notices.size(), 1U);
+  CHECK(game->notices.empty());
 
   // The Seal arrives while the player waits: open at the next tick once delivered, no reload.
   server.Give({Remote(1, 611002, kSealItem)});
@@ -3038,6 +3037,77 @@ TEST_CASE("an enabled gate stays shut without the Seal, whatever else, and opens
   CHECK_FALSE(game->arena_closed);
   CHECK_EQ(game->arena_opens, 1);
   CHECK_EQ(server.Count("StatusUpdate"), 0U);
+}
+
+TEST_CASE("only a fresh Oliver denial shows the centered warning") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectSeal(fixture, server, kSealSlotData, {});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Entry() == ap::OliverEntry::kSealMissing;
+  }));
+  Tick();
+  REQUIRE(game->arena_closed);
+  REQUIRE(game->notices.empty());
+  game->arena_denied = true;
+  Tick();
+  CHECK_EQ(game->notices, std::vector<std::string>{
+                              "Oliver's arena is closed until you receive Seal: Oliver Collins."});
+  for (int i = 0; i < 40; ++i) Tick();
+  CHECK_EQ(game->notices.size(), 1U);
+  game->arena_denied = true;  // A second denial after the game layer saw separation.
+  Tick();
+  CHECK_EQ(game->notices.size(), 2U);
+  CHECK_EQ(game->arena_closes, 1);
+  CHECK(game->arena_closed);
+}
+
+TEST_CASE("Oliver drops a queued warning when its context changes") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectSeal(fixture, server, kSealSlotData, {});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Entry() == ap::OliverEntry::kSealMissing;
+  }));
+  Tick();
+  REQUIRE(game->arena_closed);
+  game->arena_denied = true;
+  test::OnGameThread(&ap::OnTick);
+  SUBCASE("session") { game->session_busy = true; }
+  SUBCASE("grant not ready") { game->grant_ready = false; }
+  SUBCASE("another slot") { game->slot = kSlot + 1; }
+  SUBCASE("field left") {
+    game->field = false;
+    test::OnGameThread(&ap::OnTick);
+  }
+  SUBCASE("the Seal is delivered before the warning runs") {
+    auto& jobs = test::Jobs();
+    const auto queued = std::ranges::find(jobs, "Archipelago Oliver gate", &test::QueuedJob::name);
+    REQUIRE(queued != jobs.end());
+    auto waiting = std::move(*queued);
+    jobs.erase(queued);
+    server.Give({Remote(0, 611002, kSealItem)});
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Applied(1);
+    }));
+    REQUIRE(Entry() == ap::OliverEntry::kOpen);
+    jobs.push_back(std::move(waiting));
+    test::RunJobs();
+    CHECK_FALSE(game->arena_closed);
+    CHECK_EQ(game->arena_opens, 1);
+  }
+  SUBCASE("stale brush") { game->arena_closed = false; }
+  test::RunJobs();
+  game->session_busy = false;
+  game->grant_ready = true;
+  game->slot = kSlot;
+  game->field = true;
+  Tick();
+  CHECK(game->notices.empty());
+  CHECK_FALSE(game->arena_denied);
 }
 
 TEST_CASE("an enabled gate's Seal opens it across a disconnect and offline after a cold start") {
@@ -3085,6 +3155,10 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
     for (int tick = 0; tick < 20; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
     CHECK(game->arena_closed);
+    game->arena_denied = true;
+    Tick();
+    CHECK(game->notices.empty());
+    CHECK_FALSE(game->arena_denied);
   }
   SUBCASE("an incompatible room after an open one keeps neither its setting nor the receipt") {
     const RuntimeFixture fixture;
@@ -3104,6 +3178,10 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
     for (int tick = 0; tick < 20; ++tick) Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
     CHECK(game->arena_closed);
+    game->arena_denied = true;
+    Tick();
+    CHECK(game->notices.empty());
+    CHECK_FALSE(game->arena_denied);
   }
 }
 
@@ -3144,6 +3222,7 @@ TEST_CASE("a gate that can't close yet waits a retry, then closes, and opens bef
   for (int tick = 0; tick < 40; ++tick) Tick();
   CHECK(game->arena_closed);
 
+  CHECK(game->notices.empty());  // Deferred close without player contact.
   StopMod();
   CHECK_FALSE(game->arena_closed);
   CHECK_EQ(game->arena_opens, 1);

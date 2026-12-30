@@ -101,6 +101,13 @@ void OnBossTick(ue::GameThread game_thread);
 // ("boss trigger") isn't resolved.
 [[nodiscard]] ue::Declarations& BossTriggerDeclarations();
 [[nodiscard]] ue::Object BossArenaTrigger(ue::Object actor);
+// The optional hit observer has no part in installing the reward or enforcing the gate.
+[[nodiscard]] ue::Declarations& ArenaContactDeclarations();
+[[nodiscard]] Result<void> InstallArenaContactHook(const gml::mod::Host& host);
+void ForgetArenaContactHook();
+void WatchArenaBrush(ue::GameThread game_thread, ue::Object brush);
+void OnArenaContactTick(ue::GameThread game_thread);
+[[nodiscard]] bool ConsumeArenaContact(ue::GameThread game_thread, ue::Object brush);
 // arena_gate.cc: its declarations, and its part of each tick: O(1) while it holds an arena
 // closed, nothing otherwise.
 [[nodiscard]] ue::Declarations& ArenaGateDeclarations();
