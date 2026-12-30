@@ -1091,7 +1091,7 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
     const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
     REQUIRE(bound != nullptr);
     auto shown = *bound;
-    CHECK(ap::MenuServerStatus(token, shown) == "Connected");
+    CHECK_EQ(ap::MenuServerStatus(token, shown), "Connected");
     SUBCASE("refused by the replacement endpoint") {
       other.SetHook({});
       other.WithRoom([](fake::Room& room) { room.slot_name = "Script"; });
@@ -1103,8 +1103,8 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
             std::string(
                 "error: Archipelago: room refused the connection. Check your slot and password"));
       }));
-      CHECK(ap::MenuServerStatus(token, shown) == "Connection refused");
-      CHECK(game->table == carrier);
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Connection refused");
+      CHECK_EQ(game->table, carrier);
     }
     SUBCASE("closing the socket leaves the character attached for an explicit reconnect") {
       REQUIRE(ap::RequestMenuDisconnect(token, shown));
@@ -1120,15 +1120,15 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
         Tick();
         return Connected(other);
       }));
-      CHECK(ap::MenuServerStatus(token, shown) == "Connected");
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Connected");
       const auto requests = other.Commands("Connect");
       REQUIRE(requests.size() == 1);
-      CHECK(requests.front().at("name") == "Vein");
-      CHECK(requests.front().at("password") == "menu-secret");
-      CHECK(original.Connections() == 1);
+      CHECK_EQ(requests.front().at("name"), "Vein");
+      CHECK_EQ(requests.front().at("password"), "menu-secret");
+      CHECK_EQ(original.Connections(), 1);
       CHECK_FALSE(std::ranges::any_of(
           test::Logged(), [](const std::string& line) { return line.contains("menu-secret"); }));
-      CHECK(game->table == carrier);
+      CHECK_EQ(game->table, carrier);
     }
     SUBCASE("invalid endpoint or password") {
       CHECK_FALSE(ap::RequestMenuConnection(token, shown, "", ""));
@@ -1141,11 +1141,11 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
       SUBCASE("different room") { shown.seed = "old"; }
       SUBCASE("different slot name") { shown.slot_name = "Script"; }
       SUBCASE("different slot number") { ++shown.slot; }
-      CHECK(ap::MenuServerStatus(token, shown) == "Unavailable");
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Unavailable");
       CHECK_FALSE(ap::RequestMenuDisconnect(token, shown));
       CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
-      CHECK(original.OpenConnections() == 1);
-      CHECK(other.Connections() == 0);
+      CHECK_EQ(original.OpenConnections(), 1);
+      CHECK_EQ(other.Connections(), 0);
     }
   });
 }
