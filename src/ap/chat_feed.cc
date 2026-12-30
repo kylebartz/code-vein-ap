@@ -31,17 +31,23 @@ bool RoomMessage(const ChatEntry& entry) {
   return std::holds_alternative<PlayerChat>(entry) || std::holds_alternative<ChatHint>(entry);
 }
 
-bool Sensitive(std::string_view text) {
-  if (text.contains("://")) return true;
-  std::string lower(text);
-  for (char& c : lower) {
-    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + ('a' - 'A'));
+constexpr std::u16string_view kSpaces =
+    u" \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f"
+    u"\u3000";
+
+bool Sensitive(std::u16string text) {
+  for (char16_t& c : text) {
+    if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + (u'a' - u'A'));
+    if (kSpaces.contains(c)) c = u' ';
   }
-  return lower.contains("password") || lower.contains("token=") || lower.contains("bearer ");
+  if (text.contains(u"bearer ")) return true;
+  std::erase(text, u' ');
+  return text.contains(u"://") || text.contains(u"password") || text.contains(u"token=") ||
+         text.contains(u"token:");
 }
 
 bool Control(char16_t c) {
-  return c < 0x20 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) ||
+  return c < 0x20 || c == 0x061c || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) ||
          (c >= 0x2028 && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff;
 }
 
@@ -55,12 +61,9 @@ std::string DisplayText(std::string_view text, bool speech) {
   }
   const auto wide = ue::ToUtf16(text);
   if (ue::ToUtf8(wide) != text) return {};
-  if (std::ranges::any_of(wide, Control) || Sensitive(text)) return {};
+  if (std::ranges::any_of(wide, Control) || Sensitive(wide)) return {};
 
   // MultiServer broadcasts commands as Chat too (research/archipelago-chat.md).
-  constexpr std::u16string_view kSpaces =
-      u" \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u202f\u205f"
-      u"\u3000";
   const auto first = wide.find_first_not_of(kSpaces);
   if (first == std::u16string::npos) return {};
   if (speech && (wide[first] == u'!' || wide[first] == u'/')) return {};

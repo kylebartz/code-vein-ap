@@ -26,8 +26,9 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
     Use fixed statuses for connection changes and refusal. Never forward raw refusal details,
     logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
     The filter has no configuration input. It also drops text containing URL schemes,
-    `password`, `token=` or `bearer` followed by a space regardless of ASCII case. This can hide innocent
-    speech. A secret typed as ordinary prose cannot reliably be identified.
+    `password`, token assignments with `=` or `:` even with spaces, or `bearer` followed by
+    a space regardless of ASCII case. This can hide innocent speech. A secret typed as
+    ordinary prose cannot reliably be identified.
 
 ## Local evidence required for later wiring
 
@@ -54,7 +55,9 @@ Run `build/native/tests/test_ap --source-file='*chat_feed_test.cc'` after buildi
 native test target. The fixture uses the pinned event types and a supplied monotonic time.
 For the red run, an observer that appended connected for every event and ignored all local
 inputs failed all eleven cases.
-The native ASan and UBSan run passed all 11 cases and 109 assertions with the filter.
+Two more cases exposed an Arabic letter mark hiding an admin command and spaced or
+colon-delimited token assignments in player speech. The filter now rejects those inputs.
+The native ASan and UBSan run passed all 13 cases and 113 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.

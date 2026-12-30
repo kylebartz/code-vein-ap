@@ -272,4 +272,18 @@ TEST_CASE("chat rejects copied credentials and hidden command prefixes") {
   CHECK_EQ(feed.Entries().size(), 1U);
 }
 
+TEST_CASE("chat drops commands behind an Arabic letter mark") {
+  auto feed = ConnectedFeed();
+  feed.Observe(Chat("\u061c!admin login private"), kStart);
+  CHECK_EQ(feed.Entries().size(), 1U);
+}
+
+TEST_CASE("chat drops token assignments with spaces or a colon") {
+  for (const auto* text : {"Token = private", "Token: private", "TOKEN\u00a0: private"}) {
+    auto feed = ConnectedFeed();
+    feed.Observe(Chat(text), kStart);
+    CHECK_EQ(feed.Entries().size(), 1U);
+  }
+}
+
 }  // namespace cvap::ap
