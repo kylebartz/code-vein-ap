@@ -111,9 +111,9 @@ four at a time, so a catch-up of N items holds the corner for about 5 × ⌈N / 
 |---|---|---|---|
 | **Local**: this slot's item at this slot's location | the player's action succeeds; the library offers the item as **Found** at once, online or offline | the received kind's native surface, once, at the action's moment; the vanilla article and its notice withheld | #111, #127 |
 | **Acknowledgment**: the server's receipt for that Found item | absorbed into the save's `pickups`; no second grant ([game delivery](ap-test-rig.md#game-delivery)) | nothing | library |
-| **Incoming**: an item for this slot from another location or slot (Live, CatchUp, Retry) | applied at a safe point; the prologue character waits | the same native surface per item; a catch-up batch is summarized once ([scope](../docs/scope.md#internal-structure-interfaces-to-build)) | #127, #122 |
+| **Incoming**: an item for this slot from another location or slot (Live, CatchUp, Retry) | applied at a safe point; the prologue character waits | the same native surface per item; the log summarizes a catch-up batch once ([scope](../docs/scope.md#internal-structure-interfaces-to-build)) | #127 |
 | **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | standard AP icon, item and recipient once after server confirmation, no inventory article | #107, #123 |
-| **Remotely checked**: `!collect`, `!release`, host action | the placement is reconciled; no action took place | no notice, no grant, no prompt text; status only | #95, #122 |
+| **Remotely checked**: `!collect`, `!release`, host action | the placement is reconciled; no action took place | no notice, no grant, no prompt text | #95 |
 
 The native surfaces exist only for the game's own articles. An outbound or foreign item has
 no article, so the item notice cannot show it without a display-only article, which the scope

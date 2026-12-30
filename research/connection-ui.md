@@ -5,6 +5,15 @@ This study covers the Offline title menu and field menu on Steam 1.53.93354 (#97
 The [save study](save.md) covers the binding carrier. The [boot trace](engine.md#boot-path) covers
 the existing native Continue sequence.
 
+## Prologue interaction target
+
+The [PC playtest](../docs/scope.md#player-facing-prologue-demo) uses mouse clicks and
+keyboard text entry. The earlier [panel](#field-menu-panel) covered the map. Test a
+clickable strip below it with live, labeled Archipelago status and a dimmed settings dialog.
+Check cursor ownership, hit testing, text focus, blocked background clicks and restoration
+of the prior selection. The keyboard and controller studies below remain historical
+evidence. A new menu category and custom shortcuts are outside the prologue.
+
 ## Save identity and native controls
 
 The [menu design](../docs/scope.md#connection-menus) pairs the full seed with the slot
@@ -940,16 +949,15 @@ values. One trial per attachment, 240 s maximum, stop input at 200 s. No automat
     Restore `Text_EditTitle` on dismissal and check the next open.
 5.  **Field reconnect.** Keep the same pawn and attachment. Check status, offline play for
     a bound character, endpoint edit, wrong room, retry and manual disconnect. Verify
-    library reconnect after a drop and no reconnect after deliberate disconnect. Check
-    history and held reasons when available. Inspect logs, chat and saves for dummy password
-    leakage. Network-dependent trials need a separately approved fixture.
+    library reconnect after a drop and no reconnect after deliberate disconnect. Inspect
+    logs, displayed messages and saves for dummy password leakage. Network-dependent
+    trials need a separately approved fixture.
 
 ## Open
 
-*   [Stock traversal](#stock-traversal), the field owner's lifetime on return,
-    child input ownership and reversible piece registration block insertion (#97, #99).
-*   Reverse Tab, controller navigation and Back, mask and validation feedback,
-    native styling and prompts, owner loss and teardown remain live questions (#97).
+*   Verify the strip and dialog with the mouse, including masking, cancellation,
+    native styling, owner loss and removal on travel, title return and unload (#97).
+    [Stock traversal](#stock-traversal) alone cannot prove mouse ownership.
 *   No verified read-only link from a title card to a binding exists yet. Keep the
     [Load safeguards](save.md#load-menu-labels), including the ambiguous Continue index.
     Test a mixed list with an unbound mod character, a damaged-slot load and a list with

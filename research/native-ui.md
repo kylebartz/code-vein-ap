@@ -496,13 +496,10 @@ These general messages and decisions are separate from the
     message at a time and replaces it, so a burst needs a queue on the mod's side. Call it once
     per message: its answer is always false, and a repeated call restarts the box's animation.
     Whether it shows over a pickup prompt is #111's to verify ([pickups.md](pickups.md)).
-*   Several lines use a composed UMG feed, `HitTestInvisible`, placed clear of the field menu's
-    shortcut row. It does not need to be hidden for the menu's input, only moved.
-*   The mod owns the feed's lifetime: it removes the feed when the player leaves the field (the
-    quit to the title) and at shutdown or unload, and adds it once on entering the field, because
-    nothing in the game removes it. The field indicator cannot be used as the signal: it lives
-    for the session. #92 and #122 should check in the game that no feed is left on the title, that
-    no callback of a removed feed fires, and that the feed does not cover a menu's pieces.
+*   The prologue drops the passive feed. Its [title leak](#the-live-window) still matters
+    for connection controls. Remove owned widgets and callbacks on field exit, title return
+    and unload. The field indicator lives for the session, so its lifetime cannot signal
+    when to remove the controls. Verify that repeated entry never duplicates them.
 *   A decision uses `OpenGeneralYesNoDialog`; the result arrives on the caller's
     `DialogListenerInterface`, so no hook on `DialogBase` is needed.
 

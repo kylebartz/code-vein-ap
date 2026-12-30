@@ -44,7 +44,7 @@ separate Python client to run. Players can optionally follow their slot in PopTr
 *   The Depths (option, on by default).
 *   Goals: defeat the final boss, or every boss (boss rush). DeathLink both ways, as an option.
 *   Partner off by default (option), online play disabled, auto-equip (option).
-*   Native acquisition notices, Archipelago icons and an in-game chatbox.
+*   Native acquisition notices, Archipelago icons and connection controls.
     Prefer Code Vein widgets, then native Unreal widgets. Use a custom overlay only where needed.
 
 ### Later
@@ -180,7 +180,7 @@ each active randomized location regardless of the cause.
 *   A checked boss reward leaves the fight, story, memory and goal intact. Defeating Oliver
     still requires playing the fight. Never infer a defeat, Mistle activation or quest
     completion from a reward check.
-*   A remote update alone creates no local pickup, grant or outgoing chat announcement.
+*   A remote update alone creates no local pickup, grant or send notice.
     Report actual local checks to the library even if they race the update. Apply items only
     through the library's delivery paths, including own-slot items sent by the server.
 
@@ -538,7 +538,20 @@ commands. Suppress the original awards. For Oliver, show a centered native warni
 missing Seal blocks an entry attempt. Warn once through sustained pressure and again after
 retreat and another denied attempt. Loading, resting at a Mistle, travel, reconnect, reload
 and proximity alone stay silent. Allow entry as soon as the Seal arrives. Confirm goal
-completion in chat. Test the [UI](#ui) with PopTracker closed as well as connected.
+completion in game. Test the [UI](#ui) with PopTracker closed as well as connected.
+
+The prologue playtest (#125) requires working native connection controls and a shared
+acquisition queue. Review screenshots from the packaged Steam build before inviting testers.
+
+*   Start with the Text Client and PopTracker closed. Create a character, verify its
+    seed and slot after a cold Continue and check the same pair when disconnected.
+*   Verify the panel below the map, all three status labels and the dimmed dialog.
+    Change the server, test a wrong seed, cancel and reconnect. Check for input leaking
+    through the dialog and for duplicate controls on travel and return to title.
+*   Exchange items in both directions. Fill the native stack and overflow it with mixed
+    rewards. Confirm the order, recipient, quantity and inventory after reconnect and
+    repeat visits. Check that canceled actions and unconfirmed sends stay silent.
+*   Finish a real Oliver fight. Compare the goal and checks with the server after play.
 
 ## PopTracker pack (`poptracker/`)
 
@@ -594,7 +607,7 @@ for boss logic and settings. Follow PopTracker's
 | Partner | dismiss and block | buddy component (`BuddyComponent`, "ActionNPC"), the partner menus |
 | Online | force offline, refuse signals | `TitleMenuUIComponent:SetSelectedAppNetworkMode`; `AppSessionManager` rescue-signal state |
 | Death | detect the player's death; kill the player | `AIDataManager::OnPlayerDeath` (hooked, #68; natural deaths and NPC revive checked in #10); `CharacterHelper::TryExecuteDeath` with `IsForce=true` (dev command) |
-| Rendering/UI | show native acquisition feedback and chat | field HUD `NotifyItemGet`, DX11 `Present` for fallback rendering |
+| Rendering/UI | show native acquisition feedback and connection status | field HUD `NotifyItemGet`, DX11 `Present` for fallback rendering |
 
 Facts from the co-op mod to design around: UE4SS hooks on Blueprint functions don't register on
 this game, and hooks on some functions Blueprints call (conversations, `IsAuthorization`,
@@ -621,7 +634,7 @@ src/
                      chests, boss areas, shops, gifts, equipment, travel, partner, online, death
   ap/                the integration: owns the gml::archipelago Client, maps locations and items,
                      runs the per-tick item budget, stores the binding, enforces gates, DeathLink
-  ui/                acquisition notices, chat, prompts, status and settings
+  ui/                acquisition notices, prompts, status and settings
   dev/               development commands (give, set flag, teleport, reload progress, kill, dump);
                      not in release builds
   data/              generated from the shared tables: location table, item table
@@ -661,7 +674,7 @@ The contracts between them:
     `kill_player()`, `notify(text, style)`.
 *   **Item application** uses the library's `PendingItems()` within a per-tick budget. Wait for
     a live player in a settled field, outside loading screens, cutscenes, menus and dialogs.
-    Summarize catch-up batches once. Only the library tracks which deliveries this save has
+    Log one summary per catch-up batch. Only the library tracks which deliveries this save has
     received. Spending an item does not make its receipt pending again.
 *   **Own-world items** for the exact bound slot arrive at the first safe opportunity, even
     offline when the library has a verified item list and cached placement. Unknown placements
@@ -726,21 +739,15 @@ The item received determines how to present it (#126). There is no visibility se
     remote collection or repeated confirmation must never create another notice. Never
     insert a display item into inventory.
 
-Remove the feed on field exit, title return and shutdown. Restore it once on field entry
-without obscuring menu controls or taking focus (#90, #92, #122).
+Use the same native queue, animation, sound and expiry for sends and receipts (#90, #107).
+Preserve the order of real pickups when removing stale sends, including during a burst
+larger than the visible stack. Never add a second acquisition popup.
 
-#### Archipelago chat and decisions
+#### Archipelago commands
 
-Use one in-game chatbox for AP information, with the Lies of P Archipelago chatbox as a
-design reference (#92). Show connection and reconnect status, player chat, relevant hints,
-confirmed sends, received items, held items with reasons, errors, missing gate requirements
-and goal completion. Keep the offline queue internal. Distinguish a held receipt from an
-applied grant. Filter and rate-limit `PrintJSON` so unrelated activity and duplicate
-announcements do not bury local events. Keep credentials out of chat.
-
-Prototype a translucent feed with fading messages, bounded scrollback, readable colors and
-keyboard and controller navigation. Passive messages must leave gameplay input alone.
-Test focus restoration after closing history or text entry. Explore adjustable placement.
+The prologue has no chat HUD, history or console. Use the standalone Archipelago Text
+Client for optional commands. Defer the Lies of P-style interactive command console to
+M6 (#92, #122). Keep connection controls and explicit player decisions in the game.
 
 #### Title screen
 
@@ -753,9 +760,10 @@ Offline` instead (#117). Show connection status separately.
 #### Connection menus
 
 The playable prologue includes connection controls (#97, #99). Keep Code Vein itself Offline.
-Use the game's menu widgets, fonts, selection highlight, button prompts and back action.
-Return focus to the originating menu on cancel. Retain the config file for development
-and automated tests.
+Reuse the game's widgets, fonts, frames, selection glow, sounds and animations.
+Players click controls and type into text fields. The PC prologue needs no new category,
+keybindings or controller navigation. Restore the original selection on Back or cancel.
+Retain the config file for development and automated tests.
 
 *   **New Game** asks for server, slot and password before character creation. Validate the
     room and slot, then bind only after verifying the first persisted character ID and the
@@ -773,13 +781,22 @@ and automated tests.
     character's binding even if the config names another slot. Label an eligible character
     without a binding `Unbound`. Prefill the last server and allow server and password
     changes. A bound character can play disconnected.
-*   **In game**, show connection status, seed, slot name, held items and chat history.
-    Support connecting, disconnecting, changing the endpoint and reconnecting without a
-    character reload. Retry a dropped connection automatically. Respect a manual disconnect.
+*   **In game**, show a clickable Archipelago strip below the inventory map. Keep the
+    map and its controls unobstructed. Show the icon, verified slot name, full seed and
+    current Archipelago status. Pair green with `Online`, yellow with `Connecting`
+    (including retries) and red with `Offline`. Always label the service so players can
+    distinguish it from Code Vein's own Offline mode.
+*   **Settings** opens a native dialog over a dimmed inventory. Block clicks behind it.
+    Keep server and masked password editable. Allow slot edits only before binding.
+    Offer Connect, Reconnect, Disconnect and Back without a character reload. Explain
+    password, unreachable server and seed mismatch errors without changing the binding.
+    Retry drops automatically. A manual disconnect stops retries until the player connects.
+    Use brief native notices for connection changes. Keep individual retries silent and
+    leave normal gameplay free of a persistent connection overlay.
 
 Mask passwords and keep credentials out of logs, chat and character saves. Where the library
 requires a decision about binding, rollback or re-sync, present an explicit prompt with the
-relevant consequences. Chat alone cannot collect consent. Drive native dialogs carefully.
+relevant consequences. Drive native dialogs carefully.
 The co-op mod reported a freeze when hooking the decision path in `DialogBase`.
 
 Later, add boss progress and shop integration to the native menus.
@@ -902,10 +919,10 @@ Each ends with something that runs in the game or answers a question.
 | M1 | Observer and dev commands: log every flag and hold-state change, pickup, chest, boss reward, restoration, purchase and death with its key; give, set flag, teleport, reload progress; play Ruined City Underground | the detection model holds |
 | R1 | Story-order study (static audit, then dynamic tests): `research/story-order.md` | how open the world can be |
 | M2 | Granting: every item class, Blood Codes, vestiges, gifts, Regen factors; uniques idempotent | every item can be given |
-| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90–#93, #97) | replay on the fixed rig and one generated Underground multiworld across all three components |
-| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected stay gone; Seals block bosses; partner off; offline forced, connection menus (#99), native acquisition and chat | player-facing Underground demo |
+| M3 | Save binding (#74), connection and offline checks (#75), safe delivery (#76), shared data, minimal apworld and tracker, preview packaging and UI research (#90, #91, #93, #97) | replay on the fixed rig and one generated Underground multiworld across all three components |
+| M4 | Suppression, gates and safety: randomized locations give the seed's item; collected rewards never repeat; Seals block bosses; partner off; offline forced, connection menus (#99) and native acquisition feedback | player-facing Underground demo |
 | M5 | Base game tables, tooling, apworld and matching tracker maps, `world_order: vanilla`; both goals; one full seed played | **first playable** |
-| M6 | Connection and status UI, shop panel, AP icons, chat polish, accessible tracker layouts and filters | usable by players |
+| M6 | Connection and status UI, shop panel, AP icons, interactive console, accessible tracker layouts and filters | usable by players |
 | M7 | Depths, vestige restorations, NPC gifts, shops, Gift purchase and mastery options, DeathLink and corresponding tracker coverage | v1 feature complete |
 | M8 | `open_areas`, then `open_mistles`, as far as R1 allows, with matching tracker logic | the open world |
 | v1 | Release the mod, apworld and tracker together (#80), with loader instructions | all three install outside the checkout |
@@ -949,8 +966,8 @@ R1 can run beside M2–M5: it needs only M1's dev commands.
 *   **Save binding**: research the save format first (before M3, which stores the binding).
 *   **Shared tables** of names and identifiers are allowed in the repository; never asset dumps.
 *   **UI native first**. Use existing widgets, then native UMG, with ImGui as a fallback.
-    Preserve vanilla reveal timing. Keep native acquisition notices and put AP
-    feedback in [chat](#archipelago-chat-and-decisions).
+    Preserve vanilla reveal timing. Share the [native stack](#reward-disclosure-and-acquisition)
+    for sends and receipts. Keep [connection controls](#connection-menus) in the inventory.
 *   **UE4SS** is a development tool only, never a runtime dependency.
 *   **Tooling**: try CUE4Parse for levels and data tables, the co-op mod's Kismet decompiler for
     story scripts; our own tools where they are easier to use and fit better.
