@@ -47,6 +47,12 @@ bool ContainsCommand(std::u16string_view text) {
 }
 
 bool Sensitive(std::u16string text, bool speech) {
+  // A copied endpoint can contain user info even without a URL scheme.
+  const auto colon = text.find(u':');
+  if (colon != std::u16string::npos && text.find(u'@', colon + 1) != std::u16string::npos) {
+    return true;
+  }
+
   for (char16_t& c : text) {
     if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + (u'a' - u'A'));
   }

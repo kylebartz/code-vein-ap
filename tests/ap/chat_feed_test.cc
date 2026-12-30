@@ -296,7 +296,7 @@ TEST_CASE("chat rejects copied credentials and hidden command prefixes") {
   auto feed = ConnectedFeed();
 
   for (const auto* text : {"\u00a0!admin private", "\u200b!admin private", "Password = private",
-                           "wss://name:private@host"}) {
+                           "wss://name:private@host", "name:private@host:38281"}) {
     feed.Observe(Chat(text), kStart);
   }
   CHECK_EQ(feed.Entries().size(), 1U);

@@ -27,7 +27,8 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
 *   Ignore other prints, including `ItemSend`, `ItemCheat`, `ServerChat` and command results.
     Use fixed statuses for connection changes and refusal. Never forward raw refusal details,
     logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
-    The filter has no configuration input. It drops URL schemes and common credential
+    The filter has no configuration input. It drops URL schemes, a colon followed later by an
+    at sign, and common credential
     labels such as password, API key and bearer. It recognizes token assignments with
     `=` or `:` even with spaces or JSON quotes. This can hide innocent speech. A secret
     typed as ordinary prose cannot reliably be identified.
@@ -72,6 +73,7 @@ Four invisible lines could exhaust the quota before visible speech arrived. Chec
 `Default_Ignorable_Code_Point` with Node's Unicode 17.0 property escape over code points
 0 through 0x10FFFF. Skip those characters and the blank braille cell in the prefix check.
 Keep variation selectors in the displayed text.
+A scheme-less endpoint exposed user info until the filter checked it before folding labels.
 The native ASan and UBSan run passed all 17 cases and 141 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
