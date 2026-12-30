@@ -398,6 +398,42 @@ to build that change locally from their own install. No pak was built or approve
     Compare actual admission, queue drain, paint, sound, final hide, reference
     release, inventory and check deltas against controls. Trial B stays retired.
 
+#### Pickup texture inputs
+
+**Offline, Steam 1.53.93354, #90, #107, #123.** The SDK identifies
+`4.18.3-0+Shift-310DEV`. The Wave 13 page trace above used the version 4 pak
+reader and separate package and export files. The SDK's
+`WDT_NoticeGetItemParts_C:SetItemInfo` takes two `Texture2D` references and
+an integer count. Its brush path motivates one original texture input.
+The SDK enums include `PF_B8G8R8A8`, `TC_EditorIcon`, `TEXTUREGROUP_UI`,
+`TMGS_NoMipmaps` and `TA_Clamp`. These are candidate settings. Their presence
+does not establish the cooked pixel format or the game's package compatibility.
+
+The offline development shell had Python and .NET. No UE4Editor, UE4Editor-Cmd,
+RunUAT, UnrealPak or Unreal project was found in the shell, local project trees,
+system add-ons or Nix store. The existing package readers can inspect cooked data.
+They cannot compile the page's Blueprint or demonstrate compatibility with Shift's
+engine changes. Stock UE 4.18 compatibility remains unknown. A matching cooker or
+independently validated writer would still need a way for the field indicator to
+instantiate the extended page. Neither prerequisite has been demonstrated.
+
+[Source preparation](../assets/README.md) builds and checks one uncompressed
+surface against an independent decode. Before adopting an importer, compare its
+output dimensions, channels, alpha, color space and sampling with that reference.
+Verify the actual brush at 48 × 48 through motion and tint. No cooked asset,
+package, new runtime path or live result comes from this step.
+
+**Proposed boundary.** Pass the current attachment identity, location and two
+owned texts from the confirmed selection to a typed page operation on the game
+thread. Return admitted only after the page owns the distinct payload in a bound
+slot or its existing overflow. A refusal must leave both untouched. Validate the
+attachment before resolving either path. The stock drain removes even a failed
+entry, so a temporary inability to bind must be handled before removal. Retire
+stale sends selectively. Test the [mixed bursts](pickup-ui.md#mixed-page-regression)
+and detach with the same native timer, preserving gain icons and counts.
+The [adoption gates](#stop-conditions-before-adoption) still apply. Leave
+`Pick Up`, `Open`, real acquisitions and confirmation replay handling alone.
+
 ### Rendering and the icon
 
 **Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every

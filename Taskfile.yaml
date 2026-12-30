@@ -265,6 +265,11 @@ tasks:
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/census.py" {{.CLI_ARGS}}'
 
+  pickup-icon:
+    desc: Stage or check the Archipelago pickup texture inputs in local/pickup-icon/
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/pickup_icon.py" {{.CLI_ARGS}}'
+
   radar-map:
     desc: Draw the PopTracker maps from the census's map meshes into a checked bundle in local/poptracker-maps/ for poptracker/package.py --maps (tools/radar_map.py; -- --preview also writes the images)
     dir: '{{.USER_WORKING_DIR}}'
