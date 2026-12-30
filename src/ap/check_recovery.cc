@@ -484,7 +484,9 @@ void RestoreOutbound(Saves& state, const archipelago::Client& client) {
   state.awaiting_poll = 0;
   state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
-  state.awaiting_names = 0;
+  state.outbound.clear();
+  state.next_outbound = {};
+  state.outbound_wait_ticks = 0;
   const auto checks = client.Checks();
   for (const auto placement : kReported) {
     const auto location = PickupLocation(state, placement);
@@ -523,40 +525,53 @@ void ConfirmOutbound(Saves& state, int64_t location) {
     const auto check = std::ranges::find(checks, location, &archipelago::CheckInfo::location);
     if (check == checks.end() || !check->confirmed) return;
     state.awaiting_confirmation &= static_cast<GroundSet>(~bit);
-    state.awaiting_names |= bit;
+    state.outbound.push_back(placement);
     state.outbound_wait_ticks = 0;
     return;
   }
 }
 
 void ShowOutbound(ue::GameThread game_thread, Saves& state) {
-  if (state.awaiting_names == 0 || !state.slot || !state.slot_compatible) return;
-  // A recipient can stay unnamed indefinitely. Space retries like the collected trigger poll.
+  if (state.outbound.empty() || !state.slot || !state.slot_compatible) return;
+  if (cv::FieldNoticeTime() < state.next_outbound) return;
+  // Space retries like the collected trigger poll while waiting for the HUD or names.
   constexpr uint32_t kRetryTicks = 30;
   if (state.outbound_wait_ticks != 0) {
     --state.outbound_wait_ticks;
     return;
   }
   state.outbound_wait_ticks = kRetryTicks;
-  if (!RequireAttachedField(game_thread, *state.slot)) return;
+  if (!RequireAttachedField(game_thread, *state.slot) || !cv::GrantReady(game_thread)) return;
 
-  for (const auto placement : kReported) {
-    const auto bit = Bit(placement);
-    if ((state.awaiting_names & bit) == 0) continue;
-    const auto location = PickupLocation(state, placement);
-    if (!location) continue;
+  // A scout without a name must not block other ready sends. Look up the
+  // current binding again instead of carrying display text across connections.
+  for (auto it = state.outbound.begin(); it != state.outbound.end();) {
+    const auto location = PickupLocation(state, *it);
+    if (!location) {
+      it = state.outbound.erase(it);
+      continue;
+    }
     const auto contents = state.client->Lookup(*location);
+    if (contents && contents->own_world) {
+      it = state.outbound.erase(it);
+      continue;
+    }
     const auto row = SelectOutboundRow(contents);
-    if (!row && (!contents || !contents->own_world)) continue;
-
-    state.awaiting_names &= static_cast<GroundSet>(~bit);
-    if (!row) continue;
+    if (!row) {
+      ++it;
+      continue;
+    }
+    state.outbound.erase(it);
     state.outbound_wait_ticks = 0;
     const auto shown = cv::ShowFieldNotice(
         game_thread, ue::ToUtf16(std::format("{} · {}", row->item, row->destination)));
     if (!shown) {
       gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}", *location,
                                     shown.error().message);
+    } else {
+      // WDT_Message replaces the last popup. Protect its display interval until
+      // we can hand these rows to the native pickup page (research/native-ui.md).
+      state.next_outbound = cv::FieldNoticeTime() + cv::kFieldNoticeDuration;
     }
     return;
   }

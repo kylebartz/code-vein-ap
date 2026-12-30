@@ -114,7 +114,9 @@ seen live. The [outbound notice](../research/pickup-ui.md#outbound-notice-123) w
 a confirmed local check and both names. In the [Steam drop test](../research/pickup-ui.md#confirmed-send-on-steam-2026-12-29)
 the chest opened silently. One temporary centered popup appeared after confirmation
 on reconnect. Neither the next reconnect nor a hot reload repeated it.
-Portable tests cover remote collection before the first send and a stale handshake.
+Portable tests cover remote collection before the first send, a stale handshake and
+two confirmed sends held alongside two incoming items. The temporary send popups
+are spaced three seconds apart. Only real gains use the native pickup stack today.
 The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
 stopped on a crash during the text trial. The right-hand row and icon remain unverified.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup

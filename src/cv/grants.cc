@@ -4,6 +4,7 @@
 #include "cv/grants.h"
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <limits>
@@ -239,6 +240,8 @@ bool IsUnique(ArticleKind kind) {
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
 
+std::chrono::steady_clock::time_point FieldNoticeTime() { return std::chrono::steady_clock::now(); }
+
 Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   const GrantTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
@@ -249,8 +252,9 @@ Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   if (!indicator) return std::unexpected(indicator.error());
   // The 3 s the native popup test used (research/native-ui.md, "Popup message"). Its answer is
   // WDT_Message_C:SetMessageText's, which is false whether or not the text was set.
-  const Result<bool> called =
-      types.indicator_interface.popup.CallOnReceiver(game_thread, *indicator, text, 3.0F, true);
+  const Result<bool> called = types.indicator_interface.popup.CallOnReceiver(
+      game_thread, *indicator, text, std::chrono::duration<float>(kFieldNoticeDuration).count(),
+      true);
   if (!called) return std::unexpected(called.error());
   return {};
 }

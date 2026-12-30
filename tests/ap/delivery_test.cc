@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1374,6 +1375,76 @@ bool CachedReward(const fs::path& saves, std::string_view seed, int64_t location
   if (!cache.Load(path, seed, kSlot)) return false;
   const auto contents = cache.Lookup(location);
   return contents && contents->item_name == item && contents->player_name == recipient;
+}
+
+TEST_CASE("a burst of confirmed sends waits for the field and preserves confirmation order") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && CachedReward(saves, kGeneratedSeed, kUc4, "Bow", "Script") &&
+           CachedReward(saves, kGeneratedSeed, kAdd4, "Hookshot", "Script");
+  }));
+
+  // Confirm in the opposite order to the placement table while a menu holds the HUD.
+  game->grant_ready = false;
+  server.WithRoom([](fake::Room& room) {
+    room.items = {Remote(0, 591002, kHeavyAxeItem), Remote(1, 591003, kHeavyAxeItem)};
+  });
+  server.Send(fake::json::array({server.ReceivedItems(0)}));
+  Take("FieldTrigger_Item_UC4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611001"));
+  }));
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611000"));
+  }));
+  Settle();
+  CHECK(game->notices.empty());
+
+  CHECK_EQ(game->grants, 0);
+  game->notice_time.emplace();
+  game->grant_ready = true;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return !game->notices.empty() && Applied(2);
+  }));
+  Settle();
+  REQUIRE_EQ(game->notices, std::vector<std::string>{"Bow · Sent to Script"});
+
+  CHECK_EQ(Count(kHeavyAxe), 2);
+  SUBCASE("the single stock popup has time to finish before the next send") {
+    *game->notice_time += std::chrono::milliseconds(2999);
+    Settle();
+    CHECK_EQ(game->notices.size(), 1);
+    *game->notice_time += std::chrono::milliseconds(1);
+    Settle();
+    REQUIRE_EQ(game->notices.size(), 2);
+    CHECK_EQ(game->notices.back(), "Hookshot · Sent to Script");
+  }
+  SUBCASE("detaching drops the waiting send") {
+    Reload(Save());
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("Connect") >= 2 && Applied(2);
+    }));
+    *game->notice_time += std::chrono::seconds(4);
+    Settle();
+    CHECK_EQ(game->notices.size(), 1);
+  }
+  CHECK_EQ(game->grants, 2);
 }
 
 TEST_CASE("an outbound pickup waits for confirmation even with cached names") {

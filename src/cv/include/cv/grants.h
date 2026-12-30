@@ -4,6 +4,7 @@
 #ifndef SRC_CV_INCLUDE_CV_GRANTS_H_
 #define SRC_CV_INCLUDE_CV_GRANTS_H_
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -31,6 +32,12 @@ inline constexpr int32_t kMaxExtensionLevel = 7;
 // Succeeds when a grant could run now: a live player in a settled, unfaded Offline field with no
 // cutscene, exclusive menu or dialog (research/granting.md, "Timing").
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
+
+// Monotonic time for spacing calls to the single field popup.
+[[nodiscard]] std::chrono::steady_clock::time_point FieldNoticeTime();
+
+// Native field popup duration used in research/native-ui.md, "Popup message".
+inline constexpr std::chrono::seconds kFieldNoticeDuration{3};
 
 // Shows `message` once in the field HUD's native popup for 3 s (research/native-ui.md, "Popup
 // message"). One message shows at a time: a later call replaces it. Each call makes its own

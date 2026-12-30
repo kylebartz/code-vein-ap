@@ -785,6 +785,11 @@ Later, add boss progress and shop integration to the native menus.
 
 Use the standard Archipelago app icon (`data/icon.png`) for every outbound notification,
 including sends to other Code Vein players. Keep the game's own icons for local gains.
+Confirmed sends and native gains share the game's pickup page, including its row limit,
+animation, timer and overflow order. A send shows the recipient in place of the count.
+Each confirmation gets its own row even when two items have the same name. A pending
+check has no row.
+
 Other surfaces such as shop slots can use variants based on the Archipelago logo:
 
 *   by **classification**: progression, useful, filler, trap (the flags `lookup()` gives);

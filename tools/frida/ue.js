@@ -54,12 +54,26 @@ const ue = (() => {
   }
   // exceptions: 'propagate' lets the game's own exception handlers run: with Frida's default
   // ('steal'), some calls failed with "system error" (IsEnableContinue at the title screen).
-  const processEvent = new NativeFunction(
+  const dispatch = new NativeFunction(
     found.process_event,
     "void",
     ["pointer", "pointer", "pointer"],
     { exceptions: "propagate" },
   );
+
+  // The same method name can have different parameter layouts on sibling widgets
+  // (research/native-ui.md, stock renderer trial B). Check the actual UClass even
+  // when a caller resolved the UFunction and packed its own parameter block.
+  function processEvent(obj, fn, params) {
+    if (!obj || obj.isNull()) throw new Error("null receiver");
+    if (!fn || fn.isNull()) throw new Error("null function");
+    const owner = outer(fn);
+    if (owner.isNull()) throw new Error("function has no owner");
+    for (let c = classOf(obj); !c.isNull(); c = c.add(L.structSuper).readPointer()) {
+      if (c.equals(owner)) return dispatch(obj, fn, params);
+    }
+    throw new Error("function does not belong to this receiver");
+  }
 
   const nameCache = new Map();
   function name(index) {
@@ -166,7 +180,7 @@ const ue = (() => {
   }
 
   const funcCache = new Map();
-  // A UFunction by "Class:Function", searching the class and its parents.
+  // A UFunction by "Class:Function", using the declaring class.
   function findFunction(spec) {
     if (funcCache.has(spec)) return funcCache.get(spec);
     const [cls, fn] = spec.split(":");

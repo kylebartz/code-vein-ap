@@ -417,8 +417,9 @@ from the event. A remote check alone has no local check entry.
 **Cost and late names.** `Checks()` holds the client mutex, walks the in-memory log,
 copies each check including its time string and looks up confirmation in ordered sets.
 It reads no file. Use it once at attachment and once per matching confirmation, never
-on a timer. Four bit sets track the five supported placements while they wait for
-an empty poll, a matching connection, confirmation or names. After confirmation, retry
+on a timer. Three bit sets track the five supported placements until
+an empty poll, a matching connection and confirmation. Each confirmed candidate enters
+an attachment-local list in confirmation order. After confirmation, retry
 `Lookup` in the quiet attached field. After an unsuccessful pass, skip 30 poll
 steps before trying again. A new confirmation permits an immediate retry.
 `CacheIsSaves` requires the bound seed and slot.
@@ -427,7 +428,16 @@ missing alias. An item-link group can stay unnamed indefinitely. Leave it silent
 Only a complete pair produces `Hookshot · Sent to Alice`. At most one call to
 `cv::ShowFieldNotice` is made per poll step. No second call follows a popup failure.
 
-**Limits.** A second popup can replace the first within its three seconds. A confirmed
+**Bursts, portable only.** Wait for the same field readiness as a grant. Show the
+first ready send and leave three seconds of wall time before the next send, matching
+the requested popup duration. An unresolved name does not hold up a complete pair.
+The loopback case holds two incoming axes and two confirmations behind a menu, then
+checks both grants and the two sends in reverse placement order. The fake game
+records calls only. The [shared pickup page](native-ui.md#shared-pickup-page-90-107)
+remains open for sends.
+
+**Limits.** Another popup source can still replace a send. The clock keeps advancing
+while the game is paused. A confirmed
 but unseen notice is lost across detach, reload or process exit, including a stop between
 the log append and event delivery. There is no presentation journal. As the pinned spec
 notes, an unwritable confirmation followed by process exit can allow a repeat event.

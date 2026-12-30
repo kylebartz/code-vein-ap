@@ -279,6 +279,35 @@ not keep a widget alive. The trial established no safe mount or teardown, focus
 behavior, contrast, icon fidelity, Slate resource lifetime or collision behavior
 for this design. No display code or icon from these trials ships in the mod.
 
+### Shared pickup page (#90, #107)
+
+**Offline after B.** The corrected local study keys each method by declaring class and
+name and checks the color parameter type and size independently. The shared Frida helper
+checks the receiver's class chain against the function's actual owner before dispatch.
+A simulated call through the old helper accepted the image method on a text block. The
+new helper rejects both cross-calls and accepts inherited widget methods. This guard
+cannot establish object lifetime or validate a caller's parameter buffer. The frozen
+trial remains retired. No corrected widget ran in Steam.
+
+**Target.** Use the game's [pickup page](pickup-ui.md#lifetime-and-stacking-of-the-item-notice)
+for real gains and confirmed sends. The independent display experiment above is historical.
+A second stack would assign its own slots and expiry and could disagree with the game
+when rows arrive together.
+
+Steam 1.53.93354 cooked functions decoded with the Kismet reader show why the label
+alone is insufficient. The field indicator forwards article notifications to
+`WDT_NoticeGetItemPage_C.DisplayItemGet`. Its overflow stores article entries in
+`NotifyItemQueue`. The page resolves the article when it renders a row. The row's
+`SetItemInfo` formats the integer count as `x {0}`. Editing a currently visible label
+would miss a deferred send and risk changing a later real pickup.
+
+A send needs an independent display identity that survives the game's overflow queue
+and resolves to the AP icon and recipient when that entry is rendered. Keep native
+articles, counts, inventory and saves untouched. No such binding has been verified.
+Before adoption, interleave real gains and confirmed sends across two full pages,
+including repeated names. Check the recorded order, icons, quantities, recipients,
+expiry, menu hold and teardown. A pending or replayed check must never take a slot.
+
 ### Rendering and the icon
 
 **Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every

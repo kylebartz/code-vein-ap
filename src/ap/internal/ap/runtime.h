@@ -131,7 +131,10 @@ struct Saves {
   GroundSet awaiting_poll = 0;
   GroundSet awaiting_connection = 0;
   GroundSet awaiting_confirmation = 0;
-  GroundSet awaiting_names = 0;
+  // One entry per confirmed local check, in confirmation order. Only the current
+  // attachment's kReported placements can enter this queue.
+  std::vector<Ground> outbound;
+  std::chrono::steady_clock::time_point next_outbound;
   uint32_t outbound_wait_ticks = 0;
   // The Regen option the character's deliveries follow; it outlives a disconnection.
   RegenMode regen_mode = RegenMode::kUnknown;
