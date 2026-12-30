@@ -689,11 +689,23 @@ field before loading the asset and checks the same player again afterward.
 It calls neither an inventory operation nor the temporary item factory.
 Each command makes one attempt. Never repeat an uncertain submission.
 
-On a disposable character, compare carried and stored Chemical Lights before
-and after. Submit counts 1 through 8 while the page starts empty and no menu
-is open. Capture both pages through expiry, compare their quantities with
-the recorded order, and check for replay after reload. Even a successful
-stock display cannot establish temporary item ownership.
+Steam 1.53.93354, 2026-12-30, development build `e57e70a`. On a disposable
+Offline character at the Underground Entrance Mistle with no AP configuration,
+the menu closed and the page empty, we submitted counts 1 through 8 once each.
+All eight replies arrived within 1.11 s of the first request. Two full-size
+captures show Chemical Light ×1, ×2, ×3, ×4 top to bottom, then ×8, ×7, ×6, ×5.
+The game handled overflow and expiry without mod intervention. A separate
+100-frame sample (maximum gap 315 ms) showed the rows clear between pages and
+after the second page. Carried and stored counts were both zero before the
+burst, after expiry and after hot reload. No rows appeared in the reload
+capture. This tests a stock article only. It leaves temporary article
+ownership, recipient text and interleaving with real gains open.
+
+`task game-test` passed 16/16. First ticks took 39.9 ms cold and 30.1 ms on
+reload with 30 declaration groups and zero errors each. During the burst
+interval the worst game-thread tick took 784.9 µs and the queue carried no
+work over. The suite itself recorded a 216.6 ms worst queue tick and 25 ticks
+with work carried over. Its longest step was 4.1 ms in character save hooks.
 
 ##### Alternative if the stock branch fails
 
