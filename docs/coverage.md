@@ -136,7 +136,8 @@ gift ×1 before reload and one Regeneration row ×2 afterward on Steam.
 The [stock display control](../research/native-ui.md#stock-display-control) showed
 eight notices in native order (1–4 then 8–5) without awarding any Chemical Lights.
 The [name and texture checks](../research/native-ui.md#direct-item-assignment) passed on Steam
-for the stock item before and after reload. The relocated-field checks have separate offline tests.
+for the stock item before and after reload. Both loads resolved the stock fields at
+startup. Only offline fixtures exercised relocated fields.
 Custom text remains untested in game.
 An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
 and one indicator call per item with fake ownership.

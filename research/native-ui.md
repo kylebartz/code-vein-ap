@@ -638,6 +638,23 @@ These intervals include inventory reads and had no queue carryover. The
 suite itself had 25 ticks with carryover, a 214.8 ms worst queue tick and
 a 3.9 ms longest step in character save hooks.
 
+**Repeat after moving field validation to startup.** On Steam 1.53.93354
+at `57e399b`, all 31 declaration groups resolved without errors on both
+loads. The same Offline trial showed Chemical Light ×1 before reload and
+×2 afterwards. Both rows expired. Carried and stored counts stayed at zero
+in all four readings. This exercised the shipped layout. Only the offline
+fixtures moved fields. Both audits matched the original 384 Saved entries
+and deployment after normal exit and restoration.
+
+The suite passed 16/16. First ticks took 38.0 ms cold and 34.2 ms on reload.
+Before the first preview, 73 ticks averaged 26.8 µs (worst 348.7 µs).
+The 484 ticks including the preview averaged 20.1 µs (worst 849.8 µs).
+After reload, 415 baseline ticks averaged 20.3 µs (worst 448.7 µs), then
+509 ticks including the second preview averaged 21.5 µs (worst 827.3 µs).
+These intervals included inventory reads and had no queue carryover. The
+suite had 25 ticks with carryover, a 214.2 ms worst queue tick and a
+4.7 ms longest step in character save hooks.
+
 **Creation remains unresolved.** Find the ASCII diagnostic
 `PersistentFrameReferenceCollectorArchive == nullptr`. From its reference at
 RVA `0x9f75fd8` follow the table load at +0x4b and the jump at slot +0x28 to
