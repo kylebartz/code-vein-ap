@@ -396,6 +396,49 @@ nor the SDK flags prove override support or a way to bind that page. Even a
 working `AddSingleItem` override runs after the timer starts and cannot make
 the caller check its result or prevent unconditional overflow removal.
 
+#### What offline widget checks establish
+
+**Parsing (Steam 1.53.93354, #90, #107, #123, #127).** With `GAME_CodeVein`,
+CUE4Parse read nine selected `UFunction` bodies across the pickup page, row
+and Ketsugi page. The scripts matched the separate package reader's slices
+and ended at their declared disk and VM lengths. Each function belonged to
+the expected generated class and its child fields pointed back to it.
+Both `BuildItemWidgets` functions had eight fields, 266 serialized script
+bytes and a VM length of 418. To distinguish them, check the indicator
+member's qualified class against its embedded child and the builder's
+owner. Compare the local row and result types with the `Create` target.
+
+**Ownership.** An isolated original page-to-row call decoded with two text
+inputs, a `Texture2D` and an output flag. Independent checks rejected eight
+script mutations and eleven changes to owners, types, parameters or operands.
+Even moving both the receiver type and method to the same sibling failed
+the expected class check. These checks used class symbols without class
+bodies. They establish neither engine linking nor inherited dispatch.
+The inspected provider's `SavePackage` extracts existing bytes. No matching
+[cooker or complete writer](#pickup-texture-inputs) was found.
+
+**Traversal.** The existing `FindWidget` template ran with offline panel
+accessors backed by serialized slot links and SDK ancestry. It found the
+page from the indicator root. A panel search stops at a nested `UserWidget`,
+so finding `ItemVerticalBox` required restarting at the page's own root.
+The other four successes (`ItemName`, `Number`, `ItemIcon`, `Image_alterate`)
+started separately at the row archetype. Searches rejected a sibling page,
+a wrong tree, a single pass to the box and an image sought as text.
+The offline checks supplied exact class identities. The field `GetMenu` key
+and the live link from each slot to its row remain unverified.
+
+**Limits.** Before pursuing a separately authored class, show how both
+indicator trees could select the page and its factory could create compatible
+rows without rewriting stock packages. Then demonstrate loading the original
+class, defaults, tree, functions and texture on this build. For an existing
+instance, require a typed operation that owns admission and rebinding on
+both immediate display and overflow drain without changing shared definitions.
+No such operation surfaced in the inspected bindings. `SetText` alone can
+overwrite a real gain's label while leaving its icon and count in place.
+The next native bind can replace the text, and clearing a reused row can
+erase a later pickup. Both routes must also preserve the
+[native pickup order](#retiring-sends-on-the-shared-page) during cleanup.
+
 #### Retiring sends on the shared page
 
 **Offline, Steam 1.53.93354, #90, #107, #123.** A bounded branch walk of the
