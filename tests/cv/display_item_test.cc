@@ -38,6 +38,13 @@ TEST_CASE("display item construction check stops at the factory result") {
   Trial t;
   t.log.result = t.engine.AddObject("Temporary", t.log.item, t.log.outer);
   t.memory.Write(t.log.result, t.vtable);
+
+  // Steam SDK ItemArticleBase.ArticleContext.Name, also declared in Trial::AddContext.
+  const Address name = t.log.result + 0x68;
+  using NameBytes = std::array<uint64_t, 3>;
+  constexpr NameBytes kOriginal{11, 22, 33};
+  t.memory.Write(name, kOriginal);
+
   bool expected = true;
   SUBCASE("ordinary item") {}
   SUBCASE("null") {
@@ -58,13 +65,17 @@ TEST_CASE("display item construction check stops at the factory result") {
                             FakeEngine::kRfClassDefaultObject);
     expected = false;
   }
+
   test::OnGameThread([&](ue::GameThread thread) {
     Trial::Resolve(thread);
-    CHECK_EQ(cv::CheckDisplayItem(thread, t.Target().instance).has_value(), expected);
+
+    const auto checked = cv::CheckDisplayItem(thread, t.Target().instance);
+
+    CHECK_EQ(checked.has_value(), expected);
     CHECK_EQ(t.log.spawned, 1);
     CHECK_EQ(t.log.icon_reads, 0);
     CHECK(t.log.submitted.empty());
-    CHECK(t.names.empty());
+    if (expected) CHECK(memory::Read<NameBytes>(name) == kOriginal);
   });
 }
 
