@@ -886,8 +886,8 @@ offset zero, eight bytes. The keyboard trial sampled this getter. The cooked
 WDT_FieldMenuMainItem_C derives through ThumbnailPieceBase and SelectablePieceBase
 from MenuPieceBase. Require that exact instance by class, name, outer and pointer
 under the current canvas. The field menu must be active, open, visible, topmost
-and neither opening, returning nor closing. Actual selection and transition timing
-still need Steam proof. Focus alone did not identify the selection.
+and neither opening, returning nor closing. The Steam trial below matched settled Stats. Selection
+during transitions remains unverified. Focus alone did not identify the selection.
 
 The Steam WDT_FieldMenu archetype has ScaleBox_1 around SizeBox_0 (1920×1080)
 around CanvasPanel_0. Follow the single child at each step and require the same
@@ -903,7 +903,8 @@ is two floats. Stage the Hidden (2) border inset 146 and 72 layout units from th
 bottom right. At that scale it spans [2188, 3548) × [1848, 2016) in pixels.
 ForceLayoutPrepass then GetDesiredSize must show the complete caption with padding
 fits 680×84. Reject unknown dimensions or overflow. Keep the native FieldName font
-and foreground. This checks desired size only. Actual clearance still needs a frame.
+and foreground. This checks desired size only. See the
+[Steam trial](#steam-stats-trial) for clearance on the tested frame.
 
 The first line shows Archipelago, the status sampled at command time and the full
 slot name. The second shows the full seed. Use the existing Border brush for green

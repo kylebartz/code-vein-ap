@@ -594,11 +594,18 @@ the owner with a sibling, accepting the wrong texture property, allowing
 address wrap, using a retired owner or omitting cleanup each broke a test.
 No article was submitted. The native calling conventions remain untested.
 
-**Creation remains unresolved.** Follow the persistent frame archive from
-its diagnostic at RVA `0x9f75fd8` to the slot visitor at `0x9f638e0`. The
-visitor skips null before testing `StrongRefOnFrame`. A populated slot can
-reach the collector. This does not register the caller's return buffer.
-In the initial mark pass, follow the zero keep mask branch at `0x9c0260e`.
+**Creation remains unresolved.** Find the ASCII diagnostic
+`PersistentFrameReferenceCollectorArchive == nullptr`. From its reference at
+RVA `0x9f75fd8` follow the table load at +0x4b and the jump at slot +0x28 to
+the visitor at `0x9f638e0`. Its slot read at +15 matches
+`48 8B 02 48 89 D7 48 89 CB 48 85 C0 74 6D 8B 40 08 C1 E8 18 A8 01 75 49`.
+The branch at signature offset 12 skips null before testing
+`StrongRefOnFrame`. A populated slot can reach the collector. This does
+not register the caller's return buffer.
+
+Find the initial mark pass by
+`F7 C1 00 00 00 0E 75 17 45 85 ED 0F 84 F8 01 00 00 48 8B 45 D7`.
+The branch at offset 11 (RVA `0x9c0260e`) tests for a zero keep mask.
 For an ordinary unclustered object without root or internal keep flags it
 skips the public flag test. Later traversal can still find the object.
 Fresh index flags are cleared before creation listeners and computed flags
