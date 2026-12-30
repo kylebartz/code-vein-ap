@@ -64,6 +64,42 @@ all went to storage while the three carried copies remained. The inventory reads
 that distinction, and each grant reports the actual change after the game's call. A Mistle
 autosave and a cold Continue retained the sampled key, map, vestige part, core and gift.
 
+## Shared pickup indicator
+
+**Verified on Steam 1.53.93354, 2026-12-30 (#107, #123).** Development build
+`fb62375` (DLL SHA-256
+`39a54209373f7b4aa6eed44355d51ec4ab47cb6474e94e5d0a1501547670303e`).
+Load a disposable save Offline without an Archipelago configuration. After
+leaving the tutorial for Underground Entrance, verify a quiet session and a
+closed menu at the Mistle. Use the full census paths for these asset names.
+
+*   Before reload, `give` one `DA_RenketsuArticle_JokanoHikari`. Ownership went
+    from zero to one, with zero stored. The native row read “Cleansing Light ×1”.
+    Wait for expiry. The gift remained owned after reload.
+*   Run `task game-test` once in the idle field. It reloaded the DLL and passed
+    all 16 suites. Both loads resolved 30 declaration groups without errors.
+    First ticks took 41.3 and 32.4 ms. During the suite the worst queue tick
+    took 218.9 ms and 25 ticks carried work over. The longest job step was
+    4.0 ms for character save hooks. The settled tick after reload peaked at
+    343.2 µs in the interval before the second grant.
+*   After reload, `ensure-regen` on `DA_Item_BuildUp_EnhancePlayer_1` with
+    target level 2 reported two levels added. One native row read “Regen
+    Extension Factor ×2”. Carried and stored consumables remained at zero.
+
+At 3840 × 2160, both full frames showed a single row below the minimap.
+Each action also had 80 half-resolution samples in the same game window.
+A brightness check across the four row positions found one contiguous
+first-row interval per action (zero-based frames 28–44 and 27–42, maximum
+gaps 302 and 313 ms). Both cleared. This is visible evidence only. The
+captures cannot count internal calls or exclude events between samples.
+
+The gift interval had one tick over 2 ms (4.6 ms), with longest job step
+132.2 µs. The upgrade interval peaked at 780.6 µs. Intervals include
+development commands. The character stayed at the Mistle. Normal exit
+returned zero and independent audits matched the original saves, deployment
+and crash files after restoration. The [temporary send
+item](native-ui.md#display-item-handoff) remained disabled throughout.
+
 ## Timing
 
 The command queue performs the read and mutation on the game thread. The grant requires a

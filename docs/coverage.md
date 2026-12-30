@@ -131,6 +131,8 @@ showed once as `Map Height for Script`, a ChecksFinder item, with one `ItemSend`
 Vein ([mixed room](../research/pickup-ui.md#live-window-mixed-room-2026-12-29)).
 The [foreign run](../research/pickup-ui.md#live-window-foreign-room-2026-12-29) showed
 native rows on receipt, reconnect and menu close.
+The [shared pickup indicator](../research/granting.md#shared-pickup-indicator) showed one
+gift ×1 before reload and one Regeneration row ×2 afterward on Steam.
 An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
 and one indicator call per item with fake ownership.
 The [temporary display article

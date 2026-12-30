@@ -651,6 +651,34 @@ it to confirmed sends, prove protection through construction and handoff,
 verify the native assignments above and establish that the page retains the
 article through delayed use. Leave submitted notices to the game.
 
+##### When the page reads a temporary item
+
+**Steam 1.53.93354, offline replay (#107).** The immediate path can ask for the
+icon and name before any queue entry exists. On overflow the page keeps the
+entry through the row call. In the cooked `DisplayQueuedItem` body, disk offsets
+364, 399 and 454 read the entry, re-enter `DisplayItemGet` and remove that same
+index, respectively. The re-entry is synchronous. The SDK and cooked exports
+agree that `NotifyItemQueue` is an array of `STR_ItemGetNotifyEntry` and its
+article field is an object property.
+
+To reproduce, replay the [page branches](#what-the-page-accepts) with four
+slots. Give two distinct temporary items the same icon and count one, naming
+Alice and Bob as recipients. Place them at every ordered pair of positions
+among eight or twelve submissions. Fill other positions with Chemical Light
+×7. At each getter and `SetItemInfo`, require the exact temporary object either
+in the current outer notification call or in a still-present queue entry.
+End caller protection on return and supply the recorded hide callback until
+the queue empties. Compare all labels, icons and counts with the
+[recorded order](pickup-ui.md#mixed-page-regression).
+
+All 56 eight-item and 132 twelve-item placements passed. Removing caller
+protection failed the immediate getter. Treating the queue as weak failed
+the delayed getter. Dropping the entry before row binding failed the row
+check. These checks assume a reachable page with a traced reference. The
+replay cannot establish that Unreal visits the reference during collection
+or that the factory protects the object before it returns. No cancellation
+or extra reference after submission is part of the proposed mod.
+
 ##### Alternative if the stock branch fails
 
 A cooked extension could give the existing page and row
