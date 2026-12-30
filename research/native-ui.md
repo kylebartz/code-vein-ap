@@ -336,9 +336,26 @@ space. Clipping, truncation, illegible scaling or overlap fails the design.
 
 #### Smallest design and gates
 
-**Decision for the study.** There is no verified display-only entry point in the
-stock page. The smallest candidate is a cooked extension to the existing page
-and row with a dedicated send operation. It would take two owned texts from
+**Prologue experiment (#107, #123).** Test the stock item branch first, without
+a pak. For each confirmed send, construct one temporary `ItemArticleBase` compatible
+with a harmless consumable. Give it a neutral stock icon and its own complete
+name, such as `Hookshot — Sent to Alice`. Pass a count of one. The game's `×1`
+can stay permanently. Only the icon changes after the MVP (#135).
+
+Before admission, prove that the game reads the name from the instance both now
+and at overflow drain. A shared lookup that replaces the name would block this
+approach. Require engine-owned construction and references. Never shallow-copy
+an object, edit a template, grant an item or change inventory, storage or saves.
+
+Fill the four visible slots, then queue two sends with different recipients and
+two gains. Check the recorded [eight-item order](pickup-ui.md#mixed-page-regression)
+through garbage collection and row reuse. Identify each send by submission and
+attachment independently of its icon and count. Check that each name stays intact
+and that stale sends can be removed without disturbing gains. All stop conditions
+below apply. Construction, label resolution and selective cleanup remain unproven.
+
+**Fallback study.** A cooked extension could give the existing page and row
+a dedicated send operation. It would take two owned texts from
 [selection](#selection) and a distinct page-owned display object per confirmation.
 Keep the stock queue element layout. The object reference can carry a typed
 non-article payload if the extension recognizes it before article resolution,
@@ -347,9 +364,8 @@ result. Keep the native article branch intact. No dummy acquisition, borrowed
 article, encoded count, widget field patch or change to inventory or saves.
 
 Use the same visible slot allocation, show and hide paths, animation, exclusive
-effect and timer. Give the selected row a send branch that binds the standard
-icon, item and full destination in place of the quantity and omits the secondary
-icon. Bind all of them afresh on reuse. Preserve the original receipt branch,
+effect and timer. Bind both names, the send icon and the native count.
+Omit the secondary icon. Bind all of them afresh on reuse. Preserve the original receipt branch,
 including its sound request. Never invoke the acquisition notification to
 announce a send. The [mixed fixture](pickup-ui.md#mixed-page-regression)
 is the acceptance order. A second queue or timer cannot satisfy it.

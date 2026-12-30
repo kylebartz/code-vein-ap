@@ -127,8 +127,10 @@ slot, with no native notice; in a separate step a vanilla Coin kept its own row
 showed once as `Map Height for Script`, a ChecksFinder item, with one `ItemSend` and nothing for
 Vein ([mixed room](../research/pickup-ui.md#live-window-mixed-room-2026-12-29)).
 The [foreign run](../research/pickup-ui.md#live-window-foreign-room-2026-12-29) showed
-native rows on receipt, reconnect and menu close. The right-hand row with the standard
-AP icon and Steam checks for delayed names and a seed switch remain open (#107, #123).
+native rows on receipt, reconnect and menu close. The [temporary display article
+trial](../research/native-ui.md#smallest-design-and-gates), mixed overflow, delayed
+names and a seed switch still need Steam proof (#107, #123). The stock count can
+stay. The Archipelago icon follows the prologue (#135).
 
 ## PopTracker
 

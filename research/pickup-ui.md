@@ -112,7 +112,7 @@ four at a time, so a catch-up of N items holds the corner for about 5 × ⌈N / 
 | **Local**: this slot's item at this slot's location | the player's action succeeds; the library offers the item as **Found** at once, online or offline | the received kind's native surface, once, at the action's moment; the vanilla article and its notice withheld | #111, #127 |
 | **Acknowledgment**: the server's receipt for that Found item | absorbed into the save's `pickups`; no second grant ([game delivery](ap-test-rig.md#game-delivery)) | nothing | library |
 | **Incoming**: an item for this slot from another location or slot (Live, CatchUp, Retry) | applied at a safe point; the prologue character waits | the same native surface per item; the log summarizes a catch-up batch once ([scope](../docs/scope.md#internal-structure-interfaces-to-build)) | #127 |
-| **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | standard AP icon, item and recipient once after server confirmation, no inventory article | #107, #123 |
+| **Outbound**: this slot's location holding another slot's item | the action succeeds; nothing enters the inventory | item and recipient once after confirmation, neutral stock icon allowed, native ×1 allowed, no inventory article | #107, #123 |
 | **Remotely checked**: `!collect`, `!release`, host action | the placement is reconciled; no action took place | no notice, no grant, no prompt text | #95 |
 
 The native surfaces exist only for the game's own articles. An outbound or foreign item has
@@ -135,9 +135,10 @@ rules out for the inventory (#107).
 
 Retain generic `Pick Up` and `Open` and the native surface of every real receipt.
 Send only a confirmed local outbound check with both names to the
-[shared game page](native-ui.md#smallest-design-and-gates). Its row needs the
-standard Archipelago app icon, the complete item name and `Sent to Alice` in place
-of the count. The [centered popup](#outbound-notice-123) remains temporary. Its
+[shared game page](native-ui.md#smallest-design-and-gates). Keep both names in
+the label, for example `Hookshot — Sent to Alice`. A neutral icon is acceptable
+until #135. The native count of one can stay.
+The [centered popup](#outbound-notice-123) remains temporary. Its
 three-second spacing has no place in the game queue.
 
 ### Mixed page regression
@@ -156,8 +157,9 @@ are synthetic. No mixed burst has been shown on this page. Run
 For archived `mixed-8.json` and `mixed-12.json`, pass `inputs` and `expected` to
 `check_pages` as item, label and icon triples. Both matched. The portable
 `SelectOutboundRow` also reproduced the send labels for those pairs and stayed
-silent for missing names and own-world inputs. The fixture's AP icon tag only
-specifies the expected resource. It cannot verify pixels.
+silent for missing names and own-world inputs. The original fixture's AP icon tag
+models the later #135 resource. It cannot verify pixels or identify a prologue
+send that shares an icon with a gain.
 
 For a later capture, record a unique submission ordinal independently of the
 text, the initial admissions (exclude internal drain calls) and one complete

@@ -735,8 +735,9 @@ The item received determines how to present it (#126). There is no visibility se
     [native notice tests](../research/granting.md). Sender names are optional.
 *   For another player's item, wait for server confirmation of the local check and the
     item and recipient names from this seed and slot. Show one row in the right-hand
-    acquisition stack with the standard Archipelago icon, item name and `Sent to Alice`
-    (#107, #123). Omit the quantity. Keep offline checks silent until confirmed. A replay,
+    acquisition stack with both full names, for example `Hookshot — Sent to Alice`
+    (#107, #123). The prologue may use a neutral game icon. The native `×1` can stay
+    permanently. Keep offline checks silent until confirmed. A replay,
     remote collection or repeated confirmation must never create another notice. Never
     insert a display item into inventory.
 
@@ -804,12 +805,11 @@ Later, add boss progress and shop integration to the native menus.
 
 ### Archipelago item icons
 
-Use the standard Archipelago app icon (`data/icon.png`) for every outbound notification,
-including sends to other Code Vein players. Keep the game's own icons for local gains.
-Confirmed sends and native gains share the game's pickup page, including its row limit,
-animation, timer and overflow order. A send shows the recipient in place of the count.
-Each confirmation gets its own row even when two items have the same name. A pending
-check has no row.
+After the prologue MVP, replace only the outbound pickup icon with the standard
+Archipelago app icon (`data/icon.png`, #135), including sends to other Code Vein
+players. Keep the game’s icons and quantities for real gains. Each distinct confirmed
+local send gets its own row even when two items have the same name. A pending check
+has no row.
 
 Other surfaces such as shop slots can use variants based on the Archipelago logo:
 
@@ -831,10 +831,11 @@ Native UI needs game objects that don't exist in vanilla: articles for other gam
 icons as textures, perhaps data-table rows (shop entries). Two ways to get them in, and the rule for
 choosing:
 
-1.  **Made at run time** (preferred): the mod copies a harmless article and sets its name,
-    description and icon; it creates textures from the PNGs in `assets/` (embedded in the DLL).
-    Everything stays source in git, builds with CMake, and needs nothing from the game at build
-    time.
+1.  **Made at run time** (preferred). For sends, first test a separate temporary
+    [display article](../research/native-ui.md#smallest-design-and-gates) per row. Never
+    edit a shared game item, grant the display article or put it in storage. Test the
+    existing pickup queue with a stock icon before considering a custom texture.
+    Keep source in git and build with CMake without game files at build time.
 2.  **A pak** (`~mods/…_P.pak`), only for what run time can't do (a property the game reads only
     when it loads an asset, say). Pak contents are generated, never committed: their sources are
     text in git (`pak/`: rows and settings as JSON or TSV, plus the PNGs), and a tool
