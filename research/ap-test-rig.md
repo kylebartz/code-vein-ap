@@ -261,11 +261,13 @@ chest window above (identical runtime at `14b97f6`), fresh T, generation 0 and f
 Script issued `!collect` once with `Pick Up` visible. At 18:06:34.537 host time the mod
 walked 359 actors in 259.6 µs and logged hides only for Add4 and the Coin.
 
-Frames 073 and 097 both showed the prompt gone before one foreground-guarded E press
-(100 ms requested, 02:06:58.7146157–02:06:58.8258368 UTC). All 212 frames had the same
-foreground PID, spaced 264–318 ms apart. No field input hook fired. Whether the game
-consumed the press is unknown. The camera faced a surface, so the frames establish
-neither mesh visibility nor animation.
+Frame 041 at 02:06:34.422 UTC was the last sample with the prompt. Frame 042 at
+02:06:34.701 was the first without it. Frames 073 and 097 confirmed it stayed gone.
+Frames 127 and 128 bracketed one foreground-guarded E press (100 ms requested,
+02:06:58.7146157–02:06:58.8258368 UTC). The 212 frames showed the same foreground PID
+and no pickup notice. Samples were 264–318 ms apart and could miss a shorter notice.
+No field input hook fired. Whether the game consumed the press is unknown. The camera
+faced a surface, so the frames establish neither mesh visibility nor animation.
 
 Five stationary reads from before collection through settling were identical. The nearest
 trigger at 300 cm, `FieldTrigger_Item_C11_12`, stayed untouched. All four items stayed at
@@ -274,10 +276,16 @@ with zero local reports, goals or Vein receipts. No reload. Both titles showed O
 Cloud stayed off, normal exit returned 0 and both channels matched the full original
 manifest after restore.
 
+A separate isolated Checks Only replay showed 0/5 before collection, 3/5 afterwards
+including Between lockers and 3/5 on replayed reconnect. The game stayed on generation 0.
+Worst queue ticks in three intervals with development reads were 50.2, 50.8 and 54.6 ms.
+Those timings cover the whole queue. The longest collected-trigger step took 1.2 ms.
+
 Evidence from the connection menus trial is in `local/coin95/run/` (`observed`,
 `frame-result`, `direct-e`, `after-e-perf`, frames and the five reads `precollect`,
 `hidden1`, `hidden2`, `released` and `settled`) and `local/coin95/room95/serve-gkxliwal/server.log`.
-The earlier tracker replay covered the chest window only.
+See also `HANDBACK.md`, `room.log` and the before, after and reconnect images under
+`replay/isolated/` in the run evidence.
 
 **Remaining Steam checks.** Verify input consumption and mesh visibility independently.
 Test UC4 separately. Race collection with button release in both orders. Compare holds, inventory,
