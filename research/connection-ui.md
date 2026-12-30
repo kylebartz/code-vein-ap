@@ -975,6 +975,16 @@ reads exceeded 20 µs 15 and 11 times respectively, peaking at 29.8 and 72.2 µs
 Stock Back again cleared the card. Neither preview interval carried queue
 work over. The room saw two joins and no checks or deliveries.
 
+**Restoration.** Returned to the title, chose Offline and quit normally
+(exit 0). With the game gone, restored the original 384 entries under
+`Saved` and the deployment. Both the desktop and the remote shell verified
+the full backup, the separate seven-entry SaveGames backup and the restored
+files. Compared pre-run and final audits from both channels, including
+`Saved`, scripts, loader DLL and log, crash dumps, deployment metadata and
+the game executable. All four audit extracts were byte-identical (SHA-256
+`455bbac466e475b219f954f9fa444acbee5794800a29772582ab8204ab239014`).
+Steam Cloud stayed disabled at both checks.
+
 This verifies only a passive, explicit Online snapshot at the tested resolution.
 Test smaller viewports, long names, other statuses, child transitions, tab
 changes, travel, unload with a mounted card and overlapping notices separately.
