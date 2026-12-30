@@ -295,4 +295,12 @@ TEST_CASE("chat rejects commands hidden by formatting even beyond the first char
   }
 }
 
+TEST_CASE("chat excludes copied assignments including quoted JSON keys") {
+  for (const auto* text : {R"({"token": "private"})", "'token' = private", "api_key=private",
+                           "Authorization: Basic private", "secret: private"}) {
+    auto feed = ConnectedFeed();
+    feed.Observe(Chat(text), kStart);
+    CHECK_EQ(feed.Entries().size(), 1U);
+  }
+}
 }  // namespace cvap::ap

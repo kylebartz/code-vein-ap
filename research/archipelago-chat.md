@@ -27,10 +27,10 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
 *   Ignore other prints, including `ItemSend`, `ItemCheat`, `ServerChat` and command results.
     Use fixed statuses for connection changes and refusal. Never forward raw refusal details,
     logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
-    The filter has no configuration input. It also drops text containing URL schemes,
-    `password`, token assignments with `=` or `:` even with spaces, or `bearer` followed by
-    a space regardless of ASCII case. This can hide innocent speech. A secret typed as
-    ordinary prose cannot reliably be identified.
+    The filter has no configuration input. It drops URL schemes and common credential
+    labels such as password, API key and bearer. It recognizes token assignments with
+    `=` or `:` even with spaces or JSON quotes. This can hide innocent speech. A secret
+    typed as ordinary prose cannot reliably be identified.
 
 ## Local evidence required for later wiring
 
@@ -61,7 +61,9 @@ Two more cases exposed an Arabic letter mark hiding an admin command and spaced 
 colon-delimited token assignments in player speech. The filter now rejects those inputs.
 A further case exposed commands after a soft hyphen, combining grapheme joiner, variation
 selector or language tag. All four inputs added a line before the command check changed.
-The native ASan and UBSan run passed all 14 cases and 117 assertions.
+A copied JSON token and four other credential examples also entered history before
+normalizing labels. The fixture checks that each leaves the connection entry alone.
+The native ASan and UBSan run passed all 15 cases and 122 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.

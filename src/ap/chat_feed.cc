@@ -4,6 +4,7 @@
 #include "ap/chat_feed.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <string>
@@ -48,12 +49,19 @@ bool ContainsCommand(std::u16string_view text) {
 bool Sensitive(std::u16string text, bool speech) {
   for (char16_t& c : text) {
     if (c >= u'A' && c <= u'Z') c = static_cast<char16_t>(c + (u'a' - u'A'));
-    if (kSpaces.contains(c)) c = u' ';
   }
-  if (text.contains(u"bearer ") || (speech && ContainsCommand(text))) return true;
-  std::erase(text, u' ');
-  return text.contains(u"!admin") || text.contains(u"/login") || text.contains(u"://") ||
-         text.contains(u"password") || text.contains(u"token=") || text.contains(u"token:");
+  if (speech && ContainsCommand(text)) return true;
+
+  // Compare labels independently of spelling separators, including quotes in pasted JSON.
+  std::erase_if(text, [](char16_t c) {
+    return (c < u'a' || c > u'z') && c != u'!' && c != u'/' && c != u':' && c != u'=';
+  });
+  constexpr auto kSensitive = std::to_array<std::u16string_view>(
+      {u"!admin",     u"/login",     u"://",        u"password",      u"passwd", u"passphrase",
+       u"apikey",     u"secret",     u"credential", u"authorization", u"bearer", u"privatekey",
+       u"token=",     u"token:",     u"pwd=",       u"pwd:",          u"auth=",  u"auth:",
+       u"sessionid=", u"sessionid:", u"pass=",      u"pass:"});
+  return std::ranges::any_of(kSensitive, [&](auto label) { return text.contains(label); });
 }
 
 bool Control(char16_t c) {
