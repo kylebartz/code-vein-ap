@@ -75,6 +75,7 @@ constexpr uint64_t kCpfParm = 0x80;
 // EObjectFlags and EInternalObjectFlags (4.18) of objects being loaded or destroyed: the co-op
 // mod's load guard (research/prior-art.md).
 constexpr int32_t kRfClassDefaultObject = 0x10;
+constexpr int32_t kRfArchetypeObject = 0x20;  // UE 4.18 EObjectFlags, RF_ArchetypeObject.
 constexpr int32_t kRfBusy = 0x200 | 0x400 | 0x1000 | 0x2000 | 0x8000 | 0x10000;
 // NeedInitialization NeedLoad NeedPostLoad NeedPostLoadSubobjects BeginDestroyed FinishDestroyed
 constexpr int32_t kIfBusy = (1 << 26) | (1 << 27) | (1 << 28) | (1 << 29);
@@ -406,6 +407,11 @@ Class FindClass(GameThread game_thread, std::string_view name) {
 
 bool IsDefaultObject(Object object) {
   return object && (Read<int32_t>(object.Address() + kObjectFlags) & kRfClassDefaultObject) != 0;
+}
+
+bool IsTemplate(Object object) {
+  return object && (Read<int32_t>(object.Address() + kObjectFlags) &
+                    (kRfClassDefaultObject | kRfArchetypeObject)) != 0;
 }
 
 Object DefaultObject(GameThread game_thread, Class cls) {

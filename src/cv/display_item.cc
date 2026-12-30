@@ -1,0 +1,86 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include "cv/display_item.h"
+
+#include <expected>
+#include <string_view>
+
+#include "base/error.h"
+#include "cv/pickup_notice.h"
+#include "cv/ui.h"
+#include "ue/declare.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap::cv {
+namespace {
+
+// Steam 1.53.93354, research/native-ui.md, "Temporary item evidence".
+struct DisplayTypes {
+  ue::Declarations group{"display item"};
+  UiTypes::GameplayStatics statics{group};
+  PickupNotice notice{group};
+  ue::Bind indicator{group, "FieldIndicatorUIComponent"};
+  ue::Bind instance{group, "AppGameInstance"};
+  ue::Bind item{group, "ItemArticleBase"};
+  ue::MemberFunction<ue::Object()> icon{item, "GetIcon", {}};
+  ue::Bind texture{group, "Texture2D"};
+};
+
+DisplayTypes& Types() {
+  static auto& types = *new DisplayTypes;
+  return types;
+}
+
+bool Live(ue::GameThread thread, ue::Object object, const ue::Bind& type) {
+  return ue::LiveObject(thread, object.Address()) && !ue::IsTemplate(object) && type.Is(object);
+}
+
+bool Current(ue::GameThread thread, const DisplayItemScope& scope, DisplayItemTarget target) {
+  const auto& types = Types();
+  return scope.Current(thread) && Live(thread, target.instance, types.instance) &&
+         Live(thread, target.indicator, types.indicator) &&
+         Live(thread, target.icon_source, types.item);
+}
+
+}  // namespace
+
+ue::Declarations& DisplayItemDeclarations() { return Types().group; }
+
+Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
+                               DisplayItemTarget target, std::u16string_view label) {
+  thread.Check();
+  const auto& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  if (label.empty() || label.find(u'\0') != std::u16string_view::npos) {
+    return Fail("invalid display item name");
+  }
+  if (!Current(thread, scope, target)) return Fail("no current display item target");
+
+  const auto icon = types.icon.Call(thread, target.icon_source);
+  if (!Current(thread, scope, target) || !Live(thread, icon, types.texture)) {
+    return Fail("no current stock icon for the display item");
+  }
+
+  // SpawnObject supplies a new instance. These checks catch invalid results,
+  // but cannot root the object or replace the caller's lifetime guarantee.
+  const ue::Class item(types.item.Type().Address());
+  const auto fresh = types.statics.spawn_object.Call(thread, item, target.instance);
+  const auto valid = [&] {
+    return Current(thread, scope, target) && Live(thread, icon, types.texture) &&
+           fresh != target.icon_source && Live(thread, fresh, types.item) &&
+           ue::ClassOf(fresh) == item && ue::Outer(fresh) == target.instance;
+  };
+  if (!valid()) return Fail("invalid display item from SpawnObject");
+  const auto prepared = scope.Initialize(thread, fresh, label, icon);
+  if (!prepared) return prepared;
+  if (!valid()) return Fail("display item expired before notification");
+
+  if (types.icon.Call(thread, fresh) != icon || !valid()) {
+    return Fail("display item lost its stock icon or target");
+  }
+  return types.notice.Show(thread, target.indicator, fresh, 1);
+}
+
+}  // namespace cvap::cv

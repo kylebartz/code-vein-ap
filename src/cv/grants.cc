@@ -21,6 +21,7 @@
 #include "cv/flow.h"
 #include "cv/instance.h"
 #include "cv/modules.h"
+#include "cv/pickup_notice.h"
 #include "cv/pickups.h"
 #include "cv/player.h"
 #include "ue/containers.h"
@@ -93,12 +94,8 @@ struct GrantTypes {
 
   ue::Bind indicator{group, "FieldIndicatorUIComponent"};
 
-  // The shared HUD Blueprint implements the native interface once the field has loaded.
-  struct FieldIndicatorInterface : ue::Bind {
-    explicit FieldIndicatorInterface(ue::Declarations& g)
-        : Bind(g, "FieldIndicatorUIComponentIF") {}
-    ue::MemberFunction<bool(ue::Object, int32_t, ArmamentDegenerationBuildType, int32_t)> notify{
-        *this, "NotifyItemGet", {"Item", "Count", "DegenerationType", "Grind"}};
+  struct FieldIndicatorInterface : PickupNotice {
+    using PickupNotice::PickupNotice;
     // research/native-ui.md, "Popup message".
     ue::MemberFunction<bool(ue::FText, float, bool)> popup{
         *this, "ShowPopupMessage", {"Message", "Duration", "bPlaySound"}};
@@ -192,15 +189,6 @@ using AwardGuard =
   if (!indicator) return std::unexpected(indicator.error());
   if (!types.indicator.Is(*indicator)) return Fail("the field HUD has no pickup indicator");
   return *indicator;
-}
-
-[[nodiscard]] Result<void> ShowPickup(ue::GameThread thread, ue::Object indicator, Article article,
-                                      int32_t count) {
-  const auto shown = Types().indicator_interface.notify.CallOnReceiver(
-      thread, indicator, article.object, count, ArmamentDegenerationBuildType::kNone, 0);
-  if (!shown) return std::unexpected(shown.error());
-  if (!*shown) return Fail("the game declined the pickup notice");
-  return {};
 }
 
 bool IsEquipment(ArticleKind kind) {
@@ -338,7 +326,9 @@ Result<GrantResult> Give(ue::GameThread game_thread, std::string_view asset, int
   const int64_t added = after->Total() - before->Total();
   if (!applied && added == 0) return std::unexpected(applied.error());
   Result<void> notice;
-  if (indicator && added == 1) notice = ShowPickup(game_thread, indicator, *article, 1);
+  if (indicator && added == 1) {
+    notice = Types().indicator_interface.Show(game_thread, indicator, article->object, 1);
+  }
   return GrantResult{
       .added = added, .stored = after->stored - before->stored, .notice = std::move(notice)};
 }
@@ -375,7 +365,9 @@ Result<GrantResult> EnsureRegeneration(ue::GameThread game_thread, std::string_v
   set_level.Call(game_thread, *target, level);
   const int32_t added = get_level.Call(game_thread, *target) - current;
   Result<void> notice;
-  if (added > 0) notice = ShowPickup(game_thread, *indicator, *article, added);
+  if (added > 0) {
+    notice = Types().indicator_interface.Show(game_thread, *indicator, article->object, added);
+  }
   return GrantResult{.added = added, .notice = std::move(notice)};
 }
 

@@ -174,6 +174,7 @@ int ForEachObject(GameThread game_thread, Fn fn) {
 [[nodiscard]] Class SuperClass(Struct structure);
 [[nodiscard]] bool IsA(Object object, Class cls);   // its class is cls or derives from it
 [[nodiscard]] bool IsDefaultObject(Object object);  // a class default object (Default__X)
+[[nodiscard]] bool IsTemplate(Object object);       // Class default or archetype.
 // By short name ("GameEngine"); empty if none.
 [[nodiscard]] Class FindClass(GameThread game_thread, std::string_view name);
 // The class's default object, read from the class (no walk); empty if it has none yet or the

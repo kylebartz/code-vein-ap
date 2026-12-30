@@ -1,0 +1,50 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#ifndef SRC_CV_INCLUDE_CV_DISPLAY_ITEM_H_
+#define SRC_CV_INCLUDE_CV_DISPLAY_ITEM_H_
+
+#include <string_view>
+
+#include "base/error.h"
+#include "ue/declare.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+#ifdef CVAP_DEV
+namespace cvap::cv {
+
+// The caller must protect creation through dispatch and revalidate the attachment
+// and HUD. The fake engine is the only provider so far (research/native-ui.md).
+class DisplayItemScope {
+ public:
+  DisplayItemScope() = default;
+  DisplayItemScope(const DisplayItemScope&) = delete;
+  DisplayItemScope& operator=(const DisplayItemScope&) = delete;
+  DisplayItemScope(DisplayItemScope&&) = delete;
+  DisplayItemScope& operator=(DisplayItemScope&&) = delete;
+  virtual ~DisplayItemScope() = default;
+
+  [[nodiscard]] virtual bool Current(ue::GameThread thread) const = 0;
+  // Only a fresh, protected instance may receive an owned name and stock texture.
+  [[nodiscard]] virtual Result<void> Initialize(ue::GameThread thread, ue::Object fresh,
+                                                std::u16string_view label, ue::Object icon) = 0;
+};
+
+struct DisplayItemTarget {
+  ue::Object instance;
+  ue::Object indicator;
+  ue::Object icon_source;
+};
+
+// Intentionally absent from the live first tick until a native scope is verified.
+[[nodiscard]] ue::Declarations& DisplayItemDeclarations();
+
+// One synchronous attempt. Success means the indicator returned true. It cannot
+// establish that the page displayed the row. Never retry a submitted notification.
+[[nodiscard]] Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
+                                             DisplayItemTarget target, std::u16string_view label);
+
+}  // namespace cvap::cv
+#endif
+#endif  // SRC_CV_INCLUDE_CV_DISPLAY_ITEM_H_

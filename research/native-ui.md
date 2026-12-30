@@ -625,6 +625,32 @@ Rows can retain text and textures after the article is gone. Those resources
 must also outlive the mod. Verify [natural expiry](#native-expiry-after-submission)
 and full label fit.
 
+##### Display item handoff
+
+**Offline development fixture only (#107, #123).** Run the native
+`test_cv --test-case='display item*'` cases. The fake engine supplies the
+Steam SDK shapes for `GameplayStatics.SpawnObject` (class, outer and
+result at bytes 0, 8 and 16), `ItemArticleBase.GetIcon` (texture result at
+0) and `FieldIndicatorUIComponentIF.NotifyItemGet` (item, count,
+degeneration, grind and result at 0, 8, 12, 16 and 20). Compare the
+GameplayStatics and Extensions parameter dumps and the item branch above.
+
+The fixture resolves the typed declarations, supplies a stock icon source
+and returns a separate item for each send. Only an exact, live, non-template
+item with the supplied game instance as outer can reach initialization.
+The initializer stands in for native name and texture assignment. The
+caller reads the icon back and checks the targets again before invoking the
+same indicator event as a gain, with count one, no degeneration and zero
+grind. A refusal ends the attempt. The fixture inspects the two submitted
+objects in reverse order to check that each still has its own recipient.
+
+The fake owns the objects and stores labels separately. It cannot demonstrate
+real text ownership, GC safety, queue admission, delayed paint or expiry.
+The development group has no live registration or command. Before connecting
+it to confirmed sends, prove protection through construction and handoff,
+verify the native assignments above and establish that the page retains the
+article through delayed use. Leave submitted notices to the game.
+
 ##### Alternative if the stock branch fails
 
 A cooked extension could give the existing page and row
