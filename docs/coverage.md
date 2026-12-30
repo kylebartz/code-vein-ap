@@ -142,7 +142,8 @@ startup. Only offline fixtures exercised relocated fields.
 has replay evidence and a matching live class stream. Collection during overflow
 and custom text still need Steam proof.
 The [construction check](../research/native-ui.md#checking-construction-alone)
-has fake coverage for the returned class and outer. Its Steam trial is pending.
+passed on Steam before and after reload with no observed grant or save change.
+It stops before assigning a label or submitting to the HUD.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
 recipients. The [text ownership model](../research/native-ui.md#who-keeps-the-pickup-label)

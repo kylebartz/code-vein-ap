@@ -655,7 +655,7 @@ These intervals included inventory reads and had no queue carryover. The
 suite had 25 ticks with carryover, a 214.2 ms worst queue tick and a
 4.7 ms longest step in character save hooks.
 
-**Creation remains unresolved.** Find the ASCII diagnostic
+**Protection during creation remains unresolved.** Find the ASCII diagnostic
 `PersistentFrameReferenceCollectorArchive == nullptr`. From its reference at
 RVA `0x9f75fd8` follow the table load at +0x4b and the jump at slot +0x28 to
 the visitor at `0x9f638e0`. Its slot read at +15 matches
@@ -683,7 +683,7 @@ and full label fit.
 
 ##### Checking construction alone
 
-**Development command, offline tests only (#107).** `check-display-item`
+**Development command, Steam 1.53.93354 (#107).** `check-display-item`
 uses the grant readiness checks and reads the current game instance. It calls
 `GameplayStatics.SpawnObject` once with the item class and that instance as
 outer. On return it checks the instance again and requires a live, non-template
@@ -696,12 +696,46 @@ An inert implementation missed the spawn. Omitting the initial outer check
 allowed three invalid calls. The fake rejects an asset from another outer,
 a subclass, a template and a null result. It counts icon and indicator calls.
 
-For a Steam trial use a disposable Offline character without AP configuration.
-At a settled Mistle record inventory, storage, progress, saves and HUD.
-Run the command once, compare those observations and record timing. Stop
-on any unexpected change. Repeat only after a clean reload with fresh
-readiness checks. A successful result would establish the returned shape
-on that build. It cannot establish collection safety across another call.
+**Observed on Steam, 2026-12-30.** The strict development DLL from
+`59e9435` matched the test-only follow-up `648ce71` byte for byte
+(SHA-256 `a31cca9b8e13975df260183af32a1700a95df1e0858602170b057b87125b908c`).
+Use a disposable Offline character without Archipelago configuration.
+At the Underground Entrance Mistle, wait for two stable position and quiet
+session readings. With all menus closed, run `task host -- check-display-item`
+once. Compare the readings below, run `task game-test` once, then repeat
+the check only after a clean reload and fresh readiness checks.
+
+Both commands returned `display item construction checked`. The host log
+showed 31 declaration groups and zero errors in generations 0 and 1 of
+the same process. All 16 suites passed, including performance and reload.
+First ticks took 41.0 and 31.4 ms. The suite's worst frame was 223.2 ms,
+its worst queue tick 218.6 ms and its longest job step 3.7 ms (character
+save hooks). Work carried over on 25 ticks during the suite.
+
+| Generation | Worst frame before / during check interval | Worst tick work before / during |
+|---|---|---|
+| 0 | 16.7 / 16.7 ms | 574.8 / 341.7 µs |
+| 1 | 16.8 / 16.8 ms | 401.4 / 419.2 µs |
+
+These are consecutive `perf` windows including diagnostic reads. They
+cannot isolate the duration of the synchronous factory call. Neither
+check interval had a tick over 2 ms or queue work carried over.
+
+*   `player` reported zero grants and deaths. `inventory` for Chemical Light
+    stayed at zero carried and zero stored. The sampled HUD showed 845 HP,
+    the Mistle prompt and no pickup row. Position and session were unchanged.
+*   `flags` held at 186 writes around the first check and 2,000 around the
+    second. The suite rewrote unchanged values. Neither check interval
+    recorded a progress setter, gain, Save or SaveASync call. The two save
+    files, Steam metadata and unbound checks file had identical hashes
+    across all four readings. Opening the exit menu later showed the stock
+    voiced phrase notice and logged CountedVoiceNum changing from 0 to 15.
+*   Normal exit returned zero. Two independent audits matched the original
+    saves, deployment, logs and crash files after restoration.
+
+This confirms the returned class and outer in these two calls. No collection
+was forced. Protection across another engine call, live label assignment,
+handoff to the page and delayed display remain unverified.
 
 ##### Display item handoff
 
