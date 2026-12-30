@@ -1173,7 +1173,7 @@ with no second receipt, and a retry that starts the fight and can be won. The ga
     loss while it is missing (the retry it must refuse);
 *   the arena's other approaches closed while the Seal is missing (#119's walls);
 *   an unassisted win, and the Core and travel after a win;
-*   the notice after a reload;
+*   the notice across a reload while pressing against the gate;
 *   whether a level reload restores the cooked profile.
 
 ### Warning on denied entry (#121)
@@ -1243,10 +1243,9 @@ the parameter block above. Steam's SDK names the normals `Vector_NetQuantizeNorm
 and the trace ends `Vector_NetQuantize`. Each is 12 bytes. Declaring them as plain
 `Vector` failed resolution against those names on the fake engine.
 The hook forwards all nine arguments once, unchanged.
-The live probe verified the resulting event. The actual wrapper detour still
-needs a live check.
+E verified the resulting event. F below exercised the installed wrapper.
 
-**Implemented, tested offline.** Only a configured client looks up the wrapper.
+**Implementation.** Only a configured client looks up the wrapper.
 The optional hook goes on through the host at first tick, with its own declarations
 and timing. A lookup, layout or hook failure leaves the gate and rewards independent.
 There is no event dispatcher hook. The observer records on the game thread while
@@ -1288,14 +1287,72 @@ time hits matching the watched brush separately as `arena brush hits`. That samp
 includes sustained pressure and can include other movers. A failed player or brush
 lookup consumes the pending warning and reports the error through the gate job.
 
-Still verify on Steam with the probe absent. Compare `perf` and `task game-test`
-before and after reload, including all wrapper calls and the rejected fast path
-(1 µs observer mean, 50 ms first tick, 2 ms queue budget, 10 ms step ceiling).
-Confirm one centered warning per push separated by retreat, none at the Mistle,
-on travel, reload under pressure, reconnect, a nearby wall or successful passage.
-Check input freshness on release, slides, corners, knockback, partners, other
-approaches, loss and retry. Repeat arrival during pressure and check the original
-profile and responses. E's stationary unlock predates the new observer.
+### West approach warning on Steam (#121 F)
+
+Verified on the west approach only, Steam 1.53.93354, 2026-12-29, development build
+`a9f86f5` (DLL SHA-256 `e9207b0d2ebd5ca0c0eaeadf4f38a7317981d47ea28baefa789e0649425eee24`).
+F used fresh copies of E's T and room, no probe or assist. Both title visits were Offline.
+Vein had no checks. Slot 1 merged none. Both loads resolved the wrapper at VA 0x150126B00
+and 29 declaration groups without errors, with 17 hooks installed.
+
+1.  Continue into the tutorial, then `teleport 1 0` once. After 22 s the player was at the
+    Mistle. The gate closed on `BossArea_ActivateVolume_2.BrushComponent0` at 18:30:16.021
+    host time. The single `task game-test` there restored the named profile at 18:31:17.224
+    on unload. Generation 1 closed the gate at 18:31:17.755 and reconnected at 18:31:17.770.
+    No Seal warning in the arrival or suite captures (131 and 58 frames).
+2.  One `goto oliver-outside` reached (-17973, -10341, 40800.2), yaw -180. No warning
+    standing there. E's approach inputs stopped short at x -17317.5 this time. The brush
+    timer was empty. Hold S for 2 s, release and wait. The player stopped at x -17040.1.
+    The centered notice read “Oliver's arena is closed until you receive Seal: Oliver
+    Collins.” It cleared while stationary. Hold W for 600 ms and settle at x -17367.8,
+    327.7 units away. No notice during withdrawal. Hold S for 2 s again. Same stop,
+    same warning once more. No y drift, HP change from 845, journal change or save write
+    across the pushes.
+3.  The contact capture kept the same foreground PID for 186 consecutive frames over
+    60.051 s (maximum gap 374 ms). Compare frames 029 before contact, 036 during the
+    first push, 103 after retreat and 159 just after the second release. We saw one
+    episode per push and no repeat under pressure. Sampling cannot count native calls
+    or rule out a shorter flash between frames.
+4.  Still at the stop after the second warning cleared, Script checked 611000 once.
+    Vein received 610004 at index 0. Receipt logged at 18:35:03.360, named restore at
+    18:35:03.376 (16 ms), `Custom` 0/1/2 to `GEZ_BossWall_OverlapPawn` 0/1/1
+    (type, enabled, Pawn response). Only AP binding writes on receipt, no native gain,
+    new warning in 50 frames, entry, fight, Vein check or goal. The normal Quit menu
+    later showed the voiced phrase notice as in E. After exit the ledger still held
+    one receipt and no Vein checks. Cloud stayed off. Both channels independently
+    matched all 190 original entries after restoration, with zero backup differences.
+
+**Performance limits.** The suite run failed only `performance` (#89), 15/16 passed,
+no repeat. Both first ticks exceeded 50 ms. Startup took 65.5 ms (types 22.0, members
+5.0, hooks 37.7 ms), reload 59.8 ms (26.8, 3.3, 29.2 ms). These are aggregate phases.
+They do not isolate the cost of installing this hook. The suite returns early on that
+failure, so we checked its recorded timings separately. All observers with at least
+1,000 calls averaged at most 436 ns against 1 µs. The award guard averaged 21 ns.
+One field input call took 2.6 µs, too few calls to judge that mean.
+
+| Interval | ReceiveHit calls, mean, peak | Watched brush calls, mean, peak |
+|---|---|---|
+| Arrival before reload | 8, 175 ns, 600 ns | 0 |
+| Suite at the Mistle | 1,000 idle, 18 ns, 100 ns | 0 |
+| First push | 476, 108 ns, 1.2 µs | 152, 28 ns, 800 ns |
+| Withdrawal | 0 | 0 |
+| Second push | 436, 122 ns, 1.8 µs | 138, 35 ns, 1.1 µs |
+
+The push samples include unrelated wrapper calls and repeated contacts. Neither push
+reached 1,000 calls. No observed wrapper or brush sample exceeded 10 µs. The longest
+Oliver gate steps during the pushes were 433.8 and 454.2 µs. The queue's 2 ms budget
+limits starting another step. The longest job steps were 8.0 ms before travel (events)
+and 4.2 ms in the suite (character save hooks), below the 10 ms ceiling. Whole queue
+ticks peaked at 215.1 ms during the suite, 327 µs in the next quiet interval and
+40.5 ms in the interval including `goto`. The suite and travel intervals include development commands.
+
+Private evidence under `local/121f/live/run/` includes `handback.txt`, `shots/`,
+`hold-*.log`, `game-test.log`, `perf-*`, host and server logs and restoration manifests.
+
+**Still open.** Check a cold field load and retry after loss with the Seal missing,
+other approaches, slides, corners, a nearby wall, knockback, partners, release and
+re-press without retreat, reload or receipt during pressure and successful passage
+on this build. F tested stationary receipt and a Mistle reload only.
 
 ## Open
 
