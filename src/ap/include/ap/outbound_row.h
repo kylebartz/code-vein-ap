@@ -9,9 +9,15 @@
 
 #include "gml/archipelago/location_cache.h"
 
+#ifdef CVAP_DEV
+#include "base/error.h"
+#include "cv/display_item.h"
+#include "ue/game_thread.h"
+#endif
+
 namespace cvap::ap {
 
-// Two UTF-8 labels beside the standard Archipelago app icon for every outbound reward.
+// The item and destination are UTF-8. The native page supplies the icon and count.
 struct OutboundRow {
   std::string item;
   std::string destination;
@@ -21,6 +27,14 @@ struct OutboundRow {
 // native presentation. Wait for both names before drawing anything.
 [[nodiscard]] std::optional<OutboundRow> SelectOutboundRow(
     const std::optional<gml::archipelago::LocationContents>& contents);
+
+#ifdef CVAP_DEV
+// One attempt for a confirmed local check after the caller consumes its ready row.
+// The caller protects the new article through dispatch. A refusal never warrants a retry.
+[[nodiscard]] Result<void> SubmitOutboundPickup(ue::GameThread thread, cv::DisplayItemScope& scope,
+                                                cv::DisplayItemTarget target,
+                                                const OutboundRow& row);
+#endif
 
 }  // namespace cvap::ap
 

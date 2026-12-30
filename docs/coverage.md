@@ -140,9 +140,10 @@ for the stock item before and after reload. Both loads resolved the stock fields
 startup. Only offline fixtures exercised relocated fields.
 [Queue retention](../research/native-ui.md#how-collection-can-reach-the-queued-article)
 has replay evidence and a matching live class stream. Collection during overflow
-and custom text remain untested.
-An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
-and one indicator call per item with fake ownership.
+and custom text still need Steam proof.
+The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
+Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
+recipients. The live mod still uses the centered popup.
 The [temporary display article
 trial](../research/native-ui.md#smallest-design-and-gates), mixed overflow, delayed
 names and a seed switch still need Steam proof (#107, #123). The stock count can

@@ -469,7 +469,12 @@ steps before trying again. A new confirmation permits an immediate retry.
 `CacheIsSaves` requires the bound seed and slot.
 A package can fill an empty item name, and a new scout after reconnect can supply a
 missing alias. An item-link group can stay unnamed indefinitely. Leave it silent.
-Only a complete pair produces `Hookshot · Sent to Alice`. At most one call to
+The development [pickup handoff](native-ui.md#display-item-handoff)
+formats the same pair as `Hookshot — Sent to Alice` in the article name.
+The native count stays separate. Only the offline test supplies the scope
+for this handoff. It does not change confirmation or call the live popup.
+
+Only a complete pair produces `Hookshot · Sent to Alice` in the live popup. At most one call to
 `cv::ShowFieldNotice` is made per poll step. No second call follows a popup failure.
 
 **Bursts, portable only.** Wait for the same field readiness as a grant. Show the

@@ -71,6 +71,9 @@ if(TARGET gml::archipelago)
     PRIVATE gml_archipelago_ixwebsocket gml_instrumentation
   )
   target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
+  if(CODE_VEIN_AP_DEV)
+    target_sources(test_ap PRIVATE ue/fake_engine.cc)
+  endif()
   target_sources(
     test_ap
     PRIVATE

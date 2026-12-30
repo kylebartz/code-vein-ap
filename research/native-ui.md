@@ -700,6 +700,17 @@ same indicator event as a gain, with count one, no degeneration and zero
 grind. A refusal ends the attempt. The fixture inspects the two submitted
 objects in reverse order to check that each still has its own recipient.
 
+Run `test_ap --test-case='native send labels*'` in a development build
+to start with Archipelago `LocationContents`. Use `SelectOutboundRow` and
+`SubmitOutboundPickup` for eight Hookshots. Drop each input after submission.
+Read the names back in the order seen in the [stock
+burst](#stock-display-control), including identical sends and recipients
+named Éva and 雪. All eight had separate objects and the expected labels.
+The fixture supplies this read order. It does not run the page.
+An item-only label failed the check. Invalid UTF-8, embedded nulls and
+line breaks in either name fail before creation. A long name reached the
+indicator intact even when the fake declined the one attempt.
+
 The fake owns the objects and stores labels separately. It cannot demonstrate
 real text ownership, GC safety, queue admission, delayed paint or expiry.
 Development builds register the declarations for the stock icon check.
