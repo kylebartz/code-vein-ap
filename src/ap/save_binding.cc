@@ -94,6 +94,7 @@ Saves& State() {
 }
 
 static void Unload(Saves& state, bool new_game) {
+  ++state.identity_generation;
   if (state.client && !state.departing) {
     // Finish validation and any pending check before reusing this client for another save.
     state.departing =

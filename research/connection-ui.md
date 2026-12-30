@@ -529,8 +529,14 @@ lookup through `UIManagerComponent:GetMenu`. The cooked tree has a canvas and a
 (1), and Widget HitTestInvisible (3). Test each reflected declaration after a reload.
 
 The read-only panel leaves focus, button prompts and Back to the native field menu.
-Inspect only in queued work spaced six ticks apart in the field. Recheck the carrier
-only for a displayed identity or a new panel. Drop a changed snapshot on inspection.
+Inspect only in queued work spaced six ticks apart in the field. Check a generation on load, departure,
+attachment and binding change, plus current slot and session readiness. Drop an expired
+panel and read again on its next open, including when an unverified wait ends. A held
+panel does no carrier reads. Without a lifecycle signal a raw carrier replacement can
+only be found on reopening, explicit refresh or action validation. Read the full pair
+on open and recheck it before publishing the widget. A configured bound character
+also gets the server link sampled once, labeled `Server at open`. It can change while
+the menu stays open and says nothing about permission to play.
 No observer can guarantee instantaneous removal between samples. Native text retains
 a reference for the process. Reuse identical captions and stop at 128 distinct ones
 per DLL load. Shutdown waits two seconds for game-thread removal. A timeout can leave
@@ -630,14 +636,14 @@ Item progress can change without changing identity.
 long saved name with a different configured slot and an unavailable endpoint, a replacement
 in the same native slot, a changed name, title and unload. Valid Unicode survives without
 a config. Reject names that would change during conversion to native text. The reader
-neither attaches nor writes. The field panel calls it in queued inspections.
+neither attaches nor writes. The field panel calls it on open.
 It cannot establish which character a title row represents.
 
 ## Field connection requests
 
 **Portable only (#99).** The field menu can pass its original bound snapshot to
 `RequestMenuDisconnect` or `RequestMenuConnection`. Each re-reads the active character
-and compares the opaque ID, seed and slot name. A stale panel or a busy session cannot
+and compares the opaque ID, seed, numeric slot and slot name. A stale panel or a busy session cannot
 switch the connection. Only configured, eligible generated characters can use these
 requests. The incompatible-room refusal stays in effect.
 
@@ -655,11 +661,11 @@ that the server accepted the player.
 The field menu test in `tests/ap/delivery_test.cc` uses two loopback servers. It checks
 socket closure and the second handshake without reloading. A separate test sets the
 configured slot to Script and verifies that the replacement server receives Vein, the
-name bound to the character. No Steam menu has invoked
+name bound to the character.
 Changing the test carrier to Script makes the handshake assertion fail. Changing only
 the name passed to Connect does not. The library chooses the bound name itself
 (game-mod-libs archipelago/SPEC.md, "A bound save").
-these requests yet.
+No Steam menu has invoked these requests yet.
 
 ## Bounded Offline proof plan
 

@@ -61,6 +61,10 @@ TEST_CASE("connection menu shows the disconnected character's full pair despite 
     CHECK(game->table == *record);
     CHECK(game->attempted_write.empty());
 
+    const auto panel = ap::ReadConnectionPanelText(token);
+    CHECK(panel.text.contains(u"\nServer at open   "));
+    CHECK_FALSE(panel.text.contains(u"AnotherPlayer"));
+
     SUBCASE("same native slot and room but a different character") {
       binding.save_id = SaveBinding::Create().save_id;
       const auto replacement = cv::EncodeSaveRecord(2, binding.Encode());
@@ -218,5 +222,51 @@ TEST_CASE("field panel reads the full saved pair on each open and drops stale la
     CHECK(aptest::game->attempted_write.empty());
   });
 }
+TEST_CASE("held field panel skips carrier scans and expires across a same-slot load") {
+  const aptest::RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(std::filesystem::create_directories(saves));
+  REQUIRE(ap::Start(saves));
+  auto binding = SaveBinding::Create();
+  binding.seed = "81884490062645558975";
+  binding.slot = 7;
+  binding.slot_name = "Vein";
+  const auto record = cv::EncodeSaveRecord(2, binding.Encode());
+  REQUIRE(record);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    aptest::Enter(token, 2, *record);
+    const auto waiting = ap::ReadConnectionPanelText(token);
+    REQUIRE(waiting.text == u"Archipelago\nUnverified");
+    aptest::Tick();
+    const auto opened = ap::ReadConnectionPanelText(token);
+    REQUIRE(opened.current);
+    const auto reads = game->record_reads;
+    for (int i = 0; i < 100; ++i) CHECK(opened.held(token));
+    CHECK_EQ(game->record_reads, reads);
+    const auto reopened = ap::ReadConnectionPanelText(token);
+    CHECK_GT(game->record_reads, reads);
+    CHECK_EQ(opened.text, reopened.text);
+    CHECK_FALSE(waiting.held(token));
+
+    game->session_busy = true;
+    CHECK_FALSE(opened.held(token));
+    game->session_busy = false;
+    game->slot = 1;
+    CHECK_FALSE(opened.held(token));
+    game->slot = 2;
+
+    binding.save_id = SaveBinding::Create().save_id;
+    const auto replacement = cv::EncodeSaveRecord(2, binding.Encode());
+    REQUIRE(replacement);
+    aptest::Enter(token, 2, *replacement);
+    aptest::Tick();
+    REQUIRE(ap::CharacterReady(token));
+    CHECK_FALSE(opened.held(token));
+    CHECK_FALSE(opened.current(token));
+    CHECK(game->attempted_write.empty());
+  });
+}
+
 }  // namespace
 }  // namespace cvap

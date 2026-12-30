@@ -32,6 +32,7 @@ using HostState = std::map<std::string, std::vector<std::byte>>;
 
 struct Game {
   cv::SaveRecord table;
+  int record_reads = 0;
   cv::SaveRecord attempted_write;
   int32_t slot = 2;
   uint64_t published_save_attempt = 0;

@@ -174,7 +174,9 @@ void Remove(ue::GameThread thread) {
   if (!card) return std::unexpected(card.error());
   const auto current = FieldTree(thread);
   if (!current) return std::unexpected(current.error());
-  if (*current != tree) return {};
+  if (*current != tree || !shown.held(thread) || (shown.current && !shown.current(thread))) {
+    return {};
+  }
 
   Mounted() = {.border = *card,
                .index = ue::ObjectIndex(*card),
@@ -193,7 +195,7 @@ void Remove(ue::GameThread thread) {
   const auto border = LiveBorder(thread);
   const auto& shown = State().shown;
   if (*tree && border && ue::Outer(border) == *tree && shown) {
-    if (!shown->current || shown->current(thread)) return {};
+    if (shown->held(thread)) return {};
     // Discard an invalid snapshot before doing anything with the new character.
     Remove(thread);
     return {};

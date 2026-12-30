@@ -29,11 +29,13 @@ class ConnectionPanelWatch {
   uint64_t next_ = 0;
 };
 
-// The guard revalidates the original snapshot in a queued inspection. It never
-// refreshes the server link. An empty guard means no identity was displayed.
+// "current" rechecks the full identity once before publishing a new widget, after
+// the game calls that built it. Only "held" runs on subsequent inspections. It
+// checks the character lifecycle without touching the carrier or server.
 struct PanelCaption {
   std::u16string text;
   std::function<bool(ue::GameThread)> current;
+  std::function<bool(ue::GameThread)> held;
 };
 using ReadPanelText = PanelCaption (*)(ue::GameThread);
 

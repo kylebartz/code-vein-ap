@@ -43,7 +43,10 @@ using aptest::game;
 
 namespace cv {
 
-Result<SaveRecord> ReadSaveRecord(ue::GameThread /*game_thread*/) { return game->table; }
+Result<SaveRecord> ReadSaveRecord(ue::GameThread /*game_thread*/) {
+  ++game->record_reads;
+  return game->table;
+}
 Result<int32_t> CharacterSlot(ue::GameThread /*game_thread*/) {
   if (!game->slot_known) return Fail("injected slot lookup failure");
   return game->slot;
