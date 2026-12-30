@@ -41,16 +41,16 @@ Badge PreviewBadge(ue::GameThread thread, const BoundCharacter& bound) {
   const auto link = MenuServerStatus(thread, bound);
   switch (InventoryLinkStatus(link, Retry::kUnknown)) {
     case InventoryStatus::kOnline:
-      return {u"Online", kGreen};
+      return {.label = u"Online", .tint = kGreen};
     case InventoryStatus::kConnecting:
-      return {u"Connecting", kYellow};
+      return {.label = u"Connecting", .tint = kYellow};
     case InventoryStatus::kOffline:
-      return {u"Offline", kRed};
+      return {.label = u"Offline", .tint = kRed};
     case InventoryStatus::kRetryUnknown:
     case InventoryStatus::kUnavailable:
-      return {u"Unavailable", kNeutral};
+      return {.label = u"Unavailable", .tint = kNeutral};
   }
-  return {u"Unavailable", kNeutral};
+  return {.label = u"Unavailable", .tint = kNeutral};
 }
 
 cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
@@ -59,8 +59,8 @@ cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
   };
   const MenuIdentity identity = ReadMenuIdentity(game_thread);
   if (const auto* bound = std::get_if<BoundCharacter>(&identity)) {
-    const auto badge =
-        preview ? PreviewBadge(game_thread, *bound) : Badge{u"", cv::PanelTint::kNeutral};
+    const auto badge = preview ? PreviewBadge(game_thread, *bound)
+                               : Badge{.label = u"", .tint = cv::PanelTint::kNeutral};
     std::u16string text = u"Archipelago";
     if (preview) {
       text += u"   ·   ";

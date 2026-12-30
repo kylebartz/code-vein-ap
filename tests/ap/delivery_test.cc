@@ -37,6 +37,7 @@
 #include "archipelago/tests/fake_server.h"
 #include "base/error.h"
 #include "cv/arena_gate.h"
+#include "cv/connection_panel.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"

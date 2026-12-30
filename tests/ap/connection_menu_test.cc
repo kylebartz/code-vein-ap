@@ -15,6 +15,7 @@
 #include "ap/fake_runtime.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
+#include "cv/connection_panel.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"

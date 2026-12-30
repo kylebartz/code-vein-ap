@@ -157,6 +157,8 @@ struct UiTypes {
         *this, "GetViewportScale", {"WorldContextObject"}};
   } layout{panel_group};
 
+  ue::Bind scale_box{panel_group, "ScaleBox"};
+  ue::Bind size_box{panel_group, "SizeBox"};
   ue::Bind piece{panel_group, "MenuPieceBase"};
 
   struct MenuBase : ue::Bind {

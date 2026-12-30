@@ -247,19 +247,20 @@ LinearColor Background(PanelTint tint) {
 // above the design canvas (research/connection-ui.md, "Stats preview").
 ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
   const auto& ui = Ui();
-  const auto child = [&](ue::Object parent, std::string_view type, std::string_view name) {
-    if (!ui.panel.Is(parent) || ue::Outer(parent) != tree || ue::ClassName(parent) != type ||
+  const auto child = [&](ue::Object parent, const ue::Bind& type, std::string_view name) {
+    if (!ui.panel.Is(parent) || ue::Outer(parent) != tree || ue::ClassOf(parent) != type.Type() ||
         ue::ObjectName(parent) != name || ui.panel.get_children_count.Call(thread, parent) != 1) {
       return ue::Object{};
     }
     return ui.panel.get_child_at.Call(thread, parent, 0);
   };
   const auto root = ui.widget_tree.root_widget.Read(tree);
-  const auto box = child(root, "ScaleBox", "ScaleBox_1");
-  const auto canvas = child(box, "SizeBox", "SizeBox_0");
+  const auto box = child(root, ui.scale_box, "ScaleBox_1");
+  const auto canvas = child(box, ui.size_box, "SizeBox_0");
   if (!ui.canvas.Is(canvas) || ue::Outer(canvas) != tree ||
-      ue::ObjectName(canvas) != "CanvasPanel_0")
+      ue::ObjectName(canvas) != "CanvasPanel_0") {
     return {};
+  }
   return canvas;
 }
 
