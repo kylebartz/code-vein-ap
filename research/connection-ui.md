@@ -519,10 +519,10 @@ or that a production form can consume every stock action.
 
 ## Field menu panel
 
-**Status:** native implementation awaiting Steam placement and removal proof (#97, #99).
+**Status:** one Steam tutorial open. Revised placement and removal unverified (#97, #99).
 In the cooked Steam build, `BP_PlayerIndicatorUIComponent_C` compares the opening menu
 to `FieldMenu`. The field component's Open passes the menu name and `WDT_FieldMenu_C`
-to OpenTopMenu. The keyboard trial confirmed the name on the live owner. Still verify
+to OpenTopMenu. The keyboard trial confirmed the name on the live owner. The tutorial open exercised
 lookup through `UIManagerComponent:GetMenu`. The cooked tree has a canvas and a
 `FieldName` text block. Use its font and color. Steam SDK UMG declares Border padding
 (left, top, right, bottom) and brush color (RGBA), ScaleBox ScaleToFit (2) and DownOnly
@@ -543,6 +543,24 @@ per DLL load. Shutdown signals stop before waiting two seconds for game-thread r
 If that wait times out, a resumed inspection can only remove the panel. If no tick
 resumes, the passive widget can remain until the owner dies or the next load checks
 the stored slots and outer before removal. The widget carries no callback into the DLL.
+
+**Steam 1.53.93354, 2026-12-29, 4338f1e.** Offline Continue on fresh T starts
+in the movement tutorial, not at the Underground Entrance Mistle. The disposable
+character bound to slot 1 with zero checks merged. During normal quit, Escape
+opened Stats with one panel showing `Slot name  Vein`, `Seed  85606265051996587371`
+and `Server at open  Connected`. All 29 declaration groups resolved. First tick
+was 75.0 ms (#89). In the interval containing the open, the longest queue step
+was `connection panel` at 273.7 µs with zero overruns. The host recorded normal
+field departure and the title label returned. No Down, Back or reload trial ran.
+
+Desktop and game client were 3840×2160. Internal render resolution is unknown.
+The tutorial camera glyph extended into the background at rows 180–184 of the
+full frame, clear of the text. Move the top from 90 to 110 layout units, keeping
+the 680-unit width and native font. Recheck that gap and the lower edge in game.
+Long-name readability under ScaleToFit remains unproven. To reach the Mistle
+from T, first confirm quiet Offline tutorial play, a clean ledger and stable
+position. Use one authorized `teleport 1 0`, wait at least 25 seconds and verify
+the destination, quiet session and idle saves again before opening the menu.
 
 For a separately authorized Offline proof, use a disposable verified character, a
 fresh binding and a damaged copy. Record the untouched menu first, then each open,

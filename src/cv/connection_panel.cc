@@ -36,9 +36,9 @@ constexpr std::u16string_view kMenu = u"FieldMenu";
 constexpr std::string_view kOwner = "WDT_FieldMenu_C";
 constexpr std::string_view kStyle = "FieldName";
 constexpr std::size_t kSearchLimit = 256;
-// Trial placement opposite the stock tabs, relative to the canvas's upper right.
+// At 90 the tutorial camera glyph touched the border (Steam, Field menu panel).
 constexpr AnchorData kPlacement{.left = -236,
-                                .top = 90,
+                                .top = 110,
                                 .right = 680,
                                 .bottom = 144,
                                 .minimum_x = 1,
