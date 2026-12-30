@@ -18,6 +18,7 @@
 #include <new>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -33,6 +34,7 @@
 
 #include "../../src/ap/internal/ap/runtime.h"
 #include "ap/chat_feed.h"
+#include "ap/chat_hud.h"
 #include "ap/connection_menu.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
@@ -2472,7 +2474,19 @@ TEST_CASE("chat handoff rejects a buffered handshake after a local connection ch
   CHECK_EQ(ChatSnapshot().Generation(), generation);
 }
 
-TEST_CASE("chat handoff keeps history across silent travel and waits for a fresh handshake") {
+// A RoomUpdate following the prints is an I/O barrier. Wait on the client's existing
+// remote-check view without running the game thread or draining its events.
+void BufferChat(fake::Server& server, fake::json packets, int64_t marker) {
+  packets.push_back({{"cmd", "RoomUpdate"}, {"checked_locations", {marker}}});
+  server.Send(packets);
+  REQUIRE(fake::WaitUntil([&] {
+    auto& state = ap::runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    return state.client->Collected(marker);
+  }));
+}
+
+TEST_CASE("chat handoff keeps history across silent travel and skips the first regular batch") {
   const RuntimeFixture fixture;
   fake::Server server;
   ConnectChatRoom(fixture, server);
@@ -2484,11 +2498,12 @@ TEST_CASE("chat handoff keeps history across silent travel and waits for a fresh
   REQUIRE(test::Jobs().empty());
   game->field = false;
   Tick();
+  BufferChat(server, fake::json::array({PlayerMessage("unattributed")}), kAdd4);
   game->field = true;
-  Tick();
-  DispatchChatEvents({RoomSpeech("unattributed")});
+  Tick();  // First regular poll after the silent tick.
   CHECK_EQ(ChatRows<ap::PlayerChat>().size(), 1U);
 
+  Tick();  // The discard batch has finished.
   DispatchChatEvents({Handshake(2), RoomSpeech("after travel")});
   Settle();
   CHECK_EQ(ChatSnapshot().Generation(), generation);
@@ -2497,6 +2512,324 @@ TEST_CASE("chat handoff keeps history across silent travel and waits for a fresh
   REQUIRE_EQ(speech.size(), 2U);
   CHECK_EQ(speech[0].message, "before travel");
   CHECK_EQ(speech[1].message, "after travel");
+}
+
+TEST_CASE("chat recovery discards both travel buffers and resumes on the same connection") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  Settle();
+  const auto generation = ChatSnapshot().Generation();
+  BufferChat(server, fake::json::array({PlayerMessage("before"), PlayerMessage("pending")}), kAdd4);
+  test::OnGameThread(&ap::OnTick);
+  while (!test::Jobs().empty() && ChatRows<ap::PlayerChat>().empty()) test::RunJobs(1);
+  REQUIRE_EQ(ChatRows<ap::PlayerChat>().size(), 1U);
+  REQUIRE_FALSE(test::Jobs().empty());
+
+  game->field = false;
+  Tick();
+  BufferChat(
+      server,
+      fake::json::array({PlayerMessage("during"), PlayerMessage("password=private-fixture")}),
+      kUc4);
+  Tick();
+  game->field = true;
+  Settle();
+  CHECK_EQ(ChatRows<ap::PlayerChat>().size(), 1U);
+
+  BufferChat(server, fake::json::array({PlayerMessage("back")}), kCoin);
+  Settle();
+  CHECK_EQ(ChatSnapshot().Generation(), generation);
+  CHECK_EQ(server.Count("Connect"), 1U);
+  CHECK_EQ(server.Count("Say"), 0U);
+  CHECK_EQ(server.Count("LocationChecks"), 0U);
+  CHECK_EQ(game->grants, 0);
+  CHECK_FALSE(std::ranges::any_of(test::Logged(), [](const std::string& line) {
+    return line.contains("private-fixture") || line.contains("unused-part");
+  }));
+  const auto speech = ChatRows<ap::PlayerChat>();
+  REQUIRE_EQ(speech.size(), 2U);
+  CHECK_EQ(speech[0].message, "before");
+  CHECK_EQ(speech[1].message, "back");
+}
+
+TEST_CASE("chat recovery cannot revive a route invalidated during the return") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  Settle();
+  game->field = false;
+  Tick();
+  BufferChat(server, fake::json::array({PlayerMessage("travel")}), kAdd4);
+  game->field = true;
+  SUBCASE("changed character") { game->slot = kSlot + 1; }
+  SUBCASE("busy session") { game->session_busy = true; }
+  SUBCASE("local disconnect") {
+    test::OnGameThread([](ue::GameThread token) {
+      const auto identity = ap::ReadMenuIdentity(token);
+      const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+      REQUIRE(bound != nullptr);
+      REQUIRE(ap::RequestMenuDisconnect(token, *bound));
+    });
+  }
+  Settle();
+  game->session_busy = false;
+  game->slot = kSlot;
+  Settle();
+  DispatchChatEvents({RoomSpeech("retired")});
+  CHECK(ChatRows<ap::PlayerChat>().empty());
+  CHECK_EQ(game->grants, 0);
+}
+
+TEST_CASE("chat recovery drops unread speech when the socket closes before dispatch") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  Settle();
+  BufferChat(server, fake::json::array({PlayerMessage("retiring")}), kAdd4);
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    auto& state = ap::runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    return state.client->State() != archipelago::ConnectionState::kConnected;
+  }));
+  Settle();
+  CHECK(ChatRows<ap::PlayerChat>().empty());
+  CHECK_EQ(game->grants, 0);
+}
+
+TEST_CASE("chat recovery skips a return handshake's prints and repeats the boundary on travel") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  Settle();
+  game->field = false;
+  Tick();
+  server.SetHook([&](fake::Conn& conn, const fake::json& command) {
+    if (command.value("cmd", "") != "Connect") return false;
+    auto reply = ConnectedReply(server, kGeneratedSlotData);
+    reply.push_back(PlayerMessage("handshake backlog"));
+    reply.push_back({{"cmd", "RoomUpdate"}, {"checked_locations", {kAdd4}}});
+    conn.Send(reply);
+    return true;
+  });
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    auto& state = ap::runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    return state.client->Collected(kAdd4);
+  }));
+  game->field = true;
+  Settle();
+  CHECK(ChatRows<ap::PlayerChat>().empty());
+  BufferChat(server, fake::json::array({PlayerMessage("between")}), kUc4);
+  Settle();
+  game->field = false;
+  Tick();
+  Tick();
+  BufferChat(server, fake::json::array({PlayerMessage("second backlog")}), kCoin);
+  game->field = true;
+  Settle();
+  DispatchChatEvents({RoomSpeech("after both")});
+  const auto speech = ChatRows<ap::PlayerChat>();
+  REQUIRE_EQ(speech.size(), 2U);
+  CHECK_EQ(speech[0].message, "between");
+  CHECK_EQ(speech[1].message, "after both");
+  CHECK_EQ(server.Count("Connect"), 2U);
+}
+
+TEST_CASE("chat recovery leaves the return poll pending across a confirmation batch") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  Settle();
+  game->field = false;
+  Tick();
+  {
+    auto& state = ap::runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    state.confirmation_events.push_back({.events = {Handshake(2), RoomSpeech("confirmation")},
+                                         .reported = 0,
+                                         .diagnostic = ap::runtime::BindingDiagnostic::kDefault,
+                                         .chat_request = state.chat_request});
+  }
+  BufferChat(server, fake::json::array({PlayerMessage("pending")}), kAdd4);
+  game->field = true;
+  Tick();
+  Tick();
+  CHECK(ChatRows<ap::PlayerChat>().empty());
+  BufferChat(server, fake::json::array({PlayerMessage("fresh")}), kUc4);
+  Settle();
+  const auto speech = ChatRows<ap::PlayerChat>();
+  REQUIRE_EQ(speech.size(), 1U);
+  CHECK_EQ(speech.front().message, "fresh");
+}
+
+std::span<const ap::ChatLine> ShowChat(ap::ChatHud& hud, int seconds) {
+  std::span<const ap::ChatLine> lines;
+  test::OnGameThread([&](ue::GameThread token) {
+    lines = hud.UpdateAttached(token, ap::ChatSurface::kClear,
+                               ap::ChatFeed::Clock::time_point{} + std::chrono::seconds(seconds));
+  });
+  return lines;
+}
+
+TEST_CASE("chat recovery never gives earlier speech the next endpoint's reused player name") {
+  const RuntimeFixture fixture;
+  fake::Server first;
+  fake::Server second;
+  ConnectChatRoom(fixture, first);
+  second.WithRoom([](fake::Room& room) {
+    GeneratedRoom(room);
+    room.players[2] = "Alice";
+  });
+  AnswerWithSlotData(second, kGeneratedSlotData);
+  DispatchChatEvents({RoomSpeech("earlier")});
+  ap::ChatHud hud;
+  test::Logged().clear();
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto identity = ap::ReadMenuIdentity(token);
+    const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+    REQUIRE(bound != nullptr);
+    REQUIRE(ap::RequestMenuConnection(token, *bound, second.Url(), ""));
+  });
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(second);
+  }));
+  Settle();
+  const auto old = ShowChat(hud, 0);
+  REQUIRE(
+      std::ranges::any_of(old, [](const auto& line) { return line.text == u"Player: earlier"; }));
+  DispatchChatEvents({RoomSpeech("later")});
+  const auto current = ShowChat(hud, 1);
+  REQUIRE_FALSE(current.empty());
+  CHECK(current.back().text == u"Alice: later");
+}
+
+TEST_CASE("chat recovery uses each hint owner's game and withholds unsafe and ambiguous labels") {
+  const RuntimeFixture fixture;
+  const std::atomic<bool> hold{true};
+  fake::Server server;
+  server.WithRoom([](fake::Room& room) {
+    OutboundRoom(room);
+    room.players[2] = "password=private-fixture";
+  });
+  AnswerOutbound(server, hold);
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+  auto package = OtherGamePackage();
+  auto& games = package[0]["data"]["games"];
+  games["Code Vein"] = {{"item_name_to_id", {{"Heavy Axe", kHeavyAxeItem}}},
+                        {"location_name_to_id", {{"Home", kAdd4}}},
+                        {"checksum", "cv-test"}};
+  games[std::string(kOtherGame)]["location_name_to_id"] = {{"Peak", kAdd4}};
+  server.Send(package);
+  REQUIRE(fake::WaitUntil([] {
+    auto& state = ap::runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    return state.client->LocationName(kAdd4, std::string(kOtherGame)) == "Peak" &&
+           state.client->ItemName(kHeavyAxeItem) == "Heavy Axe";
+  }));
+  auto hint = RoomSpeech("private-fixture");
+  hint.type = "Hint";
+  hint.receiving = 1;
+  hint.found = false;
+  hint.item = Remote(-1, kAdd4, kHeavyAxeItem);
+  ap::ChatHud hud;
+  DispatchChatEvents({RoomSpeech("hello"), hint});
+  const auto known = ShowChat(hud, 0);
+  REQUIRE_EQ(known.size(), 3U);
+  CHECK(known[1].text == u"Player: hello");
+  CHECK(known[2].text == u"Hint: Heavy Axe for you at Peak in another world");
+
+  hint.item->player = 1;
+  hint.receiving = 99;
+  DispatchChatEvents({hint});
+  const auto unknown = ShowChat(hud, 1);
+  REQUIRE_FALSE(unknown.empty());
+  CHECK(unknown.back().text == u"Hint: an item for another player at Home in your world");
+  server.Give({Remote(0, 591002, kHeavyAxeItem)});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(1);
+  }));
+  // The library treats the first list (index zero) as catch-up. Only the
+  // following live receipt has an individual item caption.
+  const auto backlog = ShowChat(hud, 2);
+  REQUIRE_FALSE(backlog.empty());
+  CHECK(backlog.back().text == u"Caught up: 1 applied");
+  CHECK_EQ(game->grants, 1);
+  server.Give({Remote(1, 591003, kHeavyAxeItem)});
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  const auto delivery = ShowChat(hud, 3);
+  REQUIRE_FALSE(delivery.empty());
+  CHECK(delivery.back().text == u"Received Heavy Axe");
+  CHECK_EQ(game->grants, 2);
+  CHECK_FALSE(std::ranges::any_of(
+      test::Logged(), [](const std::string& line) { return line.contains("private-fixture"); }));
+}
+
+TEST_CASE("chat recovery resolves a late foreign hint in place from the bound client") {
+  const RuntimeFixture fixture;
+  std::atomic<bool> hold{true};
+  fake::Server server;
+  server.WithRoom(OutboundRoom);
+  AnswerOutbound(server, hold);
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server) && server.Count("GetDataPackage") > 0;
+  }));
+  auto hint = PlayerMessage("private-fixture");
+  hint["type"] = "Hint";
+  hint["receiving"] = 2;
+  hint["item"] = {{"player", 1}, {"location", kAdd4}, {"item", kHeavyAxeItem}, {"flags", 1}};
+  hint["found"] = false;
+  BufferChat(server, fake::json::array({PlayerMessage("hello"), hint}), kUc4);
+  Settle();
+  auto& state = ap::runtime::State();
+  ap::ChatHud hud;
+  {
+    const std::scoped_lock lock(state.mutex);
+    REQUIRE_EQ(state.client->PlayerName(2), "Script");
+    REQUIRE_EQ(state.client->PlayerGame(2), kOtherGame);
+    REQUIRE_FALSE(state.client->ItemName(kHeavyAxeItem, std::string(kOtherGame)));
+  }
+  const auto before = ShowChat(hud, 0);
+  REQUIRE_EQ(before.size(), 3U);
+  CHECK(before[1].text == u"Script: hello");
+  CHECK(before[2].text.contains(u"Script"));
+  CHECK_FALSE(before[2].text.contains(u"610001"));
+  CHECK_FALSE(before[2].text.contains(u"private-fixture"));
+  CHECK_FALSE(before[2].text.contains(u"unused-part"));
+  CHECK_EQ(ShowChat(hud, 7).back().opacity, 0.5F);
+  hold = false;
+  server.Send(OtherGamePackage());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    const std::scoped_lock lock(state.mutex);
+    return state.client->ItemName(kHeavyAxeItem, std::string(kOtherGame)) == "Hookshot";
+  }));
+  const auto after = ShowChat(hud, 7);
+  REQUIRE_EQ(after.size(), 3U);
+  CHECK(after[2].text.contains(u"Hookshot"));
+  CHECK(after[2].text.contains(u"Script"));
+  CHECK_EQ(after[2].opacity, 0.5F);
+  CHECK(ShowChat(hud, 8).empty());
+  CHECK_EQ(ChatRows<ap::ChatHint>().size(), 1U);
+  CHECK_EQ(server.Count("LocationChecks"), 0U);
+  CHECK_EQ(game->grants, 0);
 }
 
 TEST_CASE("chat handoff clears immediately when an unsafe pickup defers departure") {

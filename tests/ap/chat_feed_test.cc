@@ -69,6 +69,18 @@ const T& Entry(const ChatFeed& feed, std::size_t index) {
 
 }  // namespace
 
+TEST_CASE("chat names reject credentials, commands, placeholder IDs and unsafe text") {
+  for (const auto* label :
+       {"password=private", "\u034f!admin private", "ws://example", "3", "Item 610001",
+        "Location 611000", "Player 7", "bad\nlabel", "text\u202eabc\u202c", "\xff", "   "}) {
+    CHECK(ChatLabel(label).empty());
+  }
+  CHECK(ChatLabel(std::string(257, 'a')).empty());
+  CHECK_EQ(ChatLabel("Queen Iron"), "Queen Iron");
+  CHECK_EQ(ChatLabel("凛 2"), "凛 2");
+  CHECK_EQ(ChatLabel("Awake MJ018"), "Awake MJ018");
+}
+
 TEST_CASE("chat uses the player's message and leaves check-like prose as speech") {
   auto feed = ConnectedFeed();
 

@@ -9,7 +9,10 @@
 #include <string>
 #include <vector>
 
+#include "gml/archipelago/client.h"
+
 #include "ap/chat_feed.h"
+#include "ue/game_thread.h"
 
 namespace cvap::ap {
 
@@ -20,6 +23,8 @@ struct ChatLine {
   std::u16string text;
   float opacity;
   bool room;
+  uint64_t entry_id;
+  bool needs_names;
   ChatFeed::Clock::duration age{};
 };
 
@@ -34,7 +39,15 @@ class ChatHud {
   [[nodiscard]] std::span<const ChatLine> Update(const ChatFeed& feed, ChatSurface surface,
                                                  Clock::time_point now);
 
+  // Read the active attachment under its lock. Resolve names only on visible
+  // lines in the accepted room. No client or game reference survives this call.
+  [[nodiscard]] std::span<const ChatLine> UpdateAttached(ue::GameThread game_thread,
+                                                         ChatSurface surface,
+                                                         Clock::time_point now);
+
  private:
+  void Resolve(const ChatFeed& feed, const gml::archipelago::Client& client);
+
   uint64_t generation_ = 0;
   uint64_t revision_ = 0;
   Clock::time_point last_;

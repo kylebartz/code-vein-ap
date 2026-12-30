@@ -84,6 +84,10 @@ struct PickupIdentity {
   std::string save_id;
 };
 
+// Only a regular client poll advances this boundary. Pending steps and binding
+// confirmations may still contain room traffic queued before travel.
+enum class ChatTravel : uint8_t { kNone, kAwaitingPoll, kDiscardPrints };
+
 struct Saves {
   // Protects the client and reload state against shutdown during a save hook. A nested
   // save request on the game thread enters recursively and is rejected during preparation.
@@ -101,6 +105,7 @@ struct Saves {
   uint64_t chat_request = 0;
   uint64_t batch_chat_request = 0;
   bool chat_open = false;
+  ChatTravel chat_travel = ChatTravel::kNone;
   std::optional<archipelago::Config> client_config;
   std::optional<archipelago::SaveBinding> initial_binding;
   std::optional<Connection> connection;

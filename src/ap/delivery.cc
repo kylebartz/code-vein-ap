@@ -346,6 +346,7 @@ void ResetDelivery(Saves& state) {
   // Also reached by deferred departure and Stop, before any later attachment.
   state.chat.Reset();
   state.chat_open = false;
+  state.chat_travel = ChatTravel::kNone;
   if (!state.client) state.last_chat_connection = 0;
 
   state.pending_report.reset();

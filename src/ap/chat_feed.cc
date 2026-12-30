@@ -133,6 +133,16 @@ bool SameReceipt(const gml::archipelago::Item& a, const gml::archipelago::Item& 
 
 }  // namespace
 
+std::string ChatLabel(std::string_view label) {
+  if (label.size() > kTextBytes) return {};
+  auto number = label;
+  for (const std::string_view prefix : {"Item ", "Location ", "Player "}) {
+    if (label.starts_with(prefix)) number = label.substr(prefix.size());
+  }
+  if (number.find_first_not_of(" 0123456789") == std::string_view::npos) return {};
+  return DisplayText(label, true);
+}
+
 void ChatFeed::Reset() {
   // Release the attachment without constructing a new deque during shutdown.
   entries_.clear();
@@ -165,6 +175,7 @@ void ChatFeed::Observe(const gml::archipelago::Event& event, Clock::time_point n
   ChatStatus status{};
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
     if (connected->slot <= 0 || connected->team < 0) return;
+    room_start_ = next_id_;
     team_ = connected->team;
     slot_ = connected->slot;
     status = ChatStatus::kConnected;

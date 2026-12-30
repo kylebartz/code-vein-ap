@@ -11,6 +11,7 @@
 #include <deque>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 
 #include "gml/archipelago/client.h"
@@ -20,6 +21,9 @@
 #include "ap/outbound_row.h"
 
 namespace cvap::ap {
+
+// An unusable name is empty. Apply before composing any caption.
+[[nodiscard]] std::string ChatLabel(std::string_view label);
 
 enum class ChatStatus : uint8_t {
   kConnected,
@@ -72,6 +76,13 @@ class ChatFeed {
   [[nodiscard]] uint64_t Generation() const { return generation_; }
   [[nodiscard]] uint64_t EntryId(std::size_t index) const { return ids_.at(index); }
 
+  // A later handshake must never supply names for earlier entries, even if
+  // the slot and numeric IDs are reused.
+  [[nodiscard]] bool InCurrentRoom(uint64_t id) const {
+    return connection_ == ChatStatus::kConnected && id >= room_start_;
+  }
+  [[nodiscard]] int Slot() const { return slot_; }
+
   // Pass events in poll order for the current attachment only.
   void Observe(const gml::archipelago::Event& event, Clock::time_point now);
   // Once per row consumed by ShowOutbound, including separate sends with identical labels.
@@ -90,6 +101,7 @@ class ChatFeed {
   std::array<uint64_t, kHistory> ids_{};
   uint64_t generation_ = 0;
   uint64_t next_id_ = 1;
+  uint64_t room_start_ = 0;
   std::optional<ChatStatus> connection_;
   int team_ = -1;
   int slot_ = 0;

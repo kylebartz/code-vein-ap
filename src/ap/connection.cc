@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -20,6 +21,7 @@
 #include "gml/mod.h"
 
 #include "ap/chat_feed.h"
+#include "ap/chat_hud.h"
 #include "ap/connection_menu.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
@@ -336,8 +338,8 @@ static void RefuseIncompatibleRoom(Saves& state) {
 // accepted handshake in dispatch order (research/archipelago-chat.md).
 static bool ChatReady(ue::GameThread game_thread, const Saves& state) {
   return state.client && state.slot && state.pickup_eligible && !state.departing &&
-         !state.connection_suppressed && !state.snapshot_blocked &&
-         state.batch_chat_request == state.chat_request &&
+         !state.connection_suppressed && !state.snapshot_blocked && !state.log_validation &&
+         !state.log_blocked && state.batch_chat_request == state.chat_request &&
          RequireAttachedField(game_thread, *state.slot);
 }
 
@@ -350,7 +352,10 @@ static void ObserveChat(ue::GameThread game_thread, Saves& state, const archipel
   }
 
   if (std::holds_alternative<ev::Connected>(event)) {
-    if (!accepted || !ChatReady(game_thread, state)) return;
+    if (!accepted || !ChatReady(game_thread, state) ||
+        state.client->State() != archipelago::ConnectionState::kConnected) {
+      return;
+    }
     state.chat.Observe(event, ChatFeed::Clock::now());
     state.chat_open = true;
     return;
@@ -362,9 +367,25 @@ static void ObserveChat(ue::GameThread game_thread, Saves& state, const archipel
     return;
   }
   if (std::holds_alternative<ev::PrintJSON>(event)) {
-    state.chat.Observe(event, ChatFeed::Clock::now());
+    if (state.client->State() != archipelago::ConnectionState::kConnected) return;
+    if (state.chat_travel == ChatTravel::kNone) {
+      state.chat.Observe(event, ChatFeed::Clock::now());
+    }
   }
   state.chat_open = true;
+}
+
+// The first regular exchange after travel cuts off the client's buffered prints.
+// It can also contain a new handshake. Dispatch all events in their original order.
+static void BeginChatBatch(ue::GameThread game_thread, Saves& state) {
+  if (state.chat_travel != ChatTravel::kAwaitingPoll) return;
+  state.chat_travel = state.events.empty() ? ChatTravel::kNone : ChatTravel::kDiscardPrints;
+  if (!state.chat_open) return;
+  state.chat_open = false;
+  entry::Run("checking Archipelago chat after travel", [&] {
+    state.chat_open = ChatReady(game_thread, state) &&
+                      state.client->State() == archipelago::ConnectionState::kConnected;
+  });
 }
 
 static void ReportEvent(ue::GameThread game_thread, Saves& state, const archipelago::Event& event) {
@@ -396,14 +417,19 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   const std::scoped_lock lock(state.mutex);
   state.polling_queued = false;
   if (!state.client || !state.slot || !state.connection || state.log_validation ||
-      state.log_blocked || !cv::InField(game_thread)) {
+      state.log_blocked) {
     state.chat_open = false;
+    return ue::Step::kDone;
+  }
+  if (!cv::InField(game_thread)) {
+    state.chat_travel = ChatTravel::kAwaitingPoll;
     return ue::Step::kDone;
   }
   if (state.next_event == state.events.size()) {
     if (state.confirmation_events.empty()) {
       state.events = state.client->Poll();
       state.batch_chat_request = state.chat_request;
+      BeginChatBatch(game_thread, state);
       // Even the client's buffer can hold a handshake older than an offline pickup.
       // After an empty poll only later handshakes can arm its notice (research/pickup-ui.md).
       if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, 0);
@@ -433,6 +459,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   if (state.polling_queued) return ue::Step::kMore;
 
   RetireCurrentEvents(state);
+  if (state.chat_travel == ChatTravel::kDiscardPrints) state.chat_travel = ChatTravel::kNone;
   return ue::Step::kDone;
 }
 
@@ -471,6 +498,26 @@ bool CanChangeConnection(const runtime::Saves& state) {
 }
 
 }  // namespace
+
+std::span<const ChatLine> ChatHud::UpdateAttached(ue::GameThread game_thread, ChatSurface surface,
+                                                  Clock::time_point now) {
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  const auto visible = Update(state.chat, surface, now);
+  if (!state.chat_open || state.chat_travel != runtime::ChatTravel::kNone ||
+      std::ranges::none_of(visible, [&](const auto& line) {
+        return line.needs_names && state.chat.InCurrentRoom(line.entry_id);
+      })) {
+    return visible;
+  }
+  if (!runtime::ChatReady(game_thread, state) ||
+      state.client->State() != gml::archipelago::ConnectionState::kConnected) {
+    state.chat_open = false;
+    return visible;
+  }
+  Resolve(state.chat, *state.client);
+  return visible;
+}
 
 std::string_view MenuServerStatus(ue::GameThread game_thread, const BoundCharacter& shown) {
   if (!MatchesPanel(game_thread, shown)) return "Unavailable";

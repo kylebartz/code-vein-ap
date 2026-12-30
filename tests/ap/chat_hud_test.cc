@@ -64,8 +64,8 @@ TEST_CASE("room bursts retain one local row and only the last two admitted messa
   const auto lines = field.Show();
   REQUIRE_EQ(lines.size(), 3U);
   CHECK(lines[0].text == u"Connected");
-  CHECK(lines[1].text == u"Player 7: 2");
-  CHECK(lines[2].text == u"Player 7: 3");
+  CHECK(lines[1].text == u"Player: 2");
+  CHECK(lines[2].text == u"Player: 3");
   CHECK_EQ(field.feed.Entries().size(), 5U);
 }
 
@@ -172,7 +172,7 @@ TEST_CASE(
   field.Receive(ev::Refused{{"private"}});
   const auto speech = field.Show();
   REQUIRE_EQ(speech.size(), 3U);
-  CHECK(speech[1].text == u"Player 7: Sent Axe to Alice! 1/2");
+  CHECK(speech[1].text == u"Player: Sent Axe to Alice! 1/2");
   CHECK(speech[1].room);
   CHECK(speech[2].text == u"Connection refused");
 }
@@ -180,10 +180,10 @@ TEST_CASE(
 TEST_CASE("long Unicode clips before a surrogate pair and retains both outbound labels") {
   Field field;
   field.Receive(Connected());
-  field.Receive(Speech(std::string(60, 'a') + "😀" + std::string(300, 'b')));
+  field.Receive(Speech(std::string(62, 'a') + "😀" + std::string(300, 'b')));
   const auto message = field.Show();
   REQUIRE_EQ(message.size(), 2U);
-  CHECK(message.back().text == u"Player 7: " + std::u16string(60, u'a') + u"…");
+  CHECK(message.back().text == u"Player: " + std::u16string(62, u'a') + u"…");
   field.feed.Sent({.item = std::string(200, 'x'), .destination = "Sent to 凛"});
   const auto labels = field.Show();
   REQUIRE_EQ(labels.size(), 3U);
@@ -202,7 +202,7 @@ TEST_CASE("hint, held reason, applied retry and catch-up remain distinct") {
   field.Receive(hint);
   const auto hint_rows = field.Show();
   REQUIRE_EQ(hint_rows.size(), 2U);
-  CHECK(hint_rows.back().text == u"Hint: item 71 for 2 at 83 in world 7");
+  CHECK(hint_rows.back().text == u"Hint: an item for you at an unknown location in another world");
   field.feed.Recorded({.item = *hint.item, .status = DeliveryStatus::kNotGiven});
   field.Show();
   field.feed.Recorded({.item = *hint.item, .status = DeliveryStatus::kApplied});
@@ -212,8 +212,8 @@ TEST_CASE("hint, held reason, applied retry and catch-up remain distinct") {
   field.feed.Summarize({4});
   const auto outcomes = field.Show();
   REQUIRE_EQ(outcomes.size(), 3U);
-  CHECK(outcomes[0].text == u"Held 71: the game did not give the item");
-  CHECK(outcomes[1].text == u"Received item 71");
+  CHECK(outcomes[0].text == u"Held item: the game did not give the item");
+  CHECK(outcomes[1].text == u"Received an item");
   CHECK(outcomes[2].text == u"Caught up: 4 applied");
 }
 
@@ -245,8 +245,8 @@ TEST_CASE("selective eviction inside full history cannot replay old local or roo
   field.feed.Observe(Speech("last room"), kStart + 8s);
   const auto room = field.Show(8s);
   REQUIRE_EQ(room.size(), 2U);
-  CHECK(room[0].text == u"Player 7: new room");
-  CHECK(room[1].text == u"Player 7: last room");
+  CHECK(room[0].text == u"Player: new room");
+  CHECK(room[1].text == u"Player: last room");
   CHECK(field.Show(16s).empty());
 }
 
@@ -266,7 +266,7 @@ TEST_CASE("reset and identical refill supersede stale attachment snapshots") {
   CHECK(field.hud.Update(stale, ChatSurface::kClear, kStart + 8s).empty());
   const auto current = field.Show(8s);
   REQUIRE_EQ(current.size(), 2U);
-  CHECK(current.back().text == u"Player 7: hello");
+  CHECK(current.back().text == u"Player: hello");
   field.feed.Reset();
   CHECK(field.Show(8s).empty());
 }
@@ -294,7 +294,7 @@ TEST_CASE("a new room line evicted before reading cannot revive the preceding lo
   field.feed.Observe(Speech("retained"), kStart + 9s);
   const auto retained = field.Show(9s);
   REQUIRE_EQ(retained.size(), 1U);
-  CHECK(retained.front().text == u"Player 7: retained");
+  CHECK(retained.front().text == u"Player: retained");
 }
 
 TEST_CASE("first clear frame resumes a fading line and shows fresh menu traffic at full opacity") {
@@ -324,7 +324,7 @@ TEST_CASE("an obstruction cannot end suppression before the first clear frame") 
     field.feed.Observe(Speech("fresh"), kStart + 5s);
     const auto fresh = field.Show(5s);
     REQUIRE_EQ(fresh.size(), 1U);
-    CHECK(fresh.front().text == u"Player 7: fresh");
+    CHECK(fresh.front().text == u"Player: fresh");
   }
 }
 

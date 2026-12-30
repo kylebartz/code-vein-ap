@@ -114,17 +114,42 @@ Speech and hints clip at 72 UTF-16 units. The two send labels get separate budge
 Clipping preserves surrogate pairs. Glyph coverage, grapheme clusters, actual widths,
 wrapping and contrast still need review in game.
 
-Numeric item, player and location IDs are prototype placeholders. Deployment requires
-player-facing names resolved against the current attachment and game, with filtered
-labels and safe wording when a name is unavailable. Name updates must never count
-as new messages.
-
 A long obstruction pauses existing rows and admits new ones within the same limits.
 On the first clear frame, surviving older lines resume at their previous opacity
 and new lines appear at full opacity. Hidden or absent instead clears the rows.
 The first clear frame after either is empty, even if a menu intervenes. A regression
 test showed two hidden messages leaking through an intervening obstruction before
 suppression lasted all the way to clear.
+
+### Player-facing names
+
+Only tests call `ChatHud::UpdateAttached`. It reads the current feed under the
+attachment lock on the game thread. Each accepted handshake starts a new range of
+entry IDs, even when the connection status stays the same. Resolve only current
+entries on a clear surface with an eligible attached character, accepted route and
+connected client. Earlier entries cannot acquire the next endpoint's aliases.
+A reset discards every line even when the next room reuses the same IDs.
+
+The pinned client's `PlayerName` returns the same team's alias. For hints use
+`PlayerGame` of the receiver for `ItemName` and of the finder for `LocationName`.
+Only local IDs, including received items, may use the empty game default. A missing
+foreign game skips that lookup. The library normally requests its own package and
+the games receiving this slot's items. Other games may stay unnamed
+(`archipelago/SPEC.md`, Names and What the player sees). Chat requests nothing.
+
+Filter each name before composition. Use “Player”, “another player”, “an item”,
+“an unknown location” or “another world” when a name is absent or unsafe.
+Use “you” and “your world” for the local slot. Keep recorded hold reasons and
+previously resolved send labels. No raw packet parts, numeric ID substitution,
+game keys, credentials or slot data are needed for these captions.
+
+On a visible read, match at most three lines against at most 32 retained IDs.
+A late package changes only the caption. Age, fade, row order, feed identity and
+expiry stay fixed. The HUD retains no client reference. A fully resolved row
+needs no further lookup. Missing package labels can be retried on visible reads.
+Lookup count is bounded, but the library takes locks and returns string copies
+before the 256-byte label check. Lock duration, copy size and game-thread cost
+remain unmeasured. The library offers no atomic snapshot of names and socket ID.
 
 ### AP handoff
 
@@ -148,13 +173,20 @@ one event per step. The room must pass all of these gates.
     starts its own sequence. `ResetDelivery` clears history on detach, deferred departure
     and shutdown. A failed disconnect that discards the client also clears it.
 
-**Travel and recovery.** A tick outside the settled field closes room speech under
-the attachment lock even when no event job is pending. Travel keeps the history,
-local outcomes and socket. An empty poll cannot establish continuity. On a persistent
-socket, speech may stay off until another accepted handshake. No automatic reconnect
-is requested for chat. Decide how players recover room speech before mounting the HUD.
-The existing chat gates check safety at dispatch. A busy interval entirely between
-observations is undetectable. This is no guarantee of continuous safety.
+**Travel and recovery.** Observing field exit suspends room prints even if no
+event job is queued. Keep the accepted route, history, local outcomes and socket.
+Continue normal AP dispatch, including handshakes, disconnects and confirmations.
+Skip prints in the pending job tail, any intervening confirmation batches and
+the entire first regular `Client::Poll` batch after return, even after a handshake
+in that batch. Repeated travel starts this boundary again. Recheck the attachment,
+quiet field and connected state on return. A known invalidation requires a fresh
+accepted handshake. No empty poll or elapsed interval opens a route.
+
+On a persistent socket, later batches can present fresh speech without a reconnect.
+A fresh message that arrives early can also be suppressed. In-flight messages have
+no reliable timestamp. A message first delivered to the client after the exchange
+can look fresh even if sent during travel. A busy interval entirely between
+observations remains undetectable.
 
 **Limit of attribution.** In the pinned library, `Client::Impl::OnSlotConnected`
 can emit a retiring handshake. `Connected` has a session-local ID. `PrintJSON` and
@@ -168,11 +200,11 @@ can authorize a check, grant, binding, reconnect or decision.
 `Record` hands off successful reports, including a repeat after a failed report.
 Applied catch-up uses the existing count exchange in `SummarizeCatchUp`. These local
 outcomes can arrive offline. Presentation runs inside its own error boundary. It adds
-no client polls, scheduled jobs, name lookups or binding copies for speech. History
+no client polls, scheduled jobs or binding copies for speech. History
 work stays within 32 entries and text filtering within 256 retained bytes per field.
 
 Run `build/native/tests/test_ap --test-case='chat handoff*'`. The test reads the feed
-under the same lock. No reader ships. An empty baseline failed ten cases with 23
+under the same lock. No debug reader ships. An empty baseline failed ten cases with 23
 missing output or generation assertions. Removing the request and binding checks
 admitted a buffered handshake after a manual disconnect and speech from the wrong
 seed. The one-shot notice failure left one report,
@@ -181,7 +213,15 @@ kept the snapshot blocked until the repeated report succeeded without another gr
 The matching receipt stayed silent. Tests inject typed handshake IDs at dispatch to
 exercise stale IDs that a normal server cannot choose. A silent travel tick originally
 allowed a line through before the next handshake. The regression keeps the earlier
-line, drops the unattributed one and accepts fresh speech once without replay.
+line, skips the first regular batch and accepts fresh speech once without replay.
+
+Run `build/native/tests/test_ap --test-case='chat recovery*'`. A following
+`RoomUpdate` in the same loopback frame proves the client processed the prints
+without a test poll. Before recovery the fresh line stayed missing, a socket close
+leaked an unread line, and handshakes admitted prints from the return batch and
+from a pending confirmation. The HUD showed IDs despite the client knowing Script
+and later Hookshot. The tests check late captions at half opacity, reused IDs,
+unsafe aliases and different games with overlapping item and location IDs.
 
 ### Native work still held
 
@@ -203,7 +243,7 @@ middle eviction, hidden bursts, same-content refill and an old attachment snapsh
 
 ## Open
 
-*   Resolve names and check error wording before showing the feed.
+*   Check player-facing wording, fallbacks and glyph coverage before mounting.
     Replay after history eviction relies on the existing confirmation and delivery paths.
     The filter cannot identify an old attachment from a bare packet.
 *   Study the Lies of P reference. Start with the [native UMG findings](native-ui.md#what-the-hud-work-should-do)
@@ -213,3 +253,8 @@ middle eviction, hidden bursts, same-content refill and an old attachment snapsh
 *   Exercise a generated room on a disposable Offline save. Check held delivery and retry,
     reconnect, remote replay, bursts and delayed names. Verify removal at field exit,
     title and unload, a single feed after travel and hot reload, and save restoration.
+    On a separately authorized Steam build, run `task game-test` with the character
+    loaded. Compare `perf` intervals for idle, traffic bursts and persistent-socket
+    travel against the baseline. Record build, revision, reload, hook, queue and
+    hitch measurements against the [budgets](../docs/standards/performance.md).
+    Without a mount these measurements cannot cover HUD reads or visible behavior.

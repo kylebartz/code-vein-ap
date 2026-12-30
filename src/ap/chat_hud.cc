@@ -6,12 +6,16 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
+
+#include "gml/archipelago/client.h"
 
 #include "ap/chat_feed.h"
 #include "ap/delivery.h"
@@ -54,6 +58,47 @@ std::string_view HoldReason(DeliveryStatus status) {
 }
 
 struct Caption {
+  int slot;
+  const gml::archipelago::Client* client = nullptr;
+
+  bool missing = false;
+
+  std::string Label(std::string_view value, std::string_view fallback) {
+    auto name = ChatLabel(value);
+    if (!name.empty()) return name;
+    missing = true;
+    return std::string(fallback);
+  }
+
+  std::string Player(int player, std::string_view fallback) {
+    if (client == nullptr) return std::string(fallback);
+    return Label(client->PlayerName(player), fallback);
+  }
+
+  // An empty game means the local game to the library. Never use that
+  // default for an unknown foreign slot, even if the numeric IDs coincide.
+  [[nodiscard]] std::optional<std::string> Game(int player) const {
+    if (player == slot) return std::string{};
+    auto game = client->PlayerGame(player);
+    if (game.empty()) return std::nullopt;
+    return game;
+  }
+
+  std::string Item(int64_t item, int receiver, std::string_view fallback) {
+    if (client == nullptr) return std::string(fallback);
+    const auto game = Game(receiver);
+    if (!game) return std::string(fallback);
+    return Label(client->ItemName(item, *game).value_or(""), fallback);
+  }
+
+  std::string Location(const ChatHint& hint) {
+    constexpr std::string_view kUnknown = "an unknown location";
+    if (client == nullptr) return std::string(kUnknown);
+    const auto game = Game(hint.finder);
+    if (!game) return std::string(kUnknown);
+    return Label(client->LocationName(hint.location, *game).value_or(""), kUnknown);
+  }
+
   std::u16string operator()(ChatStatus status) const {
     switch (status) {
       case ChatStatus::kConnected:
@@ -70,24 +115,33 @@ struct Caption {
     return {};
   }
 
-  std::u16string operator()(const PlayerChat& chat) const {
-    return Clip(std::format("Player {}: {}", chat.slot, chat.message), 72);
+  std::u16string operator()(const PlayerChat& chat) {
+    const auto player = Clip(Player(chat.slot, "Player"), 20);
+    return player + u": " + Clip(chat.message, 70 - player.size());
   }
 
-  std::u16string operator()(const ChatHint& hint) const {
-    return Clip(std::format("{}: item {} for {} at {} in world {}", hint.found ? "Found" : "Hint",
-                            hint.item, hint.receiver, hint.location, hint.finder),
-                72);
+  std::u16string operator()(const ChatHint& hint) {
+    const auto receiver = hint.receiver == slot ? "you" : Player(hint.receiver, "another player");
+    auto world = std::string("your world");
+    if (hint.finder != slot) {
+      const auto finder = Player(hint.finder, "");
+      world = finder.empty() ? "another world" : finder + "'s world";
+    }
+    return Clip(
+        std::format("{}: {} for {} at {} in {}", hint.found ? "Found" : "Hint",
+                    Item(hint.item, hint.receiver, "an item"), receiver, Location(hint), world),
+        72);
   }
 
   std::u16string operator()(const OutboundRow& row) const {
     return Clip(row.destination, 35) + u" · " + Clip(row.item, 34);
   }
 
-  std::u16string operator()(const ChatDelivery& delivery) const {
+  std::u16string operator()(const ChatDelivery& delivery) {
     const auto reason = HoldReason(delivery.status);
-    if (reason.empty()) return ue::ToUtf16(std::format("Received item {}", delivery.item.item));
-    return ue::ToUtf16(std::format("Held {}: {}", delivery.item.item, reason));
+    if (reason.empty()) return u"Received " + Clip(Item(delivery.item.item, slot, "an item"), 63);
+    return u"Held " + Clip(Item(delivery.item.item, slot, "item"), 25) + u": " +
+           ue::ToUtf16(reason);
   }
 
   std::u16string operator()(CatchUpSummary summary) const {
@@ -104,14 +158,19 @@ void Advance(std::vector<ChatLine>& lines, ChatFeed::Clock::duration elapsed) {
   std::erase_if(lines, [](const auto& line) { return line.age >= kLifetime; });
 }
 
-void Append(std::vector<ChatLine>& lines, const ChatEntry& entry) {
+void Append(std::vector<ChatLine>& lines, const ChatFeed& feed, std::size_t index) {
+  const auto& entry = feed.Entries()[index];
   const bool room =
       std::holds_alternative<PlayerChat>(entry) || std::holds_alternative<ChatHint>(entry);
   if (room && std::ranges::count(lines, true, &ChatLine::room) == kRoomRows) {
     lines.erase(std::ranges::find(lines, true, &ChatLine::room));
   }
   if (lines.size() == kRows) lines.erase(lines.begin());
-  lines.push_back({.text = std::visit(Caption{}, entry), .opacity = 1.F, .room = room});
+  lines.push_back({.text = std::visit(Caption{.slot = feed.Slot()}, entry),
+                   .opacity = 1.F,
+                   .room = room,
+                   .entry_id = feed.EntryId(index),
+                   .needs_names = room || std::holds_alternative<ChatDelivery>(entry)});
 }
 
 bool Suppressed(ChatSurface surface) {
@@ -119,6 +178,20 @@ bool Suppressed(ChatSurface surface) {
 }
 
 }  // namespace
+
+void ChatHud::Resolve(const ChatFeed& feed, const gml::archipelago::Client& client) {
+  std::size_t index = 0;
+  for (auto& line : lines_) {
+    if (!line.needs_names || !feed.InCurrentRoom(line.entry_id)) continue;
+    while (index < feed.Entries().size() && feed.EntryId(index) < line.entry_id) ++index;
+    if (index == feed.Entries().size()) break;
+    if (feed.EntryId(index) == line.entry_id) {
+      Caption caption{.slot = feed.Slot(), .client = &client};
+      line.text = std::visit(caption, feed.Entries()[index]);
+      line.needs_names = caption.missing;
+    }
+  }
+}
 
 std::span<const ChatLine> ChatHud::Update(const ChatFeed& feed, ChatSurface surface,
                                           Clock::time_point now) {
@@ -140,7 +213,7 @@ std::span<const ChatLine> ChatHud::Update(const ChatFeed& feed, ChatSurface surf
     if (surface_ == ChatSurface::kClear && !lines_.empty()) Advance(lines_, now - last_);
     auto first = entries.size();
     while (first > 0 && feed.EntryId(first - 1) > revision_) --first;
-    for (auto i = first; i < entries.size(); ++i) Append(lines_, entries[i]);
+    for (auto i = first; i < entries.size(); ++i) Append(lines_, feed, i);
   }
   revision_ = newest;
   last_ = now;
