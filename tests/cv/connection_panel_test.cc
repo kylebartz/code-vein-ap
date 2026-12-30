@@ -3,6 +3,7 @@
 
 #include "cv/connection_panel.h"
 
+#include <cstdint>
 #include <limits>
 
 #include "doctest/doctest.h"
@@ -84,6 +85,91 @@ TEST_CASE("field panel shutdown timeout leaves only cleanup when ticks resume") 
   CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
   CHECK_FALSE(watch.Tick(true, 200));
   CHECK(watch.Begin() == ConnectionPanelWatch::Work::kSkip);
+}
+
+TEST_CASE("automatic Stats settles the same tree and selection between actual inspections") {
+  ConnectionPanelWatch watch;
+  using Work = ConnectionPanelWatch::Work;
+  const StatsOwner first{.tree = ue::Object{1}, .selected = ue::Object{2}};
+  const StatsOwner second{.tree = ue::Object{3}, .selected = ue::Object{2}};
+  const StatsOwner third{.tree = ue::Object{3}, .selected = ue::Object{4}};
+  CHECK_FALSE(watch.Automatic());
+  CHECK_FALSE(watch.ShouldMount(first, 0));
+  watch.SetAutomatic(true);
+  REQUIRE(watch.PreviewTick(false, true, 1));
+  CHECK_FALSE(watch.PreviewTick(false, true, 35));
+  REQUIRE(watch.Begin() == Work::kInspect);
+  CHECK_FALSE(watch.ShouldMount(first, 35));
+  CHECK_FALSE(watch.PreviewTick(false, true, 40));
+  auto inspect = [&](StatsOwner owner, uint64_t tick) {
+    REQUIRE(watch.PreviewTick(false, true, tick));
+    REQUIRE(watch.Begin() == Work::kInspect);
+    return watch.ShouldMount(owner, tick);
+  };
+  CHECK_FALSE(inspect(second, 41));
+  CHECK_FALSE(inspect(third, 47));
+  CHECK(inspect(third, 53));
+  REQUIRE(watch.PreviewTick(true, true, 54));
+  CHECK(watch.Begin() == Work::kInspect);
+  // After dismissal, a new owner or one missing sample cannot start a remount loop.
+  watch.SetAutomatic(true);
+  CHECK_FALSE(inspect(first, 60));
+  CHECK_FALSE(inspect(first, 66));
+  CHECK_FALSE(inspect({}, 72));
+  CHECK_FALSE(inspect(first, 78));
+  CHECK_FALSE(inspect(first, 84));
+  CHECK_FALSE(inspect({}, 90));
+  CHECK_FALSE(inspect({}, 96));
+  CHECK_FALSE(inspect(first, 102));
+  CHECK(inspect(first, 108));
+}
+
+TEST_CASE("automatic Stats departure before any job disarms even while hidden") {
+  ConnectionPanelWatch watch;
+  watch.SetAutomatic(true);
+  REQUIRE(watch.PreviewTick(false, false, 1));
+  CHECK_FALSE(watch.Automatic());
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
+  CHECK_FALSE(watch.PreviewTick(false, true, 2));
+}
+
+TEST_CASE("automatic Stats disarms despite a delayed inspection") {
+  ConnectionPanelWatch watch;
+  using Work = ConnectionPanelWatch::Work;
+  watch.SetAutomatic(true);
+  REQUIRE(watch.PreviewTick(false, true, 1));
+  SUBCASE("departure then fast return") {
+    CHECK_FALSE(watch.PreviewTick(false, false, 2));
+    CHECK_FALSE(watch.Automatic());
+    CHECK_FALSE(watch.PreviewTick(false, true, 3));
+    CHECK(watch.Begin() == Work::kRemove);
+  }
+  SUBCASE("disabled") {
+    watch.SetAutomatic(false);
+    CHECK(watch.Begin() == Work::kSkip);
+  }
+  SUBCASE("shutdown") {
+    watch.RequestStop();
+    CHECK(watch.Begin() == Work::kRemove);
+  }
+  CHECK_FALSE(watch.Automatic());
+  CHECK_FALSE(watch.PreviewTick(false, true, 100));
+}
+
+TEST_CASE("automatic Stats rearming cannot inherit pending work or partial settlement") {
+  ConnectionPanelWatch watch;
+  const StatsOwner owner{.tree = ue::Object{1}, .selected = ue::Object{2}};
+  watch.SetAutomatic(true);
+  CHECK_FALSE(watch.ShouldMount(owner, 1));
+  REQUIRE(watch.PreviewTick(false, true, 7));
+  watch.SetAutomatic(false);
+  watch.SetAutomatic(true);
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kSkip);
+  REQUIRE(watch.PreviewTick(false, true, 8));
+  REQUIRE(watch.Begin() == ConnectionPanelWatch::Work::kInspect);
+  CHECK_FALSE(watch.ShouldMount(owner, 8));
+  watch.RequestStop();
+  CHECK_FALSE(watch.ShouldMount(owner, 14));
 }
 
 }  // namespace cvap::cv

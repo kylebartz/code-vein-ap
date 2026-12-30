@@ -11,14 +11,26 @@
 
 #include "base/error.h"
 #include "ue/game_thread.h"
+#include "ue/ue.h"
 
 #ifdef CVAP_DEV
 namespace cvap::cv {
+
+struct StatsOwner {
+  ue::Object tree;
+  ue::Object selected;
+  bool operator==(const StatsOwner&) const = default;
+};
 
 // Only RequestStop runs off the game thread. A queued inspection can outlive the field
 // that requested it. After departure it may remove an old panel, never mount one.
 class ConnectionPanelWatch {
  public:
+  void SetAutomatic(bool enabled);
+  [[nodiscard]] bool Automatic() const { return automatic_; }
+  // Hidden inspections only. One attempt per settled selection, then wait for
+  // two absent samples before considering a new selection.
+  [[nodiscard]] bool ShouldMount(StatsOwner owner, uint64_t tick);
   [[nodiscard]] bool PreviewTick(bool shown, bool in_field, uint64_t tick);
   [[nodiscard]] bool Tick(bool in_field, uint64_t tick);
   enum class Work : uint8_t { kInspect, kRemove, kSkip };
@@ -29,6 +41,11 @@ class ConnectionPanelWatch {
 
  private:
   std::atomic<bool> stopping_ = false;
+  StatsOwner candidate_;
+  bool automatic_ = false;
+  bool suppressed_ = false;
+  bool absent_ = false;
+  bool cancelled_ = false;
   bool pending_ = false;
   bool leaving_ = false;
   bool stopped_ = false;
@@ -51,10 +68,11 @@ using ReadPanelText = PanelCaption (*)(ue::GameThread);
 
 [[nodiscard]] bool PreviewFits(float width, float height, float scale, float text_width,
                                float text_height);
-// Installed before starting the game thread. Only the dev command can mount a preview.
+// Installed before starting the game thread. Previews require explicit opt-in.
 void SetPreviewReader(ReadPanelText read);
 [[nodiscard]] Result<void> PreviewConnectionPanel(ue::GameThread game_thread);
-// After the flow tick, queue at most one inspection while shown. The menu owns input and Back.
+[[nodiscard]] Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled);
+// Queue at most one inspection while armed or shown. The menu owns input and Back.
 void OnConnectionPanelTick(ue::GameThread game_thread);
 // From shutdown before the game thread stops. Removes only the panel we mounted.
 void RemoveConnectionPanel();

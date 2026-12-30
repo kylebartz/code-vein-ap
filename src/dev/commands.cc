@@ -379,6 +379,15 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> AutoStats(const Call& call) {
+  const bool enabled = call.Arguments().Integer(0) == 1;
+  const auto set = RunCommand<void>(
+      [enabled](ue::GameThread thread) { return cv::SetAutomaticStats(thread, enabled); });
+  if (!set) return set;
+  call.Reply().Print("automatic Stats preview {}\n", enabled ? "on" : "off");
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewStats(const Call& call) {
   const auto shown = RunCommand<void>(&cv::PreviewConnectionPanel);
   if (!shown) return shown;
@@ -485,7 +494,7 @@ static Result<void> ShowPerformance(const Call& call) {
   return {};
 }
 
-static constexpr std::array kSessionRefuseArguments = {
+static constexpr std::array kToggleArguments = {
     Argument{.name = "0-or-1", .kind = Argument::Kind::kInteger, .min = 0, .max = 1}};
 
 static constexpr std::array kHangArguments = {
@@ -591,6 +600,11 @@ static constexpr std::array kCommands = {
                     "oliver-outside) at a safe Offline moment",
             .needs_game_thread = true,
             .run = &Goto},
+    Command{.name = "auto-stats",
+            .arguments = kToggleArguments,
+            .help = "enables or disables automatic Stats snapshots until field exit or reload",
+            .needs_game_thread = true,
+            .run = &AutoStats},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity and AP status at open on 4K field Stats",
@@ -608,7 +622,7 @@ static constexpr std::array kCommands = {
             .needs_game_thread = true,
             .run = &ShowSession},
     Command{.name = "session-refuse",
-            .arguments = kSessionRefuseArguments,
+            .arguments = kToggleArguments,
             .help = "development only: 1 makes the guards refuse a real quiet session, labelled "
                     "synthetic; never lets an unsafe one through; 0 or a reload turns it off",
             .needs_game_thread = true,
