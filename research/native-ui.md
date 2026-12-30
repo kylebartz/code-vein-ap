@@ -334,6 +334,68 @@ animation, including long UTF-8 names, at supported scales. Preserve the right
 edge and row height. An AP-specific layout can grow left within verified clear
 space. Clipping, truncation, illegible scaling or overlap fails the design.
 
+#### How the HUD binds the pickup page
+
+**Static, Steam 1.53.93354.** The [package read](#what-the-page-accepts) above
+selected the last version of each header and export file across ten stock archives.
+The main HUD, component, indicator and row came from the chunk 0 patch. The page
+came from base chunk 0. An ASCII name search across 81,277 effective asset headers
+and 797 map headers found 18 matches for the HUD, component, indicator, pickup
+page, row and Ketsugi control names. Checking class imports and superclasses in
+those packages found no derived indicator, pickup page or pickup row. This search
+can miss references in native code, other data and names constructed at run time.
+
+*   **HUD.** Under `/Game/Modes`, the `BP_AppGameMode_C` default sets `HUDClass`
+    to `BP_AppHUD_C`. The HUD defaults reference `BP_FieldIndicatorUIComponent_C`
+    in `UIsPlayer[1]` and `UIsTitleState[2]` (zero-based). The component is absent
+    from `UIsFieldState` and the main HUD's construction script. The Dev,
+    Dev_Tutorial and TestPlay game modes override the HUD class with
+    `BP_AppHUD_Dev_C`. That subclass adds a construction-script component whose
+    template has no tagged overrides. Its HUD default overrides only
+    `UIsAnytimeState`. The dev node cannot establish when the main HUD attaches
+    the component.
+*   **Whole menu.** The component default sets the native
+    `FieldIndicatorUIComponent.FieldIndicatorClass` to `WDT_FieldIndicator_C`.
+    The SDK declares this field as a protected, Blueprint-read-only
+    `TSubclassOf<UMenuBase>`.
+    The component's `ReceiveBeginPlay` graph returns without opening a menu.
+    How native code consumes that default and whether another class could be
+    selected remain unverified. `NotifyItemGet` looks up the existing top menu by
+    name and forwards through `IF_FieldIndicator_C`.
+*   **Page.** Follow the indicator's generated class `WidgetTree` and its
+    `TemplateAsset` (`WidgetArchetype`). In both trees the root scale box leads
+    through a size box and `CanvasPanel_2.CanvasPanelSlot_11` to a collapsed
+    `WDT_NoticeGetItemPage_C` with the same class default as template. The
+    archetype already contains the nested page tree and animation references.
+    Its `WDT_NoticeGetItemPage` member points to that embedded child. The SDK
+    and the cooked object property agree on the concrete page type.
+    `NotifyItemGet` reads that member before casting to `IF_ItemIndicator_C`.
+    The interface dispatch therefore supplies no choice of child class.
+*   **Rows.** The two standalone page trees and the embedded archetype tree
+    reach a native `VerticalBox` named `ItemVerticalBox` through `Border_NoticeCtrl`.
+    None serializes child slots. `Construct` enters the graph that calls
+    `BuildItemWidgets`. Its `WidgetBlueprintLibrary.Create` takes a literal
+    `WDT_NoticeGetItemParts_C` class. `AddVisibleItem` casts the selected child
+    to that same type. The archived SDK object dump shows the component under
+    the main HUD, the page under the transient indicator, four slots under its
+    box and four part instances under the game instance. Outer paths alone
+    establish neither slot contents nor which tree the engine used.
+
+**Negative control.** The neighboring `NotifyKetsugiMastered` path also has a
+page with `BuildItemWidgets`. Following the member operand and archetype value
+instead leads through `CanvasPanelSlot_2` to `WDT_NoticeGetKetsugiPage_C` and
+its literal `WDT_NoticeGetKetsugiParts_C` class. The pickup class-pair check
+rejected that pair and each pair with only one class swapped.
+
+**Candidate dispatch.** The page's `DisplayQueuedItem` calls `DisplayItemGet`
+by name. The visible branch calls `AddSingleItem` by name on both immediate
+and drained entries. Both calls use opcode `0x1B` with the corresponding
+`FName`, and the SDK lists both callees as `BlueprintEvent`. A derived page
+would have to receive both paths through the same override. Neither the opcode
+nor the SDK flags prove override support or a way to bind that page. Even a
+working `AddSingleItem` override runs after the timer starts and cannot make
+the caller check its result or prevent unconditional overflow removal.
+
 #### Smallest design and gates
 
 **Decision for the study.** There is no verified display-only entry point in the
@@ -408,6 +470,18 @@ an integer count. Its brush path motivates one original texture input.
 The SDK enums include `PF_B8G8R8A8`, `TC_EditorIcon`, `TEXTUREGROUP_UI`,
 `TMGS_NoMipmaps` and `TA_Clamp`. These are candidate settings. Their presence
 does not establish the cooked pixel format or the game's package compatibility.
+
+**Format evidence.** Of 4,307 effective `Texture2D` exports under
+`UserInterface` paths including localized ones, 105 combined `TEXTUREGROUP_UI`,
+`TC_EditorIcon` and one `PF_B8G8R8A8` mip. For each, the platform name matched
+the format string, the inline data length was width × height × 4, and the
+payload offset, trailing dimensions and platform end agreed. One example is
+`Common/Textures/T_Radar_HiliteFocused`. None of the 105 was 512 × 512.
+The 393 textures under `Common/Textures/ItemIcon` used BC7 or DXT5.
+These observations give a future texture writer structural checks. They cannot
+establish engine loading or brush fidelity. `SetItemInfo` replaces the brush
+resource from the supplied texture and formats the count. A texture alone
+provides neither a send payload nor a path past the page's article checks.
 
 The offline development shell had Python and .NET. No UE4Editor, UE4Editor-Cmd,
 RunUAT, UnrealPak or Unreal project was found in the shell, local project trees,
