@@ -53,6 +53,10 @@ ue::Object SpawnItem(ue::GameThread thread, ue::Object instance) {
   return types.statics.spawn_object.Call(thread, ue::Class(types.item.Type().Address()), instance);
 }
 
+[[nodiscard]] std::unexpected<Error> InvalidSpawn() {
+  return Fail("invalid display item from SpawnObject");
+}
+
 bool MatchesItem(ue::GameThread thread, ue::Object article, ue::Object instance) {
   const auto& types = Types();
   return Live(thread, article, types.item) &&
@@ -82,7 +86,7 @@ Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance) {
   // A second engine call would need protection across reentry (research/native-ui.md).
   const auto fresh = SpawnItem(thread, instance);
   if (!Live(thread, instance, types.instance) || !MatchesItem(thread, fresh, instance)) {
-    return Fail("invalid display item from SpawnObject");
+    return InvalidSpawn();
   }
   return {};
 }
@@ -127,7 +131,7 @@ Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
     return Current(thread, scope, target) && Live(thread, icon, types.texture) &&
            fresh != target.icon_source && MatchesItem(thread, fresh, target.instance);
   };
-  if (!valid()) return Fail("invalid display item from SpawnObject");
+  if (!valid()) return InvalidSpawn();
   const auto prepared = scope.Initialize(thread, fresh, label, icon);
   if (!prepared) return prepared;
   if (!valid()) return Fail("display item expired before notification");
