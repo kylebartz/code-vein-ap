@@ -5,6 +5,7 @@
 
 #include <mutex>
 #include <string>
+#include <variant>
 
 #include "gml/archipelago/items.h"
 
