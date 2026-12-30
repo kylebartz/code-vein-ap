@@ -386,9 +386,9 @@ the logs and the manifests are private.
 
 ### Outbound notice (#123)
 
-**Status:** portable, game-mod-libs `5aa6765`. The confirmation change still uses the
-centered field popup, temporarily. The two Steam windows below used the earlier popup
-at collection time. Neither verifies confirmation timing or the right-hand row.
+**Status:** partial, game-mod-libs `5aa6765`. The [confirmed send on Steam](#confirmed-send-on-steam-2026-12-29)
+used the temporary centered field popup. The earlier room d and mixed room windows
+showed a popup at collection time. The right-hand row remains open.
 
 **Which action counts.** Ground, chest and Oliver evidence reaches `ReportPickups` after
 the action. Approach, cancel and menu inspection never reach it. A new local `Check`
@@ -447,6 +447,59 @@ opening after remote collection reproduced a false notice on
 restart before the missing-location guard. With the same client, the lost reply still
 results in one notice on confirmation. The right-hand
 [display probe](native-ui.md#outbound-row-107) remains separate.
+
+#### Confirmed send on Steam (2026-12-29)
+
+**Verified live in D** on Steam 1.53.93354 Offline at `b03dc53` with the temporary
+centered popup (`code-vein-ap.dll` SHA-256 `98110c10…a46a`). All four windows used
+that revision and a disposable tutorial save.
+The mixed room had seed `59010807195084800806`, Vein in slot 1 and ChecksFinder's
+Script in slot 2. The scout cache already named both `Map Height` and Script for
+`first_chest` (611002). To separate collection from confirmation, a loopback relay
+dropped the first `LocationChecks` before the server, closed the connection and held
+the reconnect. It passed through real server messages unchanged.
+
+*   **Before input.** Generation 0 bound slot 1 with zero offline checks merged.
+    After `teleport 1 0`, wait for the field player and stable position, then
+    `goto heavy-axe-chest`. `nearest 300` showed `St02_Underpass_GameBP.BP_ItemBox2_1139`
+    untouched. At full HP in a quiet session the prompt showed only `Open` and E.
+*   **Drop.** One foreground-guarded E with a requested 100 ms hold ran between
+    frames 34 and 35 (17:26:05.444–05.554 on the game PC). At 17:26:06.860
+    `ChestOpened` recorded `withheld=1`, followed by `sending check 611002` at
+    06.879 and `disconnected` at 06.893. The chest opened. During the 14.66 s
+    hold the server saw zero reports and the screen showed no queued message,
+    popup or acquisition row.
+*   **Resume.** The server still listed 611002 as missing. The client reported it
+    again and logged `confirmed check 611002` at 17:26:21.550. Frame 85 at 21.434
+    was clear. One popup began in frame 86 at 21.733, read `Map Height · Sent to Script`
+    and faded in frame 96. Frames 97–141 (25.069–38.681) were clear. Heavy Axe
+    stayed at 0 carried and 0 stored, `WAF_Hammer_B` stayed false and the gain
+    hook counted zero items.
+*   **Replay.** Close only the transport, wait for reconnect, then run
+    `task game-test` once for the sole reload (generation 1). Both connections
+    reported 611002 again with no second popup. Across four connections the server
+    received three reports and emitted one checked-location update and one
+    `ItemSend`. Script had only index 0 (item 80001, location 611002, player 1).
+    Vein received nothing. The chest, replay and reload captures had 142, 62 and
+    69 frames respectively. Every sampled foreground owner matched the game.
+    Frame starts were 295–362 ms apart within each capture. Shorter changes
+    between samples cannot be excluded.
+
+**Performance.** The opening interval included one `ProcessInputButtonEvent` hook
+call at 136.2 µs and a 3.1 ms Archipelago pickup check step, both over budget.
+After resume the longest queue step was 498.8 µs (Archipelago events). On replay
+it was 127.8 µs. The reload passed 15 of 16 suites with no skips. Performance
+failed on the 55.6 ms first tick against 50 ms (#89). The measurements do not
+isolate the popup's cost.
+
+**Earlier stops.** A single shortcut attempt in A left the chest untouched with
+no report in 65 captured frames. In B the forward exited after teleport, before
+approach or input. C opened the chest and dropped the report, but one of 134
+foreground samples differed from the game PID. Frame 42 still showed `Open`.
+The other process was unidentified and the exact key-down time unknown. C stopped
+before resume. None of A–C establishes confirmation timing. Each window ended
+by normal exit with Cloud off. In each, two independent rehashes matched the
+original 190-entry manifest after restoration.
 
 #### Live window, room d (2026-12-29)
 
@@ -733,6 +786,7 @@ aside with the run's save. The tunnel, lock and desktop were released.
 *   The trigger of the `You acquired a new voiced phrase.` popup seen in the #126 window.
 *   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
     restorations, and of true deliveries and randomized local rewards on screen
-    ([#127's list](#acquisition-feedback-127)). The
-    [outbound notice](#outbound-notice-123) has portable tests only (#123).
+    ([#127's list](#acquisition-feedback-127)). For the
+    [outbound notice](#outbound-notice-123), verify the right-hand row, delayed
+    names, cold restart and a seed switch on Steam (#107, #123).
 *   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).

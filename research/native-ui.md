@@ -151,8 +151,8 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 ## Outbound row (#107)
 
 The target is a right-hand row after a [confirmed local check](pickup-ui.md#outbound-notice-123).
-The mod still uses the centered popup temporarily. The text-only runs below predate
-the approved design.
+The [Steam timing test](pickup-ui.md#confirmed-send-on-steam-2026-12-29) used the
+temporary centered popup. The text-only runs below predate the approved design.
 
 ### Selection
 
