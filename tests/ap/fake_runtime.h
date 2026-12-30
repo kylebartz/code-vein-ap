@@ -79,6 +79,7 @@ struct Game {
   // the calls that closed or opened it.
   cv::ArenaGate arena = cv::ArenaGate::kClosed;
   bool arena_denied = false;
+  bool arena_lookup_failed = false;
   bool arena_closed = false;
   // The collected triggers (cv/collected_triggers.h): the actors hidden now, what the next attempt
   // finds, and how many attempts and shows there were.

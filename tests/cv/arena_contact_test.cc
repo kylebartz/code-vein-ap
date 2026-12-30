@@ -167,12 +167,18 @@ TEST_CASE("the optional ReceiveHit observer leaves all nine arguments and native
   SUBCASE("a refused hook does not fail initialization") {
     test::OnGameThread([](ue::GameThread token) { REQUIRE(OnFirstTick(token)); });
     CHECK(test::Hooks().empty());
+    test::OnGameThread(
+        [](ue::GameThread token) { CHECK_FALSE(CallArenaObserverIdle(token, 1000)); });
     CHECK_FALSE(ArenaDenialPending());
   }
   SUBCASE("no held brush") {
     test::AcceptHooks();
     test::OnGameThread([](ue::GameThread token) { REQUIRE(OnFirstTick(token)); });
     REQUIRE_EQ(test::Hooks().size(), 1U);
+    original_calls = 0;
+    test::OnGameThread([](ue::GameThread token) { REQUIRE(CallArenaObserverIdle(token, 1000)); });
+    CHECK_EQ(original_calls, 0);
+    CHECK_FALSE(ArenaDenialPending());
     const auto& hook = test::Hooks().front();
     REQUIRE_EQ(memory::AddressOf(hook.target), target);
     const auto detour = memory::Function<decltype(&OriginalHit)>(memory::AddressOf(hook.detour));

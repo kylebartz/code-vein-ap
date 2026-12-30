@@ -1282,6 +1282,12 @@ unknown policy, unsafe or stale work and a Seal delivered before the warning job
 runs. Disabling registration, allowing unknown policy or letting a pending notice
 block delivery failed the corresponding tests.
 
+The performance suite calls the installed observer directly 1,000 times with an
+unrelated component. Those calls never dispatch to the game. Development builds
+time hits matching the watched brush separately as `arena brush hits`. That sample
+includes sustained pressure and can include other movers. A failed player or brush
+lookup consumes the pending warning and reports the error through the gate job.
+
 Still verify on Steam with the probe absent. Compare `perf` and `task game-test`
 before and after reload, including all wrapper calls and the rejected fast path
 (1 µs observer mean, 50 ms first tick, 2 ms queue budget, 10 ms step ceiling).

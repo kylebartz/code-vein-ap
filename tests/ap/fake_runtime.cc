@@ -188,8 +188,10 @@ bool ArenaDenialPending() { return game != nullptr && game->arena_denied; }
 void DropArenaDenial(ue::GameThread /*game_thread*/) {
   if (game != nullptr) game->arena_denied = false;
 }
-bool TakeArenaDenial(ue::GameThread /*game_thread*/) {
-  return game != nullptr && std::exchange(game->arena_denied, false) && game->arena_closed;
+Result<bool> TakeArenaDenial(ue::GameThread /*game_thread*/) {
+  if (game == nullptr || !std::exchange(game->arena_denied, false)) return false;
+  if (game->arena_lookup_failed) return Fail("brush lookup failed");
+  return game->arena_closed;
 }
 
 bool ArenaGateHeld() { return game != nullptr && game->arena_closed; }

@@ -284,6 +284,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!save) return save;
   const auto partner = cv::CallSetBuddyObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!partner) return partner;
+  const auto arena = cv::CallArenaObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!arena) return arena;
   return cv::CallShopPurchaseIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 

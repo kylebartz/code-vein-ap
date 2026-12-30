@@ -3100,6 +3100,20 @@ TEST_CASE("Oliver drops a queued warning when its context changes") {
     CHECK_EQ(game->arena_opens, 1);
   }
   SUBCASE("stale brush") { game->arena_closed = false; }
+  SUBCASE("brush lookup failed") {
+    game->arena_lookup_failed = true;
+    test::RunJobs();
+    Tick();
+    CHECK(game->arena_closed);
+    CHECK_EQ(std::ranges::count(test::Logged(),
+                                std::string("error: gating Oliver's arena: brush lookup failed")),
+             1);
+    server.Give({Remote(0, 611002, kSealItem)});
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Applied(1) && !game->arena_closed;
+    }));
+  }
   test::RunJobs();
   game->session_busy = false;
   game->grant_ready = true;

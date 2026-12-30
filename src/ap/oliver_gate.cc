@@ -105,7 +105,9 @@ ue::Step OliverGateOnGameThread(ue::GameThread game_thread) {
         cv::DropArenaDenial(game_thread);
         return {};
       }
-      if (!cv::TakeArenaDenial(game_thread)) return {};
+      const auto denied = cv::TakeArenaDenial(game_thread);
+      if (!denied) return std::unexpected(denied.error());
+      if (!*denied) return {};
       return cv::ShowFieldNotice(game_thread, kSealMissingNotice);
     }
     cv::DropArenaDenial(game_thread);

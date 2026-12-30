@@ -406,18 +406,20 @@ Result<ArenaGate> SetArenaGate(ue::GameThread game_thread, const ArenaGateRule& 
 
 bool ArenaGateHeld() { return Held().held; }
 
-bool TakeArenaDenial(ue::GameThread game_thread) {
+Result<bool> TakeArenaDenial(ue::GameThread game_thread) {
   const auto& held = Held();
   if (!held.held) {
     DropArenaDenial(game_thread);
     return false;
   }
   const auto brush = ue::StillAt(game_thread, held.brush_slot, ue::Object(held.brush));
-  if (!ConsumeArenaContact(game_thread, brush)) return false;
+  const auto contact = ConsumeArenaContact(game_thread, brush);
+  if (!contact || !*contact) return contact;
   const auto area = ue::StillAt(game_thread, held.area_slot, ue::Object(held.area));
   if (!area || BossArenaIdle(area) != true) return false;
   const auto own = ArenaBrush(game_thread, area);
-  return own && *own == brush && ReadCollision(game_thread, brush).Closed();
+  if (!own) return std::unexpected(own.error());
+  return *own == brush && ReadCollision(game_thread, brush).Closed();
 }
 
 void ReleaseArenaGate(ue::GameThread game_thread) {

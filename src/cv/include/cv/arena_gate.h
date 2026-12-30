@@ -60,7 +60,7 @@ void SetReceiveHit(memory::Address address);
 // The first direct hit of an attempt, consumed only on the game thread. Taking it rechecks
 // the pawn and the held brush. Dropping a notice never rearms a player still in contact.
 [[nodiscard]] bool ArenaDenialPending();
-[[nodiscard]] bool TakeArenaDenial(ue::GameThread game_thread);
+[[nodiscard]] Result<bool> TakeArenaDenial(ue::GameThread game_thread);
 void DropArenaDenial(ue::GameThread game_thread);
 
 // On the game thread, before the mod unloads: opens an arena this module closed, as SetArenaGate
@@ -68,6 +68,9 @@ void DropArenaDenial(ue::GameThread game_thread);
 void ReleaseArenaGate(ue::GameThread game_thread);
 
 #ifdef CVAP_DEV
+// Exercise the installed observer on unrelated components without dispatching game events.
+[[nodiscard]] Result<void> CallArenaObserverIdle(ue::GameThread game_thread, int calls);
+
 // For the bosses suite: finds each loaded boss arena the object walk finds in its own level's
 // actors as the gate does (ue::FindLevelActor, within the gate's cap), and returns their count.
 // Fails on the first one the lookup misses, so the unreflected ULevel::Actors offset and the cap

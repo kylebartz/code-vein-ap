@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <expected>
 #include <string_view>
 #include <utility>
 
@@ -134,6 +135,10 @@ Attempt& SavedAttempt() {
 
 memory::Address target = 0;
 timing::Timing observer_time{std::chrono::microseconds(10)};
+#ifdef CVAP_DEV
+// Keep the watched brush sample separate from unrelated hits and the suite's idle calls.
+timing::Timing brush_time{std::chrono::microseconds(10)};
+#endif
 // Game thread only. The detour never accesses host state or a queued job.
 ue::Object watched;
 ue::Object volume;
@@ -190,6 +195,9 @@ void ReceiveHit(void* actor, void* mine, void* other, void* component, uint8_t m
       volume.Address() != memory::AddressOf(other)) {
     return;
   }
+#ifdef CVAP_DEV
+  const timing::Scope brush_sample(brush_time);
+#endif
   const ue::Object pawn(memory::AddressOf(actor));
   const ue::Object capsule(memory::AddressOf(mine));
   // A respawn may replace the character before the old pawn is destroyed.
@@ -201,6 +209,24 @@ using ContactHook = entry::Hook<decltype(&ReceiveHit), &ReceiveHit>;
 
 }  // namespace
 
+#ifdef CVAP_DEV
+Result<void> CallArenaObserverIdle(ue::GameThread game_thread, int calls) {
+  game_thread.Check();
+  if (target == 0) return {};  // no optional observer requested
+  if (ContactHook::Target() == 0) return Fail("Actor:ReceiveHit isn't hooked");
+  const auto before = observer_time.Peek().count;
+  // A null component cannot match a watched brush. Only the observer sees this argument.
+  const ArenaSweep unused;
+  for (int i = 0; i < calls; ++i) {
+    ReceiveHit(nullptr, nullptr, nullptr, nullptr, 1, nullptr, nullptr, nullptr, &unused);
+  }
+  if (std::cmp_less(observer_time.Peek().count - before, calls)) {
+    return Fail("idle calls did not reach the ReceiveHit observer");
+  }
+  return {};
+}
+#endif
+
 void SetReceiveHit(memory::Address address) { target = address; }
 
 ue::Declarations& ArenaContactDeclarations() { return Types().group; }
@@ -208,6 +234,9 @@ ue::Declarations& ArenaContactDeclarations() { return Types().group; }
 Result<void> InstallArenaContactHook(const gml::mod::Host& host) {
   if (target == 0 || !Types().group.Ready()) return {};
   timing::Register("hook Actor:ReceiveHit", &observer_time);
+#ifdef CVAP_DEV
+  timing::Register("arena brush hits", &brush_time);
+#endif
   return ContactHook::Install(host, target);
 }
 
@@ -254,14 +283,15 @@ void OnArenaContactTick(ue::GameThread game_thread) {
 
 bool ArenaDenialPending() { return pending; }
 
-bool ConsumeArenaContact(ue::GameThread game_thread, ue::Object brush) {
+Result<bool> ConsumeArenaContact(ue::GameThread game_thread, ue::Object brush) {
   if (!std::exchange(pending, false) || !brush || brush != watched || !attempt.contact.latched) {
     return false;
   }
   const auto capsule = ue::StillAt(game_thread, attempt.capsule_slot, attempt.capsule);
   if (!capsule) return false;
   const auto player = Player::Find(game_thread);
-  return player && player->Character() == attempt.pawn && PlayerCapsule(attempt.pawn, capsule);
+  if (!player) return std::unexpected(player.error());
+  return player->Character() == attempt.pawn && PlayerCapsule(attempt.pawn, capsule);
 }
 
 }  // namespace cvap::cv

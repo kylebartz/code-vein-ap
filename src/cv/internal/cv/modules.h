@@ -107,7 +107,7 @@ void OnBossTick(ue::GameThread game_thread);
 void ForgetArenaContactHook();
 void WatchArenaBrush(ue::GameThread game_thread, ue::Object brush);
 void OnArenaContactTick(ue::GameThread game_thread);
-[[nodiscard]] bool ConsumeArenaContact(ue::GameThread game_thread, ue::Object brush);
+[[nodiscard]] Result<bool> ConsumeArenaContact(ue::GameThread game_thread, ue::Object brush);
 // arena_gate.cc: its declarations, and its part of each tick: O(1) while it holds an arena
 // closed, nothing otherwise.
 [[nodiscard]] ue::Declarations& ArenaGateDeclarations();
