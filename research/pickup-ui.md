@@ -475,7 +475,9 @@ without game ticks, took UC4 offline and let the server collect it before reconn
 The stale handshake announced the Bow before the poll guard. The same confirmation
 now stays silent. Both guards postdate the Steam run
 below and have portable coverage only. The right-hand
-[display probe](native-ui.md#outbound-row-107) remains separate.
+[display study](native-ui.md#stock-renderer-trials-a-and-b) ran separately on
+stock Steam. The game crashed during the neutral text trial before any recorded
+mount. The approved icon and width tests never ran.
 
 #### Confirmed send on Steam (2026-12-29)
 

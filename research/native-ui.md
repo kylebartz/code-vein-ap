@@ -152,7 +152,7 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 
 The target is a right-hand row after a [confirmed local check](pickup-ui.md#outbound-notice-123).
 The [Steam timing test](pickup-ui.md#confirmed-send-on-steam-2026-12-29) used the
-temporary centered popup. The text-only runs below predate the approved design.
+temporary centered popup. The earlier text fixtures predate the approved design.
 
 ### Selection
 
@@ -169,7 +169,9 @@ Archipelago app icon. There is no flag, game or quantity column.
 
 ### Independent display probe (#90, #107)
 
-**Status:** static Steam 1.53.93354 SDK and offline fixture only. No game calls.
+**Status:** Steam 1.53.93354 SDK and offline layout study. The
+[stock trials](#stock-renderer-trials-a-and-b) verified the idle HUD. The game
+crashed during the neutral text trial.
 The approved layout anchors the right edge 2.9% in from the viewport, first row at
 32.1% of its height and the next at 38.5%. The square icon cell is 3.3% of viewport
 width, with the image at 86% of that size. The two text cells can grow leftward.
@@ -211,7 +213,7 @@ width, with the image at 86% of that size. The two text cells can grow leftward.
     runs matched every alpha and every visible RGB byte in each decoded input.
     At full size this needs 12,716 triangles (1,220,736 bytes), at 48 pixels 1,912
     (183,552 bytes). This measures input size, **not** render cost or fidelity.
-    Try a single batch once on a disposable surface. Verify a white sample texture,
+    A single batch would still need evidence of a white sample texture,
     linear conversion, transparent edges, blending, filtering and the result against
     the original PNG. Never rebuild it per frame or per row.
 *   **Resource lifetime is unresolved.** `Image:SetBrush` accepts a `SlateBrush` with
@@ -223,6 +225,59 @@ width, with the image at 86% of that size. The two text cells can grow leftward.
     successful begin with end, release on the game thread and verify removal on a
     later tick. Reject the path on a stale resource, bad pixels or a budget overrun.
     No render-thread callback may survive unload.
+
+#### Stock renderer trials A and B
+
+**Verified live, Steam 1.53.93354, 2026-12-29.** Both trials used the disposable
+unbound Underground Mistle save, Offline, loader disabled, no mod or AP connection.
+The separate [send timing test](pickup-ui.md#confirmed-send-on-steam-2026-12-29)
+used a centered popup. The earlier text fixtures used a different layout.
+
+*   **A, inspection only.** At 3840 × 2160 and scale 2, the native queue was empty.
+    All four children were collapsed. Cached row, box, name and count sizes were
+    zero. The probe finished its three-tick cleanup check and detached at 45 ms.
+    All 59 sampled frames retained game foreground. The local exit watcher wrapper
+    returned 143 while the game was still responsive. That gives no game exit code.
+    Testing stopped. The operator quit through the menus with Offline selected at
+    both titles. HP, equipment and save hashes matched the baseline.
+*   **B, inspection.** Explorer owned the foreground at the visible autosave prompt.
+    One Enter there restored game focus. The same PID and start time were verified
+    through preflight. All 60 inspection samples retained game foreground. The
+    indicator was visible, 1920 × 1080 local units covering the full 3840 × 2160
+    viewport. Inspection again found four collapsed rows and an empty queue,
+    then detached cleanly at 45 ms. The proposed short row from (2765, 693) to
+    (3729, 820) and wider trial starting at x = 2066 fit below the minimap in
+    this scene. These are planned pixel bounds. Hidden geometry cannot establish
+    native row alignment or clearance during a receipt.
+*   **B, neutral text trial failed.** The last probe event was preflight at 27 ms.
+    The tool then reported process termination. There was no mount, cleanup, end
+    or detach record. No row was visible in the 30 game-owned samples. Explorer
+    owned the remaining 50. The command returned zero, but no game exit status was
+    captured. Windows Application Error event 1000 matched the game's PID and
+    start time and reported exception `0xc0000005`, module unknown. The local
+    dump recorded an execute access violation outside the listed modules.
+    Neither source identifies the last call. The game was gone before the final
+    Quit watcher or second title. Testing stopped without restarting. The icon
+    and width phases never ran.
+*   **Restoration.** Both trials left the disposable save files unchanged. After
+    confirming process absence, each restoration verified the original 384-entry
+    save tree and backup, deployment and loader. Two independent reads matched
+    all 412 original manifest entries under lock. Cloud remained off.
+
+**Verified offline in B's frozen probe.** The generator indexed reflected functions
+by name alone. `Image:SetColorAndOpacity` replaced `TextBlock:SetColorAndOpacity`.
+The label code therefore selected an image function for a text block. The Steam
+SDK declares a 16-byte `FLinearColor` for the image and a 40-byte `FSlateColor` for
+the text block. The preflight checked the surviving function's owner and shape
+without checking each receiver against that owner. This is a definite probe defect.
+There is no trace proving the trial reached that call or that it caused the fault.
+
+**Decision.** Do not reuse this probe. Reflected calls need distinct owners, compatible
+receivers and the correct parameter types. Raw copies of font and text parameters
+do not establish ownership of their shared data. Object identity checks alone do
+not keep a widget alive. The trial established no safe mount or teardown, focus
+behavior, contrast, icon fidelity, Slate resource lifetime or collision behavior
+for this design. No display code or icon from these trials ships in the mod.
 
 ### Rendering and the icon
 

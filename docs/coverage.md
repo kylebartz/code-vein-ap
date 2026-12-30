@@ -115,6 +115,8 @@ a confirmed local check and both names. In the [Steam drop test](../research/pic
 the chest opened silently. One temporary centered popup appeared after confirmation
 on reconnect. Neither the next reconnect nor a hot reload repeated it.
 Portable tests cover remote collection before the first send and a stale handshake.
+The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
+stopped on a crash during the text trial. The right-hand row and icon remain unverified.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
