@@ -727,8 +727,8 @@ restoration. Neither the inverse nor input consumption is proven by simulation.
 
 ### Smallest passive stock trial
 
-**Pending separate clearance.** One disposable Offline field opening, 60 s maximum,
-no AP widgets, edits, forced calls or input injection. Observe only stock menu events,
+**Strict hypothesis, pending separate clearance.** One disposable Offline field opening,
+60 s maximum, no AP widgets, edits, forced calls or input injection. Observe stock menu events,
 relative times, device, ephemeral owner identities, stack links, state flags, selected
 and focused piece names and focus ownership. Stop on ambiguity or timeout.
 
@@ -746,6 +746,121 @@ and focused piece names and focus ownership. Stop on ambiguity or timeout.
 Repeat separately for keyboard and controller before testing hold, remaps, swapped
 Decide, device changes, all stock routes, restricted menus, owner loss and reload.
 This baseline cannot prove a new piece can be registered or torn down safely.
+
+### Stock keyboard evidence
+
+**Static, Steam 1.53.93354 (#97, #99).** The [trial](#smallest-passive-stock-trial)
+is a hypothesis. No new live observations. Keep a chronological record separate from
+the strict comparison. For example, a close before release, an empty child selection or
+a replacement field owner can answer a question even when the comparison fails.
+
+Read the effective `WDT_FieldMenu` and `PageMainMenu/WDT_StatusMenuPage` exports as
+in [Stock traversal](#stock-traversal). Under each generated class, find
+`InputActionDelegateBinding.InputActionDelegateBindings`. For each tagged
+`BlueprintInputActionDelegateBinding` read `InputActionName`, `InputKeyEvent`,
+`FunctionNameToBind` and `bConsumeInput`. Of 21 field and two Status bindings,
+these seven have the following `InpActEvt_<action>_K2Node_InputActionEvent_<suffix>`
+functions. Follow each function's call at byte 10 to its own class's ubergraph.
+
+| Owner | Action | Press suffix → entry | Repeat suffix → entry |
+|---|---|---|---|
+| Field | Direction_Left | 22 → 874 | 23 → 712 |
+| Field | Direction_Right | 27 → 431 | 28 → 86 |
+| Field | Decide | 41 → 7057 | |
+| Field | Cancel | 40 → 6992 | |
+| Status | Cancel | 3 → 401 | |
+
+All seven serialize consumption enabled. Neither Cancel binding includes release.
+Consumption at runtime, the mapped device and the recipient of release remain open.
+Status also has `AppInput_Cancel` at ubergraph entry 1230. Its SDK parameter
+`EN_AppInputEventType` distinguishes Pressed, Released and Repeat. Whether this
+path runs for keyboard Cancel or duplicates the other callback is unknown.
+Keep both sources distinct. A close callback cannot establish release or tap duration.
+
+#### What a passive observation can establish
+
+These candidate sources come from the Steam SDK and cooked scripts. A declaration alone
+cannot establish that a result is available or safe to query.
+
+| Question | Direct event or sample | Limit |
+|---|---|---|
+| Solo Offline and unrestricted field | Sample [the four session results](engine.md#network-mode-and-sessions), `AppFlowManager.CurrentFlowState`, `ActiveTransition` and `FieldMenuUIComponent:IsUIRestrictedMode` | Field dispatch reads `BPIsOnlineMode` at 163. That leaves rescue, multiplay and other players unresolved. Missing safety evidence stops the trial. |
+| Exact owner and enabled piece | Sample world, local player, controller, manager membership, `MenuBase.Caller`, `MenuPieces`, the two named field members and `MenuPieceBase` group, type, tags and `bIsEnable` together | Require a verified lifetime identifier or complete creation and retirement coverage. A name, address or object index can recur. |
+| Wrap and return destination | Observe mapped callbacks, then sample `SelectedMenuPiece` and `FocusedMenuPiece` independently. Record highlight and glyphs visually. | A sample proves a destination at that instant. The route, repeats and intervening actions require events. Glyphs alone cannot identify the input source. |
+| Actual user focus | A naturally occurring `Widget:HasUserFocus` result for that controller and widget can establish an instant | A focused descendant, keyboard focus and the menu's focused piece answer different questions. No continuous focus source verified. |
+| Child and stack | Sample `UIManagerComponent:GetMenu`, `GetMenuGroup`, `MenuBase:GetTopMenuName`, `GetPrevMenuName`, `GetNextMenuName`, `bIsActive`, `IsMenuOpening` and `IsMenuClosing` | Preserve flags separately. Link names need resolution to current instances. An inactive parent may still exist. |
+| Lifecycle and Back | Direct dispatch of `OnStartOpening`, `OnOpen`, `OnActivate`, `OnDeactivate`, `OnClose`, `OnFinish` and `OnReturnFromAnotherMenu(Status)` on identified recipients | One close, callback order, mapped release and no leaked action need event coverage. A callback alone cannot establish removal. |
+| Exclusive listener and teardown | Observe effective input routing and registration changes, then sample both memberships and return to play | `BeginListeningInput` and `EndListeningInput` calls alone cannot establish the effective listener set. Two clear frames two seconds apart leave the interval open. |
+
+Use a monotonic clock and preserve order within a frame. Bracket sampled changes between
+the last old and first new sample. Leave a timing bound unresolved when the bracket
+straddles it. Exact dispatch order, counts, durations between events and absence of
+intervening activity need lossless coverage of the relevant paths, including native
+ones. Even a complete list of observed Blueprint callbacks may miss native dispatch.
+Continuous safety needs authoritative state changes or an independently established
+invariant. No such passive source is verified here.
+
+An offline mock retained a child closing with release unknown and no selected piece.
+It kept a parent Cancel after the return callback while release was unknown as a stop
+witness. Neither sequence establishes Steam behavior. Keep registration and the
+dedicated child on hold.
+
+#### Two questions for a later keyboard trial
+
+**Design only.** First ask where the visible highlight goes. Separately ask which
+instance owns selection and receives Back. A visual result can stand on its own.
+Keep the [strict comparison](#smallest-passive-stock-trial) for the second question.
+Neither plan has live clearance. The choice of observer applies to this study only.
+
+Both require a separately approved, disposable Steam Offline field with originals
+isolated and hashed, cloud sync off, no tutorial pending and default keyboard mapping.
+Use one opening within 60 seconds. Stop on ambiguity about safety or the next action,
+an unexpected prompt, a load, save, device change or timeout. Keep the observed prefix,
+end observation and check the original hashes after disposal. Never confirm Exit.
+
+*   **Visible traversal on stock.** Requires an operator who can establish the Offline
+    setup independently and distinguish Status and Exit on screen. If the window
+    requires a machine-checked quiet session, this option alone cannot qualify.
+    Use ordinary keyboard input with no mod. From settled Status record the highlight
+    and prompts after Left and Right. Only if Status is clear, open it once. Record
+    the visible child, the result of Back, the next Left and a separate field Back.
+    Observe play for two seconds. Report displayed destinations and apparent return.
+    The screen cannot establish session values, selected objects, user focus, callback
+    order, listener state or release. A different visible route is evidence too.
+*   **Development diagnostic without a config.** Requires separate approval for a
+    development host and mod, no `archipelago.cfg`, and a reviewed development-only
+    sampling command. That command does not exist yet. Missing config prevents the
+    usual configured connection. The mod can still attach a character and store a
+    binding, so this needs its own disposable baseline. Require a responsive game
+    thread and resolved session, flow, UI and connection panel declarations.
+    No preview, new widget, registration or connection request.
+
+The existing `session` command (`ShowSession` in `src/dev/commands.cc`) reports
+`cv::ReadSession`, the `CheckSession` verdict and synthetic refusal separately.
+Require real quiet and synthetic refusal off. This one reading establishes neither
+field readiness nor a later sample's safety. For each proposed game-thread sample
+use `cv::RequireOfflineField` (`src/cv/flow.cc`). It checks `FieldAsHost` without
+an active transition and applies the existing quiet-session guard including synthetic
+refusal. Stop on failure. No second session policy or external memory reader is needed.
+A quiet field alone cannot rule out a restricted menu or an intervening dialog.
+
+Use the declarations in `src/cv/internal/cv/ui.h` and the ownership checks in
+`src/cv/connection_panel.cc`. Resolve `UIHelper:GetUIManager` and
+`UIManagerComponent:GetMenu` for FieldMenu and Status afresh. Validate the exact
+class before sampling each menu. Preserve separate `IsActive`, `IsMenuOpen`,
+`IsMenuVisible`, `IsTopMenu`, `IsMenuOpening`, `IsMenuClosing` and `IsMenuReturning`
+results. For a settled field menu compare `GetSelectedMenuPiece` with the expected
+main item class, name and widget tree outer. Keep absence distinct from an unreadable
+sample. The Stats preview filters out other selections and transitions and can mount
+a card, so it cannot serve as the sampler.
+
+Bound the proposed command to one outstanding request at a time and a fixed sample
+limit within the window. Measure game-thread cost and cancel pending work on stop,
+unload or owner loss. Retain relative times and ephemeral identity comparisons only.
+Samples can expose replacement and bracket changes. They cannot prove uninterrupted
+lifetime, reciprocal stack links, focus, a return callback or exclusive input through
+Back release. Those questions need independent evidence from the sources above.
+Keep release and listener exclusivity unknown in both trials.
 
 ## Stats preview
 
