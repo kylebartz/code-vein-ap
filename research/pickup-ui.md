@@ -417,7 +417,8 @@ from the event. A remote check alone has no local check entry.
 **Cost and late names.** `Checks()` holds the client mutex, walks the in-memory log,
 copies each check including its time string and looks up confirmation in ordered sets.
 It reads no file. Use it once at attachment and once per matching confirmation, never
-on a timer. Three bit sets cover the five supported placements. After confirmation, retry
+on a timer. Four bit sets track the five supported placements while they wait for
+an empty poll, a matching connection, confirmation or names. After confirmation, retry
 `Lookup` in the quiet attached field. After an unsuccessful pass, skip 30 poll
 steps before trying again. A new confirmation permits an immediate retry.
 `CacheIsSaves` requires the bound seed and slot.
