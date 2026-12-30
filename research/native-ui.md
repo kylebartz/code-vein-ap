@@ -159,8 +159,10 @@ temporary centered popup. The earlier text fixtures predate the approved design.
 
 **Status:** portable. `ap::SelectOutboundRow` takes the attached slot's `Lookup` result.
 `tests/ap/outbound_row_test.cc` checks both games across flag masks 0 through 7,
-long names, native receipts and missing details. The renderer always needs the standard
-Archipelago app icon. There is no flag, game or quantity column.
+long names, native receipts and missing details. Selection returns the item and
+destination labels. The renderer puts both in the name field and may keep the
+native count of one. It counts one send and says nothing about how many items
+the recipient gains. A neutral game icon is sufficient until #135.
 
 | Contents | Item | Destination |
 |---|---|---|
@@ -532,4 +534,4 @@ These general messages and decisions are separate from the
     page untested. Check a real confirmed send interleaved with pickups, including
     overflow, selective cleanup and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
-    identified in the inspected build; a pak or a later native path (#107).
+    identified in the inspected build. Investigate the texture after the prologue (#135).
