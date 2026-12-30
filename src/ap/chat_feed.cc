@@ -106,6 +106,8 @@ std::string DisplayText(std::string_view text, bool speech) {
     auto end = kTextBytes;
     while (end != 0 && (static_cast<unsigned char>(text[end]) & 0xc0U) == 0x80U) --end;
     text = text.substr(0, end);
+    // The discarded suffix could contain the at sign of a copied endpoint.
+    if (text.contains(':')) return {};
   }
   const auto wide = ue::ToUtf16(text);
   if (ue::ToUtf8(wide) != text) return {};

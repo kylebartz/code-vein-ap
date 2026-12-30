@@ -370,4 +370,17 @@ TEST_CASE("chat leaves the quota for visible messages and preserves variation se
   CHECK_EQ(Entry<PlayerChat>(feed, 1).message, "Hello \u2764\ufe0f");
 }
 
+TEST_CASE("chat withholds endpoint prefixes cut just before the at sign") {
+  auto feed = ConnectedFeed();
+  const auto endpoint = std::string(244, ' ') + "name:private@host:38281";
+
+  feed.Observe(Chat(endpoint), kStart);
+  CHECK_EQ(feed.Entries().size(), 1U);
+
+  feed.Sent({.item = endpoint, .destination = endpoint});
+  const auto& row = Entry<OutboundRow>(feed, feed.Entries().size() - 1);
+  CHECK_EQ(row.item, "Item");
+  CHECK_EQ(row.destination, "Sent to another player");
+}
+
 }  // namespace cvap::ap

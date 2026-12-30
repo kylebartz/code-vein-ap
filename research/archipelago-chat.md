@@ -74,7 +74,9 @@ Four invisible lines could exhaust the quota before visible speech arrived. Chec
 0 through 0x10FFFF. Skip those characters and the blank braille cell in the prefix check.
 Keep variation selectors in the displayed text.
 A scheme-less endpoint exposed user info until the filter checked it before folding labels.
-The native ASan and UBSan run passed all 17 cases and 141 assertions.
+An at sign just beyond byte 256 left a credential visible in speech and both send labels.
+Withhold truncated text containing a colon because the endpoint may continue past the cut.
+The native ASan and UBSan run passed all 18 cases and 146 assertions.
 
 The prototype accepts four room messages per one-second window and keeps up to eight
 among 32 entries. The burst test sends 1,000 messages at one instant. Four enter history.
