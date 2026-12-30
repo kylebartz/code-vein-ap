@@ -135,8 +135,7 @@ rules out for the inventory (#107).
     server to confirm the local check and for both names. A disconnected pickup creates
     no row until confirmed. Replaying the check must not repeat the row. The native item
     notice draws from an article, so a send needs a display path that creates no inventory
-    entry. The [current popup](#outbound-notice-123) still shows a queued message and
-    can show a send before confirmation.
+    entry. The temporary [popup](#outbound-notice-123) now waits for confirmation and both names.
 *   For #123, keep local and incoming Code Vein items on their native surfaces (#127) and send
     nothing for a replay or a remote check. A chest or pickup that yields an outbound
     item shows the AP row only, never an empty native notice.
@@ -387,55 +386,161 @@ the logs and the manifests are private.
 
 ### Outbound notice (#123)
 
-**Status:** the mod's code and portable tests (`tests/ap/delivery_test.cc`, "The outbound
-notice"; `tests/ap/outbound_row_test.cc`), against the fake server and the pinned library
-(game-mod-libs `5aa6765`). Seen in the game for a sent check to another Code Vein slot
-([room d](#live-window-room-d-2026-12-29)) and to another game
-([mixed room](#live-window-mixed-room-2026-12-29)); the other cases are tests only.
+**Status:** partial, game-mod-libs `5aa6765`. The [confirmed send on Steam](#confirmed-send-on-steam-2026-12-29)
+used the temporary centered field popup. The earlier room d and mixed room windows
+showed a popup at collection time. The right-hand row remains open.
 
-When the player collects another slot's item, the mod shows the item and recipient once in the
-field indicator's native popup ([native-ui](native-ui.md#the-field-huds-native-surfaces)), for
-example `Hookshot for Alice`. It draws no widget, icon or article of its own.
+**Which action counts.** Ground, chest and Oliver evidence reaches `ReportPickups` after
+the action. Approach, cancel and menu inspection never reach it. A new local `Check`
+records a candidate for this attachment, even offline, unbound or without a scout.
+An already collected location cannot arm it. A report, a send attempt, a scout, server
+chat and receipt delivery each produce zero outbound notices. Own-world items keep
+[their native delivery](#acquisition-feedback-127).
 
-*   **When.** Every ground, chest and Oliver check reaches the library through one `Check()`
-    call (`ReportPickups`, `src/ap/check_recovery.cc`), on the game thread, after the game's award
-    was withheld or after victory. Approaching, cancelling or opening a menu never reaches it. The
-    notice shows from the same game-thread step, in the field and in a quiet session. A
-    departure, or the stop's last report, shows nothing: `Detach` drops what waits.
-*   **Which.** Only a location that wasn't `Collected()` before this `Check()`, whose result is
-    `kSending` or `kSavedOffline`, and whose `Lookup` says it is another slot's (`own_world`
-    false). Nothing else gets a notice. A redone or remotely checked placement doesn't. An
-    own-world item is the Found grant's to present (#127). No contents doesn't either: `Lookup`
-    answers only for a bound character whose cache is its own seed and slot (pinned
-    `client.cc`, `LookupLocation` and `CacheIsSaves`), so nothing is guessed, and no unbound
-    character or other slot's data is shown.
-*   **Pending and confirmed.** A check sent now shows `Hookshot for Alice`. One logged offline
-    shows `Hookshot for Alice (sends when connected)`. The confirmation adds no notice; a
-    confirmed send is the chat's to report (#122).
-*   **Delayed names.** When the item's or recipient's name is unknown at the collection, nothing
-    shows then. The notice waits for that location's `CheckConfirmed` and shows once, with the
-    names. In the pinned client, `OnChecked` holds confirmations while `names_pending`, which
-    each connection sets until the scout answer and the packages it needs are in.
-    `OnDisconnected` releases them with whatever is known. The waiting notices belong to the
-    attached character and are cleared at `Detach`, so they never reach another character or
-    slot.
-*   **Text.** Archipelago's names are UTF-8; `ue::ToUtf16` converts them for the popup's `FText`
-    (`cv::ShowFieldNotice`). Each notice makes an `FText` that is kept for the process, one per
-    outbound collection.
+**What confirms it.** The pinned apclientpp `Connected` handler passes the whole
+`checked_locations` list to its location callback after the slot callback. `RoomUpdate`
+passes new locations. In game-mod-libs, `Client::Impl::OnChecked` requires a matching
+session and a logged check without a confirmation. It appends the confirmation **before**
+publishing `CheckConfirmed`. While waiting for scouts and packages it defers the ID.
+`OnDisconnected` releases deferred IDs with whatever details it has. A reconnect resends
+the log. A recorded confirmation prevents a second event, including on a fresh client.
 
-Limits, by the code (not seen):
+**Scope and restart.** At attachment, before connecting, restore only unconfirmed checks
+for the configured placements from `Client::Checks()`. An offline pickup can therefore
+show after a cold reconnect. A confirmed check never becomes eligible just by reloading.
+Detach clears all presentation state. The pinned client's `DetachSave` resets the tracker
+but leaves deferred IDs, and the event itself carries no seed. For an armed ID, require
+the attached client's own `Checks()` to say confirmed as well. It counts a logged ID
+confirmed by the log or by the matching seed and slot's server set. Never copy names
+from the event. A remote check alone has no local check entry.
 
-*   The popup holds one message: a later notice within its 3 s replaces the earlier one. There is
-    no queue. Collections are spaced by play, and only notices that waited for names can come
-    together, at one reconnect.
-*   The pinned client releases held confirmations at a disconnect with whatever names it knows
-    (`OnDisconnected`). A collection whose names were still missing then gets no notice at all:
-    not the pending text, and not later, because its one `CheckConfirmed` has passed (once per
-    location, ever). Its entry waits unused until the character leaves. The check itself is
-    logged and sent as usual.
-*   A hot reload drops waiting notices. A notice that was shown stays shown.
-*   One #111 run showed an empty box over a prompt instead of the popup's text
-    ([pickups](pickups.md#notice-runs)), unexplained.
+**Cost and late names.** `Checks()` holds the client mutex, walks the in-memory log,
+copies each check including its time string and looks up confirmation in ordered sets.
+It reads no file. Use it once at attachment and once per matching confirmation, never
+on a timer. Three bit sets track the five supported placements until
+an empty poll, a matching connection and confirmation. Each confirmed candidate enters
+an attachment-local list in confirmation order. After confirmation, retry
+`Lookup` in the quiet attached field. After an unsuccessful pass, skip 30 poll
+steps before trying again. A new confirmation permits an immediate retry.
+`CacheIsSaves` requires the bound seed and slot.
+A package can fill an empty item name, and a new scout after reconnect can supply a
+missing alias. An item-link group can stay unnamed indefinitely. Leave it silent.
+Only a complete pair produces `Hookshot · Sent to Alice`. At most one call to
+`cv::ShowFieldNotice` is made per poll step. No second call follows a popup failure.
+
+**Bursts, portable only.** Wait for the same field readiness as a grant. Show the
+first ready send and leave three seconds of wall time before the next send, matching
+the requested popup duration. An unresolved name does not hold up a complete pair.
+The loopback case holds two incoming axes and two confirmations behind a menu, then
+checks both grants and the two sends in reverse placement order. The fake game
+records calls only. The [shared pickup page](native-ui.md#shared-pickup-page-90-107)
+remains open for sends.
+
+**Limits.** Another popup source can still replace a send. The clock keeps advancing
+while the game is paused. A confirmed
+but unseen notice is lost across detach, reload or process exit, including a stop between
+the log append and event delivery. There is no presentation journal. As the pinned spec
+notes, an unwritable confirmation followed by process exit can allow a repeat event.
+A real opening after a remote collect still reports
+the check. The server can ignore that duplicate, leaving the same bare check on disk as
+a send whose acknowledgment was lost. For restored pending checks, require the first
+matching connection to list the location as missing before the resend. This can omit one
+notice after a lost acknowledgment across restart.
+
+**Before the first send.** The pinned `Client::Check` returns `kSavedOffline` or
+`kSavedUnbound` without queuing a send. Require the same missing-location evidence
+for these checks even in the original attachment. Otherwise a remote collection
+before reconnect could trigger a false notice. With `kSending` the client queued
+the report and may have lost the reply. Keep that check eligible in this attachment
+even if reconnect already lists it as checked. These rules only gate the notice.
+The library still owns the log, reporting and confirmation.
+
+**Which connection counts.** A matching handshake can already be in the current
+event batch, a binding follow-up or the client's buffer when the pickup job runs.
+The pinned `Client::Poll` exchanges its event vector under the client lock. For a
+new offline or unbound check, wait for the regular poll to return empty after
+the older batches drain. Only then can a matching connection arm its notice.
+This adds one placement mask and a constant-time transfer, with no extra poll,
+log scan or retry. If a genuine reconnect beats that empty poll, its notice can
+be missed. An earlier missing list cannot prove that this pickup sent anything.
+Restored checks start at attachment, before connecting, and do not wait for this
+extra boundary.
+
+**Portable evidence.** `tests/ap/delivery_test.cc` uses the pinned client and loopback
+fixture. With the old path, dropping `LocationChecks` after the name cache filled still
+showed the send, UC4 showed a queued message, and a disconnect before package delivery
+lost the notice. The tests require silence until confirmed, both sends exactly once on
+reconnect, a new client with only disk state, a replay, a change of seed at the same
+location, delayed package and recipient names and a busy session. A chest
+opening after remote collection reproduced a false notice on
+restart before the missing-location guard. With the same client, the lost reply still
+results in one notice on confirmation.
+
+In a separate loopback case, the character took UC4 and Add4 offline. Another player
+collected UC4 before the first send. The original guard announced both the Bow
+and Hookshot. The updated guard permits only Add4's Hookshot, with both checks
+still reported and UC4 confirmed by replay. The test covers bound and unbound
+characters, with and without a cold restart. A further test connected and dropped
+without game ticks, took UC4 offline and let the server collect it before reconnect.
+The stale handshake announced the Bow before the poll guard. The same confirmation
+now stays silent. Both guards postdate the Steam run
+below and have portable coverage only. The right-hand
+[display study](native-ui.md#stock-renderer-trials-a-and-b) ran separately on
+stock Steam. The game crashed during the neutral text trial before any recorded
+mount. The approved icon and width tests never ran.
+
+#### Confirmed send on Steam (2026-12-29)
+
+**Verified live in D** on Steam 1.53.93354 Offline at `b03dc53` with the temporary
+centered popup (`code-vein-ap.dll` SHA-256 `98110c10…a46a`). All four windows used
+that revision and a disposable tutorial save.
+The mixed room had seed `59010807195084800806`, Vein in slot 1 and ChecksFinder's
+Script in slot 2. The scout cache already named both `Map Height` and Script for
+`first_chest` (611002). To separate collection from confirmation, a loopback relay
+dropped the first `LocationChecks` before the server, closed the connection and held
+the reconnect. It passed through real server messages unchanged.
+
+*   **Before input.** Generation 0 bound slot 1 with zero offline checks merged.
+    After `teleport 1 0`, wait for the field player and stable position, then
+    `goto heavy-axe-chest`. `nearest 300` showed `St02_Underpass_GameBP.BP_ItemBox2_1139`
+    untouched. At full HP in a quiet session the prompt showed only `Open` and E.
+*   **Drop.** One foreground-guarded E with a requested 100 ms hold ran between
+    frames 34 and 35 (17:26:05.444–05.554 on the game PC). At 17:26:06.860
+    `ChestOpened` recorded `withheld=1`, followed by `sending check 611002` at
+    06.879 and `disconnected` at 06.893. The chest opened. During the 14.66 s
+    hold the server saw zero reports and the screen showed no queued message,
+    popup or acquisition row.
+*   **Resume.** The server still listed 611002 as missing. The client reported it
+    again and logged `confirmed check 611002` at 17:26:21.550. Frame 85 at 21.434
+    was clear. One popup began in frame 86 at 21.733, read `Map Height · Sent to Script`
+    and faded in frame 96. Frames 97–141 (25.069–38.681) were clear. Heavy Axe
+    stayed at 0 carried and 0 stored, `WAF_Hammer_B` stayed false and the gain
+    hook counted zero items.
+*   **Replay.** Close only the transport, wait for reconnect, then run
+    `task game-test` once for the sole reload (generation 1). Both connections
+    reported 611002 again with no second popup. Across four connections the server
+    received three reports and emitted one checked-location update and one
+    `ItemSend`. Script had only index 0 (item 80001, location 611002, player 1).
+    Vein received nothing. The chest, replay and reload captures had 142, 62 and
+    69 frames respectively. Every sampled foreground owner matched the game.
+    Frame starts were 295–362 ms apart within each capture. Shorter changes
+    between samples cannot be excluded.
+
+**Performance.** The opening interval included one `ProcessInputButtonEvent` hook
+call at 136.2 µs and a 3.1 ms Archipelago pickup check step, both over budget.
+After resume the longest queue step was 498.8 µs (Archipelago events). On replay
+it was 127.8 µs. The reload passed 15 of 16 suites with no skips. Performance
+failed on the 55.6 ms first tick against 50 ms (#89). The measurements do not
+isolate the popup's cost.
+
+**Earlier stops.** A single shortcut attempt in A left the chest untouched with
+no report in 65 captured frames. In B the forward exited after teleport, before
+approach or input. C opened the chest and dropped the report, but one of 134
+foreground samples differed from the game PID. Frame 42 still showed `Open`.
+The other process was unidentified and the exact key-down time unknown. C stopped
+before resume. None of A–C establishes confirmation timing. Each window ended
+by normal exit with Cloud off. In each, two independent rehashes matched the
+original 190-entry manifest after restoration.
 
 #### Live window, room d (2026-12-29)
 
@@ -722,6 +827,7 @@ aside with the run's save. The tunnel, lock and desktop were released.
 *   The trigger of the `You acquired a new voiced phrase.` popup seen in the #126 window.
 *   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
     restorations, and of true deliveries and randomized local rewards on screen
-    ([#127's list](#acquisition-feedback-127)). The
-    [outbound notice](#outbound-notice-123) has portable tests only (#123).
+    ([#127's list](#acquisition-feedback-127)). For the
+    [outbound notice](#outbound-notice-123), verify the right-hand row, delayed
+    names, cold restart and a seed switch on Steam (#107, #123).
 *   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).

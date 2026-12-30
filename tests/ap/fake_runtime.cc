@@ -4,6 +4,7 @@
 #include "ap/fake_runtime.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -164,6 +165,10 @@ Result<void> DestroyPartnerInstance(ue::GameThread /*game_thread*/, ue::Object p
 Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_view /*message*/) {
   ++game->partner_notices;
   return {};
+}
+
+std::chrono::steady_clock::time_point FieldNoticeTime() {
+  return game->notice_time.value_or(std::chrono::steady_clock::now());
 }
 
 Result<void> ShowFieldNotice(ue::GameThread /*game_thread*/, std::u16string_view message) {

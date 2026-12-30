@@ -33,6 +33,7 @@
           python3Packages.pylint
           shellcheck
           eslint
+          nodejs-slim.out # offline Frida helper tests
           prettier # formats tools/frida (nix fmt)
           markdownlint-cli2 # checks the Markdown (task lint-markdown)
           gcovr # the unit tests' coverage (task coverage)

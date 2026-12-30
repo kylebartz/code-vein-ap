@@ -170,7 +170,11 @@ against Frida 17). Nothing in the mod depends on it.
 
 `frida/ue.js` is the engine helper every bundle starts with: it finds the engine by the mod's own
 signatures (`src/build/internal/build/signatures.inc`), reads names, objects, properties and enums,
-and calls `UFunction`s through `ProcessEvent`. Two rules for a script:
+and calls `UFunction`s through `ProcessEvent`. The helper requires the function owner to be
+the receiver's class or a base class. Check object lifetime and parameter types and sizes
+separately. Qualify methods by owner even when packing arguments manually.
+
+Two rules for a script:
 
 *   **All of a script's JavaScript runs on one thread.** A `ProcessEvent` hook runs on the game
     thread and waits for that thread, so a long loop elsewhere in the script stalls the game. Call
