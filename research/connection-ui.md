@@ -919,20 +919,19 @@ restored originals after exit. Stop on a mismatch, crash, duplicate menu, leaked
 unexpected save or reward. Keep the last event, exit status and diagnostics without field
 values. One trial per attachment, 240 s maximum, stop input at 200 s. No automatic retries.
 
-1.  **Field Back first.** On separate runs repeat the active-owner two-box control with
-    empty text, then type `abc` and test a short tap and a 700 ms hold. Check Tab and
-    reverse Tab with the overlay out of the way. Observe the configured controller Back
-    from the stock menu first. Repeat with the form using that mapping, including keyboard
-    dismissal and a device switch. Check focus highlight and native button prompts against
-    the parent. Never assume a face button, focus loss, text commit or a timeout means Back.
-2.  **Return and cleanup.** Allow 15 s for one deliberate Back. Require no Decide,
-    Cancel or Direction on the parent while mounted. Clear drafts and deferred actions,
-    remove once, check viewport absence, released child focus and unchanged parent selection.
-    After 500 ms send Down. Require Direction and selection on the same owner within 3 s
-    without viewport fallback. A separate stock Back must close that menu to play with no
-    replacement for 2 s. Independently close the owner during editing. Only after clean
-    closure test title return, travel, unload and hot reload separately. Invalidate the
-    draft on owner loss and verify no callbacks, focus or widgets survive.
+1.  **Mouse ownership.** Record the selected inventory piece. Click Settings on the
+    Archipelago strip below the map. Check that the map controls remain clear. Require
+    one dialog over a dimmed inventory. Click the server field and type a dummy address.
+    Click the password field and verify masking. Neither seed nor bound slot can be edited.
+    Click a harmless inventory tab behind the dialog. Require no selection change,
+    click-through, submitted draft or gameplay action.
+2.  **Return and cleanup.** Click Back once. Clear drafts and deferred actions, remove
+    the dialog once and verify that focus and selection return to the original piece.
+    Click another inventory tab and require a single selection change. Close the menu
+    and confirm normal gameplay with no replacement for 2 s. Independently close the
+    owner during editing. Only after clean closure test title return, travel, unload
+    and hot reload separately. Invalidate the draft on owner loss and verify no
+    callbacks, focus or widgets survive.
 3.  **New Game.** Intercept before either assignment. Leave a free slot beside occupied
     ones. Test Back, invalid endpoint, refused slot and stale validation with zero assignments.
     Require the room and compatible slot before resuming stock creation once. At the first

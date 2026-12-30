@@ -543,8 +543,8 @@ completion in game. Test the [UI](#ui) with PopTracker closed as well as connect
 The prologue playtest (#125) requires working native connection controls and a shared
 acquisition queue. Review screenshots from the packaged Steam build before inviting testers.
 
-*   Start with the Text Client and PopTracker closed. Create a character, verify its
-    seed and slot after a cold Continue and check the same pair when disconnected.
+*   Keep the Text Client closed. Start with PopTracker connected. Create a character,
+    verify its seed and slot after a cold Continue and check the same pair when disconnected.
 *   Verify the panel below the map, all three status labels and the dimmed dialog.
     Change the server, test a wrong seed, cancel and reconnect. Check for input leaking
     through the dialog and for duplicate controls on travel and return to title.
@@ -552,6 +552,7 @@ acquisition queue. Review screenshots from the packaged Steam build before invit
     rewards. Confirm the order, recipient, quantity and inventory after reconnect and
     repeat visits. Check that canceled actions and unconfirmed sends stay silent.
 *   Finish a real Oliver fight. Compare the goal and checks with the server after play.
+    Repeat the connection, acquisition, gate and goal feedback checks with PopTracker closed.
 
 ## PopTracker pack (`poptracker/`)
 
