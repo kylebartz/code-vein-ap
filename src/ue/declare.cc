@@ -3,6 +3,7 @@
 
 #include "ue/declare.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -143,11 +144,54 @@ Property ArrayInner(Property array) { return InnerAt(array, kPropertyInner); }
 Property MapKey(Property map) { return InnerAt(map, kPropertyInner); }
 Property MapValue(Property map) { return InnerAt(map, kMapValueProperty); }
 Property SetElement(Property set) { return InnerAt(set, kPropertyInner); }
+
 #ifdef CVAP_DEV
-// UObjectPropertyBase::PropertyClass follows UProperty (Steam 1.53.93354 SDK,
-// CoreUObject_classes.hpp, research/native-ui.md, "Direct item assignment").
-Class PropertyClass(Property object) {
-  return Class{Read<Address>(object.Address() + kPropertyInner)};
+// These fields hold whole values, never packed bits. Widen before multiplying
+// the reflected array length so invalid metadata cannot wrap into range.
+static bool SeparateField(Struct owner, const PropertyInfo& value) {
+  const auto parent = SuperClass(owner);
+  const int start = parent ? StructSize(parent) : 0;
+  const int64_t end = static_cast<int64_t>(value.offset) + value.size;
+  if (start < 0 || value.offset < start || value.size <= 0 || end > StructSize(owner) ||
+      value.offset % static_cast<int>(alignof(Address)) != 0) {
+    return false;
+  }
+  return std::ranges::all_of(Properties(owner), [&](const PropertyInfo& other) {
+    if (other.field == value.field) return true;
+    if (other.array_dim < 1 || other.size < 1 || other.offset < 0) return false;
+    const int64_t limit = other.offset + (static_cast<int64_t>(other.size) * other.array_dim);
+    return other.offset >= end || limit <= value.offset;
+  });
+}
+
+Result<void> CheckDirectField(Struct owner, Property field, const Bind* target) {
+  const auto value = Describe(field);
+  if (Outer(field) != owner || value.array_dim != 1 || !SeparateField(owner, value)) {
+    return Fail("expected one non-overlapping field directly within its owner");
+  }
+
+  // Steam 1.53.93354, research/native-ui.md, "Direct item assignment".
+  // CPF_IsPlainOldData or CPF_NoDestructor would skip text value operations.
+  if (value.type == "TextProperty") {
+    constexpr uint64_t kPlainOrNoDestructor = (1ULL << 30) | (1ULL << 36);
+    if (target != nullptr || (value.flags & kPlainOrNoDestructor) != 0) {
+      return Fail("expected a text field with owned copy and destruction");
+    }
+    return {};
+  }
+
+  if (target == nullptr || !target->Type()) return Fail("missing field target type");
+  // UObjectPropertyBase::PropertyClass follows UProperty, like
+  // UStructProperty::Struct (CoreUObject_classes.hpp, same Steam SDK).
+  if (value.type == "ObjectProperty" && target->TypeKind() == Bind::Kind::kClass &&
+      Read<Address>(field.Address() + kPropertyInner) == target->Type().Address()) {
+    return {};
+  }
+  if (value.type == "StructProperty" && target->TypeKind() == Bind::Kind::kStruct &&
+      PropertyStruct(field) == target->Type()) {
+    return {};
+  }
+  return Fail(std::format("expected the resolved {} as the field type", target->Name()));
 }
 #endif
 

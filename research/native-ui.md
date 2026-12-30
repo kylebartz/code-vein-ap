@@ -611,6 +611,14 @@ equals the one read through the nested field. This reads neither the
 contents of the text nor its reference count. The fake creation path checks
 both the source and the initialized article before submission.
 
+After the first Steam check below, the development declarations moved
+layout validation to resolution. `DirectField` checks the reflected bounds,
+alignment, direct owner and separation from siblings. Object and struct
+targets must match their resolved types. The Steam positions above are
+fixture inputs only. Moving the fake icon by eight bytes still works.
+Overlapping the name or moving the icon past the context refuses the group.
+The stock source and the new article still have to agree with their getters.
+
 **Read-only Steam check, 2026-12-30.** On 1.53.93354 development build
 `9057a37`, use a disposable Offline character at the Underground Entrance
 Mistle without AP configuration. Run `preview-pickup 1` with the menu

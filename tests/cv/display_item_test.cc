@@ -246,6 +246,7 @@ TEST_CASE("display item rejects unsafe construction before initialization") {
   SUBCASE("shared source") {
     t.log.source = t.log.result;
     t.memory.Write(t.log.source, t.vtable);
+    t.memory.Write(t.log.source + 0x98, t.log.texture);
   }
   SUBCASE("wrong owner") {
     t.log.result = t.engine.AddObject("Asset", t.log.item, t.engine.Package());
@@ -264,6 +265,7 @@ TEST_CASE("display item rejects unsafe construction before initialization") {
   test::OnGameThread([&](ue::GameThread thread) {
     Trial::Resolve(thread);
     CHECK_FALSE(t.Send(thread, u"Hookshot — Sent to Alice"));
+    if (t.log.source == t.log.result) CHECK_EQ(t.log.spawned, 1);
     CHECK(t.names.empty());
     CHECK(t.log.submitted.empty());
   });
@@ -290,10 +292,39 @@ TEST_CASE("display item checks the nested name and texture before creation") {
   SUBCASE("context array") {
     t.memory.Write<int32_t>(t.context + FakeEngine::kPropertyArrayDim, 2);
   }
-  SUBCASE("getter disagrees with field") { t.memory.Write<Address>(t.log.source + 0x98, 0); }
+  SUBCASE("field crosses end") {
+    t.memory.Write<int32_t>(t.icon_field + FakeEngine::kPropertyOffset, 144);
+  }
+  SUBCASE("another field overlaps the name") {
+    t.engine.AddProperty(ue::Outer(ue::Property(t.name_field)).Address(), "Other", t.objects, 16,
+                         8);
+  }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    std::array groups{&cv::DisplayItemDeclarations()};
+    const auto result = ue::Resolve(thread, groups);
+    CHECK_FALSE(result.errors.empty());
+    CHECK_FALSE(cv::DisplayItemDeclarations().Ready());
+    CHECK_FALSE(t.Send(thread, u"Hookshot — Sent to Alice"));
+    CHECK_EQ(t.log.spawned, 0);
+    CHECK(t.log.submitted.empty());
+  });
+}
+
+TEST_CASE("display item reads a relocated icon and rejects a different getter result") {
+  Trial t;
+  t.memory.Write<int32_t>(t.icon_field + FakeEngine::kPropertyOffset, 56);
+  t.memory.Write<Address>(t.log.source + 0x98, 0);
+  t.memory.Write(t.log.source + 0xa0, t.log.texture);
 
   test::OnGameThread([&](ue::GameThread thread) {
     Trial::Resolve(thread);
+    const ue::Object source(t.log.source);
+    const auto icon = cv::DisplayItemIcon(thread, source);
+    REQUIRE(icon);
+    CHECK_EQ(icon->Address(), t.log.texture);
+
+    t.memory.Write<Address>(t.log.source + 0xa0, 0);
     CHECK_FALSE(t.Send(thread, u"Hookshot — Sent to Alice"));
     CHECK_EQ(t.log.spawned, 0);
     CHECK(t.log.submitted.empty());

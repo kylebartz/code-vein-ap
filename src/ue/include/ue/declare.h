@@ -78,10 +78,6 @@ namespace detail {
 [[nodiscard]] Property SetElement(Property set);
 [[nodiscard]] SetLayout ReadSetLayout(Property set);
 [[nodiscard]] Struct PropertyStruct(Property structure);
-#ifdef CVAP_DEV
-// The accepted class of an already checked ObjectProperty.
-[[nodiscard]] Class PropertyClass(Property object);
-#endif
 
 // A number, read and written as itself; Names has its property class and the declaration's word
 // for it (kProperty, kName).
@@ -728,7 +724,7 @@ struct EnumsOf<TMap<K, V>> {
 
 // A property of the bound type, read as a T through base/memory.
 template <typename T>
-class Field final : public Member {
+class Field : public Member {
  public:
   Field(Bind& owner, std::string_view name) : Member(owner, name) {
     detail::EnumsOf<T>::Add(*this);
@@ -748,6 +744,35 @@ class Field final : public Member {
   std::size_t offset_ = 0;
   Shape shape_;
 };
+
+#ifdef CVAP_DEV
+namespace detail {
+[[nodiscard]] Result<void> CheckDirectField(Struct owner, Property field, const Bind* target);
+}  // namespace detail
+
+// A single, non-overlapping field declared directly by its owner. Struct and
+// object fields must match the exact target bind. A text field must have
+// nontrivial copy and destruction. Resolve checks this on the game thread.
+template <typename T>
+class DirectField final : public Field<T> {
+ public:
+  DirectField(Bind& owner, std::string_view name)
+    requires std::same_as<T, FText>
+      : Field<T>(owner, name) {}
+
+  DirectField(Bind& owner, std::string_view name, const Bind& target)
+      : Field<T>(owner, name), target_(&target) {}
+
+  [[nodiscard]] Result<void> Find(Struct owner) override {
+    const auto found = Field<T>::Find(owner);
+    if (!found) return found;
+    return detail::CheckDirectField(owner, Property(this->Found().Address()), target_);
+  }
+
+ private:
+  const Bind* target_ = nullptr;
+};
+#endif
 
 namespace detail {
 
