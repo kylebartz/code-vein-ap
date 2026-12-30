@@ -32,10 +32,6 @@ inline constexpr int32_t kMaxExtensionLevel = 7;
 // cutscene, exclusive menu or dialog (research/granting.md, "Timing").
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
 
-// Whether the current UI reports an exclusive menu or a mouse-blocking dialog. A menu
-// still opening may not yet be reported. A clear result alone cannot authorize a grant.
-[[nodiscard]] Result<bool> FieldMenuBlocked(ue::GameThread game_thread);
-
 // Shows `message` once in the field HUD's native popup for 3 s (research/native-ui.md, "Popup
 // message"). One message shows at a time: a later call replaces it. Each call makes its own
 // FText, kept for the process, so it is for messages the player causes, not for every tick.

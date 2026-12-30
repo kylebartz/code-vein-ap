@@ -43,16 +43,10 @@ cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {
     if (Configured()) {
       text += u"\nServer at open   " + ue::ToUtf16(MenuServerStatus(game_thread, *bound));
     }
-    return {.text = std::move(text),
-            .current =
-                [shown = *bound](ue::GameThread thread) {
-                  const auto current = ReadMenuIdentity(thread);
-                  const auto* active = std::get_if<BoundCharacter>(&current);
-                  return active != nullptr && active->slot == shown.slot &&
-                         active->save_id == shown.save_id && active->seed == shown.seed &&
-                         active->slot_name == shown.slot_name;
-                },
-            .held = held};
+    return {
+        .text = std::move(text),
+        .current = [shown = *bound](ue::GameThread thread) { return MatchesPanel(thread, shown); },
+        .held = held};
   }
   if (std::holds_alternative<UnboundCharacter>(identity)) {
     return {.text = u"Archipelago\nUnbound",

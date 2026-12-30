@@ -65,4 +65,13 @@ MenuIdentity ReadMenuIdentity(ue::GameThread game_thread) {
                         .save_id = saved->save_id};
 }
 
+// ReadMenuIdentity rechecks both the native carrier and the attachment. Game-thread actions
+// cannot interleave with another load, but the player may still be looking at an old panel.
+bool MatchesPanel(ue::GameThread game_thread, const BoundCharacter& shown) {
+  const auto current = ReadMenuIdentity(game_thread);
+  const auto* bound = std::get_if<BoundCharacter>(&current);
+  return bound != nullptr && bound->slot == shown.slot && bound->save_id == shown.save_id &&
+         bound->seed == shown.seed && bound->slot_name == shown.slot_name;
+}
+
 }  // namespace cvap::ap

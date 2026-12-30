@@ -539,9 +539,10 @@ also gets the server link sampled once, labeled `Server at open`. It can change 
 the menu stays open and says nothing about permission to play.
 No observer can guarantee instantaneous removal between samples. Native text retains
 a reference for the process. Reuse identical captions and stop at 128 distinct ones
-per DLL load. Shutdown waits two seconds for game-thread removal. A timeout can leave
-a passive widget until the owner dies or the next load checks the stored slots and
-outer before removal. The widget carries no callback into the DLL.
+per DLL load. Shutdown signals stop before waiting two seconds for game-thread removal.
+If that wait times out, a resumed inspection can only remove the panel. If no tick
+resumes, the passive widget can remain until the owner dies or the next load checks
+the stored slots and outer before removal. The widget carries no callback into the DLL.
 
 For a separately authorized Offline proof, use a disposable verified character, a
 fresh binding and a damaged copy. Record the untouched menu first, then each open,

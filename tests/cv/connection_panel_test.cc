@@ -33,4 +33,23 @@ TEST_CASE("shutdown retires a pending field panel inspection") {
   CHECK_FALSE(watch.Tick(true, 100));
 }
 
+TEST_CASE("field panel shutdown timeout leaves only cleanup when ticks resume") {
+  ConnectionPanelWatch watch;
+  REQUIRE(watch.Tick(true, 1));
+  SUBCASE("inspection is already pending") {
+    watch.RequestStop();
+    CHECK_FALSE(watch.Tick(true, 100));
+  }
+  SUBCASE("inspection began before shutdown") {
+    REQUIRE(watch.Begin() == ConnectionPanelWatch::Work::kInspect);
+    watch.RequestStop();
+    CHECK(watch.Stopping());
+    REQUIRE(watch.Tick(true, 2));
+  }
+  // The timed shutdown callback never ran. Resume before the queue closes.
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kRemove);
+  CHECK_FALSE(watch.Tick(true, 200));
+  CHECK(watch.Begin() == ConnectionPanelWatch::Work::kSkip);
+}
+
 }  // namespace cvap::cv

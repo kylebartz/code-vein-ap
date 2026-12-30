@@ -26,6 +26,9 @@ using MenuIdentity = std::variant<UnverifiedCharacter, UnboundCharacter, BoundCh
 // a title row or authorize play (research/connection-ui.md).
 [[nodiscard]] MenuIdentity ReadMenuIdentity(ue::GameThread game_thread);
 
+// Compare the full displayed snapshot against fresh evidence before mounting or acting.
+[[nodiscard]] bool MatchesPanel(ue::GameThread game_thread, const BoundCharacter& shown);
+
 }  // namespace cvap::ap
 
 #endif  // SRC_AP_INCLUDE_AP_CONNECTION_MENU_H_

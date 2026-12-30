@@ -178,6 +178,7 @@ void Remove(ue::GameThread thread) {
     return {};
   }
 
+  if (State().watch.Stopping()) return {};
   Mounted() = {.border = *card,
                .index = ue::ObjectIndex(*card),
                .tree = tree,
@@ -209,6 +210,7 @@ void Remove(ue::GameThread thread) {
 
 bool ConnectionPanelWatch::Tick(bool in_field, uint64_t tick) {
   if (stopped_) return false;
+  if (Stopping()) return !std::exchange(pending_, true);
   if (in_field_ && !in_field) leaving_ = true;
   in_field_ = in_field;
   if (pending_ || (!leaving_ && (!in_field || tick < next_))) return false;
@@ -220,6 +222,10 @@ bool ConnectionPanelWatch::Tick(bool in_field, uint64_t tick) {
 ConnectionPanelWatch::Work ConnectionPanelWatch::Begin() {
   pending_ = false;
   if (stopped_) return Work::kSkip;
+  if (Stopping()) {
+    Stop();
+    return Work::kRemove;
+  }
   if (std::exchange(leaving_, false)) {
     next_ = 0;
     return Work::kRemove;
@@ -251,6 +257,9 @@ void OnConnectionPanelTick(ue::GameThread game_thread, ReadPanelText read) {
 }
 
 void RemoveConnectionPanel() {
+  // A timed-out command can be abandoned. A resumed tick or queued inspection
+  // must still remove the old panel, even if shutdown is waiting on another job.
+  State().watch.RequestStop();
   if (!ue::Ticked()) return;
   const auto ran = ue::RunOnGameThread(
       [](ue::GameThread thread) {

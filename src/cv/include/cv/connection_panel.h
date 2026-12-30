@@ -4,6 +4,7 @@
 #ifndef SRC_CV_INCLUDE_CV_CONNECTION_PANEL_H_
 #define SRC_CV_INCLUDE_CV_CONNECTION_PANEL_H_
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -12,16 +13,19 @@
 
 namespace cvap::cv {
 
-// Only the game thread drives this watch. A queued inspection can outlive the field
+// Only RequestStop runs off the game thread. A queued inspection can outlive the field
 // that requested it. After departure it may remove an old panel, never mount one.
 class ConnectionPanelWatch {
  public:
   [[nodiscard]] bool Tick(bool in_field, uint64_t tick);
   enum class Work : uint8_t { kInspect, kRemove, kSkip };
   [[nodiscard]] Work Begin();
+  void RequestStop() { stopping_.store(true); }
+  [[nodiscard]] bool Stopping() const { return stopping_.load(); }
   void Stop();
 
  private:
+  std::atomic<bool> stopping_ = false;
   bool pending_ = false;
   bool leaving_ = false;
   bool stopped_ = false;

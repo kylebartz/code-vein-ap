@@ -145,16 +145,6 @@ bool GuardAward(ue::Object target, ue::Object article, int32_t count,
 using AwardGuard =
     ue::NativeHook<decltype(GrantTypes::CharacterHelper::grant), &GuardAward, false, true>;
 
-// Both checks are needed. The Blood Code dialog only blocked mouse events
-// (research/granting.md, "Timing").
-[[nodiscard]] Result<bool> MenuBlocked(ue::GameThread game_thread, ue::Object instance) {
-  const GrantTypes& types = Types();
-  const ue::Object manager = types.ui.manager.Call(game_thread, instance);
-  if (!types.manager.Is(manager)) return Fail("wait for the field UI to initialize");
-  return types.manager.menu_open.Call(game_thread, manager, ue::FName{}) ||
-         types.input.blocking_menu.Call(game_thread, instance);
-}
-
 [[nodiscard]] Result<ue::Object> GrantTarget(ue::GameThread game_thread) {
   const GrantTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
@@ -182,9 +172,10 @@ using AwardGuard =
   if (!fade_ready || fade != FadeType::kUnfade || fading) {
     return Fail("wait for the field transition to finish");
   }
-  const auto blocked = MenuBlocked(game_thread, *instance);
-  if (!blocked) return std::unexpected(blocked.error());
-  if (*blocked) {
+  const ue::Object manager = types.ui.manager.Call(game_thread, *instance);
+  if (!types.manager.Is(manager)) return Fail("wait for the field UI to initialize");
+  if (types.manager.menu_open.Call(game_thread, manager, ue::FName{}) ||
+      types.input.blocking_menu.Call(game_thread, *instance)) {
     return Fail("close the open menu or dialog before granting items");
   }
   return player->Character();
@@ -247,14 +238,6 @@ bool IsUnique(ArticleKind kind) {
 }  // namespace
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
-
-Result<bool> FieldMenuBlocked(ue::GameThread game_thread) {
-  if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
-  const auto instance = GameInstance(game_thread);
-  if (!instance) return std::unexpected(instance.error());
-  if (!*instance) return Fail("wait for the game instance");
-  return MenuBlocked(game_thread, *instance);
-}
 
 Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   const GrantTypes& types = Types();
