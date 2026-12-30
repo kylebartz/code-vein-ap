@@ -736,6 +736,50 @@ it to confirmed sends, prove protection through construction and handoff,
 verify the native assignments above and establish that the page retains the
 article through delayed use. Leave submitted notices to the game.
 
+##### Who keeps the pickup label
+
+**Steam 1.53.93354, static trace and offline model (#107).** The text block
+can retain the label independently of the article. The development
+[handoff](#display-item-handoff) still needs a protected object and real
+text operations. These checks assume successful creation.
+
+1.  From the SDK mapping for `KismetTextLibrary.Conv_StringToText`, follow
+    the call at RVA `0x10b91a34` through `0xee88479`. The nonempty path
+    copies twice the string element count in bytes (`memcpy` at `0x945b24b`).
+    The thunk moves the result into the caller's slot at `0x10b91a3f`.
+    Find the exchange at `0x93e79b0` with
+    `48 8B 02 4C 8B 01 48 89 01 4C 89 02 48 8B 42 08 4C 8B 41 08 48 89 41 08 4C 89 42 08`.
+    The old reference goes back into the thunk temporary. Its decrement
+    at `0x10b91a54` explains why the caller must initialize the slot.
+2.  Compare the [text property copy](#direct-item-assignment) at
+    `0x9f74677`, the factory's context copy at `0x62df4b0` and the
+    `UTextBlock` assignment at `0xd28b9de`. All reach `0x93e7ae0`.
+    Follow its call at +24 to the shared reference assignment. Find
+    `48 8B 32 48 89 CF 48 3B 31 74 54 48 89 5C 24 30 48 85 F6 74 04 F0 FF 46 08`
+    at `0x5b99c6a`. Equal references skip the exchange. Otherwise it retains
+    the new non-null reference before releasing the previous one. That
+    permits destruction of the conversion result after copying into the
+    article. The text property destructor decrements at `0x9f77218`.
+3.  The [item getter](#temporary-item-evidence) at `0x630b7b0` and the
+    `UTextBlock.SetText` thunk at `0xd3f2060` both copy through
+    `0x93d1d10`. The latter dispatches through slot +0x278. On the stock
+    text block the assignment above targets +0x120. Check the separate
+    decrements at `0xd28bae2` and `0xd3f2081`. The article destructor
+    releases its own name through `0x80f5ecd`. Hiding the page need not
+    release the row text. The decoded `HideAllItem` sets visibility at
+    disk byte 110 and contains no text setter.
+
+Repeat the 256 and 495 mixes above with distinct backing values even for
+identical sends. Model the conversion result, initialized article name,
+getter and setter arguments and four row names. Collapse intermediate script
+copies. At each submission and page boundary drop all articles outside
+the simulated queue and compare reference counts with the surviving owners.
+Keep hidden row names until replacement, reuse all four rows for the stock
+gain, then release the rows. All 751 runs balanced. Omitting either the
+article or row retain, or any of eight modeled releases, failed the check.
+These counts cover the model only. Actual object collection, Slate references,
+native call compatibility and on-screen fit remain unmeasured.
+
 ##### When the page reads a temporary item
 
 **Steam 1.53.93354, offline replay (#107).** The immediate path can ask for the
