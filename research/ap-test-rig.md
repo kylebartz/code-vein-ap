@@ -254,8 +254,33 @@ Evidence under `local/session-scripts/remote-checks/remote-checks/` in the inter
 worktree is in `ap/run/` and `ap-b/run/` respectively (handbacks, shots, manifests, logs and
 the second window's `server-final.log`).
 
-**Remaining Steam checks.** Test input after a visible ground prompt clears, including UC4
-separately. Race collection with button release in both orders. Compare holds, inventory,
+### Collecting the Coin at a visible prompt (#95)
+
+A separate Steam Offline trial on 2026-12-29 used the same `111dabc` DLL as the second
+chest window above (identical runtime at `14b97f6`), fresh T, generation 0 and fresh room95.
+Script issued `!collect` once with `Pick Up` visible. At 18:06:34.537 host time the mod
+walked 359 actors in 259.6 µs and logged hides only for Add4 and the Coin.
+
+Frames 073 and 097 both showed the prompt gone before one foreground-guarded E press
+(100 ms requested, 02:06:58.7146157–02:06:58.8258368 UTC). All 212 frames had the same
+foreground PID, spaced 264–318 ms apart. No field input hook fired. Whether the game
+consumed the press is unknown. The camera faced a surface, so the frames establish
+neither mesh visibility nor animation.
+
+Five stationary reads from before collection through settling were identical. The nearest
+trigger at 300 cm, `FieldTrigger_Item_C11_12`, stayed untouched. All four items stayed at
+zero carried and stored, with no gain. Final Vein checks were `[611000, 611002, 611004]`,
+with zero local reports, goals or Vein receipts. No reload. Both titles showed Offline,
+Cloud stayed off, normal exit returned 0 and both channels matched the full original
+manifest after restore.
+
+Evidence from the connection menus trial is in `local/coin95/run/` (`observed`,
+`frame-result`, `direct-e`, `after-e-perf`, frames and the five reads `precollect`,
+`hidden1`, `hidden2`, `released` and `settled`) and `local/coin95/room95/serve-gkxliwal/server.log`.
+The earlier tracker replay covered the chest window only.
+
+**Remaining Steam checks.** Verify input consumption and mesh visibility independently.
+Test UC4 separately. Race collection with button release in both orders. Compare holds, inventory,
 notices, local reports, indexed receipts and room checks for foreign and own placements.
 Check collection during disconnect, field re-entry and cold Continue before and after
 reconnect. Check Oliver still needs a win. The open lid survived an in-field reload here.
