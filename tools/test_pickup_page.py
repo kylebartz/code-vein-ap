@@ -12,21 +12,23 @@ class Row:
     item: str
     label: str
     icon: str
+    # Input provenance is independent of the observed pixels.
+    send: bool = dataclasses.field(default=False, compare=False)
 
 
 # Mixed fixtures from the offline #107 study. "AP" denotes the standard app icon.
 MIXED = (
     Row(1, "Heavy Axe", "x 1", "native Heavy Axe"),
-    Row(2, "Bow", "Sent to Script", "AP"),
+    Row(2, "Bow", "Sent to Script", "AP", send=True),
     Row(3, "Heavy Axe", "x 1", "native Heavy Axe"),
-    Row(4, "Hookshot", "Sent to Script", "AP"),
+    Row(4, "Hookshot", "Sent to Script", "AP", send=True),
     Row(5, "Awake MJ018", "x 2", "native Awake MJ018"),
-    Row(6, "Map Height", "Sent to Script", "AP"),
+    Row(6, "Map Height", "Sent to Script", "AP", send=True),
     Row(7, "Antique Coin", "x 1", "native Antique Coin"),
-    Row(8, "Awake MJ018", "Sent to Alice", "AP"),
+    Row(8, "Awake MJ018", "Sent to Alice", "AP", send=True),
     Row(9, "Sledgehammer", "x 1", "native Sledgehammer"),
     Row(10, "Awake MJ018", "x 1", "native Awake MJ018"),
-    Row(11, "Bow", "Sent to Alice", "AP"),
+    Row(11, "Bow", "Sent to Alice", "AP", send=True),
     Row(12, "Heavy Axe", "x 1", "native Heavy Axe"),
 )
 
@@ -67,8 +69,8 @@ def check_silent(admissions, pages):
 
 def check_detach(inputs, remaining, later):
     """Compare surviving rows and subsequent pages after detach during page one."""
-    visible = tuple(row for row in inputs[:4] if row.icon != "AP")
-    queued = tuple(row for row in reversed(inputs[4:]) if row.icon != "AP")
+    visible = tuple(row for row in inputs[:4] if not row.send)
+    queued = tuple(row for row in reversed(inputs[4:]) if not row.send)
     pages = tuple(queued[i : i + 4] for i in range(0, len(queued), 4))
     if tuple(remaining) != visible or tuple(tuple(page) for page in later) != pages:
         raise ValueError("stale send or damaged native pickup")
@@ -100,7 +102,7 @@ def check_retirement(inputs, retired, trace, *, late_gain=None):
     if not rows or len(set(ordinals)) != len(ordinals):
         raise ValueError("empty or ambiguous capture")
     removed = set(retired)
-    if not removed <= {row.ordinal for row in rows if row.icon == "AP"}:
+    if not removed <= {row.ordinal for row in rows if row.send}:
         raise ValueError("unknown send or retired gain")
 
     visible = tuple(row for row in rows[:4] if row.ordinal not in removed)
@@ -112,7 +114,7 @@ def check_retirement(inputs, retired, trace, *, late_gain=None):
         events.append(("hide", rows[:4][-1].ordinal))
         events.append(("end", rows[:4][-1].ordinal))
     if late_gain is not None:
-        if overflow or late_gain.icon == "AP":
+        if overflow or late_gain.send:
             raise ValueError("expected a real gain after final hide")
         following = (late_gain,)
     events.extend(("arm", row.ordinal) for row in following)
@@ -201,6 +203,43 @@ class RetirementTest(unittest.TestCase):
 
 
 class PickupPageTest(unittest.TestCase):
+    def test_stock_icon_survives_detach_only_for_gains(self):
+        # Provenance comes from the submissions. All eight use the same icon and count.
+        first = tuple(Row(i, "Regen Inducer", "x 1", "stock") for i in range(1, 5))
+        alice = Row(5, "Hookshot — Sent to Alice", "x 1", "stock", send=True)
+        gain = Row(6, "Regen Inducer", "x 1", "stock")
+        bob = Row(7, "Hookshot — Sent to Bob", "x 1", "stock", send=True)
+        last = Row(8, "Regen Inducer", "x 1", "stock")
+        inputs = (*first, alice, gain, bob, last)
+
+        check_burst(inputs, range(1, 9), (first, (last, bob, gain, alice)))
+        for wrong in (bob.item, "Hookshot", "Hookshot — Sent to Al…"):
+            changed = dataclasses.replace(alice, item=wrong)
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                check_burst(inputs, range(1, 9), (first, (last, bob, gain, changed)))
+
+        check_detach(inputs, first, ((last, gain),))
+        with self.assertRaises(ValueError):
+            check_detach(inputs, first, ((last, bob, gain),))
+
+        trace = RetirementTrace(
+            first,
+            (gain, last),
+            (last, gain),
+            (
+                ("arm", 1),
+                ("arm", 2),
+                ("arm", 3),
+                ("arm", 4),
+                ("expire", 4),
+                ("arm", 8),
+                ("arm", 6),
+            ),
+        )
+        check_retirement(inputs, {5, 7}, trace)
+        with self.assertRaises(ValueError):
+            check_retirement(inputs, {5, 6, 7}, trace)
+
     def test_mixed_pages(self):
         for size in (8, 12):
             rows = MIXED[:size]
@@ -226,7 +265,11 @@ class PickupPageTest(unittest.TestCase):
 
     def test_long_destination_and_identical_sends(self):
         long_send = Row(
-            2, "Progressive Bow of Light and Shadow Upgrade", "Sent to Bartholomew_1234", "AP"
+            2,
+            "Progressive Bow of Light and Shadow Upgrade",
+            "Sent to Bartholomew_1234",
+            "AP",
+            send=True,
         )
         rows = list(MIXED[:8])
         rows[1] = long_send
