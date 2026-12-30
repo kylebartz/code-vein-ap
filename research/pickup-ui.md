@@ -72,25 +72,28 @@ The item notice and the Blood Code dialog differ in focus:
     the dialog was refused (`close the open menu or dialog before granting items`), one Enter
     closed it, and no item notice showed with it. The next grant showed its notice normally.
 
-Sound is **unverified** for every surface: no capture recorded audio. Statically, the item page
-calls no sound; the dialog plays UI sound 0 on a click and 2 on Cancel. A sound in a show
-animation or in the caller would not appear in these functions.
+Audible playback is **unverified**. No capture recorded audio. The page delegates to
+`WDT_NoticeGetItemParts_C:PlayAnimationGetItem`, which tries the `UISoundInterface`
+and requests `ITEM_TICKER_00` on success before playing `GetItemNoticeAnimation`
+(Steam 1.53.93354 cooked bytecode). The dialog plays UI sound 0 on a click and 2 on Cancel.
 
 ### Lifetime and stacking of the item notice
 
-Static, from `WDT_NoticeGetItemPage_C`:
+Static, Steam 1.53.93354, from the [cooked page and row](native-ui.md#what-the-page-accepts):
 
-*   The page builds `MaxDisplayNumber` row widgets once. `MaxDisplayNumber` is an instance
-    default the dump does not give; four rows were seen at once.
-*   `DisplayItemGet` fills the next hidden row. When every row is visible, the entry goes to
-    `NotifyItemQueue` instead.
-*   Each shown row clears and restarts a 5 s timer (`K2_SetTimerDelegate(HideIndication, 5)`),
-    so the page stays while rows keep arriving. At the timer it hides all rows; with a queue it
-    shows queued entries newest first and restarts, else the page closes.
-*   `DisplayQueuedItem` stops once the member `DisplayCount` reaches 4, and no function of the
-    page resets it. Read alone, a later overflow could be lost. The captured bursts below did
-    not lose one, so something outside these functions resets it.
-*   Nothing deduplicates: two calls with the same article show two rows.
+*   `WDT_NoticeGetItemPage_C` builds `MaxDisplayNumber` children at construction.
+    Four is the cooked class default and the observed capacity in these bursts.
+    Check each live instance for overrides.
+*   On the visible path `DisplayItemGet` clears the old timer, calls `StartShowing`
+    and sets a one-shot `HideIndication` for 5 s. A full page only appends to
+    `NotifyItemQueue`. A queued arrival alone does not extend the current page.
+*   `HideIndication` hides all rows, then starts hiding the page if empty or drains
+    from the tail. Each drained entry re-enters `DisplayItemGet`. The comparison
+    against 4 in `DisplayQueuedItem` uses a **local** `DisplayCount`. Its cooked
+    property owner is that function, and the SDK places it in the function frame.
+    The earlier inference of an external reset came from treating it as a page
+    member. The drain limit is a literal, separate from `MaxDisplayNumber`.
+*   No article or name comparison merges identical entries.
 
 Seen, from dev grants about 80 ms apart, captured once a second (#126):
 
@@ -123,22 +126,61 @@ rules out for the inventory (#107).
 | Vanilla notice beside the AP notice | the vanilla gain at a ground or chest award not suppressed | suppress at the award boundary (#111, #112); the null `NotifyItemGet` there is unverified on screen ([pickups](pickups.md#award-boundary)) |
 | A second notice for a local item | presenting the acknowledgment receipt as an incoming item | the library absorbs it; present only applied items |
 | A notice for a held or refused item | a notice raised before the inventory changed | the grant reports the counted change; the mod's own notices (Gift, Regen) are sent only when the count rose ([`src/cv/grants.cc`](../src/cv/grants.cc)) |
-| A long burst of rows | catch-up or many Live items in one tick | rows queue natively and all showed in bursts of 8 and 12 (seen), four per 5 s page; a long catch-up keeps the corner busy, so pace or summarize it (#127) |
+| A long burst of rows | catch-up or many Live items in one tick | rows queue natively and all showed in bursts of 8 and 12 (seen), four per 5 s page; check a long catch-up without changing the page clock (#127) |
 | Blood Code dialog over another acquisition | a grant during the dialog | the grant guard refuses it, and the dialog showed alone (seen, #126) |
 | Two Blood Code dialogs at Berserker | the scripted grant and an AP Blood Code | the scripted sequence stays separate; it waits for the dialog to close before it completes (`BP_ScenarioGetBC`, static); a suppressed Berserker is #20's |
 | A remote check shown as a pickup | presenting a reconciled location | no local presentation (#95) |
 
 ### Recommended path for #107 and #123
 
-*   **Target for #107 and #123.** Match the right-hand acquisition stack with a passive
-    row showing the Archipelago app icon, the item and `Sent to Alice`. Wait for the
-    server to confirm the local check and for both names. A disconnected pickup creates
-    no row until confirmed. Replaying the check must not repeat the row. The native item
-    notice draws from an article, so a send needs a display path that creates no inventory
-    entry. The temporary [popup](#outbound-notice-123) now waits for confirmation and both names.
-*   For #123, keep local and incoming Code Vein items on their native surfaces (#127) and send
-    nothing for a replay or a remote check. A chest or pickup that yields an outbound
-    item shows the AP row only, never an empty native notice.
+Retain generic `Pick Up` and `Open` and the native surface of every real receipt.
+Send only a confirmed local outbound check with both names to the
+[shared game page](native-ui.md#smallest-design-and-gates). Its row needs the
+standard Archipelago app icon, the complete item name and `Sent to Alice` in place
+of the count. The [centered popup](#outbound-notice-123) remains temporary. Its
+three-second spacing has no place in the game queue.
+
+### Mixed page regression
+
+**Offline comparison only.** [The fixture](../tools/test_pickup_page.py) uses
+the two recorded #126 orders above as independent expectations. The mixed inputs
+are synthetic. No mixed burst has been shown on this page. Run
+`python3 -P -m unittest discover -s tools -t tools -p test_pickup_page.py`.
+
+| Submissions | Expected visible rows in order |
+|---|---|
+| 1–4, both bursts | Heavy Axe ×1, Bow to Script, Heavy Axe ×1, Hookshot to Script |
+| 9–12, second page of twelve only | Heavy Axe ×1, Bow to Alice, Awake MJ018 ×1, Sledgehammer ×1 |
+| 5–8, last page of both | Awake MJ018 to Alice, Antique Coin ×1, Map Height to Script, Awake MJ018 ×2 |
+
+For archived `mixed-8.json` and `mixed-12.json`, pass `inputs` and `expected` to
+`check_pages` as item, label and icon triples. Both matched. The portable
+`SelectOutboundRow` also reproduced the send labels for those pairs and stayed
+silent for missing names and own-world inputs. The fixture's AP icon tag only
+specifies the expected resource. It cannot verify pixels.
+
+For a later capture, record a unique submission ordinal independently of the
+text, the initial admissions (exclude internal drain calls) and one complete
+snapshot per page. Compare these with `check_burst`. A repeated name, recipient
+or even an identical pair must retain its own ordinal. Changing the eight-row
+overflow to FIFO made the test fail. The validator also rejects missing or
+repeated pages, swapped identities, wrong counts or icons, a stale recipient and
+a shortened destination.
+
+All six tests failed as intended on altered copies of the fixture. Besides FIFO,
+accepting duplicate ordinals broke the ambiguous capture test. Skipping the
+page comparison broke both the identical-send and reused-slot tests. Ignoring
+admissions during silence broke the menu and replay test. Ignoring later pages
+broke the detach test. All six passed again with the original validator.
+
+Use `check_silent` for an initially empty field with work held behind a menu and
+again for replay after completion. Resume once and compare the whole burst.
+In a separate twelve-row trace detach during page one. `check_detach` expects
+only pickups 1 and 3 still visible, then 12, 10, 9, 7 together and finally 5 alone.
+It rejects a surviving send or lost gain. These are checks on supplied evidence,
+not tests of a running page or changes to eligibility. Verify timing, motion,
+focus and page ownership separately. A recorder must distinguish hiding a row
+from releasing its resources.
 
 ### Acquisition feedback (#127)
 
@@ -484,7 +526,7 @@ characters, with and without a cold restart. A further test connected and droppe
 without game ticks, took UC4 offline and let the server collect it before reconnect.
 The stale handshake announced the Bow before the poll guard. The same confirmation
 now stays silent. Both guards postdate the Steam run
-below and have portable coverage only. The right-hand
+below and have portable coverage only. The historical independent
 [display study](native-ui.md#stock-renderer-trials-a-and-b) ran separately on
 stock Steam. The game crashed during the neutral text trial before any recorded
 mount. The approved icon and width tests never ran.

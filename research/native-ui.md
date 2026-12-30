@@ -150,7 +150,8 @@ reload only for its title label. Checkpoint travel, cutscenes, a death, acquisit
 
 ## Outbound row (#107)
 
-The target is a right-hand row after a [confirmed local check](pickup-ui.md#outbound-notice-123).
+The target is one row on the [shared pickup page](#shared-pickup-page-90-107)
+after a [confirmed local check](pickup-ui.md#outbound-notice-123).
 The [Steam timing test](pickup-ui.md#confirmed-send-on-steam-2026-12-29) used the
 temporary centered popup. The earlier text fixtures predate the approved design.
 
@@ -169,10 +170,11 @@ Archipelago app icon. There is no flag, game or quantity column.
 
 ### Independent display probe (#90, #107)
 
-**Status:** Steam 1.53.93354 SDK and offline layout study. The
-[stock trials](#stock-renderer-trials-a-and-b) verified the idle HUD. The game
+**Historical experiment, retired.** This separate display cannot share the
+game's queue. The Steam 1.53.93354 SDK and offline layout study informed the
+[stock trials](#stock-renderer-trials-a-and-b), which verified the idle HUD. The game
 crashed during the neutral text trial.
-The approved layout anchors the right edge 2.9% in from the viewport, first row at
+That historical layout anchored the right edge 2.9% in from the viewport, first row at
 32.1% of its height and the next at 38.5%. The square icon cell is 3.3% of viewport
 width, with the image at 86% of that size. The two text cells can grow leftward.
 
@@ -180,19 +182,12 @@ width, with the image at 86% of that size. The two text cells can grow leftward.
     `WDT_NoticeGetItemPage_C:GetVisibleItemCount` and `ItemVerticalBox`. The row class
     `WDT_NoticeGetItemParts_C` exposes `ItemIcon`, `ItemName`, `Number` and
     `PlayAnimationGetItem`. Its `SetItemInfo` takes an integer count and a `Texture2D`.
-    A separate instance could supply the native animation if the two text blocks can
-    fit the labels. Test their actual bounds first. Keep the game's page, slots,
-    queue, timer and article path untouched. Do not call `AddVisibleItem`,
-    `AddSingleItem`, `DisplayItemGet` or a grant. The SDK alone cannot establish that
-    the Blueprint class is loaded at first tick or safe to create independently.
-*   **Bound the experiment.** An offline four-slot model placed the first send below
-    a native Heavy Axe, reserved new native slots ahead of sends, hid the display for
-    a full or unreadable stack, menus and dialogs, and cleared it on field exit and
-    unload. Five seconds after the last send it expired the group independently of
-    teardown. This policy can hide a whole send behind a busy stack or menu. A live
-    probe must check actual geometry, when the count changes relative to painting,
-    animation overlap, long names, scaling and overflow before deciding how to defer
-    a covered row. See [native timing](pickup-ui.md#lifetime-and-stacking-of-the-item-notice).
+    The experiment considered a separate instance for animation. It left
+    admission, slot selection and timing to an independent model.
+*   **Limits.** The offline model put sends below native rows and hid them for a
+    full or unreadable stack, menus and dialogs. It expired the group five seconds
+    after the last send even if a busy stack hid it the entire time. This disagrees
+    with [native overflow](pickup-ui.md#lifetime-and-stacking-of-the-item-notice).
 *   **Source.** The approved icon and Archipelago
     [data/icon.png](https://github.com/ArchipelagoMW/Archipelago/blob/54803be064fc7e80c4628777ed0b46a9390f255f/data/icon.png)
     are byte-identical (512 × 512, SHA-256
@@ -202,7 +197,7 @@ width, with the image at 86% of that size. The two text cells can grow leftward.
     No separate terms accompanied the app icon. Keep its source in `assets/README.md`
     and include the copyright and permission notice with any distribution. No asset
     is shipped here.
-*   **One possible runtime texture.** The SDK exposes
+*   **Historical canvas study.** The SDK exposes
     `KismetRenderingLibrary:CreateRenderTarget2D`, `BeginDrawCanvasToRenderTarget`,
     `Canvas:K2_DrawTriangle` and `EndDrawCanvasToRenderTarget`.
     `CanvasUVTri` has three positions, UVs and linear colors (96 bytes total).
@@ -294,27 +289,122 @@ for real gains and confirmed sends. The independent display experiment above is 
 A second stack would assign its own slots and expiry and could disagree with the game
 when rows arrive together.
 
-Steam 1.53.93354 cooked functions decoded with the Kismet reader show why the label
-alone is insufficient. The field indicator forwards article notifications to
-`WDT_NoticeGetItemPage_C.DisplayItemGet`. Its overflow stores article entries in
-`NotifyItemQueue`. The page resolves the article when it renders a row. The row's
-`SetItemInfo` formats the integer count as `x {0}`. Editing a currently visible label
-would miss a deferred send and risk changing a later real pickup.
+#### What the page accepts
 
-A send needs an independent display identity that survives the game's overflow queue
-and resolves to the AP icon and recipient when that entry is rendered. Keep native
-articles, counts, inventory and saves untouched. No such binding has been verified.
-Before adoption, interleave real gains and confirmed sends across two full pages,
-including repeated names. Check the recorded order, icons, quantities, recipients,
-expiry, menu hold and teardown. A pending or replayed check must never take a slot.
+**Static, Steam 1.53.93354.** Mount the stock paks in `story_audit_pak.pak_order`,
+taking the last entry for each path. Under `CodeVein/Content/UserInterface/FieldIndicator/`,
+read the effective `.uasset` and `.uexp` with `story_audit_kismet.Package`. Decode the
+function exports with `Decoder`, keeping the branches, assignments and receivers as
+well as calls. Compare the export owners and tagged defaults with the Dumper-7
+classes, parameters and `STR_ItemGetNotifyEntry`. The following paths are in those
+packages. No new in-game test ran.
+
+1.  `WDT_FieldIndicator_C:NotifyItemGet` calls `IF_ItemIndicator_C:DisplayItemGet`
+    on its `WDT_NoticeGetItemPage`. The page class default object stores
+    `MaxDisplayNumber = 4`. Neither embedded page export in the field indicator
+    serializes a different value. A live override remains possible.
+    `BuildItemWidgets` creates that many collapsed `WDT_NoticeGetItemParts_C`
+    children of `ItemVerticalBox`.
+2.  When full, `WDT_NoticeGetItemPage_C:DisplayItemGet` appends a
+    `STR_ItemGetNotifyEntry` to `NotifyItemQueue` and returns true before resolving
+    anything. Its four fields are an `ArticleObject` (`UObject` reference),
+    `ArticleCount`, `DegenerationType` and `Grind`. No label or texture is stored.
+    This branch skips the timer reset. At overflow drain, `DisplayQueuedItem` reads
+    from the tail, calls `DisplayItemGet` again and removes the entry without
+    checking its result.
+3.  With space, the page signals the UI manager on an empty stack, starts showing
+    and rearms its one-shot timer. It calls `AddSingleItem` and sets its own result
+    true without testing the returned result. The cast chain accepts
+    `ItemArticleBase`, `WeaponArticleBase`, `JinkakuArticleBase` or
+    `KetsugiArticleBase`. Only a successful branch reaches the common row path.
+    **True cannot prove that a send painted.** An arbitrary object could consume
+    overflow work, affect the timer and disappear without showing a row.
+4.  `AddVisibleItem` uses the visible count as the next child index. The page calls
+    `PlayAnimationGetItem` before `SetItemInfo`. The latter writes `ItemName`,
+    builds a brush around a `Texture2D` with the existing brush's size and tint,
+    formats `Count` as `x {0}` into `Number` and shows or collapses the secondary
+    image according to `SubTexture`. `HideAllItem` collapses the children. It
+    neither destroys them nor clears their labels and brushes.
+
+The row's cooked `HorizontalIconName` has a 48 × 48 icon box, a name box with
+width override about 266.87 and a down-only scale box, then the right-aligned
+`Number` directly in the third slot. The name's scaling gives no assurance that
+`Sent to Bartholomew_1234` fits. Measure the complete pair together through the
+animation, including long UTF-8 names, at supported scales. Preserve the right
+edge and row height. An AP-specific layout can grow left within verified clear
+space. Clipping, truncation, illegible scaling or overlap fails the design.
+
+#### Smallest design and gates
+
+**Decision for the study.** There is no verified display-only entry point in the
+stock page. The smallest candidate is a cooked extension to the existing page
+and row with a dedicated send operation. It would take two owned texts from
+[selection](#selection) and a distinct page-owned display object per confirmation.
+Keep the stock queue element layout. The object reference can carry a typed
+non-article payload if the extension recognizes it before article resolution,
+including on re-entry from overflow. Give that operation an explicit admission
+result. Keep the native article branch intact. No dummy acquisition, borrowed
+article, encoded count, widget field patch or change to inventory or saves.
+
+Use the same visible slot allocation, show and hide paths, animation, exclusive
+effect and timer. Give the selected row a send branch that binds the standard
+icon, item and full destination in place of the quantity and omits the secondary
+icon. Bind all of them afresh on reuse. Preserve the original receipt branch,
+including its sound request. Never invoke the acquisition notification to
+announce a send. The [mixed fixture](pickup-ui.md#mixed-page-regression)
+is the acceptance order. A second queue or timer cannot satisfy it.
+
+| Candidate | Evidence needed before implementation |
+|---|---|
+| Runtime binding | Prove a supported way to admit a non-article and resolve it both immediately and from the page's internal Blueprint calls. Observing an outer reflected call misses the distinction. Prove typed text construction and destruction, a safe texture upload and selective teardown without editing native fields. No such binding was found. |
+| Cooked extension | Prove the field indicator actually instantiates the extended page and that the row branch runs at both resolutions. A standalone texture or sibling widget cannot change the page's cast chain. A new cooked `Texture2D` from the [approved PNG](#independent-display-probe-90-107) fits the stock brush type. Check load, tint, alpha and release. This is a dependency of this candidate, not proof that every runtime approach is impossible. |
+
+Under the [asset rules](../docs/scope.md#native-assets-run-time-first-pak-where-needed),
+original extension source, build instructions and the MIT app icon with source,
+copyright and permission notice are distribution candidates. A new texture made
+only from those sources can be built independently. Keep game widgets, fonts,
+animations, dumps and any rebuilt vanilla package out of the repository and
+release. If integrating the extension needs a stock asset, the user would have
+to build that change locally from their own install. No pak was built or approved.
+
+##### Stop conditions before adoption
+
+*   Resolve on the game thread for the current field and attachment. Verify the
+    page, child count, row classes and resources before admission. A menu,
+    dialog or unsafe field holds new work. No new timing policy for rows already
+    admitted. Keep [confirmation and lookup](pickup-ui.md#outbound-notice-123)
+    unchanged. Replace only the temporary popup presentation if cleared.
+*   Check the declaring class, receiver ancestry and parameter types, offsets,
+    directions and sizes per call. The offline Node receiver test and the
+    owner-qualified SDK audit passed again, including both sibling rejections.
+    Name checks alone miss swapped functions with the same argument name.
+    An independent check matched all 43 function indices to their qualified
+    owners and names in the Steam object dump and both color layouts to
+    `UMG_parameters.hpp`. Substituting the image function index or its parameter
+    size for the text block's failed separately. None of this proves a live
+    receiver, a valid parameter buffer or safe ownership.
+*   Require engine-traced references through queuing, rendering and animation.
+    Prove text, texture and brush lifetimes across GC and reuse. A pointer,
+    an outer or a copied struct alone proves none of these. Require no callbacks
+    into unloaded code. Reject stale attachment identities on every drain.
+*   On detach, unload or field exit, require page-owned cleanup of only the
+    outgoing attachment's sends, including queued payloads and hidden resources.
+    Simply collapsing a middle row leaves a hole. The next visible-count index
+    could overwrite a real pickup. Prove a contiguous native prefix, preserved
+    native overflow order, motion, expiry and balanced exclusive effect, including
+    when only sends remain. If the page cannot guarantee this, stop.
+*   A later cleared test needs cold entry, travel, death, cutscene, title,
+    controller and keyboard focus, an acquisition dialog, reload and shutdown.
+    Compare actual admission, queue drain, paint, sound, final hide, reference
+    release, inventory and check deltas against controls. Trial B stays retired.
 
 ### Rendering and the icon
 
 **Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every
 function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none failing). Not run.
 
-*   **The row.** The composed feed of [the live window](#the-live-window), one `TextBlock` per row
-    styled from `WDT_Message_C.T_Message`; an `Image` beside it once an icon exists.
+*   **Historical row proposal.** The [live feed](#the-live-window) used one `TextBlock` per
+    row styled from `WDT_Message_C.T_Message`. The proposal was to add an `Image` beside it.
 *   **A texture of the mod's own.** The texture-specific brush setters take a `Texture2D`
     (`Image:SetBrushFromTexture`, `WidgetBlueprintLibrary:MakeBrushFromTexture`,
     `SetBrushResourceToTexture`) or a `Texture2DDynamic` (`Image:SetBrushFromTextureDynamic`, whose
@@ -350,11 +440,13 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
     already exists. Strings and the SDK cannot prove that a function is absent or that an
     implementation is unique.
 
-No supported PNG upload path was identified. The independent canvas probe above
-would still need a safe brush. Document a blocker before considering
-[a pak](../docs/scope.md#native-assets-run-time-first-pak-where-needed).
+No supported PNG upload path was identified. The historical canvas study
+left brush ownership unresolved. See the [asset decision](#smallest-design-and-gates).
 
 ### On screen (live, text only)
+
+These historical text fixtures used a separate feed. They establish no behavior
+for sends on the pickup page.
 
 **Status:** verified live on Steam 1.53.93354, stock game (mod loader disabled), Offline, on a
 disposable copy of #9's fresh save in the prologue's first field, by a Frida probe that made
@@ -397,6 +489,9 @@ cutscenes, death, a DLL hot reload and a controller.
 
 ## What the HUD work should do
 
+These general messages and decisions are separate from the
+[shared pickup page](#shared-pickup-page-90-107).
+
 *   A single passive message uses the native popup. It shows over the field menu, holds one
     message at a time and replaces it, so a burst needs a queue on the mod's side. Call it once
     per message: its answer is always false, and a repeated call restarts the box's animation.
@@ -420,10 +515,8 @@ cutscenes, death, a DLL hot reload and a controller.
     a live check that removal at the title, at unload and after a DLL hot reload leaves no feed.
 *   The feed and the popup next to acquisition dialogs, checkpoint travel, cutscenes and death.
 *   Controller input on the dialog and the field menu with the feed up.
-*   The outbound row on screen as text: shown live with fixtures, legible and never focused,
-    hidden under the field menu and removed at field exit before the title
-    ([above](#on-screen-live-text-only)). Still open: the mod's own row, wired to Archipelago
-    contents and shown after a real pickup beside its native notice, and its removal at unload
-    and hot reload (#107).
+*   The [historical text fixtures](#on-screen-live-text-only) left the shared
+    page untested. Check a real confirmed send interleaved with pickups, including
+    overflow, selective cleanup and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
     identified in the inspected build; a pak or a later native path (#107).

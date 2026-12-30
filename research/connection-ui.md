@@ -609,6 +609,144 @@ and skill controls during play. Other selections, transitions, notice rows,
 long names and other viewport sizes remain unverified. A separate native
 menu action could give the pair its own view without covering the map.
 
+## Field action and child view
+
+**Static, Steam 1.53.93354 (#97, #99).** Design only. Keep automatic display off.
+No field footer, shortcut, title inference, credentials or requests in this trial.
+
+### Stock traversal
+
+Read the effective packages under `/Game/UserInterface/FieldMenu` in pak precedence
+order with `tools/story_audit_pak.py`. Use `tools/story_audit_kismet.py` for the export
+owners and serialized UFunction calls. Byte positions below are within each cooked
+script. For `WDT_FieldMenu`, follow each `WDT_FieldMenuMainItem_C` export's
+`Navigation` to its `WidgetNavigation`. Check both widget trees separately.
+Read the direction struct's `Rule`, `WidgetToFocus` and resolved `Widget` where present.
+
+Both trees have ten main pieces in group `MenuSlot`, type `MainMenu`. There are 16
+explicit directions per tree. The two horizontal ones form a wrap.
+
+| Piece | First tag | Explicit Left | Explicit Right | Explicit Up |
+|---|---|---|---|---|
+| `FieldMenu02_Status` | `StatusMenu` | `FieldMenu02_07` | | `FieldMenu04_01` |
+| `FieldMenu02_07` | `GameExitMenu` | | `FieldMenu02_Status` | `FieldMenu04_08` |
+
+A blank means no explicit rule found. A target name alone is weak evidence.
+`FieldMenu02_01.Left` names `FieldMenu02_07` and `FieldMenu02_07.Down` names
+`FieldMenu07_05` without a serialized Explicit rule. The resolved references in
+the second tree agree with both explicit wrap targets.
+
+*   `ExecuteUbergraph_WDT_FieldMenu` calls `MenuBase:SelectNextPieceByDirection`
+    at 388, 1322, 553 and 151 (Up, Down, Left and Right per SDK `EN_DirectionKey`).
+    Whether that native selector follows the UMG rules is open. `SelectFocusSlot`
+    resolves a name through `GetPieceByName` at 100 and selects at 111, with
+    another selection of Status at 144. It does not establish user focus.
+*   The graph reads selection at 1269 and calls `SwitchToAnotherMenu` at 1275.
+    A second pair at 3920 and 3926 follows a selection setter. Selection alone
+    cannot authorize dispatch. `SwitchToAnotherMenu` calls `SetTutorialCurrentPiece`
+    at 7, checks Available at 90 and compares Type to MainMenu at 200.
+    `SwitchToMainMenuByEditionMain` reads selected Tags[0] at 76. GameExitMenu
+    compares at 1898 and a GameExit dialog call appears at 2079. Never borrow that piece.
+*   The Status comparison at 814 precedes `DiscardActionInput(AnyInput)` at 881,
+    `OpenAnotherMenu(Status, WDT_StatusMenuPage_C, 0, true, None, "")` at 902
+    and `Deactivate` at 945. The SDK names the boolean `bCloseSelf`. Do not assume
+    the parent stays mounted or that a returned menu of the same name is the same object.
+*   `PageMainMenu/WDT_StatusMenuPage` binds Cancel (event 3). Its graph contains
+    `BeginListeningInput(5, false, true)` at 350 and `StartClosing(false, false)`
+    at 121 and 972. It also opens TutorialPage. Call order in the file cannot tell
+    which close handled Back. The field graph uses priority offset 3 at 1993 and 2413.
+    The flags are MaskAnalog and MaskButton. Field `Finish` ends listening at 27
+    and closes the FieldMenu group at 133. Keep it out of child Back.
+
+### Proposed interaction
+
+1.  Prove traversal and available space first. Try one distinct Archipelago main
+    piece with its own tag, native highlight, label and prompts, between Exit and
+    Status on that wrap only. Left from Status and Right from Exit reach Archipelago.
+    From there Left reaches Exit and Right reaches Status. Preserve both vertical
+    routes and every other stock destination. Measure Up and Down from the new
+    piece before choosing targets. Reject overlap, a navigation trap, a skipped
+    disabled piece changing another route, or a held Decide reaching Exit.
+2.  Only a fresh mapped Decide on the exact enabled and selected instance of a
+    settled Offline field owner may open the view. Require matching controller,
+    normal unrestricted menu and no intervening dialog. Leave stock selections
+    alone. Observe whether the stock branch can safely decline an unknown tag
+    before queuing an open. A passive observer cannot consume an action.
+3.  Use a dedicated `MenuBase` subclass through `OpenAnotherMenu`. Check its
+    result, group, previous and next names, object lifetimes and active listener.
+    Wait for one settled child with exclusive input. Give its read-only summary
+    native selection and focus. Check selected piece, focused piece and actual
+    user focus separately. A stock Status page owns status updates and tutorials.
+    A safe AP child class and its input lifecycle are still missing.
+4.  In queued game-thread work read `ReadMenuIdentity` on open or refresh. Show
+    full seed and slot name together as literal read-only text even disconnected.
+    Reserve a wrapping area and check both values fit without clipping or ellipsis.
+    Use `MenuServerStatus` separately. Keep Unbound and Unverified distinct.
+    Recheck owner generation and `MatchesPanel` before display. Keep the opaque
+    token private to validation, out of widgets, traces and logs. Later explicit
+    actions use `RequestMenuConnection` and `RequestMenuDisconnect` with that
+    original snapshot. The library owns retries. No new connection path.
+5.  Let mapped child Cancel request a single ordinary child close. Require no
+    parent action through release. Observe the native return before restoring
+    selection and focus to the original piece on the same settled owner. Never
+    synthesize Back, activate a stale parent or close the group to recover.
+    Invalidate queued work on close, replacement, travel, unload or reload.
+    Retire listeners and callbacks, clear the view, restore only still-owned
+    navigation links and remove the piece from both the registry and tree.
+    Repeating cleanup must be harmless.
+
+The Steam SDK declares `/Script/UMG.Widget:SetNavigationRule` and
+`/Script/Extensions.MenuBase:RegisterMenuPieceAdditionally`, but no matching
+single-piece unregister on MenuBase. Inventory's `BuildGridBoxes` calls
+`RegisterMenuPieces` at 104. That says nothing about clearing old references.
+Detaching a widget alone cannot prove the registry, focus and cached navigation
+are clean. Hold insertion until a reversible route and child lifetime are proven.
+
+### Offline lifecycle rehearsal
+
+The portable test in `tests/ap/connection_menu_test.cc` unloads and reattaches
+the identical binding in the same slot. The original caption's `current` check
+matches again, but `held` stays false. Require both lifetime and identity checks.
+The new caption preserves the entire long Unicode seed and slot name with no
+carrier write. Shortening the fixture seed by one digit failed both caption
+checks. Omitting the departure and reload failed the old view's expiry check.
+
+The private trace model compared both trees and followed each explicit edge,
+taking one extra step for the proposed wrap. All 16 original destinations survived.
+It accepted a tap and a 700 ms hold and rejected 32 mutations. These included
+each missing event, wrong owner or target, extra parent input, duplicate Cancel,
+focus loss, reload, late Back, late return and an early end to observation.
+Removing the owner comparison admitted Decide on Exit. The bounds were 15 s for
+Back, 3 s for restoration, Direction 0.5–3 s later and 2 s clear after field close,
+within 22 s total. These are synthetic controls, not measured Steam timings.
+
+A separate double cleanup with live or expired parent and child passed all four
+combinations assuming reversible registration. A retained registry entry failed
+despite visual removal. A foreign replacement link was preserved and failed exact
+restoration. Neither the inverse nor input consumption is proven by simulation.
+
+### Smallest passive stock trial
+
+**Pending separate clearance.** One disposable Offline field opening, 60 s maximum,
+no AP widgets, edits, forced calls or input injection. Observe only stock menu events,
+relative times, device, ephemeral owner identities, stack links, state flags, selected
+and focused piece names and focus ownership. Stop on ambiguity or timeout.
+
+1.  On settled Status observe Left then Right. Require Exit then Status, never
+    confirm Exit. Record native highlight and glyphs. Confirm Status once.
+2.  Compare FieldMenu and Status through opening, activation, close flags and
+    listener changes. Check `UIManagerComponent:GetMenu` identities and
+    `MenuBase:GetTopMenuName`, `GetPrevMenuName` and `GetNextMenuName`.
+    Observe one mapped child Back through release. Record
+    whether the original field instance and piece survive, the return callback,
+    selection, focus and any parent input. Stop if a tutorial or dialog intervenes.
+3.  After 500 ms try one stock Direction and verify its destination. A separate
+    field Back must return to play with no menu or listener for 2 s. End capture.
+
+Repeat separately for keyboard and controller before testing hold, remaps, swapped
+Decide, device changes, all stock routes, restricted menus, owner loss and reload.
+This baseline cannot prove a new piece can be registered or torn down safely.
+
 ## Stats preview
 
 **Offline preparation only (#97, #99).** Both builds check the previous host record
@@ -808,6 +946,8 @@ values. One trial per attachment, 240 s maximum, stop input at 200 s. No automat
 
 ## Open
 
+*   [Stock traversal](#stock-traversal), the field owner's lifetime on return,
+    child input ownership and reversible piece registration block insertion (#97, #99).
 *   Reverse Tab, controller navigation and Back, mask and validation feedback,
     native styling and prompts, owner loss and teardown remain live questions (#97).
 *   No verified read-only link from a title card to a binding exists yet. Keep the
