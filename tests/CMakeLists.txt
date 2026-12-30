@@ -40,7 +40,7 @@ cvap_test(
   SOURCES ue/fake_engine.cc cv/fake_table.cc cv/fake_game_thread.cc cv/arena_contact_test.cc cv/bosses_test.cc cv/death_test.cc cv/items_test.cc cv/pickups_test.cc cv/events_test.cc cv/flag_copy_test.cc cv/flag_journal_test.cc cv/flow_test.cc cv/session_test.cc cv/save_record_test.cc cv/title_test.cc cv/connection_panel_test.cc cv/partner_test.cc
 )
 if(CODE_VEIN_AP_DEV)
-  target_sources(test_cv PRIVATE cv/approach_test.cc)
+  target_sources(test_cv PRIVATE cv/approach_test.cc cv/menu_sample_test.cc)
 endif()
 if(TARGET cvap::dev)
   cvap_test(dev SOURCES dev/journal_test.cc dev/registry_test.cc)

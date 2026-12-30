@@ -807,7 +807,7 @@ dedicated child on hold.
 
 #### Two questions for a later keyboard trial
 
-**Design only.** First ask where the visible highlight goes. Separately ask which
+**Pending live verification.** First ask where the visible highlight goes. Separately ask which
 instance owns selection and receives Back. A visual result can stand on its own.
 Keep the [strict comparison](#smallest-passive-stock-trial) for the second question.
 Neither plan has live clearance. The choice of observer applies to this study only.
@@ -829,38 +829,58 @@ end observation and check the original hashes after disposal. Never confirm Exit
     order, listener state or release. A different visible route is evidence too.
 *   **Development diagnostic without a config.** Requires separate approval for a
     development host and mod, no `archipelago.cfg`, and a reviewed development-only
-    sampling command. That command does not exist yet. Missing config prevents the
+    [single sample](#single-menu-sample). Missing config prevents the
     usual configured connection. The mod can still attach a character and store a
     binding, so this needs its own disposable baseline. Require a responsive game
     thread and resolved session, flow, UI and connection panel declarations.
     No preview, new widget, registration or connection request.
 
-The existing `session` command (`ShowSession` in `src/dev/commands.cc`) reports
-`cv::ReadSession`, the `CheckSession` verdict and synthetic refusal separately.
-Require real quiet and synthetic refusal off. This one reading establishes neither
-field readiness nor a later sample's safety. For each proposed game-thread sample
-use `cv::RequireOfflineField` (`src/cv/flow.cc`). It checks `FieldAsHost` without
-an active transition and applies the existing quiet-session guard including synthetic
-refusal. Stop on failure. No second session policy or external memory reader is needed.
-A quiet field alone cannot rule out a restricted menu or an intervening dialog.
+### Single menu sample
 
-Use the declarations in `src/cv/internal/cv/ui.h` and the ownership checks in
-`src/cv/connection_panel.cc`. Resolve `UIHelper:GetUIManager` and
-`UIManagerComponent:GetMenu` for FieldMenu and Status afresh. Validate the exact
-class before sampling each menu. Preserve separate `IsActive`, `IsMenuOpen`,
-`IsMenuVisible`, `IsTopMenu`, `IsMenuOpening`, `IsMenuClosing` and `IsMenuReturning`
-results. For a settled field menu compare `GetSelectedMenuPiece` with the expected
-main item class, name and widget tree outer. Keep absence distinct from an unreadable
-sample. The Stats preview filters out other selections and transitions and can mount
-a card, so it cannot serve as the sampler.
+**Offline only (#97, #99).** The development command `menu-sample` takes no arguments.
+An accepted request queues one read. It has no watch, widget or input handler. There is no
+release command or sample state. No live result is claimed.
 
-Bound the proposed command to one outstanding request at a time and a fixed sample
-limit within the window. Measure game-thread cost and cancel pending work on stop,
-unload or owner loss. Retain relative times and ephemeral identity comparisons only.
-Samples can expose replacement and bracket changes. They cannot prove uninterrupted
-lifetime, reciprocal stack links, focus, a return callback or exclusive input through
-Back release. Those questions need independent evidence from the sources above.
-Keep release and listener exclusivity unknown in both trials.
+Use `session` as a separate preflight. `ShowSession` in `src/dev/commands.cc` reports
+`cv::ReadSession`, the `CheckSession` verdict and synthetic refusal separately. Require
+real quiet and synthetic refusal off. This establishes neither field readiness nor
+a later sample's safety. Each sample runs `cv::RequireOfflineField` on the game thread.
+It checks `FieldAsHost` without an active transition and applies the existing quiet
+session guard including synthetic refusal. A quiet field alone cannot rule out a
+restricted menu or an intervening dialog.
+
+The entry point gives `StartCommands` the result of `ap::Configured()` for this load.
+The command refuses a configured load even if the file disappears. On the command
+thread, require a known save directory and verify that `archipelago.cfg` is absent
+beside it. This also refuses a malformed file, an uninspectable path or a config
+added since startup. The check is at request time. Keep files unchanged throughout.
+No paths, settings, addresses, object names from the game or widget text are returned.
+
+`src/cv/menu_sample.cc` uses the existing `src/cv/internal/cv/ui.h` declarations.
+Resolve the game instance, `UIHelper:GetUIManager` and both named menus anew.
+Missing declarations, invalid manager or failed menu name conversion refuse the
+command. Only a null `UIManagerComponent:GetMenu` result means `absent`. A non-null
+result must be live, have the expected exact class (`WDT_FieldMenu_C` or
+`WDT_StatusMenuPage_C`) and own a live widget tree. Otherwise it is `unreadable`.
+
+*   Preserve separate `IsActive`, `IsMenuOpen`, `IsMenuVisible`, `IsTopMenu`,
+    `IsMenuOpening`, `IsMenuClosing` and `IsMenuReturning` results for each valid owner.
+*   Only read `GetSelectedMenuPiece` on FieldMenu with the first four true and the
+    last three false. Otherwise selection is `not-read`. Null selection is `none`.
+    Require a live piece under that tree. Only the two known main items can report
+    `Status` or `Exit`. Other readable pieces report `other`. Failed ownership or
+    unreadable identity reports `unreadable`.
+*   Stop on refusal or unreadable evidence. Do not use the Stats preview as a sampler.
+    It filters on Status and can mount a card. A sample cannot establish owner continuity,
+    reciprocal stack links, focus, a return callback, Back release or listener exclusivity.
+
+The portable fake engine exercises refusal before menu lookup, both owners, all seven
+flags, lost or replaced owners, missing declarations and selection ownership. The
+empty reader failed all five initial cases. Stale static receivers exposed four more
+failed checks before adding load guards. A separate offline check of the command's
+file predicate covered a configured launch followed by deletion, malformed content,
+a late config and lookup errors. Steam must still establish the widget tree outers,
+resolved menu names, selection, command cost, timing and teardown.
 
 ## Stats preview
 

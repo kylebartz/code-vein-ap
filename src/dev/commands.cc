@@ -9,11 +9,13 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "gml/mod.h"
@@ -33,6 +35,7 @@
 #include "cv/instance.h"
 #include "cv/inventory.h"
 #include "cv/items.h"
+#include "cv/menu_sample.h"
 #include "cv/partner.h"
 #include "cv/player.h"
 #include "cv/positioning.h"
@@ -379,6 +382,63 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+// Written before registering the command thread's handler, fixed for this load.
+static bool configured_at_start = true;
+
+// A parsed connection survives deletion until reload. Refuse even a malformed file added since.
+static bool CanSampleMenus(bool configured, const Result<std::filesystem::path>& saves) {
+  namespace fs = std::filesystem;
+  if (configured || !saves || !saves->is_absolute()) return false;
+  const auto directory = saves->parent_path();
+  std::error_code error;
+  if (!fs::is_directory(*saves, error) || error) return false;
+  const auto config = fs::symlink_status(directory / "archipelago.cfg", error);
+  return config.type() == fs::file_type::not_found &&
+         (!error || error == std::errc::no_such_file_or_directory);
+}
+
+static std::string DescribeMenu(const cv::MenuReading& menu) {
+  using State = cv::MenuReading::State;
+  if (menu.state == State::kAbsent) return "absent";
+  if (menu.state == State::kUnreadable) return "unreadable";
+  return std::format("active={} open={} visible={} top={} opening={} closing={} returning={}",
+                     menu.active, menu.open, menu.visible, menu.top, menu.opening, menu.closing,
+                     menu.returning);
+}
+
+static std::string_view DescribeSelection(cv::MenuSample::Selection selection) {
+  using Selection = cv::MenuSample::Selection;
+  switch (selection) {
+    case Selection::kNotRead:
+      return "not-read";
+    case Selection::kUnreadable:
+      return "unreadable";
+    case Selection::kNone:
+      return "none";
+    case Selection::kStatus:
+      return "Status";
+    case Selection::kExit:
+      return "Exit";
+    case Selection::kOther:
+      return "other";
+  }
+  return "unreadable";
+}
+
+[[nodiscard]] static Result<void> ShowMenuSample(const Call& call) {
+  if (!CanSampleMenus(configured_at_start, build::FindSaveDirectory())) {
+    return Fail("menu-sample requires a verified no-config load");
+  }
+  const auto sample = RunCommand<cv::MenuSample>(&cv::ReadMenuSample);
+  if (!sample) return Fail("menu-sample unavailable: check session, field and declarations");
+  call.Reply().Print(
+      "FieldMenu {} selected={}\nStatus {}\nfocus=unknown release=unknown "
+      "listener=unknown\n",
+      DescribeMenu(sample->field), DescribeSelection(sample->selection),
+      DescribeMenu(sample->status));
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewStats(const Call& call) {
   const auto shown = RunCommand<void>(&cv::PreviewConnectionPanel);
   if (!shown) return shown;
@@ -591,6 +651,11 @@ static constexpr std::array kCommands = {
                     "oliver-outside) at a safe Offline moment",
             .needs_game_thread = true,
             .run = &Goto},
+    Command{.name = "menu-sample",
+            .arguments = {},
+            .help = "reads FieldMenu and Status once in an Offline field without a config",
+            .needs_game_thread = true,
+            .run = &ShowMenuSample},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity on open 4K field Stats until selection changes",
@@ -684,6 +749,9 @@ static Result<bool> Handle(std::string_view line, const gml::mod::Reply& reply) 
   return Dispatch(kCommands, line, gml::mod::CurrentHost(), reply, &ue::GameThreadReady);
 }
 
-void StartCommands(const gml::mod::Host& host) { host.OnCommand(&entry::Command<&Handle>); }
+void StartCommands(const gml::mod::Host& host, bool configured) {
+  configured_at_start = configured;
+  host.OnCommand(&entry::Command<&Handle>);
+}
 
 }  // namespace cvap::dev
