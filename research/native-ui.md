@@ -711,6 +711,23 @@ An item-only label failed the check. Invalid UTF-8, embedded nulls and
 line breaks in either name fail before creation. A long name reached the
 indicator intact even when the fake declined the one attempt.
 
+**Offline mixed replay, 2026-12-30.** Take the eight UTF-16 names on the
+fake articles in submission order. Pass each to the [page replay](#when-the-page-reads-a-temporary-item)
+on a separate simulated item with the Chemical Light icon and count one.
+For each subset of the eight positions, substitute stock Chemical Light ×7
+at those positions. Then insert four such gains among all eight sends in
+every possible set of four slots out of twelve. Supply an expiry after
+each page. Use the four [queue words](#how-collection-can-reach-the-queued-article)
+from the second Steam capture to check the simulated references at each
+append and around removal.
+
+Compare every row's name and count with the original recipients in
+the [recorded display order](pickup-ui.md#mixed-page-regression).
+All 256 eight-row and 495 twelve-row arrangements matched and cleared.
+Swapping the last two names, sharing the last name across all overflow
+entries or omitting recipients each failed. This exercises decoded script
+branches with supplied getters and expiry events. It does not measure fit.
+
 The fake owns the objects and stores labels separately. It cannot demonstrate
 real text ownership, GC safety, queue admission, delayed paint or expiry.
 Development builds register the declarations for the stock icon check.
