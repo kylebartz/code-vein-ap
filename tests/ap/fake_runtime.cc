@@ -175,6 +175,7 @@ std::chrono::steady_clock::time_point FieldNoticeTime() {
 }
 
 Result<void> ShowFieldNotice(ue::GameThread /*game_thread*/, std::u16string_view message) {
+  if (std::exchange(game->fail_next_notice, false)) return Fail("injected notice failure");
   game->notices.push_back(ue::ToUtf8(message));
   return {};
 }

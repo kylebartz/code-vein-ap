@@ -17,6 +17,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/chat_feed.h"
 #include "ap/generated.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
@@ -143,6 +144,14 @@ static Outcome Apply(ue::GameThread game_thread, const Saves& state,
                         : client.MarkHeld(item.index, report.kind, reason);
 }
 
+static DeliveryStatus ChatOutcome(const PendingReport& report) {
+  if (report.applied) return DeliveryStatus::kApplied;
+  if (report.reason == kNotGivenReason) return DeliveryStatus::kNotGiven;
+  if (report.reason == kRegenModeReason) return DeliveryStatus::kRegenMode;
+  if (report.reason == kRegenCapReason) return DeliveryStatus::kRegenCap;
+  return DeliveryStatus::kUnknownItem;
+}
+
 // Records the report, or keeps it for a repeat that never repeats the game effect.
 [[nodiscard]] static Result<void> Record(Saves& state, archipelago::Client& client,
                                          PendingReport report) {
@@ -151,7 +160,13 @@ static Outcome Apply(ue::GameThread game_thread, const Saves& state,
     if (!report.applied && report.kind == archipelago::HoldKind::kTemporary) {
       state.temporary_holds = true;
     }
-    if (report.mode == Mode::kCatchUp && report.applied) ++state.catch_up_applied;
+    if (report.mode == Mode::kCatchUp && report.applied) {
+      ++state.catch_up_applied;
+    } else {
+      entry::Run("recording a delivery in chat", [&] {
+        state.chat.Recorded({.item = report.item, .status = ChatOutcome(report)});
+      });
+    }
     // The binding now holds the Seal; OliverEntryOf reads it again.
     if (report.applied && !RigChecks(state) &&
         GeneratedDelivery(report.item.item).value_or(Delivery{}).kind == GrantKind::kSeal) {
@@ -223,6 +238,7 @@ static void LogOutcome(const PendingReport& report, std::string_view cause = {})
 static void SummarizeCatchUp(Saves& state) {
   if (const auto count = std::exchange(state.catch_up_applied, 0); count != 0) {
     gml::mod::CurrentHost().Info("Archipelago: received {} items while away", count);
+    entry::Run("summarizing deliveries in chat", [&] { state.chat.Summarize({.applied = count}); });
   }
 }
 
@@ -281,14 +297,15 @@ ue::Step DeliverOnGameThread(ue::GameThread game_thread) {
   return more ? ue::Step::kMore : ue::Step::kDone;
 }
 
-void OnConnected(Saves& state, const ev::Connected& connected) {
+bool OnConnected(Saves& state, const ev::Connected& connected) {
   state.regen_mode = ParseRegenMode(connected.slot_data);
   state.room_regen = state.regen_mode;
   state.room_compatible = SlotCompatible(connected.slot_data);
   state.slot_compatible = *state.room_compatible;
   // A declined room's Connected follows its proposal: only the bound character's room says
   // whether its Coin is a check and whether Oliver needs his Seal.
-  const bool bound = state.client && state.client->Binding().Bound();
+  const auto binding = state.client ? state.client->Binding() : archipelago::SaveBinding{};
+  const bool bound = binding.Bound();
   state.room_extra_pickups.reset();
   state.room_oliver_seal.reset();
   if (bound) {
@@ -314,6 +331,7 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   }
   // Held items waiting for the room's options or a live list are due again.
   if (state.client) state.client->RetryHeld();
+  return bound && binding.seed == connected.seed && binding.slot == connected.slot;
 }
 
 void OnDisconnected(Saves& state) {
@@ -325,6 +343,11 @@ void OnDisconnected(Saves& state) {
 }
 
 void ResetDelivery(Saves& state) {
+  // Also reached by deferred departure and Stop, before any later attachment.
+  state.chat.Reset();
+  state.chat_open = false;
+  if (!state.client) state.last_chat_connection = 0;
+
   state.pending_report.reset();
   state.retry_grant_report.reset();
   // The next character on the same connection follows its room.

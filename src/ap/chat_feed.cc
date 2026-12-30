@@ -134,9 +134,14 @@ bool SameReceipt(const gml::archipelago::Item& a, const gml::archipelago::Item& 
 }  // namespace
 
 void ChatFeed::Reset() {
-  const auto next = generation_ + 1;
-  *this = ChatFeed{};
-  generation_ = next;
+  // Release the attachment without constructing a new deque during shutdown.
+  entries_.clear();
+  ++generation_;
+  next_id_ = 1;
+  connection_.reset();
+  team_ = -1;
+  slot_ = 0;
+  prints_ = 0;
 }
 
 void ChatFeed::Append(ChatEntry entry) {

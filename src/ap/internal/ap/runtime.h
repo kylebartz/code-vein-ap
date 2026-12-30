@@ -21,6 +21,7 @@
 
 #include "gml/archipelago/client.h"
 
+#include "ap/chat_feed.h"
 #include "ap/config.h"
 #include "ap/delivery.h"
 #include "ap/generated.h"
@@ -44,6 +45,7 @@ struct RetiredEvents {
   std::vector<archipelago::Event> events;
   std::size_t reported;
   BindingDiagnostic diagnostic;
+  uint64_t chat_request = 0;
 };
 
 struct LogValidation {
@@ -92,6 +94,13 @@ struct Saves {
   uint64_t identity_generation = 0;
 #endif
   std::unique_ptr<archipelago::Client> client;
+  // Presentation only, under mutex. The feed follows the attachment, IDs the client.
+  // A local endpoint change retires already buffered batches without changing AP dispatch.
+  ChatFeed chat;
+  uint64_t last_chat_connection = 0;
+  uint64_t chat_request = 0;
+  uint64_t batch_chat_request = 0;
+  bool chat_open = false;
   std::optional<archipelago::Config> client_config;
   std::optional<archipelago::SaveBinding> initial_binding;
   std::optional<Connection> connection;
@@ -344,7 +353,8 @@ ue::Step PollOnGameThread(ue::GameThread game_thread);
 // Applies one item, or repeats one report, per step while the game stays ready.
 ue::Step DeliverOnGameThread(ue::GameThread game_thread);
 // A new slot connection: the room's Regen option and a safe point for held items.
-void OnConnected(Saves& state, const ev::Connected& connected);
+// Returns whether the handshake matches the bound seed and slot for presentation.
+[[nodiscard]] bool OnConnected(Saves& state, const ev::Connected& connected);
 // The connection closed: the next character waits for the next Connected event's option.
 void OnDisconnected(Saves& state);
 // Forgets the delivery state of the previous character.

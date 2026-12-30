@@ -77,6 +77,7 @@ struct Game {
   int partner_notices = 0;
   // The field notices the AP layer showed (cv::ShowFieldNotice), as UTF-8.
   std::vector<std::string> notices;
+  bool fail_next_notice = false;
   std::optional<std::chrono::steady_clock::time_point> notice_time;
   // Oliver's arena gate (cv/arena_gate.h): what the next close finds, whether it is closed, and
   // the calls that closed or opened it.

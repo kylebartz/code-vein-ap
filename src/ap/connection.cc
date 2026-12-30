@@ -19,6 +19,7 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/chat_feed.h"
 #include "ap/connection_menu.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
@@ -90,7 +91,7 @@ static ue::Step RetireOnGameThread(ue::GameThread game_thread) {
   game_thread.Check();
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
-  auto& [events, reported, diagnostic] = state.retired_events.front();
+  auto& [events, reported, diagnostic, chat_request] = state.retired_events.front();
   const auto remaining = events.size() - std::min(events.size(), kEventsPerStep);
   ReportDiagnostics(events, std::max(reported, remaining), events.size(), diagnostic);
   events.resize(remaining);
@@ -143,17 +144,24 @@ void RetireCurrentEvents(Saves& state) {
   return {};
 }
 
+static void RetireChatRequest(Saves& state) {
+  state.chat_open = false;
+  ++state.chat_request;
+}
+
 void ConnectAttached(Saves& state) {
   if (!state.connection || state.connection_suppressed || state.log_validation ||
       state.log_blocked || state.departing) {
     return;
   }
   const auto& connection = *state.connection;
+  RetireChatRequest(state);
   state.client->Connect(connection.server, connection.slot, connection.password);
   gml::mod::CurrentHost().Info("Archipelago: connecting");
 }
 
 static void RequestDisconnect(Saves& state, bool keep_save) {
+  RetireChatRequest(state);
   const auto& host = gml::mod::CurrentHost();
   if (state.client->RequestDisconnect()) {
     host.Info("Archipelago: disconnect requested");
@@ -162,6 +170,8 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
 
   host.Error("Archipelago: could not queue disconnect. Closing the client");
   auto disconnected = std::move(state.client);
+  state.last_chat_connection = 0;
+  state.chat.Reset();
   Retire(state, disconnected->Poll());
   state.failed_unbound_log.clear();
   // std-exception: performance -- A rejected disconnect must close the existing socket now.
@@ -206,8 +216,10 @@ static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
   const auto diagnostic = outcome == Confirmation::kBound && !state.snapshot_blocked
                               ? BindingDiagnostic::kFollowUp
                               : BindingDiagnostic::kHandled;
-  state.confirmation_events.push_back(
-      {.events = std::move(events), .reported = 0, .diagnostic = diagnostic});
+  state.confirmation_events.push_back({.events = std::move(events),
+                                       .reported = 0,
+                                       .diagnostic = diagnostic,
+                                       .chat_request = state.chat_request});
 }
 
 // The library proposes a binding before the Connected event that carries the room's slot data,
@@ -320,13 +332,60 @@ static void RefuseIncompatibleRoom(Saves& state) {
   RequestDisconnect(state, true);
 }
 
-static void ReportEvent(Saves& state, const archipelago::Event& event) {
+// The client only tags Connected with a session-local ID. Other packets follow the
+// accepted handshake in dispatch order (research/archipelago-chat.md).
+static bool ChatReady(ue::GameThread game_thread, const Saves& state) {
+  return state.client && state.slot && state.pickup_eligible && !state.departing &&
+         !state.connection_suppressed && !state.snapshot_blocked &&
+         state.batch_chat_request == state.chat_request &&
+         RequireAttachedField(game_thread, *state.slot);
+}
+
+static void ObserveChat(ue::GameThread game_thread, Saves& state, const archipelago::Event& event,
+                        bool accepted) {
+  const bool was_open = std::exchange(state.chat_open, false);
+  if (std::holds_alternative<ev::Refused>(event) ||
+      std::holds_alternative<ev::BindingProblem>(event)) {
+    return;
+  }
+
+  if (std::holds_alternative<ev::Connected>(event)) {
+    if (!accepted || !ChatReady(game_thread, state)) return;
+    state.chat.Observe(event, ChatFeed::Clock::now());
+    state.chat_open = true;
+    return;
+  }
+
+  if (!was_open || !ChatReady(game_thread, state)) return;
+  if (std::holds_alternative<ev::Disconnected>(event)) {
+    state.chat.Observe(event, ChatFeed::Clock::now());
+    return;
+  }
+  if (std::holds_alternative<ev::PrintJSON>(event)) {
+    state.chat.Observe(event, ChatFeed::Clock::now());
+  }
+  state.chat_open = true;
+}
+
+static void ReportEvent(ue::GameThread game_thread, Saves& state, const archipelago::Event& event) {
+  bool accepted = false;
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
-    OnConnected(state, *connected);
+    state.chat_open = false;
+    // Replacing a failed client suppresses its successor until the next load.
+    // Its predecessor's remaining events cannot advance the new client's IDs.
+    const bool fresh =
+        !state.connection_suppressed && connected->connection_id > state.last_chat_connection;
+    if (fresh) state.last_chat_connection = connected->connection_id;
+    const bool matches = OnConnected(state, *connected);
+    accepted = fresh && matches && connected->team >= 0 && connected->slot > 0 &&
+               BoundRoomMatches(RigChecks(state), connected->seed, connected->slot) &&
+               (RigChecks(state) || state.room_compatible.value_or(false));
     ArmPendingChecks(state, *connected);
     RefuseIncompatibleRoom(state);
   }
   if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
+  entry::Run("updating Archipelago chat",
+             [&] { ObserveChat(game_thread, state, event, accepted); });
   if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
   ReportDiagnostic(event, state.event_diagnostic);
   std::visit([](const auto& value) { Report(value); }, event);
@@ -338,11 +397,13 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   state.polling_queued = false;
   if (!state.client || !state.slot || !state.connection || state.log_validation ||
       state.log_blocked || !cv::InField(game_thread)) {
+    state.chat_open = false;
     return ue::Step::kDone;
   }
   if (state.next_event == state.events.size()) {
     if (state.confirmation_events.empty()) {
       state.events = state.client->Poll();
+      state.batch_chat_request = state.chat_request;
       // Even the client's buffer can hold a handshake older than an offline pickup.
       // After an empty poll only later handshakes can arm its notice (research/pickup-ui.md).
       if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, 0);
@@ -350,6 +411,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
     } else {
       state.events = std::move(state.confirmation_events.front().events);
       state.event_diagnostic = state.confirmation_events.front().diagnostic;
+      state.batch_chat_request = state.confirmation_events.front().chat_request;
       state.confirmation_events.pop_front();
     }
     state.next_event = 0;
@@ -359,9 +421,10 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
 
   const auto& event = state.events[state.next_event++];
   if (const auto* proposal = std::get_if<archipelago::event::BindProposed>(&event)) {
+    state.chat_open = false;
     ProposeBinding(game_thread, state, *proposal);
   } else {
-    ReportEvent(state, event);
+    ReportEvent(game_thread, state, event);
     if (const auto* confirmed = std::get_if<ev::CheckConfirmed>(&event)) {
       ConfirmOutbound(state, confirmed->location);
     }
@@ -434,6 +497,7 @@ Result<void> RequestMenuDisconnect(ue::GameThread game_thread, const BoundCharac
   const std::scoped_lock lock(state.mutex);
   if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
   if (!state.client->RequestDisconnect()) return Fail("could not queue the disconnect");
+  runtime::RetireChatRequest(state);
   return {};
 }
 
@@ -447,6 +511,7 @@ Result<void> RequestMenuConnection(ue::GameThread game_thread, const BoundCharac
   auto& state = runtime::State();
   const std::scoped_lock lock(state.mutex);
   if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
+  runtime::RetireChatRequest(state);
   state.client->Connect(std::move(server), shown.slot_name, std::move(password));
   return {};
 }

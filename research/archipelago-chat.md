@@ -1,7 +1,7 @@
 # Archipelago chat
 
 Partial (#92, #122). The portable filter accepts typed events and produces a short history
-for one attached character. Only tests drive the feed and its portable HUD.
+for one attached character. The AP runtime supplies the feed. Only tests drive its portable HUD.
 
 ## Which packets count
 
@@ -25,15 +25,15 @@ Checked the game-mod-libs archive pinned in `CMakeLists.txt` at `5aa6765`, its
     A repeated hint stays quiet while the same state remains visible. A change to found
     can appear separately.
 *   Ignore other prints, including `ItemSend`, `ItemCheat`, `ServerChat` and command results.
-    Use fixed statuses for connection changes and refusal. Never forward raw refusal details,
-    logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
+    Use fixed connection statuses. The refusal caption is synthetic. Never forward raw refusal
+    details, logs, slot data or formatted parts. Keep binding and rollback decisions outside the feed.
     The filter has no configuration input. It drops URL schemes, a colon followed later by an
     at sign, and common credential
     labels such as password, API key and bearer. It recognizes token assignments with
     `=` or `:` even with spaces or JSON quotes. This can hide innocent speech. A secret
     typed as ordinary prose cannot reliably be identified.
 
-## Local evidence required for later wiring
+## Local evidence
 
 *   Follow [the confirmed send](pickup-ui.md#outbound-notice-123). `CheckConfirmed` lacks a
     seed. Even a confirmed ID with both names cannot by itself establish a local action.
@@ -126,20 +126,55 @@ The first clear frame after either is empty, even if a menu intervenes. A regres
 test showed two hidden messages leaking through an intervening obstruction before
 suppression lasted all the way to clear.
 
-### Proposed handoff
+### AP handoff
 
-*   In `connection.cc`, use the existing `PollOnGameThread` event dispatch beside
-    `ReportEvent`, after validating the active attachment and room. Skip retired
-    buffers and proposals. Let the feed filter typed events. Use fixed statuses
-    only. Keep raw logs, error strings, credentials and binding decisions out.
-*   In `check_recovery.cc`, keep `ConfirmOutbound` and the existing attachment checks.
-    `ShowOutbound` retries the bound lookup while either name is missing. Pass
-    `Sent(*row)` once at the successful selection's erase, independently of native
-    drawing success. Never infer a send from a packet, a retry or a rendered label.
-*   In `delivery.cc`, call `Recorded` inside the success arm of `Record`, including
-    success through `RepeatReport`. Translate held reasons to the fixed enum.
-    Route applied catch-up counts only through `SummarizeCatchUp` at its exchange.
-    Keep Seal and goal inputs synthetic until their owners confirm the exact events.
+Checked offline with the pinned client and the in-process test server. `Saves::chat`
+belongs to one attachment under the existing mutex. `PollOnGameThread` dispatches
+one event per step. The room must pass all of these gates.
+
+*   Every `Connected` closes the previous route before evaluation. Require a newer
+    session-local connection ID, a nonnegative team and positive AP slot. Reuse
+    `OnConnected`'s binding read to verify the bound seed and AP slot. Require the
+    configured room kind and either the exact rig or compatible generated slot data.
+    The handshake following a declined proposal cannot open chat.
+*   Require the current request, eligible attachment, readable log, unblocked snapshot
+    and settled Offline field with the same native character slot and quiet session.
+    Recheck field readiness at dispatch. A failed gate closes the route until a new
+    accepted handshake. A proposal, binding problem or refusal closes it too.
+    Retired event buffers and diagnostics never enter the feed.
+*   A disconnect preserves history and room quota. Local connection changes invalidate
+    buffered batches, including those captured during binding. The highest observed
+    handshake ID persists across character changes on that client. A replacement client
+    starts its own sequence. `ResetDelivery` clears history on detach, deferred departure
+    and shutdown. A failed disconnect that discards the client also clears it.
+
+**Limit of attribution.** In the pinned library, `Client::Impl::OnSlotConnected`
+can emit a retiring handshake. `Connected` has a session-local ID. `PrintJSON` and
+`Refused` carry no such ID. The client exposes connection status without the session's
+current ID. Dispatch order after an accepted handshake is the presentation boundary.
+An unseen supersession in the same room can leave a print whose socket of origin
+cannot be established. Suppress unattributable refusal text and status. No chat input
+can authorize a check, grant, binding, reconnect or decision.
+
+`ShowOutbound` hands off one resolved row at consumption, before the notice attempt.
+`Record` hands off successful reports, including a repeat after a failed report.
+Applied catch-up uses the existing count exchange in `SummarizeCatchUp`. These local
+outcomes can arrive offline. Presentation runs inside its own error boundary. It adds
+no client polls, scheduled jobs, name lookups or binding copies for speech. History
+work stays within 32 entries and text filtering within 256 retained bytes per field.
+
+Run `build/native/tests/test_ap --test-case='chat handoff*'`. The test reads the feed
+under the same lock. No reader ships. An empty baseline failed ten cases with 23
+missing output or generation assertions. Removing the request and binding checks
+admitted a buffered handshake after a manual disconnect and speech from the wrong
+seed. The one-shot notice failure left one report,
+no grants and no retry after replay. The pinned test client's Found evidence failure
+kept the snapshot blocked until the repeated report succeeded without another grant.
+The matching receipt stayed silent. Tests inject typed handshake IDs at dispatch to
+exercise stale IDs that a normal server cannot choose.
+
+### Native work still held
+
 *   The field owner must supply visibility and clearance. Pause behind menus,
     dialogs, cutscenes or uncertain obstruction. Suppress on HUD hide. On travel
     or leaving settled `FieldAsHost`, remove the widget with `RemoveFromParent`
@@ -158,7 +193,7 @@ middle eviction, hidden bursts, same-content refill and an old attachment snapsh
 
 ## Open
 
-*   Review event routing, attachment lifetime, error codes and name lookup before wiring.
+*   Resolve names and check error wording before showing the feed.
     Replay after history eviction relies on the existing confirmation and delivery paths.
     The filter cannot identify an old attachment from a bare packet.
 *   Study the Lies of P reference. Start with the [native UMG findings](native-ui.md#what-the-hud-work-should-do)

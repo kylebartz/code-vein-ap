@@ -563,6 +563,7 @@ void ShowOutbound(ue::GameThread game_thread, Saves& state) {
     }
     state.outbound.erase(it);
     state.outbound_wait_ticks = 0;
+    entry::Run("recording a confirmed send in chat", [&] { state.chat.Sent(*row); });
     const auto shown = cv::ShowFieldNotice(
         game_thread, ue::ToUtf16(std::format("{} · {}", row->item, row->destination)));
     if (!shown) {
