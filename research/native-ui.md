@@ -611,6 +611,25 @@ equals the one read through the nested field. This reads neither the
 contents of the text nor its reference count. The fake creation path checks
 both the source and the initialized article before submission.
 
+**Read-only Steam check, 2026-12-30.** On 1.53.93354 development build
+`9057a37`, use a disposable Offline character at the Underground Entrance
+Mistle without AP configuration. Run `preview-pickup 1` with the menu
+closed. After expiry, run `task game-test` once and check the field again
+before `preview-pickup 2`. Both loads resolved 31 groups without errors.
+Both commands passed the context checks and matched the live texture to
+`GetIcon`. The native rows showed Chemical Light ×1 and ×2 respectively.
+Both expired. The reload sample was clear, and all four inventory readings
+showed zero carried and zero stored. No new article was created or renamed.
+
+The suite passed 16/16. First ticks took 39.6 ms cold and 30.5 ms on reload.
+Before the first preview, 73 settled ticks averaged 25.7 µs (worst 375.1 µs).
+The 720 ticks including the preview averaged 19.9 µs (worst 1.4 ms). After
+reload the 494 baseline ticks averaged 17.9 µs (worst 335.9 µs), then 648
+ticks including the second preview averaged 19.2 µs (worst 472.1 µs).
+These intervals include inventory reads and had no queue carryover. The
+suite itself had 25 ticks with carryover, a 214.8 ms worst queue tick and
+a 3.9 ms longest step in character save hooks.
+
 **Creation remains unresolved.** Find the ASCII diagnostic
 `PersistentFrameReferenceCollectorArchive == nullptr`. From its reference at
 RVA `0x9f75fd8` follow the table load at +0x4b and the jump at slot +0x28 to
