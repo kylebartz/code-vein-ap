@@ -16,6 +16,7 @@
 #include "cv/flow.h"
 #include "cv/modules.h"
 #include "cv/save.h"
+#include "cv/ui.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 
@@ -44,6 +45,7 @@ std::span<ue::Declarations* const> Declarations() {
       &RestorationDeclarations(),
       &ShopDeclarations(),
       &TitleDeclarations(),
+      &Ui().panel_group,
       &WorldDeclarations(),
       &BossTriggerDeclarations(),
       &ArenaGateDeclarations(),

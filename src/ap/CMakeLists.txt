@@ -9,6 +9,7 @@ if(TARGET gml::archipelago)
       collected_triggers.cc
       connection.cc
       connection_menu.cc
+      connection_panel.cc
       delivery.cc
       delivery_policy.cc
       outbound_row.cc

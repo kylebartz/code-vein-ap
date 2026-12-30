@@ -11,6 +11,7 @@
 #include "doctest/doctest.h"
 #include "gml/archipelago/items.h"
 
+#include "ap/connection_panel.h"
 #include "ap/fake_runtime.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
@@ -179,5 +180,43 @@ TEST_CASE("connection menu withholds incomplete saved identities without a confi
   });
 }
 
+TEST_CASE("field panel reads the full saved pair on each open and drops stale labels") {
+  const aptest::RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(std::filesystem::create_directories(saves));
+  REQUIRE(ap::Start(saves));
+
+  auto binding = gml::archipelago::SaveBinding::Create();
+  binding.seed = "81884490062645558975";
+  binding.slot = 7;
+  binding.slot_name = "Étoile 🌙 " + std::string(120, 'x');
+  const auto record = cv::EncodeSaveRecord(2, binding.Encode());
+  REQUIRE(record);
+  const auto fresh = cv::EncodeSaveRecord(2, gml::archipelago::SaveBinding::Create().Encode());
+  REQUIRE(fresh);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    aptest::Enter(token, 2, *record);
+    aptest::Tick();
+    const auto shown = ap::ReadConnectionPanelText(token);
+    REQUIRE(shown.current);
+    CHECK(shown.current(token));
+    CHECK(shown.text == u"Archipelago\nSlot name   Étoile 🌙 " + std::u16string(120, u'x') +
+                            u"\nSeed   81884490062645558975");
+    aptest::game->table = *fresh;
+    CHECK_FALSE(shown.current(token));
+    CHECK(ap::ReadConnectionPanelText(token).text == u"Archipelago\nUnverified");
+    aptest::Enter(token, 2, *fresh);
+    aptest::Tick();
+    aptest::Tick();
+    const auto unbound = ap::ReadConnectionPanelText(token);
+    CHECK(unbound.text == u"Archipelago\nUnbound");
+    REQUIRE(unbound.current);
+    CHECK(unbound.current(token));
+    aptest::game->table = *record;
+    CHECK_FALSE(unbound.current(token));
+    CHECK(aptest::game->attempted_write.empty());
+  });
+}
 }  // namespace
 }  // namespace cvap

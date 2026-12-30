@@ -1,0 +1,206 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// Shared native UMG declarations for the title and field menus. Use on the game thread
+// after the relevant group resolved. A missing panel declaration leaves the title intact.
+#ifndef SRC_CV_INTERNAL_CV_UI_H_
+#define SRC_CV_INTERNAL_CV_UI_H_
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
+
+#include "ue/containers.h"
+#include "ue/declare.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap::cv {
+
+// ESlateVisibility in Steam 1.53.93354's UMG declarations (research/connection-ui.md).
+enum class SlateVisibility : uint8_t { kHitTestInvisible = 3 };
+// UMG and Slate classes and parameters from the Steam 1.53.93354 SDK.
+// LinearColor is CoreUObject's four consecutive float channels, Margin is SlateCore's
+// left, top, right, bottom (research/connection-ui.md, "Field menu panel").
+struct LinearColor {
+  static constexpr std::string_view kName = "LinearColor";
+  float red, green, blue, alpha;
+};
+struct Margin {
+  static constexpr std::string_view kName = "Margin";
+  float left, top, right, bottom;
+};
+enum class Stretch : uint8_t { kScaleToFit = 2 };
+enum class StretchDirection : uint8_t { kDownOnly = 1 };
+
+}  // namespace cvap::cv
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::SlateVisibility> {
+  static constexpr auto kName = "ESlateVisibility";
+  static constexpr std::array kValues{
+      ue::EnumValueName{cv::SlateVisibility::kHitTestInvisible, "HitTestInvisible"}};
+};
+template <>
+struct cvap::ue::GameEnum<cvap::cv::Stretch> {
+  static constexpr auto kName = "EStretch";
+  static constexpr std::array kValues{ue::EnumValueName{cv::Stretch::kScaleToFit, "ScaleToFit"}};
+};
+template <>
+struct cvap::ue::GameEnum<cvap::cv::StretchDirection> {
+  static constexpr auto kName = "EStretchDirection";
+  static constexpr std::array kValues{
+      ue::EnumValueName{cv::StretchDirection::kDownOnly, "DownOnly"}};
+};
+
+namespace cvap::cv {
+
+// UMG's FAnchorData: Offsets (an FMargin: left, top, right, bottom; with autosize, the position
+// in its first two) at 0x0, Anchors (minimum, maximum) at 0x10, Alignment at 0x20, 0x28 bytes:
+// its reflected members in the Dumper-7 SDK of Steam 1.53.93354, which the mod's own type dump
+// matches member for member (research/engine.md, "Type dump against the Dumper-7 SDK"). Resolve
+// checks only the size; the label's placement in game (research/connection-ui.md, "Title screen
+// label") confirms the order.
+struct AnchorData {
+  static constexpr std::string_view kName = "AnchorData";
+  float left = 0, top = 0, right = 0, bottom = 0;
+  float minimum_x = 0, minimum_y = 0, maximum_x = 0, maximum_y = 0;
+  float alignment_x = 0, alignment_y = 0;
+};
+
+// The text block's style structs, copied from the version bar's label as they are.
+struct SlateFontInfo {
+  static constexpr std::string_view kName = "SlateFontInfo";
+};
+struct SlateColor {
+  static constexpr std::string_view kName = "SlateColor";
+};
+
+// Made on first use and never destroyed (ue/declare.h). Every class is native (UMG, Engine and
+// Extensions), loaded before the first tick (docs/standards/game-types.md).
+struct UiTypes {
+  ue::Declarations group{"title"};
+
+  struct UIHelper : ue::Bind {
+    explicit UIHelper(ue::Declarations& g) : Bind(g, "UIHelper") {}
+    ue::StaticFunction<ue::Object(ue::Object)> get_ui_manager{
+        *this, "GetUIManager", {"WorldContextObject"}};
+  } ui_helper{group};
+
+  struct UIManagerComponent : ue::Bind {
+    explicit UIManagerComponent(ue::Declarations& g) : Bind(g, "UIManagerComponent") {}
+    ue::MemberFunction<ue::Object(ue::FName)> get_menu{*this, "GetMenu", {"TargetMenuName"}};
+  } ui_manager{group};
+
+  struct UserWidget : ue::Bind {
+    explicit UserWidget(ue::Declarations& g) : Bind(g, "UserWidget") {}
+    ue::Field<ue::Object> widget_tree{*this, "WidgetTree"};
+  } user_widget{group};
+
+  struct WidgetTree : ue::Bind {
+    explicit WidgetTree(ue::Declarations& g) : Bind(g, "WidgetTree") {}
+    ue::Field<ue::Object> root_widget{*this, "RootWidget"};
+  } widget_tree{group};
+
+  struct Widget : ue::Bind {
+    explicit Widget(ue::Declarations& g) : Bind(g, "Widget") {}
+    ue::MemberFunction<void()> remove_from_parent{*this, "RemoveFromParent", {}};
+  } widget{group};
+
+  struct PanelWidget : ue::Bind {
+    explicit PanelWidget(ue::Declarations& g) : Bind(g, "PanelWidget") {}
+    ue::MemberFunction<int32_t()> get_children_count{*this, "GetChildrenCount", {}};
+    ue::MemberFunction<ue::Object(int32_t)> get_child_at{*this, "GetChildAt", {"Index"}};
+  } panel{group};
+
+  struct CanvasPanel : ue::Bind {
+    explicit CanvasPanel(ue::Declarations& g) : Bind(g, "CanvasPanel") {}
+    ue::MemberFunction<ue::Object(ue::Object)> add_child_to_canvas{
+        *this, "AddChildToCanvas", {"Content"}};
+  } canvas{group};
+
+  struct CanvasPanelSlot : ue::Bind {
+    explicit CanvasPanelSlot(ue::Declarations& g) : Bind(g, "CanvasPanelSlot") {}
+    ue::MemberFunction<void(AnchorData)> set_layout{*this, "SetLayout", {"InLayoutData"}};
+    ue::MemberFunction<void(bool)> set_auto_size{*this, "SetAutoSize", {"InbAutoSize"}};
+  } canvas_slot{group};
+
+  struct TextBlock : ue::Bind {
+    explicit TextBlock(ue::Declarations& g) : Bind(g, "TextBlock") {}
+    ue::Field<ue::StructRef<SlateFontInfo>> font{*this, "Font"};
+    ue::Field<ue::StructRef<SlateColor>> color{*this, "ColorAndOpacity"};
+    ue::MemberFunction<void(ue::FText)> set_text{*this, "SetText", {"InText"}};
+    ue::MemberFunction<void(ue::StructRef<SlateFontInfo>)> set_font{
+        *this, "SetFont", {"InFontInfo"}};
+    ue::MemberFunction<void(ue::StructRef<SlateColor>)> set_color{
+        *this, "SetColorAndOpacity", {"InColorAndOpacity"}};
+  } text_block{group};
+
+  struct GameplayStatics : ue::Bind {
+    explicit GameplayStatics(ue::Declarations& g) : Bind(g, "GameplayStatics") {}
+    // Reflection names the second parameter Outer (Dumper-7 spells it Outer_0).
+    ue::StaticFunction<ue::Object(ue::Class, ue::Object)> spawn_object{
+        *this, "SpawnObject", {"ObjectClass", "Outer"}};
+  } statics{group};
+
+  ue::Declarations panel_group{"connection panel"};
+  struct Visibility : ue::Bind {
+    explicit Visibility(ue::Declarations& g) : Bind(g, "Widget") {}
+    ue::MemberFunction<void(SlateVisibility)> set_visibility{
+        *this, "SetVisibility", {"InVisibility"}};
+  } visibility{panel_group};
+
+  struct MenuBase : ue::Bind {
+    explicit MenuBase(ue::Declarations& g) : Bind(g, "MenuBase") {}
+    ue::MemberFunction<bool()> is_active{*this, "IsActive", {}};
+    ue::MemberFunction<bool()> is_open{*this, "IsMenuOpen", {}};
+    ue::MemberFunction<bool()> is_closing{*this, "IsMenuClosing", {}};
+  } menu{panel_group};
+
+  struct Content : ue::Bind {
+    explicit Content(ue::Declarations& g) : Bind(g, "PanelWidget") {}
+    ue::MemberFunction<ue::Object(ue::Object)> add_child{*this, "AddChild", {"Content"}};
+  } content{panel_group};
+
+  struct Border : ue::Bind {
+    explicit Border(ue::Declarations& g) : Bind(g, "Border") {}
+    ue::MemberFunction<void(LinearColor)> set_brush_color{*this, "SetBrushColor", {"InBrushColor"}};
+    ue::MemberFunction<void(Margin)> set_padding{*this, "SetPadding", {"InPadding"}};
+  } border{panel_group};
+
+  struct ScaleBox : ue::Bind {
+    explicit ScaleBox(ue::Declarations& g) : Bind(g, "ScaleBox") {}
+    ue::MemberFunction<void(Stretch)> set_stretch{*this, "SetStretch", {"InStretch"}};
+    ue::MemberFunction<void(StretchDirection)> set_stretch_direction{
+        *this, "SetStretchDirection", {"InStretchDirection"}};
+  } scale{panel_group};
+};
+
+[[nodiscard]] UiTypes& Ui();
+
+// The first widget under `root`, itself included, that `wanted` accepts, breadth first through
+// the panels; empty if there is none.
+template <typename Wanted>
+[[nodiscard]] ue::Object FindWidget(ue::GameThread game_thread, ue::Object root, std::size_t limit,
+                                    Wanted wanted) {
+  const UiTypes& types = Ui();
+  if (!root) return {};
+  std::vector<ue::Object> widgets{root};
+  for (std::size_t next = 0; next < widgets.size() && widgets.size() <= limit; ++next) {
+    const ue::Object widget = widgets[next];
+    if (!widget) continue;
+    if (wanted(widget)) return widget;
+    if (!types.panel.Is(widget)) continue;
+    const int32_t count = types.panel.get_children_count.Call(game_thread, widget);
+    for (int32_t i = 0; i < count && widgets.size() < limit; ++i) {
+      widgets.push_back(types.panel.get_child_at.Call(game_thread, widget, i));
+    }
+  }
+  return {};
+}
+
+}  // namespace cvap::cv
+
+#endif  // SRC_CV_INTERNAL_CV_UI_H_

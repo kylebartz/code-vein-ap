@@ -486,6 +486,69 @@ first.
 
 **Status:** verified (live, as above; run 4's `task game-test` was 15 of 16, see there).
 
+## Keyboard Back with dummy text
+
+**Status:** one stock Steam 1.53.93354 Offline trial (#97). Continued a disposable
+Underground character to the Mistle. With no loader, calibrated the owning controller's
+Escape from the field menu's own Cancel and required both release and closure within
+three seconds. Reopened once. The owner reported `FieldMenu`, active and open.
+
+After the opening key was up, mounted two native edit boxes with password mode set on
+the second before display. Kept the menu active. Typed three dummy characters, Tab,
+three more (100 ms holds, 500 ms gaps). The caret moved to the second box. The first
+showed plain text and the second showed three bullets. No text was read by the probe.
+Sent one Escape then Down sequence with the same timing to keep operator latency out
+of the return test.
+
+| Time from probe start (ms) | Observation |
+|---|---|
+| 22,143 | First edit box focused |
+| 30,817 | Second edit box focused |
+| 39,989 | Escape release with second box focused, just pressed false |
+| 40,052 | Form removed, owner focus and selection sample unchanged |
+| 40,500–40,501 | Stock Down then selection change on that menu, Stats to Weapon 1 |
+| 47,815–47,816 | Separate Escape reached stock Cancel and closed the menu |
+| 49,823 | Two seconds without another owner, play visible at the Mistle |
+
+No viewport focus fallback or connection request. The local waiting commands ended
+early after the completion marker. The same Windows probe process finished its timed
+attachment with exit 0. Normal Quit via Offline title also exited 0. Both independent
+checks matched original saves and deployment after restoration. This proves one
+keyboard path. It does not prove remaps, a held key, controller Back, owner destruction,
+or that a production form can consume every stock action.
+
+## Field menu panel
+
+**Status:** native implementation awaiting Steam placement and removal proof (#97, #99).
+In the cooked Steam build, `BP_PlayerIndicatorUIComponent_C` compares the opening menu
+to `FieldMenu`. The field component's Open passes the menu name and `WDT_FieldMenu_C`
+to OpenTopMenu. The keyboard trial confirmed the name on the live owner. Still verify
+lookup through `UIManagerComponent:GetMenu`. The cooked tree has a canvas and a
+`FieldName` text block. Use its font and color. Steam SDK UMG declares Border padding
+(left, top, right, bottom) and brush color (RGBA), ScaleBox ScaleToFit (2) and DownOnly
+(1), and Widget HitTestInvisible (3). Test each reflected declaration after a reload.
+
+The read-only panel leaves focus, button prompts and Back to the native field menu.
+Inspect only in queued work spaced six ticks apart in the field. Recheck the carrier
+only for a displayed identity or a new panel. Drop a changed snapshot on inspection.
+No observer can guarantee instantaneous removal between samples. Native text retains
+a reference for the process. Reuse identical captions and stop at 128 distinct ones
+per DLL load. Shutdown waits two seconds for game-thread removal. A timeout can leave
+a passive widget until the owner dies or the next load checks the stored slots and
+outer before removal. The widget carries no callback into the DLL.
+
+For a separately authorized Offline proof, use a disposable verified character, a
+fresh binding and a damaged copy. Record the untouched menu first, then each open,
+selection, submenu, dialog and close. At 1080p and 4K compare the upper right against
+the tabs, field name, prompts, notices and send rows. Check both full lines and glyphs
+with a long Unicode name. Scaling can preserve the string yet make it unreadable.
+Verify stock Down, Back and mouse hit testing, then repeated open, close, field exit,
+return to title, same-slot replacement, unload with the menu open and reload. Count
+zero panels on exit and exactly one after reopening. Check the title label, queue
+budget and first tick before and after reload. Stop on stale text, overlap, duplicate,
+focus change, unexpected save, Online state or failed cleanup. Do not add a shortcut
+for actions. Prove native controls and their prompts separately before submission.
+
 ## Controller Back and button prompts
 
 **Status:** static, Steam 1.53.93354 SDK declarations. In the
@@ -567,7 +630,7 @@ Item progress can change without changing identity.
 long saved name with a different configured slot and an unavailable endpoint, a replacement
 in the same native slot, a changed name, title and unload. Valid Unicode survives without
 a config. Reject names that would change during conversion to native text. The reader
-neither attaches nor writes. No widget calls it yet.
+neither attaches nor writes. The field panel calls it in queued inspections.
 It cannot establish which character a title row represents.
 
 ## Field connection requests
@@ -643,7 +706,7 @@ values. One trial per attachment, 240 s maximum, stop input at 200 s. No automat
 
 ## Open
 
-*   True Back with text, keyboard and controller navigation, mask and validation feedback,
+*   Reverse Tab, controller navigation and Back, mask and validation feedback,
     native styling and prompts, owner loss and teardown remain live questions (#97).
 *   No verified read-only link from a title card to a binding exists yet. Keep the
     [Load safeguards](save.md#load-menu-labels), including the ambiguous Continue index.

@@ -10,10 +10,12 @@
 
 #include "gml/mod.h"
 
+#include "ap/connection_panel.h"
 #include "ap/save_binding.h"
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
+#include "cv/connection_panel.h"
 #include "cv/cv.h"
 #include "cv/save.h"
 #include "cv/shops.h"
@@ -34,6 +36,7 @@ namespace cvap {
 static void OnTick(ue::GameThread game_thread) {
   cv::OnEveryTick(game_thread);
   ap::OnTick(game_thread);
+  cv::OnConnectionPanelTick(game_thread, &ap::ReadConnectionPanelText);
 }
 
 static Result<void> Start(const gml::mod::Host& host) {
@@ -88,6 +91,7 @@ static void Stop() {
   dev::StopJournal();
   dev::StopDiagnostics();
 #endif
+  cv::RemoveConnectionPanel();
   cv::RemoveTitleLabel();  // needs the game thread
   ap::FinishChecks();      // so does this
   ue::StopGameThread();    // then this: it waits for cv/'s tick functions, which may install hooks
