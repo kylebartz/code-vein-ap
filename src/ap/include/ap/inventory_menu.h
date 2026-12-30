@@ -85,6 +85,9 @@ class InventoryMenu {
   InventoryMenu(InventoryMenu&&) = delete;
   InventoryMenu& operator=(InventoryMenu&&) = delete;
 
+  // A lost or changed generation or identity (even transiently Unverified) retires this
+  // instance permanently. Use a fresh generation to reopen. Unavailable server status
+  // alone can recover. Supply MenuServerStatus and independent retry evidence.
   [[nodiscard]] MenuEffect Refresh(std::uint64_t generation, const MenuIdentity& current,
                                    std::string_view server_status, Retry retry);
   [[nodiscard]] InventoryView View() const;
