@@ -877,9 +877,9 @@ Keep release and listener exclusivity unknown in both trials.
 once after title declarations resolve. Require live border and tree slots, widget type,
 exact Border class and matching outer before removal. The release has no preview
 command, preview declaration group, inspection or caption reader. Opening the field
-menu alone does nothing in either build.
+menu alone does nothing by default in either build.
 
-Only the dev command `preview-stats` requests a mount. The Steam 1.53.93354 SDK
+By default only the dev command `preview-stats` requests a mount. The Steam 1.53.93354 SDK
 declares `MenuBase:GetSelectedMenuPiece` with one MenuPieceBase pointer return at
 offset zero, eight bytes. The keyboard trial sampled this getter. The cooked
 `SelectFocusSlot` calls SetSelectedMenuPiece with FieldMenu02_Status at byte 144.
@@ -925,6 +925,27 @@ stopped at the title after an unexpected desktop idle reset. The 3840×2160
 client showed the configured Choose Offline label. No Continue, connection,
 preview command, timing comparison, reload or game-test. The title screenshot
 cannot establish field layout or input behavior.
+
+### Automatic Stats trial mode
+
+The development command `auto-stats 1` opts into showing the same passive
+snapshot when Stats settles. Enable it in a quiet Offline field. It starts off
+on each load. Use `auto-stats 0` to disable and remove an automatic card.
+The explicit preview and automatic mode exclude each other. Neither changes
+the connection. The status is sampled at mount and can become stale until
+the next opening.
+
+With the card hidden, check the Stats owner every six ticks. Require two
+matching observations of the selected piece and tree before mounting.
+Recheck the verified identity before showing the card. While visible, inspect
+each tick as queue capacity permits. Dismiss on loss of selection, owner or
+character lifetime. Require two absent observations before allowing another
+mount. A rapid close and reopen may therefore miss a snapshot. Leaving the
+field, a failed inspection or failed mount disarms the trial.
+
+This trial keeps the W18 geometry and mouse transparency. Check the first
+opening, Back, a reload with Stats closed, default-off behavior after reload
+and a fresh opt-in. Measure timing with automatic mode both off and on.
 
 ### Steam Stats trial
 
