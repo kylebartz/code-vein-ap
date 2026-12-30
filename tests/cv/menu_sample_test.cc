@@ -100,6 +100,7 @@ struct Menus {
 
   explicit Menus(FakeEngine& engine) : fake(&engine) {
     replies = {};
+    // ProcessEvent occupies slot 0x3F on Steam (research/engine.md).
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- fake ProcessEvent vtable slot
     memory->Write(vtable + (Address{0x3F} * 8), reinterpret_cast<Address>(&MenuEvent));
     AddQueries();

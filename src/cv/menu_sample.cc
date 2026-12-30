@@ -94,7 +94,9 @@ Result<MenuSample> ReadMenuSample(ue::GameThread game_thread) {
   // GameInstance errors can contain object paths. Check the same root immediately before
   // the guard on this game thread so only the session refusal reaches the command.
   const auto instance = GameInstance(game_thread);
-  if (!instance || !*instance) return Fail("game instance unavailable");
+  if (!instance || !ue::LiveObject(game_thread, instance->Address())) {
+    return Fail("game instance unavailable");
+  }
   if (!FlowDeclarations().Ready()) return Fail("field declarations unavailable");
   const auto ready = RequireOfflineField(game_thread);
   if (!ready) return std::unexpected(ready.error());

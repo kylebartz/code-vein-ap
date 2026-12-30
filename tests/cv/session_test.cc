@@ -318,6 +318,23 @@ TEST_CASE("menu sample checks the actual session and host field before any UI lo
   });
 }
 
+TEST_CASE("menu sample refuses a pending kill instance before session queries") {
+  SessionEngine engine;
+  test::OnGameThread([&](ue::GameThread thread) {
+    const auto type = ue::FindClass(thread, "AppGameInstance");
+    REQUIRE(type);
+    const auto dying =
+        engine.fake.AddObject("Dying", type.Address(), 0, 0, FakeEngine::kIfPendingKill);
+    engine.memory.Write(dying + 0x28, engine.flow_object);
+    engine.memory.Write(ue::Engine(thread).Address() + 0x28, dying);
+    const auto reads = answers.mode_reads;
+    const auto sample = cv::ReadMenuSample(thread);
+    REQUIRE_FALSE(sample);
+    CHECK_EQ(sample.error().message, "game instance unavailable");
+    CHECK_EQ(answers.mode_reads, reads);
+  });
+}
+
 TEST_CASE("menu sample keeps a wrong game instance path out of the error") {
   SessionEngine engine;
   const auto other = engine.fake.AddObject("PrivateName", engine.fake.ObjectClass());
