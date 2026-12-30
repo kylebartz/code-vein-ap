@@ -702,9 +702,14 @@ capture. This tests a stock article only. It leaves temporary article
 ownership, recipient text and interleaving with real gains open.
 
 `task game-test` passed 16/16. First ticks took 39.9 ms cold and 30.1 ms on
-reload with 30 declaration groups and zero errors each. During the burst
-interval the worst game-thread tick took 784.9 µs and the queue carried no
-work over. The suite itself recorded a 216.6 ms worst queue tick and 25 ticks
+reload with 30 declaration groups and zero errors each. At the same settled
+Mistle, tick work before the burst averaged 18.2 µs over 132 ticks with a
+47.8 µs maximum. Across 1,629 ticks including the burst and inventory reads,
+it averaged 21.5 µs with a 784.9 µs maximum. The worst queue tick rose from
+30.2 to 769.7 µs. Neither interval carried work over. These intervals do
+not isolate the cost of a single notice.
+
+The suite itself recorded a 216.6 ms worst queue tick and 25 ticks
 with work carried over. Its longest step was 4.1 ms in character save hooks.
 
 ##### Alternative if the stock branch fails
