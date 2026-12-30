@@ -1286,11 +1286,45 @@ and clear drafts even on failure. Those APIs retain authority. Back cancels queu
 and discards late replies. It cannot retract a sent request. Only correlate a result
 with independent evidence. Never surface raw errors or the character token.
 
-No native receiver or client action runs here. Mouse blocking, original focus, actual
+The policy itself performs no client actions. Mouse blocking, original focus, actual
 release, resize, travel, unload and reload remain unproved. Unbound permits server,
 masked password and slot drafts but cannot submit a request. First connect needs separate
 review of exact unbound attachment, session eligibility, library proposal consent and
 persistence before submission can be enabled.
+
+### Settings requests from the inventory
+
+The development-only `cv::PointerReceiver` pairs mouse edges before they reach the
+menu policy. Give each enabled control a stable nonzero ID. Zero is a stock hit
+outside the dialog and a blocked background inside it. Keep the original selection
+and focus separate. A stock drag retains its release. Losing capture, changing owners
+or stopping cancels activation. Keep routing held releases even after retirement.
+Restore focus only after revalidating the original owner and both targets.
+
+Offline tests drove a fake hit and capture through this receiver, the real policy
+and the request adapter. Inert input failed eight receiver cases. Mixed buttons and
+a stale hit on the dimmer also exposed errors in early versions. There is no live
+mouse listener. A native implementation still needs exclusive handling before stock
+dispatch, release observation independent of capture and safe removal during a pause.
+
+Development builds have a game-thread adapter for one inventory owner. It records the
+attachment generation and original identity on open. Before handling input, refresh
+the policy with the current owner and independently established retry state. Do this
+on discrete actions only. The carrier lookup scans the progress table.
+
+On a matched release, pass the ticket and current editor values to `InventoryDialog::Submit`.
+It checks the owner, attachment, character and link again before taking the ticket.
+The existing request API checks the original displayed character before changing the
+connection. Discard the editor contents on handoff, invalidation or error. Show only
+the policy's fixed rejection message. The caller receives the underlying error.
+Completion here means local handoff only. A later refusal needs independent correlation
+before we can attribute it to a dialog.
+
+The loopback test uses a fake game and two real local endpoints. The inert adapter
+left the original connection open after Yes. With dispatch enabled the test checks
+the second handshake's bound slot and password, an unchanged save, duplicate tickets,
+bad edits, busy sessions, replaced owners and a reload of the very same character.
+The test supplies stopped retry evidence after observing the manual disconnect.
 
 ## Field connection requests
 

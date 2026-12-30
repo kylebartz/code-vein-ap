@@ -4,6 +4,7 @@
 #include "ap/connection_panel.h"
 
 #include <cstdint>
+#include <expected>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "ap/menu_actions.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
+#include "base/error.h"
 #include "cv/connection_panel.h"
 #include "cv/flow.h"
 #include "ue/game_thread.h"
@@ -95,6 +97,46 @@ cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
 }
 
 }  // namespace
+
+InventoryDialog::InventoryDialog(ue::GameThread thread, std::uint64_t owner)
+    : attachment_(Generation()), shown_(ReadMenuIdentity(thread)), menu_(owner, shown_) {
+  static_cast<void>(Refresh(thread, owner, Retry::kUnknown));
+}
+
+MenuEffect InventoryDialog::Refresh(ue::GameThread thread, std::uint64_t owner, Retry retry) {
+  thread.Check();
+  if (Generation() != attachment_) return menu_.Refresh(0, {}, "Unavailable", retry);
+  // MenuServerStatus already checks the carrier. Read it again only when we
+  // need to distinguish a changed character from a temporarily unavailable link.
+  if (const auto* bound = std::get_if<BoundCharacter>(&shown_)) {
+    const auto status = MenuServerStatus(thread, *bound);
+    if (status != "Unavailable") return menu_.Refresh(owner, shown_, status, retry);
+  }
+  return menu_.Refresh(owner, ReadMenuIdentity(thread), "Unavailable", retry);
+}
+
+Result<MenuEffect> InventoryDialog::Submit(ue::GameThread thread, std::uint64_t owner,
+                                           MenuTicket ticket, MenuEdits edits, Retry retry) {
+  const auto refreshed = Refresh(thread, owner, retry);
+  if (refreshed.clear_drafts) return refreshed;
+
+  const auto* bound = std::get_if<BoundCharacter>(&shown_);
+  if (!bound) return refreshed;
+  auto effect = menu_.Take(ticket);
+  if (!effect.action) return effect;
+
+  // Only a bound character can generate a request. Pass the original snapshot so the
+  // request API can independently check the carrier immediately before dispatch.
+  const auto result = *effect.action == MenuTarget::kDisconnect
+                          ? RequestMenuDisconnect(thread, *bound)
+                          : RequestMenuConnection(thread, *bound, std::move(edits.server),
+                                                  std::move(edits.password));
+  // A completed handoff says nothing about the network outcome. The client reports
+  // it asynchronously. Never display transport or editor text as a dialog error.
+  menu_.Finish(ticket, result ? MenuResult::kAccepted : MenuResult::kRejected);
+  if (!result) return std::unexpected(result.error());
+  return effect;
+}
 
 cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread) {
   return ReadCaption(game_thread, true);

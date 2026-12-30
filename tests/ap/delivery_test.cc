@@ -31,6 +31,7 @@
 #include "ap/connection_panel.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
+#include "ap/inventory_menu.h"
 #include "ap/menu_actions.h"
 #include "ap/rig.h"
 #include "ap/save_binding.h"
@@ -44,6 +45,7 @@
 #include "cv/grants.h"
 #include "cv/partner.h"
 #include "cv/pickups.h"
+#include "cv/pointer_receiver.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
 #include "support/fake_host.h"
@@ -1192,6 +1194,134 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
       CHECK_EQ(original.OpenConnections(), 1);
       CHECK_EQ(other.Connections(), 0);
     }
+  });
+}
+
+// Fake native hit testing and capture. Exercise the real receiver, menu policy
+// and request adapter together against the two in-process servers.
+ap::MenuEffect ClickSetting(cv::PointerReceiver& mouse, ap::InventoryMenu& menu,
+                            ap::MenuTarget target) {
+  constexpr cv::PointerOwner kOwner{.generation = 7, .selection = 1, .focus = 2};
+  const cv::PointerHit hit{
+      .owner = kOwner, .control = static_cast<uint64_t>(target), .modal = menu.View().dimmed};
+  const auto down = mouse.Down(cv::PointerButton::kPrimary, hit);
+  REQUIRE(down.consumed);
+  REQUIRE(down.capture == cv::PointerCapture::kAcquire);
+  REQUIRE(down.action == cv::PointerAction::kPress);
+  REQUIRE(menu.Press(target, {.selection = kOwner.selection, .focus = kOwner.focus}));
+
+  const auto up = mouse.Up(cv::PointerButton::kPrimary, hit, true);
+  REQUIRE(up.consumed);
+  REQUIRE(up.capture == cv::PointerCapture::kRelease);
+  REQUIRE(up.action == cv::PointerAction::kRelease);
+  return menu.Release(target);
+}
+
+TEST_CASE("inventory dialog hands each confirmed action to the displayed character once") {
+  const RuntimeFixture fixture;
+  fake::Server original;
+  fake::Server other;
+  for (auto* server : {&original, &other}) {
+    server->WithRoom(GeneratedRoom);
+    AnswerWithSlotData(*server, kExtraSlotData);
+  }
+  REQUIRE(ap::Start(InstallGenerated(fixture, original.Url())));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(original);
+  }));
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    ap::InventoryDialog dialog(token, 7);
+    auto& menu = dialog.Input();
+    cv::PointerReceiver mouse({.generation = 7, .selection = 1, .focus = 2});
+    const auto click = [&](ap::MenuTarget target) { return ClickSetting(mouse, menu, target); };
+
+    REQUIRE_EQ(menu.View().status, "AP Online");
+    CHECK_EQ(menu.View().slot, "Vein");
+    CHECK_FALSE(click(kSettings).ticket);
+    REQUIRE(menu.View().dimmed);
+    auto action = kReconnect;
+
+    SUBCASE("only confirmed disconnect stops retries before connecting elsewhere") {
+      CHECK_FALSE(click(kDisconnect).ticket);
+      CHECK(menu.View().confirm_disconnect);
+      CHECK_EQ(original.OpenConnections(), 1);
+      const auto yes = click(kYes);
+      REQUIRE(yes.ticket);
+      const auto stop = dialog.Submit(token, 7, *yes.ticket, {});
+      REQUIRE(stop);
+      CHECK(stop->clear_drafts);
+      CHECK(stop->action == kDisconnect);
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return original.OpenConnections() == 0;
+      }));
+      CHECK_FALSE(dialog.Refresh(token, 7, ap::Retry::kStopped).clear_drafts);
+      REQUIRE_EQ(menu.View().status, "AP Offline");
+      action = kConnect;
+    }
+
+    const auto retry = action == kConnect ? ap::Retry::kStopped : ap::Retry::kUnknown;
+
+    menu.SetServerPresent(true);
+    const auto request = click(action);
+    REQUIRE(request.ticket);
+    auto generation = 7U;
+    std::string endpoint = other.Url();
+    bool reject = false;
+    SUBCASE("owner replaced") {
+      ++generation;
+      reject = true;
+    }
+    SUBCASE("same save reloaded") {
+      Reload(carrier);
+      reject = true;
+    }
+    SUBCASE("unsafe session") {
+      game->session_busy = true;
+      reject = true;
+    }
+    SUBCASE("invalid edit") {
+      endpoint = "ws://user@server";
+      reject = true;
+    }
+    SUBCASE("valid edit") {}
+
+    const auto submitted = dialog.Submit(token, generation, *request.ticket,
+                                         {.server = endpoint, .password = "sample-secret"}, retry);
+    CHECK((!submitted || submitted->clear_drafts));
+    const auto replay = dialog.Submit(token, generation, *request.ticket, {}, retry);
+    REQUIRE(replay);
+    CHECK_FALSE(replay->action);
+    if (reject) {
+      CHECK((!submitted || !submitted->action));
+      CHECK_EQ(other.Connections(), 0);
+      if (endpoint != other.Url()) {
+        CHECK_FALSE(submitted);
+        CHECK_EQ(menu.View().error, "Request rejected");
+      } else {
+        CHECK_FALSE(menu.View().dimmed);
+      }
+      return;
+    }
+
+    REQUIRE(submitted);
+    REQUIRE(submitted->action == action);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return Connected(other);
+    }));
+    const auto requests = other.Commands("Connect");
+    REQUIRE_EQ(requests.size(), 1);
+    CHECK_EQ(requests.front().at("name"), "Vein");
+    CHECK_EQ(requests.front().at("password"), "sample-secret");
+    CHECK_FALSE(std::ranges::any_of(
+        test::Logged(), [](const std::string& line) { return line.contains("sample-secret"); }));
+    CHECK_EQ(game->table, carrier);
   });
 }
 

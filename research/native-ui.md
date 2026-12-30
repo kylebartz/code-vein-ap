@@ -356,6 +356,27 @@ indices of both sends could distinguish all assignments. That information
 was supplied by the fixture. A hook at the final text setter alone cannot
 recover it. No stock label was modified.
 
+#### Queue indices can change owners
+
+**Static, Steam 1.53.93354 (#107).** Reward, inventory, shortcut and palette
+paths inspected here read existing articles. In one snapshot all 1,160 objects
+across six article classes were defaults or had `DA_` paths. This does not
+exclude temporary instances elsewhere.
+
+The page stores the append index in a local at disk byte 211 and never reads it.
+The drain walks backwards and removes the saved index after synchronous display,
+even if display fails. None of the 16 page functions exposed an event identifying
+that occurrence. After a drain, an identical gain can occupy the send's old index
+at the same queue depth. Removing by snapshot could delete the gain.
+
+Native array removal preserves survivor order but can move storage. The wildcard
+Remove thunk at Steam RVA `1091A370` needs a property descriptor. The inspected
+out-parameter path without bytecode supplies the address alone and takes the
+error branch at `1091A457`. The SDK integer array signature therefore supplies
+no verified erase operation for this queue. The offline audit rejected changes
+to append index use, removal index, branching on the display result and an extra
+queue clear. No game call or removal was attempted.
+
 #### How the HUD binds the pickup page
 
 **Static, Steam 1.53.93354.** The [package read](#what-the-page-accepts) above
