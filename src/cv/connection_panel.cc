@@ -203,6 +203,31 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
          LiveBorder(thread) && shown.held(thread);
 }
 
+// Record the border before adding it so even a failed fit check can remove it.
+[[nodiscard]] Result<void> InsertHiddenCard(ue::GameThread thread, Stats owner, ue::Object canvas,
+                                            ue::Object card) {
+  const auto& ui = Ui();
+  const auto tree = owner.tree;
+  if (State().watch.Stopping()) return Fail("preview stopping");
+  Mounted() = {.border = card,
+               .index = ue::ObjectIndex(card),
+               .tree = tree,
+               .tree_index = ue::ObjectIndex(tree)};
+
+  const auto slot = ui.canvas.add_child_to_canvas.Call(thread, canvas, card);
+  if (!ui.canvas_slot.Is(slot)) return Fail("connection panel canvas slot missing");
+  ui.canvas_slot.set_layout.Call(thread, slot, kPlacement);
+
+  ui.visibility.force_layout_prepass.Call(thread, card);
+  const auto measured = ui.visibility.get_desired_size.Call(thread, card);
+  const auto viewport = ui.layout.get_viewport_size.Call(thread, owner.selected);
+  const auto scale = ui.layout.get_viewport_scale.Call(thread, owner.selected);
+  if (!PreviewFits(viewport.x, viewport.y, scale, measured.x, measured.y)) {
+    return Fail("Stats preview does not fit");
+  }
+  return {};
+}
+
 [[nodiscard]] Result<void> Mount(ue::GameThread thread, Stats owner, ReadPanelText read) {
   const auto tree = owner.tree;
   const auto& ui = Ui();
@@ -214,6 +239,7 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
                   [&](ue::Object widget) { return widget == owner.selected; })) {
     return Fail("Stats selection outside the field canvas");
   }
+
   const auto style = FindWidget(thread, canvas, kSearchLimit, [&](ue::Object widget) {
     return ui.text_block.Is(widget) && ue::ObjectName(widget) == kStyle;
   });
@@ -227,26 +253,16 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   if (!text) return std::unexpected(text.error());
   const auto card = MakeCard(thread, tree, style, *text);
   if (!card) return std::unexpected(card.error());
-  if (State().watch.Stopping()) return Fail("preview stopping");
-  Mounted() = {.border = *card,
-               .index = ue::ObjectIndex(*card),
-               .tree = tree,
-               .tree_index = ue::ObjectIndex(tree)};
-  const auto slot = ui.canvas.add_child_to_canvas.Call(thread, canvas, *card);
-  if (!ui.canvas_slot.Is(slot)) return Fail("connection panel canvas slot missing");
-  ui.canvas_slot.set_layout.Call(thread, slot, kPlacement);
-  ui.visibility.force_layout_prepass.Call(thread, *card);
-  const auto measured = ui.visibility.get_desired_size.Call(thread, *card);
-  const auto viewport = ui.layout.get_viewport_size.Call(thread, owner.selected);
-  const auto scale = ui.layout.get_viewport_scale.Call(thread, owner.selected);
-  if (!PreviewFits(viewport.x, viewport.y, scale, measured.x, measured.y)) {
-    return Fail("Stats preview does not fit");
-  }
+
+  const auto inserted = InsertHiddenCard(thread, owner, canvas, *card);
+  if (!inserted) return inserted;
+
   const auto current = Current(thread, owner, shown);
   if (!current) return std::unexpected(current.error());
   if (!*current || !shown.current(thread) || State().watch.Stopping()) {
     return Fail("Stats preview expired");
   }
+
   State().owner = owner;
   State().shown = std::move(shown);
   ui.visibility.set_visibility.Call(thread, *card, SlateVisibility::kHitTestInvisible);
