@@ -668,7 +668,7 @@ TEST_CASE("type discovery skips loading classes and starts fresh on each resolve
   fake.AddObject("Unrelated", ready);
 
   ue::Declarations group("loading");
-  const ue::Bind helper(group, "Helper");
+  ue::Bind helper(group, "Helper");
   std::array groups = {&group};
   OnGameThread([&](ue::GameThread thread) {
     const auto first = ue::Resolve(thread, groups);
@@ -703,9 +703,9 @@ TEST_CASE("type discovery stops at the last requested type across groups") {
   EnumEngine e;
   ue::Declarations first("first");
   ue::Declarations second("second");
-  const EnumHelper helper(first);
-  const EnumHelper shared(second);
-  const ue::Bind data(second, "CharacterHelper", ue::Bind::Kind::kStruct);
+  EnumHelper helper(first);
+  EnumHelper shared(second);
+  ue::Bind data(second, "CharacterHelper", ue::Bind::Kind::kStruct);
   std::array groups = {&first, &second};
 
   // Duplicate class and enum names cannot satisfy the missing same-named struct.
@@ -745,13 +745,14 @@ TEST_CASE("type discovery waits for a late enum but checks members beyond it") {
 
   ue::Declarations group("late");
   ue::Bind owner(group, "Helper");
-  const ue::Field<DownType> state(owner, "State");
+  ue::Field<DownType> state(owner, "State");
   std::array groups = {&group};
   OnGameThread([&](ue::GameThread thread) {
     const auto found = ue::Resolve(thread, groups);
     CHECK_EQ(found.objects, ue::ObjectIndex(ue::Object(last)) + 1);
     REQUIRE(found.errors.empty());
     CHECK_EQ(group.Enums()[0].found.Address(), last);
+    CHECK_EQ(state.Found().Address(), property);
     CHECK(group.Ready());
   });
 }

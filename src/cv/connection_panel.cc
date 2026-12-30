@@ -309,7 +309,7 @@ bool PreviewFits(float width, float height, float scale, float text_width, float
 
 void SetPreviewReader(ReadPanelText read) { State().read = read; }
 
-static Result<void> PreviewAvailable() {
+[[nodiscard]] static Result<void> PreviewAvailable() {
   auto& panel = State();
   if (!Ui().group.Ready() || !Ui().panel_group.Ready() || panel.read == nullptr ||
       panel.watch.Stopping()) {
@@ -420,7 +420,7 @@ void ConnectionPanelWatch::Stop() {
   stopped_ = true;
 }
 
-static Result<void> Inspect(ue::GameThread thread) {
+[[nodiscard]] static Result<void> Inspect(ue::GameThread thread) {
   auto& panel = State();
   if (panel.shown) {
     const auto current = Current(thread, panel.owner, *panel.shown);
