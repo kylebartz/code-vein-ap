@@ -10,8 +10,8 @@
 
 namespace cvap::dev {
 
-// Registers the command handler.
-void StartCommands(const gml::mod::Host& host);
+// Registers the command handler with the configuration snapshot for this load.
+void StartCommands(const gml::mod::Host& host, bool configured);
 
 }  // namespace cvap::dev
 

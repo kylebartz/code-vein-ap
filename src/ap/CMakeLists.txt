@@ -13,6 +13,7 @@ if(TARGET gml::archipelago)
       delivery_policy.cc
       outbound_row.cc
       generated.cc
+      inventory_menu.cc
       oliver_gate.cc
       partner.cc
   )

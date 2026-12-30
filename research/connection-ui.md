@@ -736,8 +736,8 @@ restoration. Neither the inverse nor input consumption is proven by simulation.
 
 ### Smallest passive stock trial
 
-**Pending separate clearance.** One disposable Offline field opening, 60 s maximum,
-no AP widgets, edits, forced calls or input injection. Observe only stock menu events,
+**Strict hypothesis, pending separate clearance.** One disposable Offline field opening,
+60 s maximum, no AP widgets, edits, forced calls or input injection. Observe stock menu events,
 relative times, device, ephemeral owner identities, stack links, state flags, selected
 and focused piece names and focus ownership. Stop on ambiguity or timeout.
 
@@ -755,6 +755,141 @@ and focused piece names and focus ownership. Stop on ambiguity or timeout.
 Repeat separately for keyboard and controller before testing hold, remaps, swapped
 Decide, device changes, all stock routes, restricted menus, owner loss and reload.
 This baseline cannot prove a new piece can be registered or torn down safely.
+
+### Stock keyboard evidence
+
+**Static, Steam 1.53.93354 (#97, #99).** The [trial](#smallest-passive-stock-trial)
+is a hypothesis. No new live observations. Keep a chronological record separate from
+the strict comparison. For example, a close before release, an empty child selection or
+a replacement field owner can answer a question even when the comparison fails.
+
+Read the effective `WDT_FieldMenu` and `PageMainMenu/WDT_StatusMenuPage` exports as
+in [Stock traversal](#stock-traversal). Under each generated class, find
+`InputActionDelegateBinding.InputActionDelegateBindings`. For each tagged
+`BlueprintInputActionDelegateBinding` read `InputActionName`, `InputKeyEvent`,
+`FunctionNameToBind` and `bConsumeInput`. Of 21 field and two Status bindings,
+these seven have the following `InpActEvt_<action>_K2Node_InputActionEvent_<suffix>`
+functions. Follow each function's call at byte 10 to its own class's ubergraph.
+
+| Owner | Action | Press suffix → entry | Repeat suffix → entry |
+|---|---|---|---|
+| Field | Direction_Left | 22 → 874 | 23 → 712 |
+| Field | Direction_Right | 27 → 431 | 28 → 86 |
+| Field | Decide | 41 → 7057 | |
+| Field | Cancel | 40 → 6992 | |
+| Status | Cancel | 3 → 401 | |
+
+All seven serialize consumption enabled. Neither Cancel binding includes release.
+Consumption at runtime, the mapped device and the recipient of release remain open.
+Status also has `AppInput_Cancel` at ubergraph entry 1230. Its SDK parameter
+`EN_AppInputEventType` distinguishes Pressed, Released and Repeat. Whether this
+path runs for keyboard Cancel or duplicates the other callback is unknown.
+Keep both sources distinct. A close callback cannot establish release or tap duration.
+
+#### What a passive observation can establish
+
+These candidate sources come from the Steam SDK and cooked scripts. A declaration alone
+cannot establish that a result is available or safe to query.
+
+| Question | Direct event or sample | Limit |
+|---|---|---|
+| Solo Offline and unrestricted field | Sample [the four session results](engine.md#network-mode-and-sessions), `AppFlowManager.CurrentFlowState`, `ActiveTransition` and `FieldMenuUIComponent:IsUIRestrictedMode` | Field dispatch reads `BPIsOnlineMode` at 163. That leaves rescue, multiplay and other players unresolved. Missing safety evidence stops the trial. |
+| Exact owner and enabled piece | Sample world, local player, controller, manager membership, `MenuBase.Caller`, `MenuPieces`, the two named field members and `MenuPieceBase` group, type, tags and `bIsEnable` together | Require a verified lifetime identifier or complete creation and retirement coverage. A name, address or object index can recur. |
+| Wrap and return destination | Observe mapped callbacks, then sample `SelectedMenuPiece` and `FocusedMenuPiece` independently. Record highlight and glyphs visually. | A sample proves a destination at that instant. The route, repeats and intervening actions require events. Glyphs alone cannot identify the input source. |
+| Actual user focus | A naturally occurring `Widget:HasUserFocus` result for that controller and widget can establish an instant | A focused descendant, keyboard focus and the menu's focused piece answer different questions. No continuous focus source verified. |
+| Child and stack | Sample `UIManagerComponent:GetMenu`, `GetMenuGroup`, `MenuBase:GetTopMenuName`, `GetPrevMenuName`, `GetNextMenuName`, `bIsActive`, `IsMenuOpening` and `IsMenuClosing` | Preserve flags separately. Link names need resolution to current instances. An inactive parent may still exist. |
+| Lifecycle and Back | Direct dispatch of `OnStartOpening`, `OnOpen`, `OnActivate`, `OnDeactivate`, `OnClose`, `OnFinish` and `OnReturnFromAnotherMenu(Status)` on identified recipients | One close, callback order, mapped release and no leaked action need event coverage. A callback alone cannot establish removal. |
+| Exclusive listener and teardown | Observe effective input routing and registration changes, then sample both memberships and return to play | `BeginListeningInput` and `EndListeningInput` calls alone cannot establish the effective listener set. Two clear frames two seconds apart leave the interval open. |
+
+Use a monotonic clock and preserve order within a frame. Bracket sampled changes between
+the last old and first new sample. Leave a timing bound unresolved when the bracket
+straddles it. Exact dispatch order, counts, durations between events and absence of
+intervening activity need lossless coverage of the relevant paths, including native
+ones. Even a complete list of observed Blueprint callbacks may miss native dispatch.
+Continuous safety needs authoritative state changes or an independently established
+invariant. No such passive source is verified here.
+
+An offline mock retained a child closing with release unknown and no selected piece.
+It kept a parent Cancel after the return callback while release was unknown as a stop
+witness. Neither sequence establishes Steam behavior. Keep registration and the
+dedicated child on hold.
+
+#### Two questions for a later keyboard trial
+
+**Pending live verification.** First ask where the visible highlight goes. Separately ask which
+instance owns selection and receives Back. A visual result can stand on its own.
+Keep the [strict comparison](#smallest-passive-stock-trial) for the second question.
+Neither plan has live clearance. The choice of observer applies to this study only.
+
+Both require a separately approved, disposable Steam Offline field with originals
+isolated and hashed, cloud sync off, no tutorial pending and default keyboard mapping.
+Use one opening within 60 seconds. Stop on ambiguity about safety or the next action,
+an unexpected prompt, a load, save, device change or timeout. Keep the observed prefix,
+end observation and check the original hashes after disposal. Never confirm Exit.
+
+*   **Visible traversal on stock.** Requires an operator who can establish the Offline
+    setup independently and distinguish Status and Exit on screen. If the window
+    requires a machine-checked quiet session, this option alone cannot qualify.
+    Use ordinary keyboard input with no mod. From settled Status record the highlight
+    and prompts after Left and Right. Only if Status is clear, open it once. Record
+    the visible child, the result of Back, the next Left and a separate field Back.
+    Observe play for two seconds. Report displayed destinations and apparent return.
+    The screen cannot establish session values, selected objects, user focus, callback
+    order, listener state or release. A different visible route is evidence too.
+*   **Development diagnostic without a config.** Requires separate approval for a
+    development host and mod, no `archipelago.cfg`, and a reviewed development-only
+    [single sample](#single-menu-sample). Missing config prevents the
+    usual configured connection. The mod can still attach a character and store a
+    binding, so this needs its own disposable baseline. Require a responsive game
+    thread and resolved session, flow, UI and connection panel declarations.
+    No preview, new widget, registration or connection request.
+
+### Single menu sample
+
+**Offline only (#97, #99).** The development command `menu-sample` takes no arguments.
+An accepted request queues one read. It has no watch, widget or input handler. There is no
+release command or sample state. No live result is claimed.
+
+Use `session` as a separate preflight. `ShowSession` in `src/dev/commands.cc` reports
+`cv::ReadSession`, the `CheckSession` verdict and synthetic refusal separately. Require
+real quiet and synthetic refusal off. This establishes neither field readiness nor
+a later sample's safety. Each sample runs `cv::RequireOfflineField` on the game thread.
+It checks `FieldAsHost` without an active transition and applies the existing quiet
+session guard including synthetic refusal. A quiet field alone cannot rule out a
+restricted menu or an intervening dialog.
+
+The entry point gives `StartCommands` the result of `ap::Configured()` for this load.
+The command refuses a configured load even if the file disappears. On the command
+thread, require a known save directory and verify that `archipelago.cfg` is absent
+beside it. This also refuses a malformed file, an uninspectable path or a config
+added since startup. The check is at request time. Keep files unchanged throughout.
+No paths, settings, addresses, object names from the game or widget text are returned.
+
+`src/cv/menu_sample.cc` uses the existing `src/cv/internal/cv/ui.h` declarations.
+Resolve the game instance, `UIHelper:GetUIManager` and both named menus anew.
+Missing declarations, invalid manager or failed menu name conversion refuse the
+command. Only a null `UIManagerComponent:GetMenu` result means `absent`. A non-null
+result must be live, have the expected exact class (`WDT_FieldMenu_C` or
+`WDT_StatusMenuPage_C`) and own a live widget tree. Otherwise it is `unreadable`.
+
+*   Preserve separate `IsActive`, `IsMenuOpen`, `IsMenuVisible`, `IsTopMenu`,
+    `IsMenuOpening`, `IsMenuClosing` and `IsMenuReturning` results for each valid owner.
+*   Only read `GetSelectedMenuPiece` on FieldMenu with the first four true and the
+    last three false. Otherwise selection is `not-read`. Null selection is `none`.
+    Require a live piece under that tree. Only the two known main items can report
+    `Status` or `Exit`. Other readable pieces report `other`. Failed ownership or
+    unreadable identity reports `unreadable`.
+*   Stop on refusal or unreadable evidence. Do not use the Stats preview as a sampler.
+    It filters on Status and can mount a card. A sample cannot establish owner continuity,
+    reciprocal stack links, focus, a return callback, Back release or listener exclusivity.
+
+The portable fake engine exercises refusal before menu lookup, both owners, all seven
+flags, lost or replaced owners, missing declarations and selection ownership. The
+empty reader failed all five initial cases. Stale static receivers exposed four more
+failed checks before adding load guards. A separate offline check of the command's
+file predicate covered a configured launch followed by deletion, malformed content,
+a late config and lookup errors. Steam must still establish the widget tree outers,
+resolved menu names, selection, command cost, timing and teardown.
 
 ## Stats preview
 
@@ -881,6 +1016,69 @@ in the same native slot, a changed name, title and unload. Valid Unicode survive
 a config. Reject names that would change during conversion to native text. The reader
 neither attaches nor writes. Only an explicit dev preview reads it for display.
 It cannot establish which character a title row represents.
+
+## Inventory mouse policy
+
+The target for #97 and #99 is a clickable AP strip below the map and its prompt. Measure
+the icon, Settings and wrapped plain text in the same scaled coordinates as the map and
+safe area. Preserve the full verified slot and seed. A string test cannot establish fit.
+See the earlier [overlap](#field-menu-panel).
+
+### Stock mouse evidence
+
+Steam 1.53.93354, static only. Repeat the [dispatch probe](#reproduce-the-dispatch-probe)
+on the effective menu packages and sidecars. Compare function exports, widget defaults
+and the SDK declarations in Extensions. Numbers below are logical Kismet offsets within
+the named widget's event graph unless marked serialized bytes. Account for widened
+references and names and check jump targets against instruction boundaries.
+
+*   At serialized byte 25 of `BP_FieldMenuUIComponent.Open`, `OpenTopMenu` requests
+    `WDT_FieldMenu_C`, layer 6, with ShowCursor true. Left-click enters at 5905,
+    selects a piece and reaches `SwitchToAnotherMenu` at 5946. Right-click at 5999
+    reaches `Deactivate` at 5974. Mouse enter at 6403 can change selection at 6814.
+    Prevent behind-dialog dispatch before these handlers, including hover and right-click.
+*   `WDT_ConfigHeader` checks the Back subpiece at 417 and sends CloseMenu at 469.
+    `WDT_ConfigNetworkPage` handles left-click at 2434. The branches at 2555 and 2945
+    lead to password and code-name editing via separate `WDT_CommonMouseArea` targets.
+    The boxes start read-only and hit-test invisible. Borrow the pattern with independent
+    editors. `WDT_PasswordInputDialog` can write the game's matching password at 1194.
+    Set the password mask before showing the box. See [dummy entry](#keyboard-back-with-dummy-text).
+*   That dialog and `WDT_YesNoDialog` both default to `bEnableMouseEventBlocking`.
+    Their LeaveDialog functions call EndListeningInput, DiscardActionInput and
+    StartClosing at serialized bytes 0, 47 and 68. The SDK shows additional piece
+    registration on MenuBase without an evident remove-one inverse. Verify top listener,
+    blocking owner, capture, full-screen shield, caret and exact removal independently.
+    A dim image and a detached widget alone prove none of these.
+
+### Offline policy and integration boundary
+
+`ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.
+Supply a unique nonzero generation for every root or attachment replacement. Use
+`ReadMenuIdentity` and refresh before input, handoff and completion. Losing the owner
+or changing even the opaque token retires the model. Carry capture through the final
+release even then. Preserve both halves of stock gestures begun outside Settings.
+Restore the original selection and actual focus only after revalidating both targets.
+
+Use `MenuServerStatus` for the AP label. Connected is green Online, Connecting or a
+known retry gap yellow Connecting, refused or known stopped red Offline. The library
+can be disconnected between attempts. Without retry evidence keep that case neutral
+and unavailable. Never infer retry or success from a request. Keep verified identity
+visible even when controls are disabled.
+
+Prefill only a separately verified bare host or ws/wss host with optional numeric port.
+Unsupported forms require entry. Keep drafts in native editors. Supply only endpoint
+presence to the policy and freeze edits while a ticket is pending. Disconnect opens
+Yes/No with No selected. Only a fresh Yes click queues intent. Take a matching ticket
+once, hand the original snapshot and any edits directly to the [request APIs](#field-connection-requests)
+and clear drafts even on failure. Those APIs retain authority. Back cancels queued work
+and discards late replies. It cannot retract a sent request. Only correlate a result
+with independent evidence. Never surface raw errors or the character token.
+
+No native receiver or client action runs here. Mouse blocking, original focus, actual
+release, resize, travel, unload and reload remain unproved. Unbound permits server,
+masked password and slot drafts but cannot submit a request. First connect needs separate
+review of exact unbound attachment, session eligibility, library proposal consent and
+persistence before submission can be enabled.
 
 ## Field connection requests
 

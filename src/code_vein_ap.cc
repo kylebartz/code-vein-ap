@@ -93,7 +93,7 @@ static Result<void> Start(const gml::mod::Host& host) {
 
 #ifdef CVAP_DEV
   dev::StartDiagnostics(host);
-  dev::StartCommands(host);
+  dev::StartCommands(host, ap::Configured());
   dev::StartJournal();
 #endif
   return {};
