@@ -16,6 +16,7 @@ struct UnboundCharacter {};
 struct BoundCharacter {
   std::string seed;
   std::string slot_name;
+  std::string save_id;  // Opaque character token for confirming actions. Never display or log it.
 };
 using MenuIdentity = std::variant<UnverifiedCharacter, UnboundCharacter, BoundCharacter>;
 

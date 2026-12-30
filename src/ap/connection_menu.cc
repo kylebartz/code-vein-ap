@@ -59,7 +59,8 @@ MenuIdentity ReadMenuIdentity(ue::GameThread game_thread) {
   if (saved->slot <= 0 || !Displayable(saved->seed) || !Displayable(saved->slot_name)) {
     return UnverifiedCharacter{};
   }
-  return BoundCharacter{.seed = saved->seed, .slot_name = saved->slot_name};
+  return BoundCharacter{
+      .seed = saved->seed, .slot_name = saved->slot_name, .save_id = saved->save_id};
 }
 
 }  // namespace cvap::ap

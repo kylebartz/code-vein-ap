@@ -56,6 +56,7 @@ TEST_CASE("connection menu shows the disconnected character's full pair despite 
     REQUIRE(character != nullptr);
     CHECK(character->seed == binding.seed);
     CHECK(character->slot_name == binding.slot_name);
+    CHECK((character->save_id == binding.save_id));
     CHECK(game->table == *record);
     CHECK(game->attempted_write.empty());
 
@@ -140,6 +141,7 @@ TEST_CASE("connection menu preserves Unicode without a config") {
     REQUIRE(character != nullptr);
     CHECK(character->seed == binding.seed);
     CHECK(character->slot_name == binding.slot_name);
+    CHECK((character->save_id == binding.save_id));
     CHECK(game->attempted_write.empty());
   });
 }
