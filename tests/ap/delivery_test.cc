@@ -2472,6 +2472,33 @@ TEST_CASE("chat handoff rejects a buffered handshake after a local connection ch
   CHECK_EQ(ChatSnapshot().Generation(), generation);
 }
 
+TEST_CASE("chat handoff keeps history across silent travel and waits for a fresh handshake") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectChatRoom(fixture, server);
+  DispatchChatEvents({RoomSpeech("before travel")});
+  REQUIRE_EQ(ChatRows<ap::PlayerChat>().size(), 1U);
+  const auto generation = ChatSnapshot().Generation();
+
+  // No queued event job can see this transition. Only OnTick observes the field exit.
+  REQUIRE(test::Jobs().empty());
+  game->field = false;
+  Tick();
+  game->field = true;
+  Tick();
+  DispatchChatEvents({RoomSpeech("unattributed")});
+  CHECK_EQ(ChatRows<ap::PlayerChat>().size(), 1U);
+
+  DispatchChatEvents({Handshake(2), RoomSpeech("after travel")});
+  Settle();
+  CHECK_EQ(ChatSnapshot().Generation(), generation);
+  CHECK_EQ(server.Count("Connect"), 1U);
+  const auto speech = ChatRows<ap::PlayerChat>();
+  REQUIRE_EQ(speech.size(), 2U);
+  CHECK_EQ(speech[0].message, "before travel");
+  CHECK_EQ(speech[1].message, "after travel");
+}
+
 TEST_CASE("chat handoff clears immediately when an unsafe pickup defers departure") {
   const RuntimeFixture fixture;
   fake::Server server;

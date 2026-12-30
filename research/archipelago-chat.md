@@ -148,6 +148,14 @@ one event per step. The room must pass all of these gates.
     starts its own sequence. `ResetDelivery` clears history on detach, deferred departure
     and shutdown. A failed disconnect that discards the client also clears it.
 
+**Travel and recovery.** A tick outside the settled field closes room speech under
+the attachment lock even when no event job is pending. Travel keeps the history,
+local outcomes and socket. An empty poll cannot establish continuity. On a persistent
+socket, speech may stay off until another accepted handshake. No automatic reconnect
+is requested for chat. Decide how players recover room speech before mounting the HUD.
+The existing chat gates check safety at dispatch. A busy interval entirely between
+observations is undetectable. This is no guarantee of continuous safety.
+
 **Limit of attribution.** In the pinned library, `Client::Impl::OnSlotConnected`
 can emit a retiring handshake. `Connected` has a session-local ID. `PrintJSON` and
 `Refused` carry no such ID. The client exposes connection status without the session's
@@ -171,7 +179,9 @@ seed. The one-shot notice failure left one report,
 no grants and no retry after replay. The pinned test client's Found evidence failure
 kept the snapshot blocked until the repeated report succeeded without another grant.
 The matching receipt stayed silent. Tests inject typed handshake IDs at dispatch to
-exercise stale IDs that a normal server cannot choose.
+exercise stale IDs that a normal server cannot choose. A silent travel tick originally
+allowed a line through before the next handshake. The regression keeps the earlier
+line, drops the unattributed one and accepts fresh speech once without replay.
 
 ### Native work still held
 

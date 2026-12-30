@@ -395,6 +395,7 @@ void OnTick(ue::GameThread game_thread) {
   const std::scoped_lock lock(state.mutex);
   // The loading frames between two fields: the next settled field is a new one for the partner.
   if (!field) {
+    state.chat_open = false;
     state.partner_in_field = false;
     state.gate_in_field = false;
     cv::DropArenaDenial(game_thread);
