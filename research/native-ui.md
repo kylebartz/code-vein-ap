@@ -681,6 +681,28 @@ Rows can retain text and textures after the article is gone. Those resources
 must also outlive the mod. Verify [natural expiry](#native-expiry-after-submission)
 and full label fit.
 
+##### Checking construction alone
+
+**Development command, offline tests only (#107).** `check-display-item`
+uses the grant readiness checks and reads the current game instance. It calls
+`GameplayStatics.SpawnObject` once with the item class and that instance as
+outer. On return it checks the instance again and requires a live, non-template
+object of the exact class with the expected outer. It drops the reference
+without calling a getter, assigning text, submitting a notice or granting
+anything. The outer alone provides no lifetime guarantee.
+
+Run the two `test_cv --test-case='display item construction*'` cases.
+An inert implementation missed the spawn. Omitting the initial outer check
+allowed three invalid calls. The fake rejects an asset from another outer,
+a subclass, a template and a null result. It counts icon and indicator calls.
+
+For a Steam trial use a disposable Offline character without AP configuration.
+At a settled Mistle record inventory, storage, progress, saves and HUD.
+Run the command once, compare those observations and record timing. Stop
+on any unexpected change. Repeat only after a clean reload with fresh
+readiness checks. A successful result would establish the returned shape
+on that build. It cannot establish collection safety across another call.
+
 ##### Display item handoff
 
 **Offline development fixture only (#107, #123).** Run the native
@@ -731,8 +753,9 @@ branches with supplied getters and expiry events. It does not measure fit.
 The fake owns the objects and stores labels separately. It cannot demonstrate
 real text ownership, GC safety, queue admission, delayed paint or expiry.
 Development builds register the declarations for the stock icon check.
-There is no live caller of the temporary factory. Before connecting
-it to confirmed sends, prove protection through construction and handoff,
+Only the [construction check](#checking-construction-alone) can request a
+temporary item in game. Before connecting it to confirmed sends, prove
+protection through construction and handoff,
 verify the native assignments above and establish that the page retains the
 article through delayed use. Leave submitted notices to the game.
 

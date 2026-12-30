@@ -27,6 +27,7 @@
 #include "cv/connection_panel.h"
 #include "cv/cv.h"
 #include "cv/death.h"
+#include "cv/display_item.h"
 #include "cv/flag_journal.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
@@ -388,6 +389,18 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> CheckDisplayItem(const Call& call) {
+  const auto checked = RunCommand<void>([](ue::GameThread thread) -> Result<void> {
+    if (const auto ready = cv::GrantReady(thread); !ready) return ready;
+    const auto instance = cv::GameInstance(thread);
+    if (!instance) return std::unexpected(instance.error());
+    return cv::CheckDisplayItem(thread, *instance);
+  });
+  if (!checked) return checked;
+  call.Reply().Text("display item construction checked\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewPickup(const Call& call) {
   const int count = call.Arguments().Integer(0);
   const auto sent =
@@ -616,6 +629,11 @@ static constexpr std::array kCommands = {
             .help = "enables or disables automatic Stats snapshots until field exit or reload",
             .needs_game_thread = true,
             .run = &AutoStats},
+    Command{.name = "check-display-item",
+            .arguments = {},
+            .help = "checks temporary item construction without granting or displaying it",
+            .needs_game_thread = true,
+            .run = &CheckDisplayItem},
     Command{.name = "preview-pickup",
             .arguments = kPreviewArguments,
             .help = "submits one Chemical Light notice without granting the item",

@@ -141,6 +141,8 @@ startup. Only offline fixtures exercised relocated fields.
 [Queue retention](../research/native-ui.md#how-collection-can-reach-the-queued-article)
 has replay evidence and a matching live class stream. Collection during overflow
 and custom text still need Steam proof.
+The [construction check](../research/native-ui.md#checking-construction-alone)
+has fake coverage for the returned class and outer. Its Steam trial is pending.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
 recipients. The [text ownership model](../research/native-ui.md#who-keeps-the-pickup-label)

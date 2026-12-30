@@ -36,6 +36,7 @@ struct Calls {
   Address result = 0, texture = 0, source = 0, item = 0, outer = 0, hud = 0;
   Address assigned = 0;
   int spawned = 0;
+  int icon_reads = 0;
   bool accept = true;
   std::vector<Address> submitted;
 };
@@ -44,6 +45,7 @@ inline Calls* calls = nullptr;
 
 inline void ProcessEvent(Address receiver, Address function, void* params) {
   if (function == calls->icon) {
+    ++calls->icon_reads;
     REQUIRE((receiver == calls->source || receiver == calls->result));
     const auto icon = receiver == calls->source ? calls->texture : calls->assigned;
     std::memcpy(params, &icon, sizeof(Address));

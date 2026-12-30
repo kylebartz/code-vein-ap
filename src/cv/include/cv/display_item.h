@@ -41,7 +41,10 @@ struct DisplayItemTarget {
 // agree. The caller keeps the article live throughout this game-thread call.
 [[nodiscard]] Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article);
 
-// Resolved on the first development tick. No live command can create an article.
+// After field readiness, test construction alone. No reference escapes the call.
+[[nodiscard]] Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance);
+
+// Resolved on the first development tick.
 [[nodiscard]] ue::Declarations& DisplayItemDeclarations();
 
 // One synchronous attempt. Success means the indicator returned true. It cannot

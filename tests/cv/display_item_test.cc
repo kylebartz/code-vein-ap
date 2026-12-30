@@ -34,6 +34,52 @@ TEST_CASE("pickup preview rejects counts outside the eight-row trial before touc
   });
 }
 
+TEST_CASE("display item construction check stops at the factory result") {
+  Trial t;
+  t.log.result = t.engine.AddObject("Temporary", t.log.item, t.log.outer);
+  t.memory.Write(t.log.result, t.vtable);
+  bool expected = true;
+  SUBCASE("ordinary item") {}
+  SUBCASE("null") {
+    t.log.result = 0;
+    expected = false;
+  }
+  SUBCASE("stock asset") {
+    t.log.result = t.log.source;
+    expected = false;
+  }
+  SUBCASE("derived class") {
+    const auto derived = t.engine.MakeClass("Derived", t.log.item, 0xf8);
+    t.log.result = t.engine.AddObject("Other", derived, t.log.outer);
+    expected = false;
+  }
+  SUBCASE("template") {
+    t.memory.Write<int32_t>(t.log.result + FakeEngine::kObjectFlags,
+                            FakeEngine::kRfClassDefaultObject);
+    expected = false;
+  }
+  test::OnGameThread([&](ue::GameThread thread) {
+    Trial::Resolve(thread);
+    CHECK_EQ(cv::CheckDisplayItem(thread, t.Target().instance).has_value(), expected);
+    CHECK_EQ(t.log.spawned, 1);
+    CHECK_EQ(t.log.icon_reads, 0);
+    CHECK(t.log.submitted.empty());
+    CHECK(t.names.empty());
+  });
+}
+
+TEST_CASE("display item construction check rejects an invalid outer before spawning") {
+  Trial t;
+  test::OnGameThread([&](ue::GameThread thread) {
+    Trial::Resolve(thread);
+    CHECK_FALSE(cv::CheckDisplayItem(thread, {}));
+    CHECK_FALSE(cv::CheckDisplayItem(thread, t.Target().indicator));
+    t.memory.Write<int32_t>(t.log.outer + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+    CHECK_FALSE(cv::CheckDisplayItem(thread, t.Target().instance));
+    CHECK_EQ(t.log.spawned, 0);
+  });
+}
+
 TEST_CASE("display item creates one private instance per notice through the stock indicator") {
   Trial t;
   test::OnGameThread([&](ue::GameThread thread) {

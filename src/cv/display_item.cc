@@ -48,6 +48,18 @@ bool Live(ue::GameThread thread, ue::Object object, const ue::Bind& type) {
   return ue::LiveObject(thread, object.Address()) && !ue::IsTemplate(object) && type.Is(object);
 }
 
+ue::Object SpawnItem(ue::GameThread thread, ue::Object instance) {
+  const auto& types = Types();
+  return types.statics.spawn_object.Call(thread, ue::Class(types.item.Type().Address()), instance);
+}
+
+bool MatchesItem(ue::GameThread thread, ue::Object article, ue::Object instance) {
+  const auto& types = Types();
+  return Live(thread, article, types.item) &&
+         ue::ClassOf(article) == ue::Class(types.item.Type().Address()) &&
+         ue::Outer(article) == instance;
+}
+
 bool Current(ue::GameThread thread, const DisplayItemScope& scope, DisplayItemTarget target) {
   const auto& types = Types();
   return scope.Current(thread) && Live(thread, target.instance, types.instance) &&
@@ -58,6 +70,22 @@ bool Current(ue::GameThread thread, const DisplayItemScope& scope, DisplayItemTa
 }  // namespace
 
 ue::Declarations& DisplayItemDeclarations() { return Types().group; }
+
+Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance) {
+  thread.Check();
+  const auto& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+
+  if (!Live(thread, instance, types.instance)) return Fail("no live game instance");
+
+  // Inspect only the returned object's metadata before dropping the reference.
+  // A second engine call would need protection across reentry (research/native-ui.md).
+  const auto fresh = SpawnItem(thread, instance);
+  if (!Live(thread, instance, types.instance) || !MatchesItem(thread, fresh, instance)) {
+    return Fail("invalid display item from SpawnObject");
+  }
+  return {};
+}
 
 Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
   thread.Check();
@@ -94,12 +122,10 @@ Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
 
   // SpawnObject supplies a new instance. These checks catch invalid results,
   // but cannot root the object or replace the caller's lifetime guarantee.
-  const ue::Class item(types.item.Type().Address());
-  const auto fresh = types.statics.spawn_object.Call(thread, item, target.instance);
+  const auto fresh = SpawnItem(thread, target.instance);
   const auto valid = [&] {
     return Current(thread, scope, target) && Live(thread, icon, types.texture) &&
-           fresh != target.icon_source && Live(thread, fresh, types.item) &&
-           ue::ClassOf(fresh) == item && ue::Outer(fresh) == target.instance;
+           fresh != target.icon_source && MatchesItem(thread, fresh, target.instance);
   };
   if (!valid()) return Fail("invalid display item from SpawnObject");
   const auto prepared = scope.Initialize(thread, fresh, label, icon);
