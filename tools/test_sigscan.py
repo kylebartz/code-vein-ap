@@ -212,6 +212,7 @@ class SigscanTest(unittest.TestCase):
                 "gnames",
                 "guobjectarray",
                 "process_event",
+                "receive_hit",
                 "on_player_death",
                 "set_game_progress",
                 "set_game_progress_int",
