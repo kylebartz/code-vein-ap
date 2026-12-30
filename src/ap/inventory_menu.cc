@@ -32,8 +32,13 @@ InventoryStatus Status(std::string_view link, Retry retry) {
   if (link == "Disconnected") {
     if (retry == Retry::kRetrying) return InventoryStatus::kConnecting;
     if (retry == Retry::kStopped) return InventoryStatus::kOffline;
+    return InventoryStatus::kRetryUnknown;
   }
   return InventoryStatus::kUnavailable;
+}
+
+bool HasLinkStatus(InventoryStatus status) {
+  return status != InventoryStatus::kUnavailable && status != InventoryStatus::kRetryUnknown;
 }
 
 void ShowStatus(InventoryView& view, InventoryStatus status) {
@@ -50,6 +55,7 @@ void ShowStatus(InventoryView& view, InventoryStatus status) {
       view.status = "AP Offline";
       view.color = "red";
       return;
+    case InventoryStatus::kRetryUnknown:
     case InventoryStatus::kUnavailable:
       view.status = "AP Unavailable";
       view.color = "neutral";
@@ -100,8 +106,11 @@ MenuEffect InventoryMenu::Refresh(std::uint64_t generation, const MenuIdentity& 
                                                              : InventoryStatus::kUnavailable;
   if (generation_ != 0 && next == status_) return {};
   status_ = next;
+  // The socket can drop before a refusal arrives. Keep only the request already handed off.
+  if (sent_ && status_ == InventoryStatus::kRetryUnknown) return {};
+
   const bool queued = request_ && !sent_;
-  if (generation_ != 0 && status_ != InventoryStatus::kUnavailable && !queued && focus_ != kNo) {
+  if (generation_ != 0 && HasLinkStatus(status_) && !queued && focus_ != kNo) {
     return {};
   }
 
@@ -121,14 +130,14 @@ InventoryView InventoryMenu::View() const {
   view.dimmed = focus_ != kInventory;
   view.confirm_disconnect = focus_ == kNo;
   const bool editing = view.dimmed && !view.confirm_disconnect && !request_;
-  view.edit_credentials = editing;
 
   if (const auto* bound = std::get_if<BoundCharacter>(&shown_)) {
     view.character = "Bound";
     view.slot = bound->slot_name;
     view.seed = bound->seed;
 
-    view.settings = status_ != InventoryStatus::kUnavailable;
+    view.settings = HasLinkStatus(status_);
+    view.edit_credentials = editing && view.settings;
     view.connect = editing && server_present_ && status_ == InventoryStatus::kOffline;
     view.reconnect = editing && server_present_ && status_ == InventoryStatus::kOnline;
     view.disconnect =
@@ -136,6 +145,7 @@ InventoryView InventoryMenu::View() const {
   } else if (generation_ != 0 && std::holds_alternative<UnboundCharacter>(shown_)) {
     view.character = "Unbound";
     view.settings = true;
+    view.edit_credentials = editing;
     view.edit_slot = editing;
   } else {
     view.character = "Unverified";
@@ -204,7 +214,8 @@ MenuEffect InventoryMenu::Activate(MenuTarget target) {
     effect.clear_drafts = true;
   } else if ((target == kConnect && view.connect) || (target == kReconnect && view.reconnect)) {
     request_ = target;
-  } else if (target == kServer || target == kPassword || (target == kSlot && view.edit_slot)) {
+  } else if (((target == kServer || target == kPassword) && view.edit_credentials) ||
+             (target == kSlot && view.edit_slot)) {
     focus_ = target;
   }
   if (request_) {

@@ -1043,7 +1043,11 @@ Use `MenuServerStatus` for the AP label. Connected is green Online, Connecting o
 known retry gap yellow Connecting, refused or known stopped red Offline. The library
 can be disconnected between attempts. Without retry evidence keep that case neutral
 and unavailable. Never infer retry or success from a request. Keep verified identity
-visible even when controls are disabled.
+visible even when controls are disabled. When Disconnected has unknown retry status,
+keep a sent request on the same verified owner. Freeze editing and actions until
+status returns. Back can still dismiss it. The matching password or seed error may
+arrive before or after the refusal. Both orders passed in the offline policy tests.
+The original policy lost the ticket and the error when the socket dropped.
 
 Prefill only a separately verified bare host or ws/wss host with optional numeric port.
 Unsupported forms require entry. Keep drafts in native editors. Supply only endpoint

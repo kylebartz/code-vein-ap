@@ -365,5 +365,50 @@ TEST_CASE("inventory menu preserves a sent request through connecting and refusa
   CHECK_FALSE(queued.menu.Take(stale).action);
 }
 
+TEST_CASE("inventory menu keeps a sent request through a gap in retry evidence") {
+  Dialog dialog;
+  auto& menu = dialog.menu;
+  const auto ticket = dialog.Queue();
+  REQUIRE_EQ(menu.Take(ticket).action, kReconnect);
+
+  auto gap = dialog.Apply(menu.Refresh(1, Character(), "Disconnected", Retry::kUnknown));
+  CHECK_FALSE(gap.restore);
+  CHECK(menu.View().dimmed);
+  CHECK_EQ(menu.View().status, "AP Unavailable");
+  CHECK_FALSE(menu.View().edit_credentials);
+  CHECK_FALSE(menu.View().disconnect);
+  CHECK_FALSE(menu.View().reconnect);
+  CHECK_FALSE(menu.View().connect);
+  CHECK_FALSE(menu.Take(ticket).action);
+
+  SUBCASE("a matching error arrives after the refusal") {
+    dialog.Apply(menu.Refresh(1, Character(), "Connection refused", Retry::kUnknown));
+    menu.Finish(ticket, MenuResult::kPassword);
+    CHECK_EQ(menu.View().error, "Check password");
+    CHECK(menu.View().edit_credentials);
+  }
+  SUBCASE("a matching error arrives before the refusal") {
+    menu.Finish(ticket, MenuResult::kWrongSeed);
+    CHECK_FALSE(menu.View().edit_credentials);
+    dialog.Click(kPassword);
+    CHECK_EQ(menu.View().focus, kServer);
+    dialog.Apply(menu.Refresh(1, Character(), "Connection refused", Retry::kUnknown));
+    CHECK_EQ(menu.View().error, "Seed mismatch");
+    CHECK(menu.View().edit_credentials);
+  }
+  SUBCASE("a different owner discards the reply") {
+    dialog.Apply(menu.Refresh(2, Character(), "Disconnected", Retry::kUnknown));
+    menu.Finish(ticket, MenuResult::kPassword);
+    CHECK(menu.View().error.empty());
+    CHECK_FALSE(menu.View().dimmed);
+  }
+  SUBCASE("a failed attachment check closes the dialog") {
+    dialog.Apply(menu.Refresh(1, Character(), "Unavailable", Retry::kUnknown));
+    menu.Finish(ticket, MenuResult::kPassword);
+    CHECK(menu.View().error.empty());
+    CHECK_FALSE(menu.View().dimmed);
+  }
+}
+
 }  // namespace
 }  // namespace cvap::ap
