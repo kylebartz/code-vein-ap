@@ -228,6 +228,7 @@ TEST_CASE("field panel reads the full saved pair on each open and drops stale la
     CHECK(aptest::game->attempted_write.empty());
   });
 }
+
 TEST_CASE("held field panel skips carrier scans and expires across a same-slot load") {
   const aptest::RuntimeFixture fixture;
   const auto saves = fixture.root / "SaveGames";
@@ -270,6 +271,48 @@ TEST_CASE("held field panel skips carrier scans and expires across a same-slot l
     REQUIRE(ap::CharacterReady(token));
     CHECK_FALSE(opened.held(token));
     CHECK_FALSE(opened.current(token));
+    CHECK(game->attempted_write.empty());
+  });
+}
+
+TEST_CASE("a field menu cannot resume an old view after reloading the identical binding") {
+  const aptest::RuntimeFixture fixture;
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(std::filesystem::create_directories(saves));
+  REQUIRE(ap::Start(saves));
+  auto binding = SaveBinding::Create();
+  binding.seed = "夜" + std::string(96, '7') + "%";
+  binding.slot = 7;
+  binding.slot_name = "Étoile 🌙";
+  const auto record = cv::EncodeSaveRecord(2, binding.Encode());
+  REQUIRE(record);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    aptest::Enter(token, 2, *record);
+    aptest::Tick();
+    const auto first = ap::ReadConnectionPanelText(token);
+    REQUIRE(first.held);
+    REQUIRE(first.current);
+    REQUIRE(first.held(token));
+    const auto expected =
+        u"Archipelago\nSlot name   Étoile 🌙\nSeed   夜" + std::u16string(96, u'7') + u"%";
+    CHECK(first.text == expected);
+
+    cv::Emit(token, {.data = cv::SaveUnloaded{.via = "Title"}});
+    CHECK_FALSE(first.held(token));
+    CHECK_FALSE(first.current(token));
+    CHECK(ap::ReadConnectionPanelText(token).text == u"Archipelago\nUnverified");
+
+    aptest::Enter(token, 2, *record);
+    aptest::Tick();
+    REQUIRE(ap::CharacterReady(token));
+    CHECK(first.current(token));
+    CHECK_FALSE(first.held(token));
+    const auto reopened = ap::ReadConnectionPanelText(token);
+    REQUIRE(reopened.held);
+    CHECK(reopened.held(token));
+    CHECK(reopened.text == expected);
+    CHECK(game->table == *record);
     CHECK(game->attempted_write.empty());
   });
 }
