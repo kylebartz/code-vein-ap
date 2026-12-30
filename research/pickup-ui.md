@@ -185,7 +185,9 @@ broke the detach test. All six passed again with the original validator.
 
 Use `check_silent` for an initially empty field with work held behind a menu and
 again for replay after completion. Resume once and compare the whole burst.
-In a separate twelve-row trace detach during page one. `check_detach` expects
+For the archived AP-tagged fixture, detach during page one of twelve submissions.
+Use `check_detach` on a prologue capture only with a validator that takes the
+attachment's send ordinals independently of the icons. For the archived trace it expects
 only pickups 1 and 3 still visible, then 12, 10, 9, 7 together and finally 5 alone.
 It rejects a surviving send or lost gain. These are checks on supplied evidence,
 not tests of a running page or changes to eligibility. Verify timing, motion,

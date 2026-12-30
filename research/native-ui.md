@@ -159,8 +159,10 @@ temporary centered popup. The earlier text fixtures predate the approved design.
 
 **Status:** portable. `ap::SelectOutboundRow` takes the attached slot's `Lookup` result.
 `tests/ap/outbound_row_test.cc` checks both games across flag masks 0 through 7,
-long names, native receipts and missing details. The renderer always needs the standard
-Archipelago app icon. There is no flag, game or quantity column.
+long names, native receipts and missing details. Selection returns the item and
+destination labels. The renderer puts both in the name field and may keep the
+native count of one. It counts one send and says nothing about how many items
+the recipient gains. A neutral game icon is sufficient until #135.
 
 | Contents | Item | Destination |
 |---|---|---|
@@ -499,9 +501,61 @@ request does not prove `OnHide`. A destroyed page cannot be assumed to drain.
 
 #### Smallest design and gates
 
-**Decision for the study.** There is no verified display-only entry point in the
-stock page. The smallest candidate is a cooked extension to the existing page
-and row with a dedicated send operation. It would take two owned texts from
+**Prologue experiment (#107, #123).** Test the stock item branch first, without
+a pak. For each confirmed send, construct one temporary `ItemArticleBase` compatible
+with a harmless consumable. Give it a neutral stock icon and its own complete
+name, such as `Hookshot — Sent to Alice`. Pass a count of one. The game's `×1`
+can stay permanently. Only the icon changes after the MVP (#135).
+
+Before admission, prove that the game reads the name from the instance both now
+and at overflow drain. A shared lookup that replaces the name would block this
+approach. Require engine-owned construction and references. Never shallow-copy
+an object, edit a template, grant an item or change inventory, storage or saves.
+
+Fill the four visible slots, then queue two sends with different recipients and
+two gains. Check the recorded [eight-item order](pickup-ui.md#mixed-page-regression)
+through garbage collection and row reuse. Identify each send by submission and
+attachment independently of its icon and count. Check that each name stays intact
+and that stale sends can be removed without disturbing gains. All stop conditions
+below apply. Construction, label resolution and selective cleanup remain unproven.
+
+##### Temporary item evidence
+
+**Steam 1.53.93354, offline only.** Follow the native thunks from the SDK and
+decode the [page functions](#what-the-page-accepts) from the effective packages.
+The Item branch of `AddSingleItem` asks for the icon and `GetArticleName(null)`.
+The ordinary `ItemArticleBase` constructor (RVA `0x85a5d80`) installs the interface
+table at `0x2e9dd88`. The name getter at `0x630b7a0` copies the instance text
+directly. The context test belongs to a different getter at `0x630b9b0`.
+Both paths read the instance icon. Neither looked the name up by article ID.
+
+The shipped `UIHelper.DebugCreateItemList` thunk at `0x908a6a0` leads to a loop
+that constructs a new object for each supplied item context. Context assignment
+at `0x62df4a0` copies the icon and handles references to all three texts. The
+loop showed no explicit grant or storage operation. Its name and presence in
+the executable do not establish safe construction or cleanup.
+
+Seven local checks passed against the executable and decoded script paths.
+In the overflow example, fill four rows with gains, then submit Hookshot for
+Alice, Regen Inducer ×7 and Boomerang for Bob. Supply expiry. The row calls
+showed Bob's send ×1, the gain ×7 and Alice's send ×1 in that order. Another
+expiry requested hide and the next gain reused slot zero. Sharing the two
+send objects, dropping an entry, draining oldest first or forcing every count
+to one broke the comparison. A Chemical Light fixture shared the test icon
+without sharing a label. The icon choice is provisional. External calls and
+expiry used supplied values. No game code ran.
+
+Before a game trial, establish scoped initialization and destruction of the
+context, texts and input and output arrays even on failure. The page queue has
+a reflected object reference. Verify reachability through handoff and overflow,
+then release after removal. The visible row receives text and texture without
+the article identity. The [selective cleanup problem](#retiring-sends-on-the-shared-page)
+therefore remains, as do actual timing and full label fit.
+
+##### Alternative if the stock branch fails
+
+A cooked extension could give the existing page and row
+a dedicated send operation. It would take two owned texts from
 [selection](#selection) and a distinct page-owned display object per confirmation.
 Keep the stock queue element layout. The object reference can carry a typed
 non-article payload if the extension recognizes it before article resolution,
@@ -510,9 +564,8 @@ result. Keep the native article branch intact. No dummy acquisition, borrowed
 article, encoded count, widget field patch or change to inventory or saves.
 
 Use the same visible slot allocation, show and hide paths, animation, exclusive
-effect and timer. Give the selected row a send branch that binds the standard
-icon, item and full destination in place of the quantity and omits the secondary
-icon. Bind all of them afresh on reuse. Preserve the original receipt branch,
+effect and timer. Bind both names, the send icon and the native count.
+Omit the secondary icon. Bind all of them afresh on reuse. Preserve the original receipt branch,
 including its sound request. Never invoke the acquisition notification to
 announce a send. The [mixed fixture](pickup-ui.md#mixed-page-regression)
 is the acceptance order. A second queue or timer cannot satisfy it.
@@ -730,4 +783,4 @@ These general messages and decisions are separate from the
     page untested. Check a real confirmed send interleaved with pickups, including
     overflow, selective cleanup and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
-    identified in the inspected build; a pak or a later native path (#107).
+    identified in the inspected build. Investigate the texture after the prologue (#135).
