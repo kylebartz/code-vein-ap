@@ -123,25 +123,29 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
          !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
 }
 
-[[nodiscard]] Stats Selection(ue::GameThread thread) {
+[[nodiscard]] Result<Stats> Selection(ue::GameThread thread) {
   const auto& ui = Ui();
-  if (!InField(thread) || !RequireOfflineField(thread)) return {};
+  if (!InField(thread)) return Stats{};
+  if (const auto offline = RequireOfflineField(thread); !offline) {
+    return std::unexpected(offline.error());
+  }
   const auto instance = GameInstance(thread);
-  if (!instance || !*instance) return {};
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Stats{};
   const auto manager = ui.ui_helper.get_ui_manager.Call(thread, *instance);
-  if (!ui.ui_manager.Is(manager)) return {};
+  if (!ui.ui_manager.Is(manager)) return Stats{};
 
   Panel& panel = State();
   if (!panel.name) {
     const auto name = StringToName(thread, kMenu);
-    if (!name) return {};
+    if (!name) return std::unexpected(name.error());
     panel.name = *name;
   }
   const auto menu = ui.ui_manager.get_menu.Call(thread, manager, *panel.name);
-  if (!OpenStatsMenu(thread, menu)) return {};
+  if (!OpenStatsMenu(thread, menu)) return Stats{};
   const auto size = ui.layout.get_viewport_size.Call(thread, menu);
   if (size.x != 3840 || size.y != 2160 || ui.layout.get_viewport_scale.Call(thread, menu) != 2) {
-    return {};
+    return Stats{};
   }
   const auto tree = ui.user_widget.widget_tree.Read(menu);
   const auto selected = ui.menu.get_selected_menu_piece.Call(thread, menu);
@@ -149,9 +153,9 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   if (!ui.widget_tree.Is(tree) || !ui.piece.Is(selected) || ue::Outer(selected) != tree ||
       ue::ClassName(selected) != "WDT_FieldMenuMainItem_C" ||
       ue::ObjectName(selected) != "FieldMenu02_Status") {
-    return {};
+    return Stats{};
   }
-  return {.tree = tree, .selected = selected};
+  return Stats{.tree = tree, .selected = selected};
 }
 
 // ue::FText retains one reference per conversion until process exit. Reuse
@@ -192,9 +196,10 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   return border;
 }
 
-bool Current(ue::GameThread thread, Stats owner, const PanelCaption& shown) {
+[[nodiscard]] Result<bool> Current(ue::GameThread thread, Stats owner, const PanelCaption& shown) {
   const auto now = Selection(thread);
-  return now.tree && now.tree == owner.tree && now.selected == owner.selected &&
+  if (!now) return std::unexpected(now.error());
+  return now->tree && now->tree == owner.tree && now->selected == owner.selected &&
          LiveBorder(thread) && shown.held(thread);
 }
 
@@ -237,7 +242,9 @@ bool Current(ue::GameThread thread, Stats owner, const PanelCaption& shown) {
   if (!PreviewFits(viewport.x, viewport.y, scale, measured.x, measured.y)) {
     return Fail("Stats preview does not fit");
   }
-  if (!Current(thread, owner, shown) || !shown.current(thread) || State().watch.Stopping()) {
+  const auto current = Current(thread, owner, shown);
+  if (!current) return std::unexpected(current.error());
+  if (!*current || !shown.current(thread) || State().watch.Stopping()) {
     return Fail("Stats preview expired");
   }
   State().owner = owner;
@@ -265,8 +272,9 @@ Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
   }
   if (panel.shown) return Fail("Stats preview already in use");
   const auto owner = Selection(game_thread);
-  if (!owner.tree) return Fail("open stable Offline Stats at 3840x2160 with 2x UI scale");
-  const auto mounted = Mount(game_thread, owner, panel.read);
+  if (!owner) return std::unexpected(owner.error());
+  if (!owner->tree) return Fail("open stable Offline Stats at 3840x2160 with 2x UI scale");
+  const auto mounted = Mount(game_thread, *owner, panel.read);
   if (!mounted) Remove(game_thread);
   return mounted;
 }
@@ -316,9 +324,13 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
     if (work == Work::kRemove) Remove(thread);
     if (work == Work::kInspect) {
       bool keep = false;
-      entry::Run("connection panel", [&] {
+      entry::Run("connection panel", [&]() -> Result<void> {
         const auto& active = State();
-        keep = active.shown && Current(thread, active.owner, *active.shown);
+        if (!active.shown) return {};
+        const auto current = Current(thread, active.owner, *active.shown);
+        if (!current) return std::unexpected(current.error());
+        keep = *current;
+        return {};
       });
       if (!keep) Remove(thread);
     }
