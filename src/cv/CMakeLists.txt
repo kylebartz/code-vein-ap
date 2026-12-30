@@ -7,6 +7,7 @@ cvap_layer(
     bosses.cc
     chests.cc
     collected_triggers.cc
+    connection_panel.cc
     cv.cc
     death.cc
     events.cc

@@ -94,6 +94,9 @@ Saves& State() {
 }
 
 static void Unload(Saves& state, bool new_game) {
+#ifdef CVAP_DEV
+  ++state.identity_generation;
+#endif
   if (state.client && !state.departing) {
     // Finish validation and any pending check before reusing this client for another save.
     state.departing =

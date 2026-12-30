@@ -10,11 +10,13 @@
 
 #include "gml/mod.h"
 
+#include "ap/connection_panel.h"
 #include "ap/save_binding.h"
 #include "base/entry.h"
 #include "base/error.h"
 #include "build/build.h"
 #include "cv/arena_gate.h"
+#include "cv/connection_panel.h"
 #include "cv/cv.h"
 #include "cv/save.h"
 #include "cv/shops.h"
@@ -35,6 +37,9 @@ namespace cvap {
 static void OnTick(ue::GameThread game_thread) {
   cv::OnEveryTick(game_thread);
   ap::OnTick(game_thread);
+#ifdef CVAP_DEV
+  cv::OnConnectionPanelTick(game_thread);
+#endif
 }
 
 static Result<void> Start(const gml::mod::Host& host) {
@@ -81,6 +86,9 @@ static Result<void> Start(const gml::mod::Host& host) {
   // A configured room asks for Offline before the choice (#117): Online play gives no checks.
   cv::SetTitleLabel(ap::Configured() ? u"Archipelago " CVAP_VERSION u" \u00B7 Choose Offline"
                                      : u"Archipelago " CVAP_VERSION u" \u00B7 Mod loaded");
+#ifdef CVAP_DEV
+  cv::SetPreviewReader(&ap::ReadStatsPreview);
+#endif
   ue::StartGameThread(host, engine->engine_tick_slot, &cv::OnFirstTick, &OnTick);
 
 #ifdef CVAP_DEV
@@ -96,6 +104,7 @@ static void Stop() {
 #ifdef CVAP_DEV
   dev::StopJournal();
   dev::StopDiagnostics();
+  cv::RemoveConnectionPanel();
 #endif
   cv::RemoveTitleLabel();  // needs the game thread
   ap::FinishChecks();      // so does this

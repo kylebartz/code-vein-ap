@@ -17,6 +17,7 @@
 #include "cv/flow.h"
 #include "cv/modules.h"
 #include "cv/save.h"
+#include "cv/ui.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 
@@ -24,36 +25,22 @@ namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
   static const std::array kGroups = {
-      &BossDeclarations(),
-      &ChestDeclarations(),
-      &ChestInputDeclarations(),
-      &DeathDeclarations(),
-      &FlowDeclarations(),
-      &OnlineDeclarations(),
-      &SessionDeclarations(),
-      &InstanceDeclarations(),
-      &SingletonDeclarations(),
-      &HudDeclarations(),
-      &InventoryDeclarations(),
-      &GrantDeclarations(),
-      &NameDeclarations(),
-      &ItemDeclarations(),
-      &PickupDeclarations(),
-      &PartnerDeclarations(),
-      &PlayerDeclarations(),
-      &ProgressDeclarations(),
-      &RestorationDeclarations(),
-      &ShopDeclarations(),
-      &TitleDeclarations(),
-      &WorldDeclarations(),
-      &BossTriggerDeclarations(),
-      &ArenaContactDeclarations(),
-      &ArenaGateDeclarations(),
-      &CollectedTriggerDeclarations(),
+      &BossDeclarations(),        &ChestDeclarations(),
+      &ChestInputDeclarations(),  &DeathDeclarations(),
+      &FlowDeclarations(),        &OnlineDeclarations(),
+      &SessionDeclarations(),     &InstanceDeclarations(),
+      &SingletonDeclarations(),   &HudDeclarations(),
+      &InventoryDeclarations(),   &GrantDeclarations(),
+      &NameDeclarations(),        &ItemDeclarations(),
+      &PickupDeclarations(),      &PartnerDeclarations(),
+      &PlayerDeclarations(),      &ProgressDeclarations(),
+      &RestorationDeclarations(), &ShopDeclarations(),
+      &TitleDeclarations(),       &WorldDeclarations(),
+      &BossTriggerDeclarations(), &ArenaContactDeclarations(),
+      &ArenaGateDeclarations(),   &CollectedTriggerDeclarations(),
 #ifdef CVAP_DEV
-      &ProgressCommandDeclarations(),
-      &CheckPointDeclarations(),
-      &PositioningDeclarations(),
+      &Ui().panel_group,          &ProgressCommandDeclarations(),
+      &CheckPointDeclarations(),  &PositioningDeclarations(),
 #endif
   };
   return kGroups;
@@ -70,6 +57,7 @@ Result<void> OnFirstTick(ue::GameThread game_thread) {
 
   // The parts of the first tick, for its budget (docs/standards/performance.md).
   const timing::Clock::time_point start = timing::Clock::now();
+  RemovePriorConnectionPanel(game_thread);
   Result<void> installed;
   if (DeathDeclarations().Ready()) installed = InstallDeathHooks(host);  // else logged above
   if (installed && ProgressDeclarations().Ready() && FlowDeclarations().Ready()) {

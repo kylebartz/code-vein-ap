@@ -19,7 +19,9 @@
 #include "gml/archipelago/session.h"
 #include "gml/mod.h"
 
+#include "ap/connection_menu.h"
 #include "ap/generated.h"
+#include "ap/menu_actions.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
@@ -120,6 +122,9 @@ void RetireCurrentEvents(Saves& state) {
 [[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
                                   const archipelago::SaveBinding& binding) {
   Retire(state, client.Poll());
+#ifdef CVAP_DEV
+  ++state.identity_generation;
+#endif
   client.LoadSave(binding);
   state.seal_received.reset();
   auto events = client.Poll();
@@ -193,6 +198,9 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
 
 static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
   if (outcome == Confirmation::kExpired) return;
+#ifdef CVAP_DEV
+  ++state.identity_generation;
+#endif
   auto events = state.client->Poll();
   if (events.empty()) return;
   const auto diagnostic = outcome == Confirmation::kBound && !state.snapshot_blocked
@@ -390,3 +398,57 @@ void Detach(Saves& state, bool attached) {
 }
 
 }  // namespace cvap::ap::runtime
+
+namespace cvap::ap {
+namespace {
+
+bool CanChangeConnection(const runtime::Saves& state) {
+  return state.connection && !state.connection->delivery_rig && state.client &&
+         state.pickup_eligible && !state.connection_suppressed;
+}
+
+}  // namespace
+
+std::string_view MenuServerStatus(ue::GameThread game_thread, const BoundCharacter& shown) {
+  if (!MatchesPanel(game_thread, shown)) return "Unavailable";
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return "Unavailable";
+  using gml::archipelago::ConnectionState;
+  switch (state.client->State()) {
+    case ConnectionState::kConnected:
+      return "Connected";
+    case ConnectionState::kConnecting:
+      return "Connecting";
+    case ConnectionState::kDisconnected:
+      return "Disconnected";
+    case ConnectionState::kRefused:
+      return "Connection refused";
+  }
+  return "Unavailable";
+}
+
+Result<void> RequestMenuDisconnect(ue::GameThread game_thread, const BoundCharacter& shown) {
+  if (!MatchesPanel(game_thread, shown)) return Fail("reopen the menu on the active character");
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
+  if (!state.client->RequestDisconnect()) return Fail("could not queue the disconnect");
+  return {};
+}
+
+Result<void> RequestMenuConnection(ue::GameThread game_thread, const BoundCharacter& shown,
+                                   std::string server, std::string password) {
+  if (!MatchesPanel(game_thread, shown)) return Fail("reopen the menu on the active character");
+  if (server.empty() || server.find_first_of(" @\t\r\n\0", 0, 6) != std::string::npos ||
+      password.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+    return Fail("check the server address and password");
+  }
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
+  state.client->Connect(std::move(server), shown.slot_name, std::move(password));
+  return {};
+}
+
+}  // namespace cvap::ap

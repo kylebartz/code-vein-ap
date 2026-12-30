@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -26,8 +27,10 @@
 #include "gml/archipelago/items.h"
 #include "gml/archipelago/location_cache.h"
 
+#include "ap/connection_menu.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
+#include "ap/menu_actions.h"
 #include "ap/rig.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
@@ -1065,6 +1068,122 @@ bool Connected(fake::Server& server) {
   return std::ranges::contains(test::Logged(),
                                std::string("info: Archipelago: connected as slot 1")) &&
          server.Count("LocationScouts") > 0;
+}
+
+TEST_CASE("field menu uses the bound slot when the development config names another player") {
+  const RuntimeFixture fixture;
+  fake::Server original;
+  const auto endpoint = original.Url();
+  original.Stop();
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(fs::create_directories(saves));
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << endpoint << "\nslot=Script\n";
+    REQUIRE(config.good());
+  }
+  fake::Server replacement;
+  replacement.WithRoom(GeneratedRoom);
+  AnswerWithSlotData(replacement, kExtraSlotData);
+  REQUIRE(ap::Start(saves));
+  const auto record = Carrier(kGeneratedSeed);
+  EnterBound(record);
+  Tick();
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto identity = ap::ReadMenuIdentity(token);
+    const auto* shown = std::get_if<ap::BoundCharacter>(&identity);
+    REQUIRE(shown != nullptr);
+    REQUIRE(ap::RequestMenuConnection(token, *shown, replacement.Url(), ""));
+  });
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return replacement.Count("Connect") != 0;
+  }));
+  const auto requests = replacement.Commands("Connect");
+  REQUIRE(requests.size() == 1);
+  CHECK_EQ(requests.front().at("name"), "Vein");
+  CHECK(game->table == record);
+}
+
+TEST_CASE("field menu disconnects and changes endpoints for the displayed character only") {
+  const RuntimeFixture fixture;
+  fake::Server original;
+  fake::Server other;
+  for (auto* server : {&original, &other}) {
+    server->WithRoom(GeneratedRoom);
+    AnswerWithSlotData(*server, kExtraSlotData);
+  }
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, original.Url())));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(original);
+  }));
+
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto identity = ap::ReadMenuIdentity(token);
+    const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+    REQUIRE(bound != nullptr);
+    auto shown = *bound;
+    CHECK_EQ(ap::MenuServerStatus(token, shown), "Connected");
+    SUBCASE("refused by the replacement endpoint") {
+      other.SetHook({});
+      other.WithRoom([](fake::Room& room) { room.slot_name = "Script"; });
+      REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return std::ranges::contains(
+            test::Logged(),
+            std::string(
+                "error: Archipelago: room refused the connection. Check your slot and password"));
+      }));
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Connection refused");
+      CHECK_EQ(game->table, carrier);
+    }
+    SUBCASE("closing the socket leaves the character attached for an explicit reconnect") {
+      REQUIRE(ap::RequestMenuDisconnect(token, shown));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return original.OpenConnections() == 0 &&
+               ap::MenuServerStatus(token, shown) == "Disconnected";
+      }));
+      REQUIRE(ap::CharacterReady(token));
+      test::Logged().clear();
+      REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), "menu-secret"));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return Connected(other);
+      }));
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Connected");
+      const auto requests = other.Commands("Connect");
+      REQUIRE(requests.size() == 1);
+      CHECK_EQ(requests.front().at("name"), "Vein");
+      CHECK_EQ(requests.front().at("password"), "menu-secret");
+      CHECK_EQ(original.Connections(), 1);
+      CHECK_FALSE(std::ranges::any_of(
+          test::Logged(), [](const std::string& line) { return line.contains("menu-secret"); }));
+      CHECK_EQ(game->table, carrier);
+    }
+    SUBCASE("invalid endpoint or password") {
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, "", ""));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, "ws://user@server", ""));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), "secret\nline"));
+    }
+    SUBCASE("stale or unsafe panel") {
+      SUBCASE("busy session") { game->session_busy = true; }
+      SUBCASE("different character in the same slot") { shown.save_id = "not-this-save"; }
+      SUBCASE("different room") { shown.seed = "old"; }
+      SUBCASE("different slot name") { shown.slot_name = "Script"; }
+      SUBCASE("different slot number") { ++shown.slot; }
+      CHECK_EQ(ap::MenuServerStatus(token, shown), "Unavailable");
+      CHECK_FALSE(ap::RequestMenuDisconnect(token, shown));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
+      CHECK_EQ(original.OpenConnections(), 1);
+      CHECK_EQ(other.Connections(), 0);
+    }
+  });
 }
 
 // The award the AP layer gave cv/ for `actor` on the last tick; vanilla when it isn't listed.

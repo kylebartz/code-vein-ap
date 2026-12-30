@@ -8,6 +8,7 @@ if(TARGET gml::archipelago)
       check_recovery.cc
       collected_triggers.cc
       connection.cc
+      connection_menu.cc
       delivery.cc
       delivery_policy.cc
       outbound_row.cc
@@ -15,6 +16,9 @@ if(TARGET gml::archipelago)
       oliver_gate.cc
       partner.cc
   )
+  if(CODE_VEIN_AP_DEV)
+    target_sources(cvap_ap PRIVATE connection_panel.cc)
+  endif()
   target_include_directories(cvap_ap PRIVATE internal)
   # The generated room's items, locations and slot data contract, from the shared catalog. The
   # folder is outside the binary tree's src/, which .clang-tidy's HeaderFilterRegex would lint.

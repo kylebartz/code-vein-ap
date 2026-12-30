@@ -24,6 +24,7 @@
 #include "build/build.h"
 #include "cv/approach.h"
 #include "cv/checkpoints.h"
+#include "cv/connection_panel.h"
 #include "cv/cv.h"
 #include "cv/death.h"
 #include "cv/flag_journal.h"
@@ -378,6 +379,13 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> PreviewStats(const Call& call) {
+  const auto shown = RunCommand<void>(&cv::PreviewConnectionPanel);
+  if (!shown) return shown;
+  call.Reply().Text("Stats preview shown\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> Kill(const Call& call) {
   const Result<void> killed = RunCommand<void>(&cv::KillPlayer);
   if (!killed) return killed;
@@ -583,6 +591,11 @@ static constexpr std::array kCommands = {
                     "oliver-outside) at a safe Offline moment",
             .needs_game_thread = true,
             .run = &Goto},
+    Command{.name = "preview-stats",
+            .arguments = {},
+            .help = "previews verified identity on open 4K field Stats until selection changes",
+            .needs_game_thread = true,
+            .run = &PreviewStats},
     Command{.name = "kill",
             .arguments = {},
             .help = "starts the player character's death sequence",
