@@ -1066,9 +1066,10 @@ and discards late replies. It cannot retract a sent request. Only correlate a re
 with independent evidence. Never surface raw errors or the character token.
 
 No native receiver or client action runs here. Mouse blocking, original focus, actual
-release, resize, travel, unload and reload remain unproved. Unbound permits slot editing
-only. First connect needs separate review of exact unbound attachment, session eligibility,
-library proposal consent and persistence before submission can be enabled.
+release, resize, travel, unload and reload remain unproved. Unbound permits server,
+masked password and slot drafts but cannot submit a request. First connect needs separate
+review of exact unbound attachment, session eligibility, library proposal consent and
+persistence before submission can be enabled.
 
 ## Field connection requests
 
