@@ -126,9 +126,9 @@ struct Saves {
   std::optional<PendingReport> pending_report;
   // A check whose Check() asked for the same report again (CheckResult::kRetryGrantReport).
   std::optional<int64_t> retry_grant_report;
-  // Presentation only. Restored pending checks need a matching connection that lists them
-  // as missing. New local actions wait directly for CheckConfirmed, then for both names.
-  GroundSet restored_checks = 0;
+  // Presentation only. Unsent and restored checks must still be missing on connection.
+  // Checks already sent in this attachment wait for CheckConfirmed, then for both names.
+  GroundSet awaiting_connection = 0;
   GroundSet awaiting_confirmation = 0;
   GroundSet awaiting_names = 0;
   uint32_t outbound_wait_ticks = 0;
@@ -306,8 +306,8 @@ void FinishDeparture(ue::GameThread game_thread, Saves& state);
 ue::Step SendPickupOnGameThread(ue::GameThread game_thread);
 // Restores only pending local checks at attachment, before connecting.
 void RestoreOutbound(Saves& state, const archipelago::Client& client);
-// A restored check already on this server might have been collected remotely before the take.
-void ArmRestoredChecks(Saves& state, const ev::Connected& connected);
+// Arms unsent and restored checks only if the matching server still lists them as missing.
+void ArmPendingChecks(Saves& state, const ev::Connected& connected);
 // Accepts a confirmation only for a waiting placement confirmed in the current attachment.
 void ConfirmOutbound(Saves& state, int64_t location);
 // Tries one ready notice in the attached field. Missing names wait across reconnects.

@@ -315,7 +315,7 @@ static void RefuseIncompatibleRoom(Saves& state) {
 static void ReportEvent(Saves& state, const archipelago::Event& event) {
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
     OnConnected(state, *connected);
-    ArmRestoredChecks(state, *connected);
+    ArmPendingChecks(state, *connected);
     RefuseIncompatibleRoom(state);
   }
   if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
@@ -375,7 +375,7 @@ void Detach(Saves& state, bool attached) {
   }
   ResetDelivery(state);
   // Another character's notices, or another slot's, are not this one's.
-  state.restored_checks = 0;
+  state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.awaiting_names = 0;
   state.client->UnloadSave();

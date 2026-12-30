@@ -413,8 +413,14 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
       reported.retry = *location;
       return reported;
     }
-    if (!collected && result != archipelago::CheckResult::kNoSave) {
-      state.awaiting_confirmation |= bit;
+    if (!collected) {
+      // Only kSending could have reached the server before the next connection.
+      if (result == archipelago::CheckResult::kSending) {
+        state.awaiting_confirmation |= bit;
+      } else if (result == archipelago::CheckResult::kSavedOffline ||
+                 result == archipelago::CheckResult::kSavedUnbound) {
+        state.awaiting_connection |= bit;
+      }
     }
     reported.handled |= bit;
   }
@@ -475,7 +481,7 @@ ue::Step SendPickupOnGameThread(ue::GameThread game_thread) {
 }
 
 void RestoreOutbound(Saves& state, const archipelago::Client& client) {
-  state.restored_checks = 0;
+  state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.awaiting_names = 0;
   const auto checks = client.Checks();
@@ -483,25 +489,25 @@ void RestoreOutbound(Saves& state, const archipelago::Client& client) {
     const auto location = PickupLocation(state, placement);
     if (!location) continue;
     const auto check = std::ranges::find(checks, *location, &archipelago::CheckInfo::location);
-    if (check != checks.end() && !check->confirmed) state.restored_checks |= Bit(placement);
+    if (check != checks.end() && !check->confirmed) state.awaiting_connection |= Bit(placement);
   }
 }
 
-void ArmRestoredChecks(Saves& state, const ev::Connected& connected) {
-  if (state.restored_checks == 0 || !state.slot_compatible) return;
+void ArmPendingChecks(Saves& state, const ev::Connected& connected) {
+  if (state.awaiting_connection == 0 || !state.slot_compatible) return;
   const auto binding = state.client->Binding();
   if (!binding.Bound() || binding.seed != connected.seed || binding.slot != connected.slot) return;
 
-  // A take after remote collection and a lost acknowledgment leave identical logs on disk.
-  // Only a location still missing before the resend can safely announce a restored check.
+  // A check logged offline can be collected remotely before its first send. After restart
+  // that also looks like a lost acknowledgment. Only arm a check still missing on connection.
   for (const auto placement : kReported) {
-    if ((state.restored_checks & Bit(placement)) == 0) continue;
+    if ((state.awaiting_connection & Bit(placement)) == 0) continue;
     const auto location = PickupLocation(state, placement);
     if (location && std::ranges::contains(connected.missing_locations, *location)) {
       state.awaiting_confirmation |= Bit(placement);
     }
   }
-  state.restored_checks = 0;
+  state.awaiting_connection = 0;
 }
 
 void ConfirmOutbound(Saves& state, int64_t location) {

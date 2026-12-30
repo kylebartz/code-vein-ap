@@ -392,7 +392,7 @@ showed a popup at collection time. The right-hand row remains open.
 
 **Which action counts.** Ground, chest and Oliver evidence reaches `ReportPickups` after
 the action. Approach, cancel and menu inspection never reach it. A new local `Check`
-arms one placement for this attachment, even offline, unbound or without a scout.
+records a candidate for this attachment, even offline, unbound or without a scout.
 An already collected location cannot arm it. A report, a send attempt, a scout, server
 chat and receipt delivery each produce zero outbound notices. Own-world items keep
 [their native delivery](#acquisition-feedback-127).
@@ -432,10 +432,17 @@ the log append and event delivery. There is no presentation journal. As the pinn
 notes, an unwritable confirmation followed by process exit can allow a repeat event.
 A real opening after a remote collect still reports
 the check. The server can ignore that duplicate, leaving the same bare check on disk as
-a send whose acknowledgment was lost. For **restored** pending checks, require the first
+a send whose acknowledgment was lost. For restored pending checks, require the first
 matching connection to list the location as missing before the resend. This can omit one
-notice after a lost acknowledgment across restart. A new check in the same attachment
-remains eligible when the reconnect lists it as checked. The client confirms the location.
+notice after a lost acknowledgment across restart.
+
+**Before the first send.** The pinned `Client::Check` returns `kSavedOffline` or
+`kSavedUnbound` without queuing a send. Require the same missing-location evidence
+for these checks even in the original attachment. Otherwise a remote collection
+before reconnect could trigger a false notice. With `kSending` the client queued
+the report and may have lost the reply. Keep that check eligible in this attachment
+even if reconnect already lists it as checked. These rules only gate the notice.
+The library still owns the log, reporting and confirmation.
 
 **Portable evidence.** `tests/ap/delivery_test.cc` uses the pinned client and loopback
 fixture. With the old path, dropping `LocationChecks` after the name cache filled still
@@ -445,7 +452,14 @@ reconnect, a new client with only disk state, a replay, a change of seed at the 
 location, delayed package and recipient names and a busy session. A chest
 opening after remote collection reproduced a false notice on
 restart before the missing-location guard. With the same client, the lost reply still
-results in one notice on confirmation. The right-hand
+results in one notice on confirmation.
+
+In a separate loopback case, the character took UC4 and Add4 offline. Another player
+collected UC4 before the first send. The original guard announced both the Bow
+and Hookshot. The updated guard permits only Add4's Hookshot, with both checks
+still reported and UC4 confirmed by replay. The test covers bound and unbound
+characters, with and without a cold restart. This guard postdates the Steam run
+below and has portable coverage only. The right-hand
 [display probe](native-ui.md#outbound-row-107) remains separate.
 
 #### Confirmed send on Steam (2026-12-29)

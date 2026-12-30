@@ -1453,6 +1453,66 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
   CHECK_EQ(game->notices.size(), 2);
 }
 
+TEST_CASE("a check collected remotely before its first send stays silent on reconnect and replay") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  AnswerOutbound(server, hold);
+  server.WithRoom(OutboundRoom);
+  server.Stop();
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  bool restart = false;
+  SUBCASE("the bound character is offline") {
+    EnterBound(Carrier(kGeneratedSeed));
+    SUBCASE("the same attachment reconnects") {}
+    SUBCASE("only the files survive") { restart = true; }
+  }
+  SUBCASE("the character has yet to bind") {
+    const auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+    REQUIRE(record);
+    EnterBound(*record);
+    SUBCASE("the same attachment connects") {}
+    SUBCASE("only the files survive") { restart = true; }
+  }
+  Settle();
+  Take("FieldTrigger_Item_UC4");
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return LoggedCheck(kUc4) && LoggedCheck(kAdd4);
+  }));
+  CHECK(game->notices.empty());
+  CHECK_EQ(server.Count("LocationChecks"), 0);
+
+  // Only Add4 is still missing when the client can first report the two takes.
+  server.WithRoom([](fake::Room& room) { room.checked.insert(kUc4); });
+  if (restart) RestartOutbound(fixture, saves);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Sent(server, kUc4) && Checked(server).contains(kAdd4) &&
+           std::ranges::contains(game->notices, "Hookshot · Sent to Script");
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+
+  // For an unbound character the server's initial checked list precedes binding.
+  // The library can first confirm UC4 on the next connection.
+  const auto reports = server.Count("LocationChecks");
+  server.Drop();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("LocationChecks") > reports &&
+           std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611001"));
+  }));
+  Settle();
+  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+  CHECK_EQ(game->grants, 0);
+}
+
 TEST_CASE("an outbound pickup whose names are pending shows them once, at its confirmation") {
   const RuntimeFixture fixture;
   fake::Server server;
