@@ -529,7 +529,8 @@ lookup through `UIManagerComponent:GetMenu`. The cooked tree has a canvas and a
 (left, top, right, bottom) and brush color (RGBA), ScaleBox ScaleToFit (2) and DownOnly
 (1), and Widget HitTestInvisible (3). Test each reflected declaration after a reload.
 
-The two Steam trials below used an earlier design. The read-only panel leaves focus, button prompts and Back to the native field menu.
+The two Steam trials below used an earlier design.
+The read-only panel leaves focus, button prompts and Back to the native field menu.
 Inspect only in queued work spaced six ticks apart in the field. Check a generation on load, departure,
 attachment and binding change, plus current slot and session readiness. Drop an expired
 panel and read again on its next open, including when an unverified wait ends. A held
