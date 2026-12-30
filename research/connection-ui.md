@@ -1047,8 +1047,9 @@ visible even when controls are disabled. When Disconnected has unknown retry sta
 keep the sent request or its matching error on the same verified owner. Freeze edits until
 status returns. Back can still dismiss it. The matching password or seed error may
 arrive before the drop, during the gap or after the refusal. All three orders passed
-in the offline policy tests.
-The original policy lost the ticket and the error when the socket dropped.
+in the offline policy tests. The original policy lost the ticket and the error when
+the socket dropped. During the gap, ignore endpoint presence updates too. A stale
+update used to enable Connect immediately on refusal without a fresh edit.
 
 Prefill only a separately verified bare host or ws/wss host with optional numeric port.
 Unsupported forms require entry. Keep drafts in native editors. Supply only endpoint

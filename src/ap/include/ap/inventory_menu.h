@@ -112,6 +112,7 @@ class InventoryMenu {
   void Finish(MenuTicket ticket, MenuResult result);
 
  private:
+  [[nodiscard]] bool CanEdit() const;
   void ResetDialog();
   [[nodiscard]] MenuEffect Activate(MenuTarget target);
 

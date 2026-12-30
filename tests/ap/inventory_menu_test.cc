@@ -392,9 +392,15 @@ TEST_CASE("inventory menu keeps a sent request through a gap in retry evidence")
     CHECK_FALSE(menu.View().edit_credentials);
     dialog.Click(kPassword);
     CHECK_EQ(menu.View().focus, kServer);
+    menu.SetServerPresent(true);
+
     dialog.Apply(menu.Refresh(1, Character(), "Connection refused", Retry::kUnknown));
     CHECK_EQ(menu.View().error, "Seed mismatch");
     CHECK(menu.View().edit_credentials);
+    CHECK_FALSE(menu.View().connect);
+
+    menu.SetServerPresent(true);
+    CHECK(menu.View().connect);
   }
   SUBCASE("a different owner discards the reply") {
     dialog.Apply(menu.Refresh(2, Character(), "Disconnected", Retry::kUnknown));

@@ -121,6 +121,11 @@ MenuEffect InventoryMenu::Refresh(std::uint64_t generation, const MenuIdentity& 
   return effect;
 }
 
+bool InventoryMenu::CanEdit() const {
+  if (focus_ == kInventory || focus_ == kNo || request_) return false;
+  return HasLinkStatus(status_) || std::holds_alternative<UnboundCharacter>(shown_);
+}
+
 InventoryView InventoryMenu::View() const {
   InventoryView view;
   ShowStatus(view, status_);
@@ -129,7 +134,8 @@ InventoryView InventoryMenu::View() const {
   view.focus = focus_;
   view.dimmed = focus_ != kInventory;
   view.confirm_disconnect = focus_ == kNo;
-  const bool editing = view.dimmed && !view.confirm_disconnect && !request_;
+  const bool editing = CanEdit();
+  view.edit_credentials = editing;
 
   if (const auto* bound = std::get_if<BoundCharacter>(&shown_)) {
     view.character = "Bound";
@@ -137,7 +143,6 @@ InventoryView InventoryMenu::View() const {
     view.seed = bound->seed;
 
     view.settings = HasLinkStatus(status_);
-    view.edit_credentials = editing && view.settings;
     view.connect = editing && server_present_ && status_ == InventoryStatus::kOffline;
     view.reconnect = editing && server_present_ && status_ == InventoryStatus::kOnline;
     view.disconnect =
@@ -145,7 +150,6 @@ InventoryView InventoryMenu::View() const {
   } else if (generation_ != 0 && std::holds_alternative<UnboundCharacter>(shown_)) {
     view.character = "Unbound";
     view.settings = true;
-    view.edit_credentials = editing;
     view.edit_slot = editing;
   } else {
     view.character = "Unverified";
@@ -155,7 +159,7 @@ InventoryView InventoryMenu::View() const {
 }
 
 void InventoryMenu::SetServerPresent(bool present) {
-  if (focus_ != kInventory && focus_ != kNo && !request_) server_present_ = present;
+  if (CanEdit()) server_present_ = present;
 }
 
 bool InventoryMenu::Press(MenuTarget target, InventoryFocus original) {
