@@ -403,8 +403,8 @@ to build that change locally from their own install. No pak was built or approve
 **Status:** static, from the SDK dump and the effective cooked packages of Steam 1.53.93354 (every
 function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none failing). Not run.
 
-*   **Historical row proposal.** The composed feed of [the live window](#the-live-window), one `TextBlock` per row
-    styled from `WDT_Message_C.T_Message`; an `Image` beside it once an icon exists.
+*   **Historical row proposal.** The [live feed](#the-live-window) used one `TextBlock` per
+    row styled from `WDT_Message_C.T_Message`. The proposal was to add an `Image` beside it.
 *   **A texture of the mod's own.** The texture-specific brush setters take a `Texture2D`
     (`Image:SetBrushFromTexture`, `WidgetBlueprintLibrary:MakeBrushFromTexture`,
     `SetBrushResourceToTexture`) or a `Texture2DDynamic` (`Image:SetBrushFromTextureDynamic`, whose
