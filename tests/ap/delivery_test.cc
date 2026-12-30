@@ -3421,11 +3421,13 @@ TEST_CASE("Oliver's entry is open without a config, in the rig and in a room wit
     const RuntimeFixture fixture;
     fake::Server server;
     server.WithRoom(RigRoom);
+    test::Logged().clear();
     REQUIRE(ap::Start(Install(fixture, server.Url())));
     EnterBound(BoundCarrier());
     REQUIRE(fake::WaitUntil([&] {
       Tick();
-      return server.Count("LocationScouts") > 0;
+      // Scouting can reach the server before the game thread processes Connected.
+      return Connected(server);
     }));
     Tick();
     CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
