@@ -336,6 +336,26 @@ animation, including long UTF-8 names, at supported scales. Preserve the right
 edge and row height. An AP-specific layout can grow left within verified clear
 space. Clipping, truncation, illegible scaling or overlap fails the design.
 
+#### Reusing a stock article loses the recipient
+
+**Steam 1.53.93354, offline test (#107).** In the page above, follow
+`DisplayQueuedItem` from the array read at disk byte 364 through the call
+at 399 and removal at 454. Grind reaches `AddSingleItem`, but the Item branch
+calls `SetItemInfo` at byte 278 with only name, icon, count and secondary
+texture. This is a Blueprint event. Its first instruction calls
+`ItemName.SetText`. Neither call exposes a unique send identity.
+
+Replay the [8 and 12 admissions](pickup-ui.md#mixed-page-regression) with
+four visible gains, then use the same Chemical Light article
+and count one throughout the overflow. Designate
+two different overflow occurrences as sends to Alice and Bob. Moving those
+two labels among the four or eight queued positions gives 12 or 56 required
+outputs with identical stock queue snapshots and row arguments. Two drains
+can also reuse the same positions. A control supplying the original admission
+indices of both sends could distinguish all assignments. That information
+was supplied by the fixture. A hook at the final text setter alone cannot
+recover it. No stock label was modified.
+
 #### How the HUD binds the pickup page
 
 **Static, Steam 1.53.93354.** The [package read](#what-the-page-accepts) above

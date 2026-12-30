@@ -293,7 +293,9 @@ std::map<std::string, Enum, std::less<>> FindTypes(GameThread game_thread,
                                                    Resolution& resolution) {
   std::map<std::string, std::vector<Bind*>, std::less<>> wanted;
   std::map<std::string, Enum, std::less<>> enums;
+  std::size_t remaining = 0;
   for (Declarations* group : groups) {
+    remaining += group->Binds().size();
     for (Bind* bind : group->Binds()) {
       bind->SetOutcome({}, {}, {});
       wanted[std::string(bind->Name())].push_back(bind);
@@ -304,6 +306,11 @@ std::map<std::string, Enum, std::less<>> FindTypes(GameThread game_thread,
     }
   }
 
+  // Bindings keep their first match of the right kind. Enums share one result by name.
+  // Once all are set, later objects cannot change any result (research/engine.md, #89).
+  remaining += enums.size();
+  if (remaining == 0) return enums;
+
   const timing::Clock::time_point start = timing::Clock::now();
   TypeKinds kinds;
   ForEachObject(game_thread, [&](Object object) {
@@ -312,8 +319,11 @@ std::map<std::string, Enum, std::less<>> FindTypes(GameThread game_thread,
     if (kind == TypeKinds::Kind::kNone) return true;
     if (kind == TypeKinds::Kind::kEnum) {
       const auto it = enums.find(ObjectName(object));
-      if (it != enums.end() && !it->second) it->second = Enum(object.Address());
-      return true;
+      if (it != enums.end() && !it->second) {
+        it->second = Enum(object.Address());
+        --remaining;
+      }
+      return remaining != 0;
     }
     const bool is_class = kind == TypeKinds::Kind::kClass;
     const auto it = wanted.find(ObjectName(object));
@@ -324,8 +334,9 @@ std::map<std::string, Enum, std::less<>> FindTypes(GameThread game_thread,
       const Object default_object =
           is_class ? DefaultObject(game_thread, Class(object.Address())) : Object();
       bind->SetOutcome(Struct(object.Address()), default_object, {});
+      --remaining;
     }
-    return true;
+    return remaining != 0;
   });
   resolution.types = timing::Clock::now() - start;
   return enums;

@@ -736,6 +736,32 @@ counted in the game.
 **Status:** verified (live, as above: each row after at least two hot reloads, the start rows
 after two starts; the in-game suites passed 10 of 10 after the changes).
 
+#### Stopping the type walk early (#89)
+
+On Steam 1.53.93354 at `b5fff64` the Wave 18 trial took 66.2 ms cold and
+57.2 ms on reload. The types pass alone took 21.7 and 25.0 ms for 331,427
+and 499,563 objects respectively. The mod already keeps the first class or
+struct of the requested kind and name, and the first enum of each requested
+name. Later objects cannot replace those matches.
+
+**Offline estimate.** List the short names and kinds of every bind and used
+enum in `cv::Declarations()` with `CVAP_DEV` enabled. Deduplicate by kind and
+name. In the archived Steam Dumper-7 object dump (338,742 slots), look up
+the first matching Class, ScriptStruct or Enum by its last path component.
+All 73 classes, 12 script structs and 17 enums appeared by hexadecimal index
+`29C7` inclusive (10,696 slots). The last was `WeaponStorageInfo`. This
+comparison ignores the live load guard. It predicts neither the live order
+nor the time saved.
+
+`FindTypes` now counts each binding and each distinct enum name still missing.
+End the walk when the last is set. A missing declaration still needs the
+whole walk. Default objects come directly from the class and members from
+the owner's fields even when they sit later in the array. The first-tick
+log's object count means objects visited after the load guard, so it no
+longer estimates the array size. Hook installation and the 50 ms limit are
+unchanged. Compare the visited count and timings at cold start and reload with
+the same configuration before judging #89.
+
 ## The player character across a death
 
 Dying replaces the player character: the game destroys the `BP_Player_C` object and spawns

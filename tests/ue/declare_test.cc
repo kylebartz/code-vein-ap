@@ -658,6 +658,104 @@ void TryDeathEvent(Address object, Address function, void* params) {
 
 }  // namespace
 
+TEST_CASE("type discovery skips loading classes and starts fresh on each resolve") {
+  test::FakeMemory memory;
+  FakeEngine fake(memory);
+  ue::SetGlobals(fake.Globals());
+  const Address loading = fake.MakeClass("Helper", fake.ObjectClass());
+  memory.Write(loading + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+  const Address ready = fake.MakeClass("Helper", fake.ObjectClass());
+  fake.AddObject("Unrelated", ready);
+
+  ue::Declarations group("loading");
+  const ue::Bind helper(group, "Helper");
+  std::array groups = {&group};
+  OnGameThread([&](ue::GameThread thread) {
+    const auto first = ue::Resolve(thread, groups);
+    REQUIRE(first.errors.empty());
+    CHECK_EQ(helper.Type().Address(), ready);
+    // The loading class is skipped, so the visited count excludes one slot.
+    CHECK_EQ(first.objects, ue::ObjectIndex(ue::Object(ready)));
+
+    memory.Write<int32_t>(loading + FakeEngine::kObjectFlags, 0);
+    const auto second = ue::Resolve(thread, groups);
+    REQUIRE(second.errors.empty());
+    CHECK_EQ(helper.Type().Address(), loading);
+    CHECK_EQ(second.objects, ue::ObjectIndex(ue::Object(loading)) + 1);
+  });
+}
+
+TEST_CASE("type discovery without any requests does not walk the object array") {
+  test::FakeMemory memory;
+  const FakeEngine fake(memory);
+  ue::SetGlobals(fake.Globals());
+  ue::Declarations group("empty");
+  std::array groups = {&group};
+  OnGameThread([&](ue::GameThread thread) {
+    const auto before = ue::ObjectWalks();
+    CHECK(ue::Resolve(thread, groups).errors.empty());
+    CHECK_EQ(ue::ObjectWalks(), before);
+    CHECK(group.Ready());
+  });
+}
+
+TEST_CASE("type discovery stops at the last requested type across groups") {
+  EnumEngine e;
+  ue::Declarations first("first");
+  ue::Declarations second("second");
+  const EnumHelper helper(first);
+  const EnumHelper shared(second);
+  const ue::Bind data(second, "CharacterHelper", ue::Bind::Kind::kStruct);
+  std::array groups = {&first, &second};
+
+  // Duplicate class and enum names cannot satisfy the missing same-named struct.
+  e.fake.MakeClass("CharacterHelper", e.fake.ObjectClass());
+  e.fake.MakeEnum("ECharacterDownType", EnumEngine::kDownTypeValues);
+  const Address tail = e.fake.AddObject("Tail", e.helper);
+  OnGameThread([&](ue::GameThread thread) {
+    const auto missing = ue::Resolve(thread, groups);
+    CHECK_EQ(missing.objects, ue::ObjectIndex(ue::Object(tail)) + 1);
+    REQUIRE_EQ(missing.errors.size(), 1);
+    CHECK(first.Ready());
+    CHECK_FALSE(second.Ready());
+  });
+
+  const Address last = e.fake.MakeStruct("CharacterHelper", 0x30);
+  e.fake.AddObject("Unrelated", e.helper);
+  OnGameThread([&](ue::GameThread thread) {
+    const auto found = ue::Resolve(thread, groups);
+    CHECK_EQ(found.objects, ue::ObjectIndex(ue::Object(last)) + 1);
+    REQUIRE(found.errors.empty());
+    CHECK_EQ(data.Type().Address(), last);
+    CHECK_EQ(helper.Type().Address(), e.helper);
+    CHECK_EQ(shared.Type().Address(), e.helper);
+    CHECK_EQ(second.Enums()[0].found.Address(), e.down_type);
+  });
+}
+
+TEST_CASE("type discovery waits for a late enum but checks members beyond it") {
+  test::FakeMemory memory;
+  FakeEngine fake(memory);
+  ue::SetGlobals(fake.Globals());
+  const Address helper = fake.MakeClass("Helper", fake.ObjectClass(), 0x40);
+  const Address byte = fake.PropertyClass("ByteProperty");
+  const Address last = fake.MakeEnum("ECharacterDownType", EnumEngine::kDownTypeValues);
+  const Address property = fake.AddProperty(helper, "State", byte, 0x28, 1);
+  memory.Write(property + FakeEngine::kPropertyInner, last);
+
+  ue::Declarations group("late");
+  ue::Bind owner(group, "Helper");
+  const ue::Field<DownType> state(owner, "State");
+  std::array groups = {&group};
+  OnGameThread([&](ue::GameThread thread) {
+    const auto found = ue::Resolve(thread, groups);
+    CHECK_EQ(found.objects, ue::ObjectIndex(ue::Object(last)) + 1);
+    REQUIRE(found.errors.empty());
+    CHECK_EQ(group.Enums()[0].found.Address(), last);
+    CHECK(group.Ready());
+  });
+}
+
 TEST_CASE("an enum field and parameter resolve, read and pass their values") {
   EnumEngine e;
   ue::Declarations group("helper");
