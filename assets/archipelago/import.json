@@ -1,0 +1,24 @@
+{
+  "revision": "54803be064fc7e80c4628777ed0b46a9390f255f",
+  "source": "data/icon.png",
+  "sha256": {
+    "icon.png": "55b8e964106cde2f52839e9bb5cdcceb95e427dce00a71892b116c91118e9273",
+    "LICENSE": "f66c14cec56600dec0a63c5dc14d9fe3dc4efbcdfbf34b100b6fcf1f1e3ded00",
+    "T_Archipelago.bgra": "9f80e79ac3099b1ab5016b83576bab0d702f23da833e646a4a18e09157782702"
+  },
+  "texture": {
+    "name": "T_Archipelago",
+    "class": "Texture2D",
+    "width": 512,
+    "height": 512,
+    "format": "PF_B8G8R8A8",
+    "origin": "top-left",
+    "alpha": "straight",
+    "SRGB": true,
+    "CompressionSettings": "TC_EditorIcon",
+    "LODGroup": "TEXTUREGROUP_UI",
+    "MipGenSettings": "TMGS_NoMipmaps",
+    "AddressX": "TA_Clamp",
+    "AddressY": "TA_Clamp"
+  }
+}

@@ -161,6 +161,14 @@ silent for missing names and own-world inputs. The original fixture's AP icon ta
 models the later #135 resource. It cannot verify pixels or identify a prologue
 send that shares an icon with a gain.
 
+For the prologue fixture all eight rows share a stock icon and `x 1`. Supply
+`Row.send` from the confirmed submission independently of the visible row. The
+two queued Hookshots at ordinals 5 and 7 must keep their respective destinations
+Alice and Bob. Normal overflow shows 8, 7, 6, 5. Detaching both sends leaves 8,
+6 behind the first four gains. Classifying by icon failed both `check_detach`
+and `check_retirement` on this trace. The checks now use the submission flags.
+Row comparison still checks every displayed field and ordinal.
+
 For a later capture, record a unique submission ordinal independently of the
 text, the initial admissions (exclude internal drain calls) and one complete
 snapshot per page. Compare these with `check_burst`. A repeated name, recipient

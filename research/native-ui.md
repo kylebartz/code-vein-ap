@@ -336,6 +336,169 @@ animation, including long UTF-8 names, at supported scales. Preserve the right
 edge and row height. An AP-specific layout can grow left within verified clear
 space. Clipping, truncation, illegible scaling or overlap fails the design.
 
+#### How the HUD binds the pickup page
+
+**Static, Steam 1.53.93354.** The [package read](#what-the-page-accepts) above
+selected the last version of each header and export file across ten stock archives.
+The main HUD, component, indicator and row came from the chunk 0 patch. The page
+came from base chunk 0. An ASCII name search across 81,277 effective asset headers
+and 797 map headers found 18 matches for the HUD, component, indicator, pickup
+page, row and Ketsugi control names. Checking class imports and superclasses in
+those packages found no derived indicator, pickup page or pickup row. This search
+can miss references in native code, other data and names constructed at run time.
+
+*   **HUD.** Under `/Game/Modes`, the `BP_AppGameMode_C` default sets `HUDClass`
+    to `BP_AppHUD_C`. The HUD defaults reference `BP_FieldIndicatorUIComponent_C`
+    in `UIsPlayer[1]` and `UIsTitleState[2]` (zero-based). The component is absent
+    from `UIsFieldState` and the main HUD's construction script. The Dev,
+    Dev_Tutorial and TestPlay game modes override the HUD class with
+    `BP_AppHUD_Dev_C`. That subclass adds a construction-script component whose
+    template has no tagged overrides. Its HUD default overrides only
+    `UIsAnytimeState`. The dev node cannot establish when the main HUD attaches
+    the component.
+*   **Whole menu.** The component default sets the native
+    `FieldIndicatorUIComponent.FieldIndicatorClass` to `WDT_FieldIndicator_C`.
+    The SDK declares this field as a protected, Blueprint-read-only
+    `TSubclassOf<UMenuBase>`.
+    The component's `ReceiveBeginPlay` graph returns without opening a menu.
+    How native code consumes that default and whether another class could be
+    selected remain unverified. `NotifyItemGet` looks up the existing top menu by
+    name and forwards through `IF_FieldIndicator_C`.
+*   **Page.** Follow the indicator's generated class `WidgetTree` and its
+    `TemplateAsset` (`WidgetArchetype`). In both trees the root scale box leads
+    through a size box and `CanvasPanel_2.CanvasPanelSlot_11` to a collapsed
+    `WDT_NoticeGetItemPage_C` with the same class default as template. The
+    archetype already contains the nested page tree and animation references.
+    Its `WDT_NoticeGetItemPage` member points to that embedded child. The SDK
+    and the cooked object property agree on the concrete page type.
+    `NotifyItemGet` reads that member before casting to `IF_ItemIndicator_C`.
+    The interface dispatch therefore supplies no choice of child class.
+*   **Rows.** The two standalone page trees and the embedded archetype tree
+    reach a native `VerticalBox` named `ItemVerticalBox` through `Border_NoticeCtrl`.
+    None serializes child slots. `Construct` enters the graph that calls
+    `BuildItemWidgets`. Its `WidgetBlueprintLibrary.Create` takes a literal
+    `WDT_NoticeGetItemParts_C` class. `AddVisibleItem` casts the selected child
+    to that same type. The archived SDK object dump shows the component under
+    the main HUD, the page under the transient indicator, four slots under its
+    box and four part instances under the game instance. Outer paths alone
+    establish neither slot contents nor which tree the engine used.
+
+**Negative control.** The neighboring `NotifyKetsugiMastered` path also has a
+page with `BuildItemWidgets`. Following the member operand and archetype value
+instead leads through `CanvasPanelSlot_2` to `WDT_NoticeGetKetsugiPage_C` and
+its literal `WDT_NoticeGetKetsugiParts_C` class. The pickup class-pair check
+rejected that pair and each pair with only one class swapped.
+
+**Candidate dispatch.** The page's `DisplayQueuedItem` calls `DisplayItemGet`
+by name. The visible branch calls `AddSingleItem` by name on both immediate
+and drained entries. Both calls use opcode `0x1B` with the corresponding
+`FName`, and the SDK lists both callees as `BlueprintEvent`. A derived page
+would have to receive both paths through the same override. Neither the opcode
+nor the SDK flags prove override support or a way to bind that page. Even a
+working `AddSingleItem` override runs after the timer starts and cannot make
+the caller check its result or prevent unconditional overflow removal.
+
+#### What offline widget checks establish
+
+**Parsing (Steam 1.53.93354, #90, #107, #123, #127).** With `GAME_CodeVein`,
+CUE4Parse read nine selected `UFunction` bodies across the pickup page, row
+and Ketsugi page. The scripts matched the separate package reader's slices
+and ended at their declared disk and VM lengths. Each function belonged to
+the expected generated class and its child fields pointed back to it.
+Both `BuildItemWidgets` functions had eight fields, 266 serialized script
+bytes and a VM length of 418. To distinguish them, check the indicator
+member's qualified class against its embedded child and the builder's
+owner. Compare the local row and result types with the `Create` target.
+
+**Ownership.** An isolated original page-to-row call decoded with two text
+inputs, a `Texture2D` and an output flag. Independent checks rejected eight
+script mutations and eleven changes to owners, types, parameters or operands.
+Even moving both the receiver type and method to the same sibling failed
+the expected class check. These checks used class symbols without class
+bodies. They establish neither engine linking nor inherited dispatch.
+The inspected provider's `SavePackage` extracts existing bytes. No matching
+[cooker or complete writer](#pickup-texture-inputs) was found.
+
+**Traversal.** The existing `FindWidget` template ran with offline panel
+accessors backed by serialized slot links and SDK ancestry. It found the
+page from the indicator root. A panel search stops at a nested `UserWidget`,
+so finding `ItemVerticalBox` required restarting at the page's own root.
+The other four successes (`ItemName`, `Number`, `ItemIcon`, `Image_alterate`)
+started separately at the row archetype. Searches rejected a sibling page,
+a wrong tree, a single pass to the box and an image sought as text.
+The offline checks supplied exact class identities. The field `GetMenu` key
+and the live link from each slot to its row remain unverified.
+
+**Limits.** Before pursuing a separately authored class, show how both
+indicator trees could select the page and its factory could create compatible
+rows without rewriting stock packages. Then demonstrate loading the original
+class, defaults, tree, functions and texture on this build. For an existing
+instance, require a typed operation that owns admission and rebinding on
+both immediate display and overflow drain without changing shared definitions.
+No such operation surfaced in the inspected bindings. `SetText` alone can
+overwrite a real gain's label while leaving its icon and count in place.
+The next native bind can replace the text, and clearing a reused row can
+erase a later pickup. Both routes must also preserve the
+[native pickup order](#retiring-sends-on-the-shared-page) during cleanup.
+
+#### Retiring sends on the shared page
+
+**Offline, Steam 1.53.93354, #90, #107, #123.** A bounded branch walk of the
+[retained page trace](#what-the-page-accepts) resolved jump targets against
+expression boundaries and followed the execution stack with supplied predicates.
+`HideIndication` enters the page graph at VM offset 339 and jumps to 10.
+It collapses all rows, then drains a nonempty queue or requests `StartHiding`.
+The drain counts up to a literal four, reads from the tail and removes each
+entry after re-entry even if binding failed. `OnHide` (185) reports the end of
+the exclusive effect. Neither branch of `OnAnimationFinished` (282) drains.
+These are graph paths. Callback delivery and what a player sees remain open.
+
+**Middle removal.** Start with gains 1, 3 and 4 around send 2, with gain 5
+queued. Detach the sender's attachment, then submit gains 6 and 7 before expiry.
+Collapsing only row 2 leaves three visible children. Index 3 still holds gain 4,
+so the next gain overwrites it. Moving the cleared child to the end preserves
+the other children, but gain 6 now paints immediately and resets the timer.
+The next page becomes 7, 5. To preserve the original full page's boundary,
+gain 6 must join overflow and the next page must be **7, 6, 5**.
+
+**Proposed rule, tested in a model.** Compact surviving children in order,
+release the departing sends' resources and filter only their queued entries.
+Count retired visible admissions until the native hide callback. Use visible
+plus retired for the admission limit and empty-page test, and visible alone
+for the next physical child. Keep one queue and the page's own timer.
+With four sends retired, a gain before expiry waits in overflow even while
+no row is visible. Without overflow, expect hide and effect end before testing
+a new gain on a fresh page. A partially filled page can still admit a gain
+and rearm. This is a proposed mixed-page policy, never observed in Steam.
+
+The local model checked 2,550 combinations of one to eight gain/send inputs
+and zero to four later gains against the original first four positions and
+the surviving reversed tail. It also checked the [recorded orders](pickup-ui.md#mixed-page-regression),
+repeated detach, a replacement attachment and missing callbacks. The portable
+[retirement validator](../tools/test_pickup_page.py) compares supplied survivors,
+stored overflow, the following rows and timer and hide events. Its three tests
+failed independently when refilling the first page, skipping expiry on an empty
+page or removing another attachment's send.
+
+**Decision gates.** Neither route is ready for a playtest.
+
+*   **Compatible authoring or validated writer.** First demonstrate that both
+    [indicator tree paths](#how-the-hud-binds-the-pickup-page) bind the intended
+    typed page and that visible and drained entries reach it. Require a matching
+    cooker or independently checked class, template and script serialization.
+    A [texture](#pickup-texture-inputs) alone cannot do this. Keep the real
+    article branch and its count, icon, motion and sound intact.
+*   **Existing instance.** Panel operations alone cannot change the admission
+    predicate or introduce typed resolution on internal re-entry. No supported
+    instance-specific dispatch was found. Stop unless both paths can be handled
+    without changing shared functions or classes. Require engine-owned payload,
+    text and texture lifetimes and selective teardown across unload.
+
+For either path, prove timer progress on a retained page with zero visible
+children, absence of empty chrome, preserved motion, balanced exclusive effects
+and cleanup on field exit. A modeled arm does not prove expiry, and a hide
+request does not prove `OnHide`. A destroyed page cannot be assumed to drain.
+
 #### Smallest design and gates
 
 **Prologue experiment (#107, #123).** Test the stock item branch first, without
@@ -356,7 +519,42 @@ attachment independently of its icon and count. Check that each name stays intac
 and that stale sends can be removed without disturbing gains. All stop conditions
 below apply. Construction, label resolution and selective cleanup remain unproven.
 
-**Fallback study.** A cooked extension could give the existing page and row
+##### Temporary item evidence
+
+**Steam 1.53.93354, offline only.** Follow the native thunks from the SDK and
+decode the [page functions](#what-the-page-accepts) from the effective packages.
+The Item branch of `AddSingleItem` asks for the icon and `GetArticleName(null)`.
+The ordinary `ItemArticleBase` constructor (RVA `0x85a5d80`) installs the interface
+table at `0x2e9dd88`. The name getter at `0x630b7a0` copies the instance text
+directly. The context test belongs to a different getter at `0x630b9b0`.
+Both paths read the instance icon. Neither looked the name up by article ID.
+
+The shipped `UIHelper.DebugCreateItemList` thunk at `0x908a6a0` leads to a loop
+that constructs a new object for each supplied item context. Context assignment
+at `0x62df4a0` copies the icon and handles references to all three texts. The
+loop showed no explicit grant or storage operation. Its name and presence in
+the executable do not establish safe construction or cleanup.
+
+Seven local checks passed against the executable and decoded script paths.
+In the overflow example, fill four rows with gains, then submit Hookshot for
+Alice, Regen Inducer ×7 and Boomerang for Bob. Supply expiry. The row calls
+showed Bob's send ×1, the gain ×7 and Alice's send ×1 in that order. Another
+expiry requested hide and the next gain reused slot zero. Sharing the two
+send objects, dropping an entry, draining oldest first or forcing every count
+to one broke the comparison. A Chemical Light fixture shared the test icon
+without sharing a label. The icon choice is provisional. External calls and
+expiry used supplied values. No game code ran.
+
+Before a game trial, establish scoped initialization and destruction of the
+context, texts and input and output arrays even on failure. The page queue has
+a reflected object reference. Verify reachability through handoff and overflow,
+then release after removal. The visible row receives text and texture without
+the article identity. The [selective cleanup problem](#retiring-sends-on-the-shared-page)
+therefore remains, as do actual timing and full label fit.
+
+##### Alternative if the stock branch fails
+
+A cooked extension could give the existing page and row
 a dedicated send operation. It would take two owned texts from
 [selection](#selection) and a distinct page-owned display object per confirmation.
 Keep the stock queue element layout. The object reference can carry a typed
@@ -415,6 +613,54 @@ to build that change locally from their own install. No pak was built or approve
     controller and keyboard focus, an acquisition dialog, reload and shutdown.
     Compare actual admission, queue drain, paint, sound, final hide, reference
     release, inventory and check deltas against controls. Trial B stays retired.
+
+#### Pickup texture inputs
+
+**Offline, Steam 1.53.93354, #90, #107, #123.** The SDK identifies
+`4.18.3-0+Shift-310DEV`. The Wave 13 page trace above used the version 4 pak
+reader and separate package and export files. The SDK's
+`WDT_NoticeGetItemParts_C:SetItemInfo` takes two `Texture2D` references and
+an integer count. Its brush path motivates one original texture input.
+The SDK enums include `PF_B8G8R8A8`, `TC_EditorIcon`, `TEXTUREGROUP_UI`,
+`TMGS_NoMipmaps` and `TA_Clamp`. These are candidate settings. Their presence
+does not establish the cooked pixel format or the game's package compatibility.
+
+**Format evidence.** Of 4,307 effective `Texture2D` exports under
+`UserInterface` paths including localized ones, 105 combined `TEXTUREGROUP_UI`,
+`TC_EditorIcon` and one `PF_B8G8R8A8` mip. For each, the platform name matched
+the format string, the inline data length was width × height × 4, and the
+payload offset, trailing dimensions and platform end agreed. One example is
+`Common/Textures/T_Radar_HiliteFocused`. None of the 105 was 512 × 512.
+The 393 textures under `Common/Textures/ItemIcon` used BC7 or DXT5.
+These observations give a future texture writer structural checks. They cannot
+establish engine loading or brush fidelity. `SetItemInfo` replaces the brush
+resource from the supplied texture and formats the count. A texture alone
+provides neither a send payload nor a path past the page's article checks.
+
+The offline development shell had Python and .NET. No UE4Editor, UE4Editor-Cmd,
+RunUAT, UnrealPak or Unreal project was found in the shell, local project trees,
+system add-ons or Nix store. The existing package readers can inspect cooked data.
+They cannot compile the page's Blueprint or demonstrate compatibility with Shift's
+engine changes. Stock UE 4.18 compatibility remains unknown. A matching cooker or
+independently validated writer would still need a way for the field indicator to
+instantiate the extended page. Neither prerequisite has been demonstrated.
+
+[Source preparation](../assets/README.md) builds and checks one uncompressed
+surface against an independent decode. Before adopting an importer, compare its
+output dimensions, channels, alpha, color space and sampling with that reference.
+Verify the actual brush at 48 × 48 through motion and tint. No cooked asset,
+package, new runtime path or live result comes from this step.
+
+**Proposed boundary.** Pass the current attachment identity, location and two
+owned texts from the confirmed selection to a typed page operation on the game
+thread. Return admitted only after the page owns the distinct payload in a bound
+slot or its existing overflow. A refusal must leave both untouched. Validate the
+attachment before resolving either path. The stock drain removes even a failed
+entry, so a temporary inability to bind must be handled before removal. Retire
+stale sends selectively. Test the [mixed bursts](pickup-ui.md#mixed-page-regression)
+and detach with the same native timer, preserving gain icons and counts.
+The [adoption gates](#stop-conditions-before-adoption) still apply. Leave
+`Pick Up`, `Open`, real acquisitions and confirmation replay handling alone.
 
 ### Rendering and the icon
 
