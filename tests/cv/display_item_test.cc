@@ -4,7 +4,6 @@
 #include "cv/display_item.h"
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -51,9 +50,11 @@ void ProcessEvent(Address receiver, Address function, void* params) {
     std::memcpy(params, &icon, sizeof(Address));
     return;
   }
+
   const std::span bytes(static_cast<std::byte*>(params), 24);
   Address object = 0;
   std::memcpy(&object, bytes.data(), sizeof(object));
+
   if (function == calls->spawn) {
     ++calls->spawned;
     CHECK(object == calls->item);
@@ -63,6 +64,7 @@ void ProcessEvent(Address receiver, Address function, void* params) {
     std::memcpy(bytes.subspan(16).data(), &calls->result, sizeof(Address));
     return;
   }
+
   REQUIRE(function == calls->notify);
   CHECK(receiver == calls->hud);
   int32_t count = 0;
@@ -95,7 +97,7 @@ struct Trial final : cv::DisplayItemScope {
   Trial() {
     calls = &log;
     ue::SetGlobals(engine.Globals());
-    memory.Write(vtable + 0x1F8, std::bit_cast<Address>(&ProcessEvent));
+    memory.Write(vtable + 0x1F8, &ProcessEvent);
     log.item = Class("ItemArticleBase");
     log.outer = engine.AddObject("Game", Class("AppGameInstance"));
     log.texture = engine.AddObject("Icon", Class("Texture2D"));
