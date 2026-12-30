@@ -1225,6 +1225,7 @@ TEST_CASE("inventory dialog hands each confirmed action to the displayed charact
     server->WithRoom(GeneratedRoom);
     AnswerWithSlotData(*server, kExtraSlotData);
   }
+  test::Logged().clear();
   REQUIRE(ap::Start(InstallGenerated(fixture, original.Url())));
   const auto carrier = Carrier(kGeneratedSeed);
   EnterBound(carrier);
@@ -1278,7 +1279,13 @@ TEST_CASE("inventory dialog hands each confirmed action to the displayed charact
       reject = true;
     }
     SUBCASE("same save reloaded") {
+      // Restore the same identity and link first. A temporary disconnect would
+      // also cancel the request, masking a missing attachment generation check.
       Reload(carrier);
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return ap::ReadStatsPreview(token).tint == cv::PanelTint::kGreen;
+      }));
       reject = true;
     }
     SUBCASE("unsafe session") {
@@ -1291,6 +1298,7 @@ TEST_CASE("inventory dialog hands each confirmed action to the displayed charact
     }
     SUBCASE("valid edit") {}
 
+    test::Logged().clear();
     const auto submitted = dialog.Submit(token, generation, *request.ticket,
                                          {.server = endpoint, .password = "sample-secret"}, retry);
     CHECK((!submitted || submitted->clear_drafts));

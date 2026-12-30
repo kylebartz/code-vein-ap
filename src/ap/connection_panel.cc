@@ -121,7 +121,7 @@ Result<MenuEffect> InventoryDialog::Submit(ue::GameThread thread, std::uint64_t 
   if (refreshed.clear_drafts) return refreshed;
 
   const auto* bound = std::get_if<BoundCharacter>(&shown_);
-  if (!bound) return refreshed;
+  if (bound == nullptr) return refreshed;
   auto effect = menu_.Take(ticket);
   if (!effect.action) return effect;
 
