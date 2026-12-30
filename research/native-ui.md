@@ -396,6 +396,64 @@ nor the SDK flags prove override support or a way to bind that page. Even a
 working `AddSingleItem` override runs after the timer starts and cannot make
 the caller check its result or prevent unconditional overflow removal.
 
+#### Retiring sends on the shared page
+
+**Offline, Steam 1.53.93354, #90, #107, #123.** A bounded branch walk of the
+[retained page trace](#what-the-page-accepts) resolved jump targets against
+expression boundaries and followed the execution stack with supplied predicates.
+`HideIndication` enters the page graph at VM offset 339 and jumps to 10.
+It collapses all rows, then drains a nonempty queue or requests `StartHiding`.
+The drain counts up to a literal four, reads from the tail and removes each
+entry after re-entry even if binding failed. `OnHide` (185) reports the end of
+the exclusive effect. Neither branch of `OnAnimationFinished` (282) drains.
+These are graph paths. Callback delivery and what a player sees remain open.
+
+**Middle removal.** Start with gains 1, 3 and 4 around send 2, with gain 5
+queued. Detach the sender's attachment, then submit gains 6 and 7 before expiry.
+Collapsing only row 2 leaves three visible children. Index 3 still holds gain 4,
+so the next gain overwrites it. Moving the cleared child to the end preserves
+the other children, but gain 6 now paints immediately and resets the timer.
+The next page becomes 7, 5. To preserve the original full page's boundary,
+gain 6 must join overflow and the next page must be **7, 6, 5**.
+
+**Proposed rule, tested in a model.** Compact surviving children in order,
+release the departing sends' resources and filter only their queued entries.
+Count retired visible admissions until the native hide callback. Use visible
+plus retired for the admission limit and empty-page test, and visible alone
+for the next physical child. Keep one queue and the page's own timer.
+With four sends retired, a gain before expiry waits in overflow even while
+no row is visible. Without overflow, expect hide and effect end before testing
+a new gain on a fresh page. A partially filled page can still admit a gain
+and rearm. This is a proposed mixed-page policy, never observed in Steam.
+
+The local model checked 2,550 combinations of one to eight gain/send inputs
+and zero to four later gains against the original first four positions and
+the surviving reversed tail. It also checked the [recorded orders](pickup-ui.md#mixed-page-regression),
+repeated detach, a replacement attachment and missing callbacks. The portable
+[retirement validator](../tools/test_pickup_page.py) compares supplied survivors,
+stored overflow, the following rows and timer and hide events. Its three tests
+failed independently when refilling the first page, skipping expiry on an empty
+page or removing another attachment's send.
+
+**Decision gates.** Neither route is ready for a playtest.
+
+*   **Compatible authoring or validated writer.** First demonstrate that both
+    [indicator tree paths](#how-the-hud-binds-the-pickup-page) bind the intended
+    typed page and that visible and drained entries reach it. Require a matching
+    cooker or independently checked class, template and script serialization.
+    A [texture](#pickup-texture-inputs) alone cannot do this. Keep the real
+    article branch and its count, icon, motion and sound intact.
+*   **Existing instance.** Panel operations alone cannot change the admission
+    predicate or introduce typed resolution on internal re-entry. No supported
+    instance-specific dispatch was found. Stop unless both paths can be handled
+    without changing shared functions or classes. Require engine-owned payload,
+    text and texture lifetimes and selective teardown across unload.
+
+For either path, prove timer progress on a retained page with zero visible
+children, absence of empty chrome, preserved motion, balanced exclusive effects
+and cleanup on field exit. A modeled arm does not prove expiry, and a hide
+request does not prove `OnHide`. A destroyed page cannot be assumed to drain.
+
 #### Smallest design and gates
 
 **Decision for the study.** There is no verified display-only entry point in the

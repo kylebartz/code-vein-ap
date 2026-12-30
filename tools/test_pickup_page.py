@@ -74,6 +74,132 @@ def check_detach(inputs, remaining, later):
         raise ValueError("stale send or damaged native pickup")
 
 
+@dataclasses.dataclass(frozen=True)
+class RetirementTrace:
+    """Observations before expiry, at the next drain and after an optional late gain."""
+
+    visible: tuple[Row, ...]
+    overflow: tuple[Row, ...]
+    following: tuple[Row, ...]
+    events: tuple[tuple[str, int], ...]
+
+
+def check_retirement(inputs, retired, trace, *, late_gain=None):
+    """Check the proposed page boundary after selective cleanup (#107).
+
+    Inputs are submissions before the first expiry. Supply the departing sends'
+    ordinals independently of the capture. Overflow is in storage order. Record
+    each arm with its submission ordinal and expiry with the ordinal that armed
+    it. For an empty drain, record StartHiding and OnHide as hide and end
+    with that same ordinal. Only then submit the optional late gain.
+    """
+    rows = tuple(inputs)
+    ordinals = [row.ordinal for row in rows]
+    if late_gain is not None:
+        ordinals.append(late_gain.ordinal)
+    if not rows or len(set(ordinals)) != len(ordinals):
+        raise ValueError("empty or ambiguous capture")
+    removed = set(retired)
+    if not removed <= {row.ordinal for row in rows if row.icon == "AP"}:
+        raise ValueError("unknown send or retired gain")
+
+    visible = tuple(row for row in rows[:4] if row.ordinal not in removed)
+    overflow = tuple(row for row in rows[4:] if row.ordinal not in removed)
+    following = overflow[-4:][::-1]
+    events = [("arm", row.ordinal) for row in rows[:4]]
+    events.append(("expire", rows[:4][-1].ordinal))
+    if not overflow:
+        events.append(("hide", rows[:4][-1].ordinal))
+        events.append(("end", rows[:4][-1].ordinal))
+    if late_gain is not None:
+        if overflow or late_gain.icon == "AP":
+            raise ValueError("expected a real gain after final hide")
+        following = (late_gain,)
+    events.extend(("arm", row.ordinal) for row in following)
+    if trace != RetirementTrace(visible, overflow, following, tuple(events)):
+        raise ValueError("wrong survivors, overflow, next page or timer events")
+
+
+class RetirementTest(unittest.TestCase):
+    """Hand-written controls for the proposed detach contract in research/native-ui.md."""
+
+    def test_middle_removal_keeps_the_original_boundary(self):
+        first, send, third = MIXED[:3]
+        fourth = dataclasses.replace(MIXED[8], ordinal=4)
+        fifth = MIXED[4]
+        sixth = dataclasses.replace(MIXED[9], ordinal=6)
+        seventh = MIXED[6]
+        inputs = (first, send, third, fourth, fifth, sixth, seventh)
+        trace = RetirementTrace(
+            (first, third, fourth),
+            (fifth, sixth, seventh),
+            (seventh, sixth, fifth),
+            (
+                ("arm", 1),
+                ("arm", 2),
+                ("arm", 3),
+                ("arm", 4),
+                ("expire", 4),
+                ("arm", 7),
+                ("arm", 6),
+                ("arm", 5),
+            ),
+        )
+        check_retirement(inputs, {2}, trace)
+        for damaged in (
+            dataclasses.replace(trace, visible=(first, third, sixth)),
+            dataclasses.replace(trace, visible=(*trace.visible, sixth)),
+            dataclasses.replace(trace, following=(seventh, fifth)),
+        ):
+            with self.assertRaises(ValueError):
+                check_retirement(inputs, {2}, damaged)
+
+    def test_empty_visible_page_still_expires(self):
+        sends = (MIXED[1], MIXED[3], MIXED[5], MIXED[7])
+        retired = {2, 4, 6, 8}
+        gain = MIXED[8]
+        expiry = (("arm", 2), ("arm", 4), ("arm", 6), ("arm", 8), ("expire", 8))
+        before = RetirementTrace((), (gain,), (gain,), (*expiry, ("arm", 9)))
+        after = RetirementTrace((), (), (gain,), (*expiry, ("hide", 8), ("end", 8), ("arm", 9)))
+        check_retirement((*sends, gain), retired, before)
+        check_retirement(sends, retired, after, late_gain=gain)
+        for events in (expiry[:-1], (*expiry, ("hide", 8)), (*expiry, ("arm", 9), ("arm", 9))):
+            with self.assertRaises(ValueError):
+                check_retirement(
+                    (*sends, gain), retired, dataclasses.replace(before, events=events)
+                )
+        for events in (before.events, (*expiry, ("hide", 8), ("arm", 9))):
+            with self.assertRaises(ValueError):
+                check_retirement(
+                    sends, retired, dataclasses.replace(after, events=events), late_gain=gain
+                )
+
+    def test_only_departing_sends_leave_overflow(self):
+        gains = (MIXED[0], MIXED[2], MIXED[4], MIXED[6])
+        old, gain, new, last = MIXED[1], MIXED[8], MIXED[10], MIXED[11]
+        inputs = (*gains, old, gain, new, last)
+        trace = RetirementTrace(
+            gains,
+            (gain, new, last),
+            (last, new, gain),
+            (
+                ("arm", 1),
+                ("arm", 3),
+                ("arm", 5),
+                ("arm", 7),
+                ("expire", 7),
+                ("arm", 12),
+                ("arm", 11),
+                ("arm", 9),
+            ),
+        )
+        # A repeated detach of the old attachment must leave the new Bow alone.
+        check_retirement(inputs, [2, 2], trace)
+        for wrong in ((old, gain, new, last), (gain, last), (last, new, gain)):
+            with self.assertRaises(ValueError):
+                check_retirement(inputs, [2, 2], dataclasses.replace(trace, overflow=wrong))
+
+
 class PickupPageTest(unittest.TestCase):
     def test_mixed_pages(self):
         for size in (8, 12):
