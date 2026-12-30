@@ -1044,9 +1044,10 @@ known retry gap yellow Connecting, refused or known stopped red Offline. The lib
 can be disconnected between attempts. Without retry evidence keep that case neutral
 and unavailable. Never infer retry or success from a request. Keep verified identity
 visible even when controls are disabled. When Disconnected has unknown retry status,
-keep a sent request on the same verified owner. Freeze editing and actions until
+keep the sent request or its matching error on the same verified owner. Freeze edits until
 status returns. Back can still dismiss it. The matching password or seed error may
-arrive before or after the refusal. Both orders passed in the offline policy tests.
+arrive before the drop, during the gap or after the refusal. All three orders passed
+in the offline policy tests.
 The original policy lost the ticket and the error when the socket dropped.
 
 Prefill only a separately verified bare host or ws/wss host with optional numeric port.

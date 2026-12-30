@@ -410,5 +410,38 @@ TEST_CASE("inventory menu keeps a sent request through a gap in retry evidence")
   }
 }
 
+TEST_CASE("inventory menu keeps an early rejection across a later retry gap") {
+  Dialog dialog;
+  auto& menu = dialog.menu;
+  const auto ticket = dialog.Queue();
+  REQUIRE_EQ(menu.Take(ticket).action, kReconnect);
+  dialog.Apply(menu.Refresh(1, Character(), "Connecting", Retry::kUnknown));
+  menu.Finish(ticket, MenuResult::kWrongSeed);
+  REQUIRE_EQ(menu.View().error, "Seed mismatch");
+
+  dialog.Apply(menu.Refresh(1, Character(), "Disconnected", Retry::kUnknown));
+  CHECK(menu.View().dimmed);
+  CHECK_FALSE(menu.View().edit_credentials);
+  CHECK_FALSE(menu.View().connect);
+  CHECK_FALSE(menu.View().reconnect);
+  CHECK_FALSE(menu.View().disconnect);
+  CHECK_EQ(menu.View().error, "Seed mismatch");
+
+  SUBCASE("the later refusal keeps the matching explanation") {
+    dialog.Apply(menu.Refresh(1, Character(), "Connection refused", Retry::kUnknown));
+    CHECK_EQ(menu.View().error, "Seed mismatch");
+    CHECK(menu.View().edit_credentials);
+  }
+  SUBCASE("Back clears the error") {
+    CHECK(menu.Back().consumed);
+    CHECK(menu.View().error.empty());
+  }
+  SUBCASE("losing the attachment clears the error") {
+    dialog.Apply(menu.Refresh(1, Character(), "Unavailable", Retry::kUnknown));
+    CHECK(menu.View().error.empty());
+    CHECK_FALSE(menu.View().dimmed);
+  }
+}
+
 }  // namespace
 }  // namespace cvap::ap

@@ -93,8 +93,8 @@ class InventoryMenu {
 
   // A lost or changed generation or identity (even transiently Unverified) retires this
   // instance permanently. Use a fresh generation to reopen. Unavailable server status
-  // alone can recover. During a gap in retry evidence keep a sent request until its
-  // reply or cancellation. Supply MenuServerStatus and independent retry evidence.
+  // alone can recover. During a gap in retry evidence keep the outstanding ticket
+  // or its matching error. Supply MenuServerStatus and independent retry evidence.
   [[nodiscard]] MenuEffect Refresh(std::uint64_t generation, const MenuIdentity& current,
                                    std::string_view server_status, Retry retry);
   [[nodiscard]] InventoryView View() const;

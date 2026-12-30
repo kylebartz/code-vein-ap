@@ -106,11 +106,11 @@ MenuEffect InventoryMenu::Refresh(std::uint64_t generation, const MenuIdentity& 
                                                              : InventoryStatus::kUnavailable;
   if (generation_ != 0 && next == status_) return {};
   status_ = next;
-  // The socket can drop before a refusal arrives. Keep only the request already handed off.
-  if (sent_ && status_ == InventoryStatus::kRetryUnknown) return {};
 
+  // A refusal can arrive on either side of the socket dropping. Keep the ticket or its error.
+  const bool keep_reply = status_ == InventoryStatus::kRetryUnknown && (sent_ || !error_.empty());
   const bool queued = request_ && !sent_;
-  if (generation_ != 0 && HasLinkStatus(status_) && !queued && focus_ != kNo) {
+  if (generation_ != 0 && (HasLinkStatus(status_) || keep_reply) && !queued && focus_ != kNo) {
     return {};
   }
 
