@@ -167,6 +167,12 @@ overflow to FIFO made the test fail. The validator also rejects missing or
 repeated pages, swapped identities, wrong counts or icons, a stale recipient and
 a shortened destination.
 
+All six tests failed as intended on altered copies of the fixture. Besides FIFO,
+accepting duplicate ordinals broke the ambiguous capture test. Skipping the
+page comparison broke both the identical-send and reused-slot tests. Ignoring
+admissions during silence broke the menu and replay test. Ignoring later pages
+broke the detach test. All six passed again with the original validator.
+
 Use `check_silent` for an initially empty field with work held behind a menu and
 again for replay after completion. Resume once and compare the whole burst.
 In a separate twelve-row trace detach during page one. `check_detach` expects
