@@ -88,7 +88,7 @@ Paths under `src/`; a header `x/y.h` is in `src/x/include/x/`.
 | `ap/config.cc` | parses the local connection settings without including setting text in errors |
 | `ap/save_binding.h`, `save_binding.cc` | coordinates save events, the game-thread queue and shutdown. Exposes character readiness after a verified binding attaches and its check log is validated |
 | `ap/character.cc` | creates and restores character bindings and prepares native snapshots. A native save requested inside a binding operation is deferred until the operation succeeds and the attachment is unchanged |
-| `ap/connection.cc` | attaches and detaches the pinned client, manages connection requests and proposals, and drains diagnostics in bounded steps |
+| `ap/connection.cc`, `ap/menu_actions.h` | rechecks the displayed character for field menu requests, attaches and detaches the pinned client, manages connection requests and proposals, and drains diagnostics in bounded steps |
 | `ap/connection_menu.h`, `connection_menu.cc` | reads the attached Offline character's identity on the game thread for the field menu. Returns the full seed and slot name together only when the live carrier agrees with the attachment, otherwise Unbound for a verified fresh binding or Unverified |
 | `ap/delivery.h`, `delivery_policy.cc` | what a received item becomes (an article, or a Regen level in auto mode), the room's Regen option from slot data, the held reasons, the worst-case binding growth of each report, and whether a grant counts as given |
 | `ap/delivery.cc` | the delivery job: readiness, one item per step through the binding operation, held reasons, repeated reports and the catch-up summary |

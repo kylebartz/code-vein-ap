@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "doctest/doctest.h"
@@ -27,6 +28,7 @@
 
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
+#include "ap/menu_actions.h"
 #include "ap/rig.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
@@ -1064,6 +1066,67 @@ bool Connected(fake::Server& server) {
   return std::ranges::contains(test::Logged(),
                                std::string("info: Archipelago: connected as slot 1")) &&
          server.Count("LocationScouts") > 0;
+}
+TEST_CASE("field menu disconnects and changes endpoints for the displayed character only") {
+  const RuntimeFixture fixture;
+  fake::Server original;
+  fake::Server other;
+  for (auto* server : {&original, &other}) {
+    server->WithRoom(GeneratedRoom);
+    AnswerWithSlotData(*server, kExtraSlotData);
+  }
+  test::Logged().clear();
+  REQUIRE(ap::Start(InstallGenerated(fixture, original.Url())));
+  const auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(original);
+  }));
+
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto identity = ap::ReadMenuIdentity(token);
+    const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+    REQUIRE(bound != nullptr);
+    auto shown = *bound;
+    SUBCASE("closing the socket leaves the character attached for an explicit reconnect") {
+      REQUIRE(ap::RequestMenuDisconnect(token, shown));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return original.OpenConnections() == 0;
+      }));
+      REQUIRE(ap::CharacterReady(token));
+      test::Logged().clear();
+      REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), "menu-secret"));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return Connected(other);
+      }));
+      const auto requests = other.Commands("Connect");
+      REQUIRE(requests.size() == 1);
+      CHECK(requests.front().at("name") == "Vein");
+      CHECK(requests.front().at("password") == "menu-secret");
+      CHECK(original.Connections() == 1);
+      CHECK_FALSE(std::ranges::any_of(
+          test::Logged(), [](const std::string& line) { return line.contains("menu-secret"); }));
+      CHECK(game->table == carrier);
+    }
+    SUBCASE("invalid endpoint or password") {
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, "", ""));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, "ws://user@server", ""));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), "secret\nline"));
+    }
+    SUBCASE("stale or unsafe panel") {
+      SUBCASE("busy session") { game->session_busy = true; }
+      SUBCASE("different character in the same slot") { shown.save_id = "not-this-save"; }
+      SUBCASE("different room") { shown.seed = "old"; }
+      SUBCASE("different slot name") { shown.slot_name = "Script"; }
+      CHECK_FALSE(ap::RequestMenuDisconnect(token, shown));
+      CHECK_FALSE(ap::RequestMenuConnection(token, shown, other.Url(), ""));
+      CHECK(original.OpenConnections() == 1);
+      CHECK(other.Connections() == 0);
+    }
+  });
 }
 
 // The award the AP layer gave cv/ for `actor` on the last tick; vanilla when it isn't listed.

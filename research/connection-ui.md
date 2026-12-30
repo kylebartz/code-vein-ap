@@ -570,6 +570,25 @@ a config. Reject names that would change during conversion to native text. The r
 neither attaches nor writes. No widget calls it yet.
 It cannot establish which character a title row represents.
 
+## Field connection requests
+
+**Portable only (#99).** The field menu can pass its original bound snapshot to
+`RequestMenuDisconnect` or `RequestMenuConnection`. Each re-reads the active character
+and compares the opaque ID, seed and slot name. A stale panel or a busy session cannot
+switch the connection. Only configured, eligible generated characters can use these
+requests. The incompatible-room refusal stays in effect.
+
+A manual disconnect asks game-mod-libs to stop retrying and leaves the save attached.
+A connection request uses the verified slot name with the new endpoint and password.
+These actions do not edit the config or the character. The endpoint change lasts for
+the session. A new load still uses the development config. The library handles drops
+and reports connection failures asynchronously. A submitted request does not establish
+that the server accepted the player.
+
+The field menu test in `tests/ap/delivery_test.cc` uses two loopback servers. It checks
+socket closure and the second handshake without reloading. No Steam menu has invoked
+these requests yet.
+
 ## Bounded Offline proof plan
 
 **Pending authorization.** Use Steam 1.53.93354 Offline with Cloud off, disposable copies

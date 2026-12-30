@@ -20,6 +20,7 @@
 #include "gml/mod.h"
 
 #include "ap/generated.h"
+#include "ap/menu_actions.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
@@ -381,3 +382,47 @@ void Detach(Saves& state, bool attached) {
 }
 
 }  // namespace cvap::ap::runtime
+
+namespace cvap::ap {
+namespace {
+
+// ReadMenuIdentity rechecks both the native carrier and the attachment. Game-thread actions
+// cannot interleave with another load, but the player may still be looking at an old panel.
+bool MatchesPanel(ue::GameThread game_thread, const BoundCharacter& shown) {
+  const auto current = ReadMenuIdentity(game_thread);
+  const auto* bound = std::get_if<BoundCharacter>(&current);
+  return bound && bound->save_id == shown.save_id && bound->seed == shown.seed &&
+         bound->slot_name == shown.slot_name;
+}
+
+bool CanChangeConnection(const runtime::Saves& state) {
+  return state.connection && !state.connection->delivery_rig && state.client &&
+         state.pickup_eligible && !state.connection_suppressed;
+}
+
+}  // namespace
+
+Result<void> RequestMenuDisconnect(ue::GameThread game_thread, const BoundCharacter& shown) {
+  if (!MatchesPanel(game_thread, shown)) return Fail("reopen the menu on the active character");
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
+  if (!state.client->RequestDisconnect()) return Fail("could not queue the disconnect");
+  return {};
+}
+
+Result<void> RequestMenuConnection(ue::GameThread game_thread, const BoundCharacter& shown,
+                                   std::string server, std::string password) {
+  if (!MatchesPanel(game_thread, shown)) return Fail("reopen the menu on the active character");
+  if (server.empty() || server.find_first_of(" @\t\r\n\0", 0, 6) != std::string::npos ||
+      password.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+    return Fail("check the server address and password");
+  }
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
+  state.client->Connect(std::move(server), shown.slot_name, std::move(password));
+  return {};
+}
+
+}  // namespace cvap::ap
