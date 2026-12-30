@@ -100,7 +100,8 @@ MenuEffect InventoryMenu::Refresh(std::uint64_t generation, const MenuIdentity& 
                                                              : InventoryStatus::kUnavailable;
   if (generation_ != 0 && next == status_) return {};
   status_ = next;
-  if (generation_ != 0 && status_ != InventoryStatus::kUnavailable && !request_ && focus_ != kNo) {
+  const bool queued = request_ && !sent_;
+  if (generation_ != 0 && status_ != InventoryStatus::kUnavailable && !queued && focus_ != kNo) {
     return {};
   }
 

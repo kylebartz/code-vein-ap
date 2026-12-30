@@ -341,5 +341,29 @@ TEST_CASE("inventory menu never arms a disabled button across a completion") {
   CHECK_FALSE(dialog.menu.Release(kReconnect).ticket);
 }
 
+TEST_CASE("inventory menu preserves a sent request through connecting and refusal") {
+  Dialog dialog;
+  auto ticket = dialog.Queue();
+  CHECK_EQ(dialog.menu.Take(ticket).action, kReconnect);
+
+  for (const std::string_view link : {"Connecting", "Connection refused"}) {
+    auto effect = dialog.Apply(dialog.menu.Refresh(1, Character(), link, Retry::kUnknown));
+    CHECK_FALSE(effect.restore);
+    CHECK(dialog.menu.View().dimmed);
+    CHECK_FALSE(dialog.menu.View().edit_credentials);
+    CHECK_FALSE(dialog.menu.Take(ticket).action);
+  }
+
+  dialog.menu.Finish(ticket, MenuResult::kPassword);
+  CHECK_EQ(dialog.menu.View().error, "Check password");
+  CHECK(dialog.menu.View().edit_credentials);
+  CHECK_EQ(dialog.menu.View().status, "AP Offline");
+
+  Dialog queued;
+  auto stale = queued.Queue();
+  queued.Apply(queued.menu.Refresh(1, Character(), "Connecting", Retry::kUnknown));
+  CHECK_FALSE(queued.menu.Take(stale).action);
+}
+
 }  // namespace
 }  // namespace cvap::ap
