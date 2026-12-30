@@ -135,7 +135,8 @@ The [shared pickup indicator](../research/granting.md#shared-pickup-indicator) s
 gift ×1 before reload and one Regeneration row ×2 afterward on Steam.
 The [stock display control](../research/native-ui.md#stock-display-control) showed
 eight notices in native order (1–4 then 8–5) without awarding any Chemical Lights.
-An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
+The development preview checks the [name and texture fields](../research/native-ui.md#direct-item-assignment)
+before dispatch. An [offline fixture](../research/native-ui.md#display-item-handoff) checks separate send labels
 and one indicator call per item with fake ownership.
 The [temporary display article
 trial](../research/native-ui.md#smallest-design-and-gates), mixed overflow, delayed

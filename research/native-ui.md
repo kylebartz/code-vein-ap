@@ -599,6 +599,18 @@ the owner with a sibling, accepting the wrong texture property, allowing
 address wrap, using a retired owner or omitting cleanup each broke a test.
 No article was submitted. The native calling conventions remain untested.
 
+The development preview now checks this path on the unmodified stock item.
+Compare the Steam 1.53.93354 SDK `Extensions_classes.hpp` and
+`Extensions_structs.hpp` with reflection. The 248-byte item holds the
+144-byte context at byte 104. Its text starts at zero and its icon at 48.
+Require the exact field owners and struct identity, a single context and
+text without the plain-data or no-destructor flags. In `CoreUObject_classes.hpp`,
+`UObjectPropertyBase.PropertyClass` follows the 112-byte property header.
+Require Texture2D there. Check that the live icon returned by `GetIcon`
+equals the one read through the nested field. This reads neither the
+contents of the text nor its reference count. The fake creation path checks
+both the source and the initialized article before submission.
+
 **Creation remains unresolved.** Find the ASCII diagnostic
 `PersistentFrameReferenceCollectorArchive == nullptr`. From its reference at
 RVA `0x9f75fd8` follow the table load at +0x4b and the jump at slot +0x28 to
@@ -646,7 +658,8 @@ objects in reverse order to check that each still has its own recipient.
 
 The fake owns the objects and stores labels separately. It cannot demonstrate
 real text ownership, GC safety, queue admission, delayed paint or expiry.
-The development group has no live registration or command. Before connecting
+Development builds register the declarations for the stock icon check.
+There is no live caller of the temporary factory. Before connecting
 it to confirmed sends, prove protection through construction and handoff,
 verify the native assignments above and establish that the page retains the
 article through delayed use. Leave submitted notices to the game.

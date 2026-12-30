@@ -78,6 +78,10 @@ namespace detail {
 [[nodiscard]] Property SetElement(Property set);
 [[nodiscard]] SetLayout ReadSetLayout(Property set);
 [[nodiscard]] Struct PropertyStruct(Property structure);
+#ifdef CVAP_DEV
+// The accepted class of an already checked ObjectProperty.
+[[nodiscard]] Class PropertyClass(Property object);
+#endif
 
 // A number, read and written as itself; Names has its property class and the declaration's word
 // for it (kProperty, kName).

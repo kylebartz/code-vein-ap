@@ -13,6 +13,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "base/timing.h"
+#include "cv/display_item.h"
 #include "cv/events.h"
 #include "cv/flow.h"
 #include "cv/modules.h"
@@ -25,22 +26,38 @@ namespace cvap::cv {
 
 std::span<ue::Declarations* const> Declarations() {
   static const std::array kGroups = {
-      &BossDeclarations(),        &ChestDeclarations(),
-      &ChestInputDeclarations(),  &DeathDeclarations(),
-      &FlowDeclarations(),        &OnlineDeclarations(),
-      &SessionDeclarations(),     &InstanceDeclarations(),
-      &SingletonDeclarations(),   &HudDeclarations(),
-      &InventoryDeclarations(),   &GrantDeclarations(),
-      &NameDeclarations(),        &ItemDeclarations(),
-      &PickupDeclarations(),      &PartnerDeclarations(),
-      &PlayerDeclarations(),      &ProgressDeclarations(),
-      &RestorationDeclarations(), &ShopDeclarations(),
-      &TitleDeclarations(),       &WorldDeclarations(),
-      &BossTriggerDeclarations(), &ArenaContactDeclarations(),
-      &ArenaGateDeclarations(),   &CollectedTriggerDeclarations(),
+      &BossDeclarations(),
+      &ChestDeclarations(),
+      &ChestInputDeclarations(),
+      &DeathDeclarations(),
+      &FlowDeclarations(),
+      &OnlineDeclarations(),
+      &SessionDeclarations(),
+      &InstanceDeclarations(),
+      &SingletonDeclarations(),
+      &HudDeclarations(),
+      &InventoryDeclarations(),
+      &GrantDeclarations(),
+      &NameDeclarations(),
+      &ItemDeclarations(),
+      &PickupDeclarations(),
+      &PartnerDeclarations(),
+      &PlayerDeclarations(),
+      &ProgressDeclarations(),
+      &RestorationDeclarations(),
+      &ShopDeclarations(),
+      &TitleDeclarations(),
+      &WorldDeclarations(),
+      &BossTriggerDeclarations(),
+      &ArenaContactDeclarations(),
+      &ArenaGateDeclarations(),
+      &CollectedTriggerDeclarations(),
 #ifdef CVAP_DEV
-      &Ui().panel_group,          &ProgressCommandDeclarations(),
-      &CheckPointDeclarations(),  &PositioningDeclarations(),
+      &DisplayItemDeclarations(),
+      &Ui().panel_group,
+      &ProgressCommandDeclarations(),
+      &CheckPointDeclarations(),
+      &PositioningDeclarations(),
 #endif
   };
   return kGroups;

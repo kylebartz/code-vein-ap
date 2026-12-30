@@ -89,6 +89,8 @@ struct Trial final : cv::DisplayItemScope {
   Address objects = engine.PropertyClass("ObjectProperty");
   Address thunk = memory.Allocate(16);
   Address vtable = memory.Allocate(0x200);
+  Address context = 0, name_field = 0, icon_field = 0;
+  bool skip_texture = false;
   bool current = true;
   bool fail = false;
   bool drop_icon = false;
@@ -99,13 +101,14 @@ struct Trial final : cv::DisplayItemScope {
     calls = &log;
     ue::SetGlobals(engine.Globals());
     memory.Write(vtable + 0x1F8, &ProcessEvent);
-    log.item = Class("ItemArticleBase");
+    log.item = engine.MakeClass("ItemArticleBase", engine.ObjectClass(), 0xf8);
     log.outer = engine.AddObject("Game", Class("AppGameInstance"));
     log.texture = engine.AddObject("Icon", Class("Texture2D"));
     log.source = engine.AddObject("Stock", log.item, engine.Package());
     memory.Write(log.source, vtable);
     log.icon = engine.AddFunction(log.item, "GetIcon", 0x400, 8, 0, thunk);
     engine.AddProperty(log.icon, "ReturnValue", objects, 0, 8, kReturn);
+    AddContext();
     AddFactory();
     const Address indicator = Class("FieldIndicatorUIComponent");
     log.hud = engine.AddObject("Indicator", indicator);
@@ -119,6 +122,19 @@ struct Trial final : cv::DisplayItemScope {
   ~Trial() override { calls = nullptr; }
 
   Address Class(std::string_view name) { return engine.MakeClass(name, engine.ObjectClass()); }
+
+  // Steam SDK Extensions_classes and Extensions_structs, ArticleContext, Name and Icon.
+  void AddContext() {
+    const Address type = engine.MakeStruct("ItemContext", 0x90);
+    context = engine.AddProperty(log.item, "ArticleContext", engine.PropertyClass("StructProperty"),
+                                 0x68, 0x90);
+    memory.Write(context + FakeEngine::kPropertyInner, type);
+    name_field = engine.AddProperty(type, "Name", engine.PropertyClass("TextProperty"), 0, 24);
+    icon_field = engine.AddProperty(type, "Icon", objects, 0x30, 8);
+    memory.Write(icon_field + FakeEngine::kPropertyInner,
+                 ue::ClassOf(ue::Object(log.texture)).Address());
+    memory.Write(log.source + 0x98, log.texture);
+  }
 
   void AddFactory() {
     const Address statics = Class("GameplayStatics");
@@ -171,6 +187,7 @@ struct Trial final : cv::DisplayItemScope {
     REQUIRE(fresh.Address() != log.source);
     if (fail) return Fail("simulated text failure");
     memory.Write(fresh.Address(), vtable);
+    if (!skip_texture) memory.Write(fresh.Address() + 0x98, icon.Address());
     log.assigned = drop_icon ? 0 : icon.Address();
     if (retire != 0) {
       memory.Write<int32_t>(retire + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
@@ -252,9 +269,41 @@ TEST_CASE("display item rejects unsafe construction before initialization") {
   });
 }
 
+TEST_CASE("display item checks the nested name and texture before creation") {
+  Trial t;
+  t.log.result = t.engine.AddObject("Private", t.log.item, t.log.outer);
+  SUBCASE("wrong texture class") {
+    t.memory.Write(t.icon_field + FakeEngine::kPropertyInner, t.log.item);
+  }
+  SUBCASE("wrong name owner") {
+    t.memory.Write(t.name_field + FakeEngine::kObjectOuter, t.log.item);
+  }
+  SUBCASE("text requires destruction") {
+    t.memory.Write<uint64_t>(t.name_field + FakeEngine::kPropertyFlags, 1ULL << 36);
+  }
+  SUBCASE("text is not plain data") {
+    t.memory.Write<uint64_t>(t.name_field + FakeEngine::kPropertyFlags, 1ULL << 30);
+  }
+  SUBCASE("overlapping fields") {
+    t.memory.Write<int32_t>(t.icon_field + FakeEngine::kPropertyOffset, 8);
+  }
+  SUBCASE("context array") {
+    t.memory.Write<int32_t>(t.context + FakeEngine::kPropertyArrayDim, 2);
+  }
+  SUBCASE("getter disagrees with field") { t.memory.Write<Address>(t.log.source + 0x98, 0); }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    Trial::Resolve(thread);
+    CHECK_FALSE(t.Send(thread, u"Hookshot — Sent to Alice"));
+    CHECK_EQ(t.log.spawned, 0);
+    CHECK(t.log.submitted.empty());
+  });
+}
+
 TEST_CASE("display item aborts on failed assignment or invalidation before dispatch") {
   Trial t;
   t.log.result = t.engine.AddObject("Private", t.log.item, t.log.outer);
+  SUBCASE("field missing despite valid getter") { t.skip_texture = true; }
   SUBCASE("icon not applied") { t.drop_icon = true; }
   SUBCASE("assignment failed") { t.fail = true; }
   SUBCASE("article lost") { t.retire = t.log.result; }

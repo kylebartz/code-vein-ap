@@ -143,6 +143,14 @@ Property ArrayInner(Property array) { return InnerAt(array, kPropertyInner); }
 Property MapKey(Property map) { return InnerAt(map, kPropertyInner); }
 Property MapValue(Property map) { return InnerAt(map, kMapValueProperty); }
 Property SetElement(Property set) { return InnerAt(set, kPropertyInner); }
+#ifdef CVAP_DEV
+// UObjectPropertyBase::PropertyClass follows UProperty (Steam 1.53.93354 SDK,
+// CoreUObject_classes.hpp, research/native-ui.md, "Direct item assignment").
+Class PropertyClass(Property object) {
+  return Class{Read<Address>(object.Address() + kPropertyInner)};
+}
+#endif
+
 Struct PropertyStruct(Property structure) {
   return Struct{Read<Address>(structure.Address() + kPropertyInner)};
 }

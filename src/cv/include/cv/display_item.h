@@ -37,7 +37,11 @@ struct DisplayItemTarget {
   ue::Object icon_source;
 };
 
-// Intentionally absent from the live first tick until a native scope is verified.
+// Returns the borrowed stock texture only if the typed context and GetIcon
+// agree. The caller keeps the article live throughout this game-thread call.
+[[nodiscard]] Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article);
+
+// Resolved on the first development tick. No live command can create an article.
 [[nodiscard]] ue::Declarations& DisplayItemDeclarations();
 
 // One synchronous attempt. Success means the indicator returned true. It cannot

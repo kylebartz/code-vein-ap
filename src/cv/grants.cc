@@ -18,6 +18,7 @@
 #include "base/memory.h"
 #include "base/timing.h"
 #include "cv/article.h"
+#include "cv/display_item.h"
 #include "cv/flow.h"
 #include "cv/instance.h"
 #include "cv/modules.h"
@@ -294,6 +295,9 @@ Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
   const auto article = LoadArticle(thread, kLight);
   if (!article) return std::unexpected(article.error());
   if (article->kind != ArticleKind::kItem) return Fail("expected an ordinary item for the preview");
+
+  const auto icon = DisplayItemIcon(thread, article->object);
+  if (!icon) return std::unexpected(icon.error());
 
   const auto target = GrantTarget(thread);
   if (!target) return std::unexpected(target.error());
