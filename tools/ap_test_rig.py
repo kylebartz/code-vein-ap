@@ -201,6 +201,9 @@ class Client:
     def __init__(self, socket):
         self._socket = socket
         self._packets = collections.deque()
+        # A Goal can precede a check acknowledgement in the same frame. Keep its count
+        # even when receive is looking for the acknowledgement (research/ap-test-rig.md).
+        self.goals = collections.Counter()
 
     def send(self, cmd, **fields):
         """Send a single command in an Archipelago packet array."""
@@ -221,6 +224,8 @@ class Client:
                 self._packets.extend(packets)
                 continue
             packet = self._packets.popleft()
+            if packet["cmd"] == "PrintJSON" and packet.get("type") == "Goal":
+                self.goals[packet["team"], packet["slot"]] += 1
             if packet["cmd"] == cmd:
                 return packet
             if packet["cmd"] in ("ConnectionRefused", "InvalidPacket"):

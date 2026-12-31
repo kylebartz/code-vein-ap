@@ -1,6 +1,7 @@
 """Tests for the generated room's player files and scenario reading."""
 
 from contextlib import contextmanager
+import json
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -138,50 +139,62 @@ _SEAL_LEDGERS = {
 }
 
 
-def _seal_room(player, reject_replay, start):
+def _seal_room(player, reject_replay, start, early=None):
     """One server, with independent command replies for every slot, reconnect and tracker."""
     checked = {name: set() for name in _SEAL_LEDGERS}
     goals = set()
+    listeners = []
 
     @contextmanager
     def connect(port, name, **_options):
         del port
         slot = 1 if name == "Vein" else 2
-        inbox = {}
+        inbox = []
+        listeners.append(inbox)
+
+        def broadcast():
+            for packets in listeners:
+                packets.append({"cmd": "PrintJSON", "type": "Goal", **player})
 
         def send(command, **args):
             if command == "LocationChecks":
                 new = sorted(set(args["locations"]) - checked[name])
                 checked[name].update(new)
+                if early in new and name == "Vein":
+                    broadcast()
                 if new:
-                    inbox["RoomUpdate"] = {"checked_locations": new}
+                    inbox.append({"cmd": "RoomUpdate", "checked_locations": new})
             elif command == "StatusUpdate":
                 if name not in goals:
                     goals.add(name)
-                    inbox["PrintJSON"] = {"type": "Goal", **player}
+                    broadcast()
                 elif reject_replay:
-                    inbox["PrintJSON"] = RuntimeError("InvalidPacket")
+                    inbox.append({"cmd": "InvalidPacket"})
             elif command == "Sync":
-                inbox["ReceivedItems"] = {
-                    "index": start,
-                    "items": [
-                        {"item": item, "location": loc, "player": finder}
-                        for item, loc, finder in _SEAL_LEDGERS[name][1]
-                    ],
-                }
+                inbox.append(
+                    {
+                        "cmd": "ReceivedItems",
+                        "index": start,
+                        "items": [
+                            {"item": item, "location": loc, "player": finder}
+                            for item, loc, finder in _SEAL_LEDGERS[name][1]
+                        ],
+                    }
+                )
             else:
                 raise AssertionError(command)
 
-        def receive(command, **_options):
-            reply = inbox.pop(command, None)
-            if reply is None:
-                raise TimeoutError(command)
-            if isinstance(reply, RuntimeError):
-                raise reply
-            return reply
+        def receive(**_options):
+            if not inbox:
+                raise TimeoutError()
+            frame = json.dumps(inbox)
+            inbox.clear()
+            return frame
 
-        client = mock.Mock(send=send, receive=receive)
-        yield client, {"team": 0, "slot": slot, "checked_locations": sorted(checked[name])}
+        client = rooms.ap_test_rig.Client(mock.Mock(recv=receive))
+        with mock.patch.object(client, "send", send):
+            yield client, {"team": 0, "slot": slot, "checked_locations": sorted(checked[name])}
+        listeners.pop()
 
     return connect
 
@@ -236,6 +249,17 @@ class SealTest(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(RuntimeError, error):
                         rooms.rehearse_route(38281)
+
+    def test_goal_before_the_check_acknowledgement(self):
+        for early in (611002, 611000, 611003):
+            server = _seal_room({"team": 0, "slot": 1}, False, 0, early)
+            with (
+                self.subTest(early=early),
+                mock.patch.object(rooms.ap_test_rig, "connect_player", server),
+                mock.patch("sys.stdout"),
+                self.assertRaisesRegex(RuntimeError, "Goal"),
+            ):
+                rooms.rehearse_route(38281)
 
     def test_ledgers(self):
         check_ledgers(_SEAL_LEDGERS)

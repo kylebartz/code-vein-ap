@@ -244,14 +244,11 @@ def _status(port, name, game):
 
 def _goals(client, connected):
     """Count this player's Goal broadcasts until 2 s of silence (MultiServer.py)."""
-    goals = 0
     while True:
         try:
-            packet = client.receive("PrintJSON", timeout=2)
+            client.receive("PrintJSON", timeout=2)
         except TimeoutError:
-            return goals
-        if packet.get("type") == "Goal":
-            goals += (packet["team"], packet["slot"]) == (connected["team"], connected["slot"])
+            return client.goals[connected["team"], connected["slot"]]
 
 
 def _resend(client, locations, new):
@@ -277,6 +274,8 @@ def rehearse_route(port):
             ap_test_rig.check(vein, connected, 611001)  # step 4: UC4
             ap_test_rig.check(script, script_connected, 611002)  # step 6: the Seal
             ap_test_rig.check(vein, connected, 611003)  # step 7: Oliver, then the goal
+            if vein.goals[connected["team"], connected["slot"]]:
+                raise RuntimeError("early Goal before the Oliver acknowledgement")
             vein.send("StatusUpdate", status=30)
             if _goals(vein, connected) != 1:
                 raise RuntimeError("expected one Goal broadcast after Oliver")
@@ -286,6 +285,9 @@ def rehearse_route(port):
             vein.send("StatusUpdate", status=30)
             if _goals(vein, connected):
                 raise RuntimeError("the cold Continue's replay broadcast a second Goal")
+        # Script stays connected across both reconnects and witnesses all three legs.
+        if _goals(script, connected) != 1:
+            raise RuntimeError("expected one Goal across the whole rehearsal")
     ledgers = {}
     for name in _PLAYERS:
         connected, received = _ledger(port, name)

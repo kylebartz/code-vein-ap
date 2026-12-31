@@ -862,7 +862,10 @@ player's actions, with the feedback in the game column, is what the route itself
 **Repeatable, 2026-12-31.** The script above is now `ap_generated_room.py rehearse`. It plays
 the same steps against a fresh `seal` room and fails unless both slots' final checks and receipts
 match the expected state above starting at receipt index zero. Exactly one `Goal` must match
-Vein's connected team and slot. A replay on reconnect must not broadcast a second one.
+Vein's connected team and slot. Script stays connected across both reconnects. Its count
+includes broadcasts read while waiting for check acknowledgements, even in the same frame.
+Early broadcasts ahead of the chest, Add4 and Oliver replies each failed the regression
+test before the count was retained. A replay on reconnect must not broadcast a second one.
 A rejected command fails the rehearsal even during that quiet period. Tests caught a rejected
 replay, index seven in place of zero, a different team and a different slot. A fresh loopback
 run passed after these checks were added.
