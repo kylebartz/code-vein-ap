@@ -1515,8 +1515,12 @@ lookup.
 **Packaging (#135).** The build writes the pak and `THIRD-PARTY-NOTICES.txt` at configure time
 (`tools/pickup_texture.py --assets`) and installs them into the stage: the pak in
 `CodeVein/Content/Paks/`, the notices beside the DLL in `CodeVein/Binaries/Win64/scripts/`. The
-release ZIP holds those three files and `tools/release.py check` refuses one without the pak or
-the notices, or with either differing from a rebuild from the checkout. The pak built this way is
+notices open with the icon's MIT notice, then the license of each library `code-vein-ap.dll` links
+(game-mod-libs, apclientpp, JSON for Modern C++, IXWebSocket, Mbed TLS, zlib), read at configure
+time from their fetched, hash-pinned sources. The release ZIP holds those three files, and
+`tools/release.py check` refuses one without the pak or the notices, with a pak that differs from
+a rebuild from the checkout, or with notices that don't open with the checkout's icon notice or
+lack one of the libraries. The pak built this way is
 the same `70a7036a…` as before.
 
 **Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and

@@ -24,6 +24,10 @@ def run(*command):
 
 
 TEXTURE = release.texture()
+# The notices as the build writes them: the icon's, then a section per library.
+TEXTURE[release.NOTICES] += b"".join(
+    f"\n{library}\n\nlicense text\n".encode() for library in release.LIBRARIES
+)
 
 
 def write_mod(path, dll, files=None):
@@ -164,14 +168,39 @@ class ReleaseCheckTest(unittest.TestCase):
                 self.reassemble()
                 self.assertFails(f"not {sorted([release.DLL, release.PAK, release.NOTICES])}")
 
-    def test_a_mod_with_another_pak_or_notices_fails(self):
-        for member in (release.PAK, release.NOTICES):
-            with self.subTest(member=member):
+    def test_a_mod_with_another_pak_fails(self):
+        files = dict(TEXTURE)
+        files[release.PAK] = files[release.PAK][:-1] + b"?"
+        write_mod(self.dist / self.names["mod"], self.dll, files)
+        self.reassemble()
+        self.assertFails(f"{release.PAK} isn't the checkout's")
+
+    def test_notices_without_the_icon_notice_fail(self):
+        files = dict(TEXTURE)
+        files[release.NOTICES] = files[release.NOTICES].replace(b"MIT License", b"License", 1)
+        write_mod(self.dist / self.names["mod"], self.dll, files)
+        self.reassemble()
+        self.assertFails("doesn't open with the checkout's icon notice")
+
+    def test_notices_without_a_library_fail(self):
+        self.assertEqual(
+            [library.split(" (", maxsplit=1)[0] for library in release.LIBRARIES],
+            [
+                "game-mod-libs",
+                "apclientpp",
+                "JSON for Modern C++",
+                "IXWebSocket",
+                "Mbed TLS",
+                "zlib",
+            ],
+        )
+        for library in release.LIBRARIES:
+            with self.subTest(library=library):
                 files = dict(TEXTURE)
-                files[member] = files[member][:-1] + b"?"
+                files[release.NOTICES] = files[release.NOTICES].replace(library.encode(), b"")
                 write_mod(self.dist / self.names["mod"], self.dll, files)
                 self.reassemble()
-                self.assertFails(f"{member} isn't the checkout's")
+                self.assertFails(f"has no license for {library}")
 
     def test_an_undated_member_fails(self):
         with zipfile.ZipFile(self.dist / self.names["mod"], "w") as archive:

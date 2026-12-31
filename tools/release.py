@@ -28,6 +28,15 @@ DLL = "CodeVein/Binaries/Win64/scripts/code-vein-ap.dll"
 # The pickup texture pak the mod requires, and the notices beside the DLL (src/CMakeLists.txt).
 PAK = f"CodeVein/Content/Paks/{pickup_texture.PAK}"
 NOTICES = f"CodeVein/Binaries/Win64/scripts/{pickup_texture.NOTICES}"
+# The libraries code-vein-ap.dll links, each with its license in NOTICES (src/CMakeLists.txt).
+LIBRARIES = (
+    "game-mod-libs (https://github.com/kylebartz/game-mod-libs)",
+    "apclientpp (https://github.com/black-sliver/apclientpp)",
+    "JSON for Modern C++ (https://github.com/nlohmann/json)",
+    "IXWebSocket (https://github.com/machinezone/IXWebSocket)",
+    "Mbed TLS (https://github.com/Mbed-TLS/mbedtls)",
+    "zlib (https://github.com/madler/zlib)",
+)
 APWORLD = "codevein.apworld"
 NOTES = """\
 **Preview: nothing is playable yet.** Built from {commit} by the Release workflow; the three
@@ -146,10 +155,16 @@ def check_mod(name, contents, version):
     if set(contents) != {DLL, PAK, NOTICES}:
         return [f"{name}: holds {sorted(contents)}, not {sorted([DLL, PAK, NOTICES])}"]
     dll = contents[DLL]
-    found = [
-        f"{name}: {member} isn't the checkout's"
-        for member, data in texture().items()
-        if contents[member] != data
+    expected = texture()
+    found = [f"{name}: {PAK} isn't the checkout's"] if contents[PAK] != expected[PAK] else []
+    # The icon's notice opens NOTICES; the libraries' licenses come from the build's sources.
+    notices = contents[NOTICES]
+    if not notices.startswith(expected[NOTICES]):
+        found.append(f"{name}: {NOTICES} doesn't open with the checkout's icon notice")
+    found += [
+        f"{name}: {NOTICES} has no license for {library}"
+        for library in LIBRARIES
+        if f"\n{library}\n\n".encode() not in notices
     ]
     if f"code-vein-ap {version} loaded".encode() not in dll:
         found.append(f"{name}: the DLL doesn't report version {version}")
