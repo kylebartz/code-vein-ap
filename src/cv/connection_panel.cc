@@ -953,9 +953,7 @@ Result<void> ConnectionPanelWatch::RetryCleanup(InventoryCursorState& cursor, ui
 
 #endif
 
-namespace {
-
-bool CanRemovePrior() {
+static bool CanRemovePrior() {
 #ifdef CVAP_DEV
   return !State().shown && !State().watch.Stopping();
 #else
@@ -964,7 +962,7 @@ bool CanRemovePrior() {
 }
 
 // At most one job, spaced six ticks, until the recorded root's slots are usable or replaced.
-[[nodiscard]] Result<void> QueuePriorRemoval(uint64_t tick) {
+[[nodiscard]] static Result<void> QueuePriorRemoval(uint64_t tick) {
   static bool pending = false;
   static uint64_t next = 0;
   if (pending || tick < next) return {};
@@ -977,8 +975,6 @@ bool CanRemovePrior() {
   pending = queued.has_value();
   return queued;
 }
-
-}  // namespace
 
 void OnConnectionPanelTick([[maybe_unused]] ue::GameThread game_thread) {
   if (Mounted().Pending() && CanRemovePrior()) {
