@@ -149,7 +149,8 @@ on the temporary item, with no observed gain or save change.
 Neither command submits to the HUD.
 The [single label preview](../research/native-ui.md#single-label-preview)
 showed one fixed send with the stock icon and count on Steam in development.
-It expired without a grant or replay after reload. Mixed overflow remains open.
+It expired without a grant or replay after reload. The shorter [recipient-first previews](../research/native-ui.md#recipient-first-previews)
+and mixed overflow still need Steam checks.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
 recipients. The [text ownership model](../research/native-ui.md#who-keeps-the-pickup-label)

@@ -563,8 +563,8 @@ void ShowOutbound(ue::GameThread game_thread, Saves& state) {
     }
     state.outbound.erase(it);
     state.outbound_wait_ticks = 0;
-    const auto shown = cv::ShowFieldNotice(
-        game_thread, ue::ToUtf16(std::format("{} · {}", row->item, row->destination)));
+    const auto shown =
+        cv::ShowFieldNotice(game_thread, ue::ToUtf16(cv::SendLabel(row->item, row->destination)));
     if (!shown) {
       gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}", *location,
                                     shown.error().message);

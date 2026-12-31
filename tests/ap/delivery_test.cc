@@ -1688,7 +1688,7 @@ TEST_CASE("a burst of confirmed sends waits for the field and preserves confirma
     return !game->notices.empty() && Applied(2);
   }));
   Settle();
-  REQUIRE_EQ(game->notices, std::vector<std::string>{"Bow · Sent to Script"});
+  REQUIRE_EQ(game->notices, std::vector<std::string>{"Script's Bow"});
 
   CHECK_EQ(Count(kHeavyAxe), 2);
   SUBCASE("the single stock popup has time to finish before the next send") {
@@ -1698,7 +1698,7 @@ TEST_CASE("a burst of confirmed sends waits for the field and preserves confirma
     *game->notice_time += std::chrono::milliseconds(1);
     Settle();
     REQUIRE_EQ(game->notices.size(), 2);
-    CHECK_EQ(game->notices.back(), "Hookshot · Sent to Script");
+    CHECK_EQ(game->notices.back(), "Script's Hookshot");
   }
   SUBCASE("detaching drops the waiting send") {
     Reload(Save());
@@ -1762,8 +1762,8 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
     return Checked(server).contains(kUc4) && game->notices.size() == 2;
   }));
   CHECK(Checked(server).contains(kAdd4));
-  CHECK_EQ(std::ranges::count(game->notices, "Hookshot · Sent to Script"), 1);
-  CHECK_EQ(std::ranges::count(game->notices, "Bow · Sent to Script"), 1);
+  CHECK_EQ(std::ranges::count(game->notices, "Script's Hookshot"), 1);
+  CHECK_EQ(std::ranges::count(game->notices, "Script's Bow"), 1);
 
   // With the confirmed log, a fresh client and an older save both stay silent.
   const auto connects = server.Count("Connect");
@@ -1830,10 +1830,10 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     return Sent(server, kUc4) && Checked(server).contains(kAdd4) &&
-           std::ranges::contains(game->notices, "Hookshot · Sent to Script");
+           std::ranges::contains(game->notices, "Script's Hookshot");
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
 
   // For an unbound character the server's initial checked list precedes binding.
   // The library can first confirm UC4 on the next connection.
@@ -1846,7 +1846,7 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
                                  std::string("info: Archipelago: confirmed check 611001"));
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
   CHECK_EQ(game->grants, 0);
 }
 
@@ -1938,7 +1938,7 @@ TEST_CASE("an outbound pickup whose names are pending shows them once, at its co
     return !game->notices.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
 }
 
 TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attached field") {
@@ -1983,7 +1983,7 @@ TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attac
     return !game->notices.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Bartholomew_1234"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Bartholomew_1234's Hookshot"});
   CHECK_EQ(game->grants, 0);
 }
 
@@ -2033,7 +2033,7 @@ TEST_CASE("a character of another seed shows its own seed's contents, never the 
     return Checked(server).contains(kAdd4) && !game->notices.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Bow · Sent to Script"});
+  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Bow"});
 }
 
 TEST_CASE("slot data the mod cannot read never resolves the Coin") {
@@ -2568,7 +2568,7 @@ TEST_CASE("an outbound chest already on the server stays silent after cold repla
   if (restart) {
     CHECK(game->notices.empty());
   } else {
-    CHECK_EQ(game->notices, std::vector<std::string>{"Hookshot · Sent to Script"});
+    CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
   }
   CHECK_EQ(game->grants, 0);
 }

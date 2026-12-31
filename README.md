@@ -137,7 +137,10 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 
 | Command (after `task host --`) | Action |
 |---|---|
-| `preview-pickup-label` | In a quiet Offline field, submit one sample “Hookshot — Sent to Alice” ×1 with the Chemical Light icon. No award or AP traffic. Never retry an uncertain submission. |
+| `preview-send "Progressive Hookshot" "Alice Smith"` | Preview one `Alice Smith's Progressive Hookshot` ×1 with the stock Chemical Light icon. Quote each name containing spaces. Maximum 256 UTF-8 bytes per input. |
+| `preview-burst 8` or `preview-burst 12` | Alternate numbered Chemical Light notices and sample sends in the same stack. Includes a repeated send. |
+| `preview-lengths` | Preview eight labels including wide, narrow, Unicode and long names. Allow the stack to drain before another test. |
+| `preview-pickup-label` | In a quiet Offline field, submit one sample “Alice's Hookshot” ×1 with the Chemical Light icon. No award or AP traffic. Never retry an uncertain submission. |
 | `check-pickup-label` | In a quiet Offline field, set and check a temporary item’s name and Chemical Light icon. No grant or notification. |
 | `check-display-item` | In a quiet Offline field, create one temporary item and check its class and owner. No grant or notification. |
 | `preview-pickup <count>` | Submit one Chemical Light notice with count 1–8 to the field HUD without awarding anything. Acceptance alone does not establish that a row appeared. |

@@ -735,7 +735,7 @@ The item received determines how to present it (#126). There is no visibility se
     [native notice tests](../research/granting.md). Sender names are optional.
 *   For another player's item, wait for server confirmation of the local check and the
     item and recipient names from this seed and slot. Show one row in the right-hand
-    acquisition stack with both full names, for example `Hookshot — Sent to Alice`
+    acquisition stack with both full names, for example `Alice's Hookshot`
     (#107, #123). The prologue may use a neutral game icon. The native `×1` can stay
     permanently. Keep offline checks silent until confirmed. A replay,
     remote collection or repeated confirmation must never create another notice. Never

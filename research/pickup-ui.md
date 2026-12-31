@@ -136,7 +136,7 @@ rules out for the inventory (#107).
 Retain generic `Pick Up` and `Open` and the native surface of every real receipt.
 Send only a confirmed local outbound check with both names to the
 [shared game page](native-ui.md#smallest-design-and-gates). Keep both names in
-the label, for example `Hookshot — Sent to Alice`. A neutral icon is acceptable
+the label, for example `Alice's Hookshot`. A neutral icon is acceptable
 until #135. The native count of one can stay.
 The [centered popup](#outbound-notice-123) remains temporary. Its
 three-second spacing has no place in the game queue.
@@ -470,11 +470,11 @@ steps before trying again. A new confirmation permits an immediate retry.
 A package can fill an empty item name, and a new scout after reconnect can supply a
 missing alias. An item-link group can stay unnamed indefinitely. Leave it silent.
 The development [pickup handoff](native-ui.md#display-item-handoff)
-formats the same pair as `Hookshot — Sent to Alice` in the article name.
+formats the same pair as `Alice's Hookshot` in the article name.
 The native count stays separate. Only the offline test supplies the scope
 for this handoff. It does not change confirmation or call the live popup.
 
-Only a complete pair produces `Hookshot · Sent to Alice` in the live popup. At most one call to
+Only a complete pair produces `Alice's Hookshot` in the centered popup. At most one call to
 `cv::ShowFieldNotice` is made per poll step. No second call follows a popup failure.
 
 **Bursts, portable only.** Wait for the same field readiness as a grant. Show the

@@ -50,7 +50,7 @@ if(CODE_VEIN_AP_DEV)
   )
 endif()
 if(TARGET cvap::dev)
-  cvap_test(dev SOURCES dev/journal_test.cc dev/registry_test.cc)
+  cvap_test(dev SOURCES dev/journal_test.cc dev/pickup_preview_test.cc dev/registry_test.cc)
 endif()
 
 # Compile a consumer of the generated header, including in clang-tidy's configure-only build.

@@ -49,6 +49,13 @@ class HostTest(unittest.TestCase):
         self.assertEqual(fake.received, b"log 2\n")
         self.assertEqual((code, out), (0, "line 1\nline 2\n"))
 
+    def test_preview_send_preserves_name_boundaries(self) -> None:
+        fake = FakeHost(b"ok\n")
+        code, _, _ = run("--host", f"127.0.0.1:{fake.port}", "preview-send", "100% Bow", "Alice 雪")
+        fake.join()
+        self.assertEqual(code, 0)
+        self.assertEqual(fake.received, "preview-send 100%25%20Bow Alice%20雪\n".encode())
+
     def test_error_reply_fails(self) -> None:
         fake = FakeHost(b"error: unknown command; commands: status\n")
         code, out, _ = run("--host", f"127.0.0.1:{fake.port}", "nope")

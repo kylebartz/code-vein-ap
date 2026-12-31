@@ -17,7 +17,8 @@
 
 namespace cvap::ap {
 
-// The item and destination are UTF-8. The native page supplies the icon and count.
+// The item and destination are unformatted UTF-8 names. The native page supplies the icon and
+// count.
 struct OutboundRow {
   std::string item;
   std::string destination;

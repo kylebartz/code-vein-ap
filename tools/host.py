@@ -53,6 +53,14 @@ def main(argv: list[str] | None = None) -> int:
     line = " ".join(args.command)
     if "\n" in line or "\r" in line:
         parser.error("a command is one line")
+    if args.command[0] == "preview-send":
+        # The development registry splits words on spaces. Escape each name
+        # separately so percent signs and repeated spaces survive one round trip.
+        if len(args.command) != 3 or any(
+            not name.strip() or "\0" in name for name in args.command[1:]
+        ):
+            parser.error("preview-send needs an item and a recipient")
+        line = " ".join(word.replace("%", "%25").replace(" ", "%20") for word in args.command)
     host, port = args.host
     try:
         reply = send(args.host, line)

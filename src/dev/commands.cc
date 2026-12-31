@@ -39,6 +39,7 @@
 #include "cv/positioning.h"
 #include "cv/progress.h"
 #include "dev/game_tests.h"
+#include "dev/pickup_preview.h"
 #include "dev/registry.h"
 #include "ue/declare.h"
 #include "ue/dump.h"
@@ -408,8 +409,38 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+// One synchronous step per row so the game can carry other work between
+// submissions. Resolve the current player and HUD anew on each step.
+[[nodiscard]] static Result<void> ShowPreviewRow(std::u16string_view label, int count) {
+  return RunCommand<void>([=](ue::GameThread thread) {
+    return label.empty() ? cv::PreviewPickup(thread, count) : cv::PreviewPickupLabel(thread, label);
+  });
+}
+
+[[nodiscard]] static Result<void> ShowSend(const Call& call) {
+  const auto sent = PreviewSend(call.Arguments().Word(0), call.Arguments().Word(1), ShowPreviewRow);
+  if (!sent) return sent;
+  call.Reply().Text("indicator accepted one sample send\n");
+  return {};
+}
+
+[[nodiscard]] static Result<void> ShowBurst(const Call& call) {
+  const int count = call.Arguments().Integer(0);
+  const auto sent = PreviewBurst(count, ShowPreviewRow);
+  if (!sent) return sent;
+  call.Reply().Print("indicator accepted {} mixed samples\n", count);
+  return {};
+}
+
+[[nodiscard]] static Result<void> ShowLengths(const Call& call) {
+  const auto sent = PreviewLengths(ShowPreviewRow);
+  if (!sent) return sent;
+  call.Reply().Text("indicator accepted eight length samples\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewPickupLabel(const Call& call) {
-  const auto sent = RunCommand<void>(&cv::PreviewPickupLabel);
+  const auto sent = PreviewSend("Hookshot", "Alice", ShowPreviewRow);
   if (!sent) return sent;
   call.Reply().Text("indicator accepted the sample pickup label\n");
   return {};
@@ -545,6 +576,10 @@ static constexpr std::array kGiveLevelArguments = {
     kGiveArguments[0], kGiveArguments[1],
     Argument{
         .name = "level", .kind = Argument::Kind::kInteger, .min = 0, .max = cv::kMaxGrantLevel}};
+static constexpr std::array kSendArguments = {Argument{.name = "item"},
+                                              Argument{.name = "recipient"}};
+static constexpr std::array kBurstArguments = {
+    Argument{.name = "8-or-12", .kind = Argument::Kind::kInteger, .min = 8, .max = 12}};
 static constexpr std::array kPreviewArguments = {Argument{
     .name = "count", .kind = Argument::Kind::kInteger, .min = 1, .max = cv::kMaxPreviewCount}};
 static constexpr std::array kInventoryArguments = {kGiveArguments[0]};
@@ -653,6 +688,21 @@ static constexpr std::array kCommands = {
             .help = "checks temporary item construction without granting or displaying it",
             .needs_game_thread = true,
             .run = &CheckDisplayItem},
+    Command{.name = "preview-send",
+            .arguments = kSendArguments,
+            .help = "previews a recipient's item without granting it",
+            .needs_game_thread = true,
+            .run = &ShowSend},
+    Command{.name = "preview-burst",
+            .arguments = kBurstArguments,
+            .help = "mixes stock and send notices without granting items",
+            .needs_game_thread = true,
+            .run = &ShowBurst},
+    Command{.name = "preview-lengths",
+            .arguments = {},
+            .help = "previews eight label widths without granting items",
+            .needs_game_thread = true,
+            .run = &ShowLengths},
     Command{.name = "preview-pickup-label",
             .arguments = {},
             .help = "submits one sample send to the pickup HUD without granting an item",

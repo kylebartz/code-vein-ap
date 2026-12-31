@@ -160,14 +160,14 @@ temporary centered popup. The earlier text fixtures predate the approved design.
 **Status:** portable. `ap::SelectOutboundRow` takes the attached slot's `Lookup` result.
 `tests/ap/outbound_row_test.cc` checks both games across flag masks 0 through 7,
 long names, native receipts and missing details. Selection returns the item and
-destination labels. The renderer puts both in the name field and may keep the
+recipient names. The renderer puts both in the name field and may keep the
 native count of one. It counts one send and says nothing about how many items
 the recipient gains. A neutral game icon is sufficient until #135.
 
-| Contents | Item | Destination |
+| Contents | Item | Compact label |
 |---|---|---|
-| Other game | Map Height | Sent to Script |
-| Another Code Vein slot | Awake MJ018 | Sent to Alice |
+| Other game | Map Height | Script's Map Height |
+| Another Code Vein slot | Awake MJ018 | Alice's Awake MJ018 |
 | Own-world item, no scout, missing item name or missing recipient | No row | |
 
 ### Independent display probe (#90, #107)
@@ -331,7 +331,7 @@ packages. No new in-game test ran.
 The row's cooked `HorizontalIconName` has a 48 × 48 icon box, a name box with
 width override about 266.87 and a down-only scale box, then the right-aligned
 `Number` directly in the third slot. The name's scaling gives no assurance that
-`Sent to Bartholomew_1234` fits. Measure the complete pair together through the
+`Bartholomew_1234's Hookshot` fits. Measure the complete pair together through the
 animation, including long UTF-8 names, at supported scales. Preserve the right
 edge and row height. An AP-specific layout can grow left within verified clear
 space. Clipping, truncation, illegible scaling or overlap fails the design.
@@ -510,7 +510,7 @@ indices and timer untouched. No attachment bookkeeping is needed inside the page
 **Prologue experiment (#107, #123).** Test the stock item branch first, without
 a pak. For each confirmed send, construct one temporary `ItemArticleBase` compatible
 with a harmless consumable. Give it a neutral stock icon and its own complete
-name, such as `Hookshot — Sent to Alice`. Pass a count of one. The game's `×1`
+name, such as `Alice's Hookshot`. Pass a count of one. The game's `×1`
 can stay permanently. Only the icon changes after the MVP (#135).
 
 Before admission, prove that the game reads the name from the instance both now
@@ -740,7 +740,7 @@ handoff to the page and delayed display remain unverified.
 ##### Label assignment check
 
 **Development command, Steam 1.53.93354 (#107).** `check-pickup-label` checks the
-stock Chemical Light icon against GetIcon. It converts “Hookshot — Sent to Alice”
+stock Chemical Light icon against GetIcon. It now converts “Alice's Hookshot”
 before creating the temporary item, then checks the source, texture, fresh class
 and outer again. Only the private item receives the name and icon. The command
 reads back the two text pointers, flags and texture address. It skips trailing
@@ -826,6 +826,36 @@ unverified. The next isolated test should submit one private item to the
 stock page, confirm the exact label and count, observe expiry and repeat
 the same no-grant comparisons.
 
+##### Recipient-first previews
+
+**Development only (#107, #123).** Use the
+[quiet Offline setup](#single-label-preview) for each command. Run
+`task host -- preview-send "Progressive Hookshot" "Alice Smith"` to show
+`Alice Smith's Progressive Hookshot`. The host client escapes percent
+signs and spaces as `%25` and `%20`. Decode once. Each argument is limited
+to 256 UTF-8 bytes for this diagnostic. This is not a native row limit.
+
+Use `preview-lengths` for eight one-count sends. The inputs include
+sixteen narrow i's and sixteen wide W's, a Unicode alias and a 62-character
+label. Compare font size, glyphs and clipping on both pages. The cooked
+width of 266.87 units gives roughly 534 pixels at 2×. In the Steam Latin
+UI General Bold face, relative advances calibrated to about 440 pixels
+for the old sample predict about 282 for `Alice's Hookshot` and 489 for
+`Alice's Progressive Hookshot`. These estimates exclude fallback fonts,
+hinting and animation. Never cut the names at a fixed character count.
+
+Use `preview-burst 8` or `preview-burst 12` for alternating Chemical Light
+counts (one through four or six) and sample sends. Positions two and eight
+both send Hookshot to Alice. Compare all rows with the
+[recorded page order](pickup-ui.md#mixed-page-regression). The stock
+rows exercise display without grants. The command waits for each handoff
+and stops at the first error. Earlier rows stay with the game. No retry.
+
+The [Dark Souls III randomizer](https://github.com/nex3/SoulsRandomizers/blob/c084ece335158847dfdaa16beb6e433fb9f55c85/RandomizerCommon/ArchipelagoForm.cs#L564-L583)
+uses a possessive and shortens aliases under pressure. We use the possessive
+but keep both names intact. The older Steam runs below used the longer
+item-first wording. Live fit and overflow of the new samples are open.
+
 ##### Single label preview
 
 **Development command (#107).** At an idle Mistle with a disposable Offline
@@ -833,7 +863,7 @@ character and no config, wait for a clear field HUD. Record the session,
 position, player, inventory and storage for Chemical Light, flags, save
 hashes and perf. Run `task host -- preview-pickup-label` once. Capture the
 right-hand stack during display and after natural expiry. Expect one
-“Hookshot — Sent to Alice” with the Chemical Light icon and count one.
+“Alice's Hookshot” with the Chemical Light icon and count one.
 Compare all controls and run one closed-field game-test reload after expiry.
 Check for replay and a quiet session. Never retry an uncertain submission.
 

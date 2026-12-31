@@ -6,7 +6,9 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "base/error.h"
@@ -14,6 +16,12 @@
 #include "ue/game_thread.h"
 
 namespace cvap::cv {
+
+// Shared by confirmed notices and the development previews. The stock
+// pickup page supplies the count separately (research/native-ui.md).
+[[nodiscard]] inline std::string SendLabel(std::string_view item, std::string_view recipient) {
+  return std::format("{}'s {}", recipient, item);
+}
 
 struct GrantResult {
   int64_t added = 0;
@@ -36,8 +44,8 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 // Checks the fixed example label on a private article. Never notifies the HUD.
 [[nodiscard]] Result<void> CheckPickupLabel(ue::GameThread thread);
 
-// Submit the same fixed label to the field HUD once without awarding the item.
-[[nodiscard]] Result<void> PreviewPickupLabel(ue::GameThread thread);
+// Submit one label to the field HUD without awarding the item.
+[[nodiscard]] Result<void> PreviewPickupLabel(ue::GameThread thread, std::u16string_view label);
 
 // One Chemical Light notice, with no inventory change. Acceptance does not prove display.
 [[nodiscard]] Result<void> PreviewPickup(ue::GameThread thread, int32_t count);

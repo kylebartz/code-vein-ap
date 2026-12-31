@@ -2,7 +2,7 @@
 # The registry and the journal are portable, for the unit tests.
 cvap_layer(
   dev
-  SOURCES journal.cc registry.cc
+  SOURCES journal.cc pickup_preview.cc registry.cc
   WINDOWS_SOURCES commands.cc diagnostics.cc game_tests.cc
   USES cvap::build cvap::cv cvap::ue cvap::base gml::mod
 )

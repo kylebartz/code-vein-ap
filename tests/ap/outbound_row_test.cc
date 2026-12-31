@@ -50,10 +50,10 @@ TEST_CASE("an outbound row names the item and recipient without quantity or clas
     CAPTURE(flags);
     const auto foreign = RowFor(Remote("Map Height", "Script", "ChecksFinder", flags));
     CHECK_EQ(foreign.item, "Map Height");
-    CHECK_EQ(foreign.destination, "Sent to Script");
+    CHECK_EQ(foreign.destination, "Script");
     const auto same = RowFor(Remote("Awake MJ018", "Alice", "Code Vein", flags));
     CHECK_EQ(same.item, "Awake MJ018");
-    CHECK_EQ(same.destination, "Sent to Alice");
+    CHECK_EQ(same.destination, "Alice");
   }
 }
 
@@ -61,7 +61,7 @@ TEST_CASE("an outbound row preserves long names") {
   const auto row =
       RowFor(Remote("Progressive Bow of Light and Shadow Upgrade", "Bartholomew_1234", "Other", 1));
   CHECK_EQ(row.item, "Progressive Bow of Light and Shadow Upgrade");
-  CHECK_EQ(row.destination, "Sent to Bartholomew_1234");
+  CHECK_EQ(row.destination, "Bartholomew_1234");
 }
 
 TEST_CASE("an outbound row waits for both names without a placeholder") {
@@ -94,10 +94,9 @@ TEST_CASE("native send labels survive delayed reads and identical sends") {
     CHECK_EQ(t.names.size(), 8);
     CHECK_FALSE(t.names.contains(t.log.source));
     constexpr std::array<std::size_t, 8> kOrder{0, 1, 2, 3, 7, 6, 5, 4};
-    constexpr std::array kExpected{u"Hookshot — Sent to Alice",  u"Hookshot — Sent to Bob",
-                                   u"Hookshot — Sent to Claire", u"Hookshot — Sent to Dave",
-                                   u"Hookshot — Sent to 雪",     u"Hookshot — Sent to Éva",
-                                   u"Hookshot — Sent to Bob",    u"Hookshot — Sent to Alice"};
+    constexpr std::array kExpected{u"Alice's Hookshot", u"Bob's Hookshot",  u"Claire's Hookshot",
+                                   u"Dave's Hookshot",  u"雪's Hookshot",   u"Éva's Hookshot",
+                                   u"Bob's Hookshot",   u"Alice's Hookshot"};
     for (std::size_t i = 0; i < kOrder.size(); ++i) {
       CHECK_EQ(t.names.at(t.log.submitted.at(kOrder.at(i))), kExpected.at(i));
     }
@@ -133,7 +132,7 @@ TEST_CASE("native send labels keep the entire name on one declined attempt") {
     CHECK_FALSE(SubmitOutboundPickup(thread, t, t.Target(), row));
     REQUIRE_EQ(t.log.submitted.size(), 1);
     CHECK_EQ(t.names.at(t.log.submitted.front()),
-             u"Progressive Bow of Light and Shadow Upgrade — Sent to Bartholomew_1234");
+             u"Bartholomew_1234's Progressive Bow of Light and Shadow Upgrade");
   });
 }
 #endif
