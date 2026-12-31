@@ -223,7 +223,7 @@ void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
   std::ranges::transform(kGround, rules.begin(),
                          [&](Ground placement) { return GroundRuleFor(state, placement); });
   cv::SetGroundRules(game_thread, rules);
-  cv::SetChestRule(game_thread, ChestRuleFor(state));
+  cv::SetChestRules(game_thread, {ChestRuleFor(state)});
   cv::SetBossRule(game_thread, BossRuleFor(state));
 }
 

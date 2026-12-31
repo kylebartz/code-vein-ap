@@ -130,8 +130,8 @@ void SetGroundRules(ue::GameThread /*game_thread*/, std::span<const GroundRule> 
   game->ground_rules.assign(rules.begin(), rules.end());
 }
 
-void SetChestRule(ue::GameThread /*game_thread*/, std::optional<GroundRule> rule) {
-  game->chest_rule = rule;
+void SetChestRules(ue::GameThread /*game_thread*/, const ChestRules& rules) {
+  game->chest_rules = rules;
 }
 void SetBossRule(ue::GameThread /*game_thread*/, std::optional<BossRule> rule) {
   game->boss_rule = rule;

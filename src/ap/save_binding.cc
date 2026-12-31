@@ -437,7 +437,7 @@ void OnTick(ue::GameThread game_thread) {
   // A pickup outside a settled field, or after one, never uses the last field's rules.
   if (!field) {
     cv::SetGroundRules(game_thread, {});
-    cv::SetChestRule(game_thread, std::nullopt);
+    cv::SetChestRules(game_thread, {});
     cv::SetBossRule(game_thread, std::nullopt);
   }
   Saves& state = State();

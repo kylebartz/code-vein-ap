@@ -916,7 +916,7 @@ void ReplaceBoss(std::optional<cv::BossRule> rule) {
   test::OnGameThread([&](ue::GameThread game_thread) { cv::SetBossRule(game_thread, rule); });
 }
 void Replace(std::optional<cv::GroundRule> rule) {
-  test::OnGameThread([&](ue::GameThread game_thread) { cv::SetChestRule(game_thread, rule); });
+  test::OnGameThread([&](ue::GameThread game_thread) { cv::SetChestRules(game_thread, {rule}); });
 }
 
 std::vector<cv::Event>& Received() {
@@ -1485,6 +1485,50 @@ TEST_CASE("only the ruled item chest's release is the rule's, though the body ma
     e.ReleaseChest();
     CHECK_EQ(ChestInputs(), std::vector<uint8_t>{1});
   }
+}
+
+TEST_CASE("Underground chest rules keep the sixth release independent of the other five") {
+  PickupEngine e;
+  const Journal journal;
+  e.SetFlow(e.field_name);
+  Tick(101);
+
+  // The six placement keys from data/catalog.json and data/underground.json.
+  const auto refuse = [](std::string_view actor) {
+    return cv::GroundRule{.level = kFirstChest.level,
+                          .actor = actor,
+                          .award = cv::GroundAward::kRefuse,
+                          .reason = u"unavailable"};
+  };
+  cv::ChestRules rules{refuse("BP_ItemBox2_1139"), refuse("BP_ItemBox3_1607"),
+                       refuse("BP_ItemBox4_2171"), refuse("BP_ItemBox6_3891"),
+                       refuse("BP_ItemBox7_4718"), kFirstChest};
+  const auto publish = [&] {
+    test::OnGameThread([&](ue::GameThread thread) { cv::SetChestRules(thread, rules); });
+  };
+  publish();
+  e.SetChestState(0);
+  e.ReleaseChest();
+  e.ReleaseChest(e.other_chest);
+  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{1, 3});
+
+  // The other chest's refusal and a new rule table cannot cancel an accepted opening.
+  rules = {};
+  publish();
+  const Address contents = e.AddContents();
+  Awarded().clear();
+  e.OpenReleased(120, [&] {
+    e.Press(contents, kForce);
+    CallAward(e.player, e.chest_article);
+  });
+  Tick(121);
+  Tick(122);
+  CHECK(Awarded().empty());
+  CHECK(OnlyOpening().award_withheld);
+
+  ChestInputs().clear();
+  e.ReleaseChest(e.other_chest);
+  CHECK_EQ(ChestInputs(), std::vector<uint8_t>{1});
 }
 
 TEST_CASE("an accepted opening keeps the rule of its release when the rule changes before it") {

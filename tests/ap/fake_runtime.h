@@ -19,6 +19,7 @@
 
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
+#include "cv/chests.h"
 #include "cv/collected_triggers.h"
 #include "cv/partner.h"
 #include "cv/pickups.h"
@@ -61,7 +62,7 @@ struct Game {
   // The ground rules the AP layer gave cv/ last.
   std::vector<cv::GroundRule> ground_rules;
   // The chest's rule the AP layer gave cv/ last.
-  std::optional<cv::GroundRule> chest_rule;
+  cv::ChestRules chest_rules;
   // Oliver's reward rule the AP layer gave cv/ last.
   std::optional<cv::BossRule> boss_rule;
   // The partner (cv/partner.h): the player and its partner's actor as handles, the field and

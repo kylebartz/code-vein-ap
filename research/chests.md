@@ -208,8 +208,14 @@ own call by order and by values, as described next.
 
 ### The guard
 
-The AP layer gives one chest a rule with `cv::SetChestRule`, its level and actor as `ChestOpened`
-has them. A replaced rule takes effect at the chest's own input (below, "Wiring"), and the
+The AP layer publishes `cv::SetChestRules` with a stable slot per Underground chest, keyed by
+level and actor as in `ChestOpened`. Only the Heavy Axe chest has a preview rule. A portable
+test publishes all six rules and accepts the last chest, refuses another and clears the table.
+The first opening still withholds its award. Both limiting lookup to the first slot and
+clearing all accepted releases on one refusal broke the test. The six-rule timing case
+matches the last slot after five actor misses. The windows below used a single rule.
+
+A replacing rule takes effect at the chest's own input (below, "Wiring"), and the
 opening it accepted arms the guard. The steps run on the game thread, each requiring the one
 before it in the same tick:
 

@@ -2594,10 +2594,14 @@ void OpenChest(bool withheld = true, std::optional<bool> hold = true,
 
 // The chest's award the AP layer gave cv/ on the last tick; none without a rule.
 std::optional<cv::GroundAward> ChestAward() {
-  if (!game->chest_rule) return std::nullopt;
-  CHECK_EQ(game->chest_rule->level, "St02_Underpass_GameBP");
-  CHECK_EQ(game->chest_rule->actor, kChestActor);
-  return game->chest_rule->award;
+  // The preview publishes only the Heavy Axe chest.
+  for (std::size_t i = 1; i < game->chest_rules.size(); ++i) {
+    CHECK_FALSE(game->chest_rules.at(i));
+  }
+  if (!game->chest_rules.front()) return std::nullopt;
+  CHECK_EQ(game->chest_rules.front()->level, "St02_Underpass_GameBP");
+  CHECK_EQ(game->chest_rules.front()->actor, kChestActor);
+  return game->chest_rules.front()->award;
 }
 
 std::ptrdiff_t SentChecks(int64_t location) {
@@ -2824,7 +2828,7 @@ TEST_CASE(
     EnterBound(Carrier(kGeneratedSeed));
     for (int tick = 0; tick < 5; ++tick) Tick();
     CHECK_EQ(ChestAward(), cv::GroundAward::kRefuse);
-    CHECK_FALSE(game->chest_rule.value_or(cv::GroundRule{}).reason.empty());
+    CHECK_FALSE(game->chest_rules.front().value_or(cv::GroundRule{}).reason.empty());
 
     // The rig's character under a generated-room config.
     game->offline = true;
@@ -2843,7 +2847,7 @@ TEST_CASE(
     // Outside the field there is no rule.
     game->field = false;
     Tick();
-    CHECK_FALSE(game->chest_rule);
+    CHECK_FALSE(game->chest_rules.front());
   }
 
   const RuntimeFixture fixture;
@@ -2852,7 +2856,7 @@ TEST_CASE(
   REQUIRE(ap::Start(saves));  // no archipelago.cfg
   EnterBound(Carrier(kGeneratedSeed));
   for (int tick = 0; tick < 5; ++tick) Tick();
-  CHECK_FALSE(game->chest_rule);
+  CHECK_FALSE(game->chest_rules.front());
   // Without a config a withheld opening is no check and no error.
   test::Logged().clear();
   OpenChest();

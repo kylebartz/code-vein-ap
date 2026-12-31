@@ -162,7 +162,7 @@ struct ArmedAward {
 static constinit thread_local ArmedAward armed;
 
 // Set by the AP layer on the game thread; read by the input hook on it.
-static constinit std::optional<GroundRule> rule;
+static constinit ChestRules rules;
 
 // The ruled chest's release that its rule replaced. The release commits the opening, which
 // follows tens of ticks later (research/chests.md, "Opening and cancellation"), so the opening
@@ -172,7 +172,16 @@ struct AcceptedOpening {
   memory::Address actor = 0;
   int slot = 0;
 };
-static constinit thread_local AcceptedOpening accepted;
+static constinit thread_local std::array<AcceptedOpening, rules.size()> accepted;
+
+static AcceptedOpening* AcceptedFor(ue::Object actor) {
+  for (auto& opening : accepted) {
+    if (opening.actor == actor.Address() && opening.slot == ue::ObjectIndex(actor)) {
+      return &opening;
+    }
+  }
+  return nullptr;
+}
 
 // The last refused opening, for the tick's log.
 struct RefusedOpening {
@@ -194,36 +203,41 @@ static std::optional<bool> IsRuled(ue::Object actor, const GroundRule& chest) {
   return IsPlacementName(ue::NameOf(actor), chest.actor);
 }
 
-// Before the original: the ruled chest's release becomes the game's cancel if it is refused, and
-// is accepted from Wait if it is replaced. The override may be the one every trigger shares, so
-// only the ruled item chest is the rule's.
+// The input override may also serve other triggers. Only a ruled item chest
+// can reserve its own award or turn the release into the game's cancel.
 static void RecordChestInput(ue::Object actor, FieldTriggerInputType& input_type,
                              ue::Object& character, bool& /*bound_trigger*/) {
-  if (!ue::IsGameThread()) return;  // the rule is the game thread's
-  if (!rule || !character ||
+  if (!ue::IsGameThread() || !character ||
       (input_type != FieldTriggerInputType::kReleaseDecide &&
        input_type != FieldTriggerInputType::kForce) ||
-      !Types().item_chest.Is(actor) || IsRuled(actor, *rule) != true) {
+      !Types().item_chest.Is(actor)) {
     return;
   }
-  if (rule->award == GroundAward::kRefuse) {
-    input_type = FieldTriggerInputType::kReleaseCancel;
-    NoteRefusal(rule->reason);
-    accepted = {};
-    refused = {.actor = actor.Address(), .slot = ue::ObjectIndex(actor), .tick = ue::TickCount()};
+
+  for (std::size_t i = 0; i < rules.size(); ++i) {
+    const auto& rule = rules.at(i);
+    if (!rule || IsRuled(actor, *rule) != true) continue;
+
+    auto& opening = accepted.at(i);
+    opening = {};
+    if (rule->award == GroundAward::kRefuse) {
+      input_type = FieldTriggerInputType::kReleaseCancel;
+      NoteRefusal(rule->reason);
+      refused = {.actor = actor.Address(), .slot = ue::ObjectIndex(actor), .tick = ue::TickCount()};
+    } else if (rule->award == GroundAward::kReplace &&
+               Types().chest.state.Read(actor) == ChestState::kWait) {
+      opening = {.actor = actor.Address(), .slot = ue::ObjectIndex(actor)};
+    }
     return;
   }
-  const bool replaced =
-      rule->award == GroundAward::kReplace && Types().chest.state.Read(actor) == ChestState::kWait;
-  accepted = replaced ? AcceptedOpening{.actor = actor.Address(), .slot = ue::ObjectIndex(actor)}
-                      : AcceptedOpening{};
 }
 
 // Arms only for the accepted chest with exactly one contents row with an article.
 static void ArmAward(ue::Object actor, uint64_t tick) {
   armed = {};
-  if (accepted.actor != actor.Address() || accepted.slot != ue::ObjectIndex(actor)) return;
-  accepted = {};
+  auto* opening = AcceptedFor(actor);
+  if (opening == nullptr) return;
+  *opening = {};
   const auto contents = Types().item_chest.contents.Read(actor);
   if (contents.Num() != 1) return;
   const auto& drop = Types().drop;
@@ -300,14 +314,13 @@ std::optional<TriggerUse> ChestUse(ue::GameThread game_thread, ue::Object actor)
   if (*held || state == ChestState::kOpened) return TriggerUse::kDone;
   // An accepted release reads Wait until its opening begins (research/chests.md, "Opening and
   // cancellation").
-  const bool accepting =
-      accepted.actor == actor.Address() && accepted.slot == ue::ObjectIndex(actor);
+  const bool accepting = AcceptedFor(actor) != nullptr;
   return state != ChestState::kWait || accepting ? TriggerUse::kBusy : TriggerUse::kIdle;
 }
 
-void SetChestRule(ue::GameThread game_thread, std::optional<GroundRule> rule_now) {
+void SetChestRules(ue::GameThread game_thread, const ChestRules& rules_now) {
   game_thread.Check();
-  rule = rule_now;
+  rules = rules_now;
 }
 
 using ChestStateHook =
@@ -323,7 +336,7 @@ static void ObserveChestFlags(ue::GameThread /*game_thread*/, const Event& event
       std::holds_alternative<NewGame>(event.data)) {
     ++observations.save;
     recorded.size = 0;
-    rule.reset();
+    rules = {};
     accepted = {};
     refused = {};
     armed = {};
@@ -422,7 +435,7 @@ Result<void> InstallChestHooks(const gml::mod::Host& host) {
   recorded.size = 0;
   dropped_openings = 0;
   armed = {};
-  rule.reset();
+  rules = {};
   accepted = {};
   refused = {};
   const auto hooked = ChestStateHook::Install(host, Types().chest.server_set_state);
@@ -541,11 +554,14 @@ Result<void> CallChestInputIdle(ue::GameThread game_thread, int calls) {
 
   // What the hook keeps between calls, put back afterwards: the game's own openings go on as if
   // the benchmark hadn't run.
-  const std::optional<GroundRule> kept_rule = rule;
-  const AcceptedOpening kept_accepted = accepted;
+  const auto kept_rules = rules;
+  const auto kept_accepted = accepted;
   const RefusedOpening kept_refused = refused;
   KeepFoundNames();
-  rule = GroundRule{
+  // Time a match at the last slot after five actor misses in the same level.
+  rules.fill(GroundRule{
+      .level = texts[0], .actor = "OtherChest", .award = GroundAward::kReplace, .reason = {}});
+  rules.back() = GroundRule{
       .level = texts[0], .actor = texts[1], .award = GroundAward::kReplace, .reason = {}};
   int accepts = 0;
   for (int i = 0; i < calls; ++i) {
@@ -557,11 +573,11 @@ Result<void> CallChestInputIdle(ue::GameThread game_thread, int calls) {
       bool bound = false;
       RecordChestInput(chest, type, character, bound);
     }
-    if (accepted.actor == chest.Address()) ++accepts;
+    if (accepted.back().actor == chest.Address()) ++accepts;
     RestoreFoundNames();
   }
 
-  rule = kept_rule;
+  rules = kept_rules;
   accepted = kept_accepted;
   refused = kept_refused;
   if (accepts != calls) {
