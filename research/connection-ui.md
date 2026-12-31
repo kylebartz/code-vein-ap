@@ -1285,7 +1285,17 @@ dimmer. Settings stays on top at the same position. Require all three desired
 sizes to fit while hidden. Dismiss on loss of the Stats selection, owner,
 character lifetime, viewport or Offline state. Recheck the verified identity
 before changing the dialog. Retire the whole subtree by the recorded Border
-on failure, disable, shutdown or cleanup after a timed-out unload.
+on failure, disable or shutdown. A replacement DLL can also find the saved
+root and remove it after a timeout.
+
+**Standalone unload remains unsafe with the probe mounted.** If game ticks
+stop through the shutdown timeout, the host removes the hooks after the
+shutdown callback returns. Without a replacement DLL the recorded root
+cannot clean itself up. An open dimmer can still take mouse input when the
+game resumes. Remove the probe and verify normal inventory input before a
+development reload. Before enabling interactive controls for players, prove
+removal even when ticks stop, for example by having the host defer unloading
+until the game thread acknowledges removal.
 
 **Disposable Steam trial.** Record untouched Stats first. After mounting,
 require the visible Settings label inside [3228,3548) × [1848,2016) pixels,

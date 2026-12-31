@@ -499,7 +499,14 @@ The packet carries no seed or connection ID of its own.
 Loopback tests use the server packet shape for a live report and a cold replay of an offline win.
 Both lacked the notice before the change. Subsequent check confirmations fence the unrelated and
 duplicate messages in the live-report test. A covered field and a different active save slot
-defer the notice. Steam visibility through Oliver's outro remains to be verified.
+defer the notice.
+
+An isolated 0.6.8 MultiServer run used the pinned client and a simulated Oliver win in the
+swaps room (seed `81884490062645558975`). The server saw one check for 611003 and one
+`StatusUpdate` with status 30, then broadcast one `Goal` for team 0, slot 1. The fake game
+recorded one completion notice, one Awake MJ018 and no Sledgehammer. This checks the packet
+handling and the replacement reward together. Steam visibility through Oliver's outro remains
+to be verified.
 
 **Where it can be lost.** The host's state ends with the game process, as the pickup evidence's
 does. If the game exits while the session is busy or outside the field, before the report, the
