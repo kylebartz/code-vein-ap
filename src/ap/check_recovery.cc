@@ -43,13 +43,14 @@ std::optional<int64_t> PickupLocation(const Saves& state, Ground placement) {
   return std::nullopt;
 }
 
-GroundSet& PickupForBinding(Saves& state, std::string_view save_id) {
+LegacyPickups& PickupForBinding(Saves& state, std::string_view save_id) {
   // Each kind of room has its own evidence, so a pickup taken for one is never reported to the
   // other after the config changes. Version 2 holds a GroundSet where version 1 held one bool.
   const std::string_view kind = RigChecks(state) ? "rig" : "generated";
   const auto name = std::format("cvap.{}-pickup.binding.v2.{}", kind,
                                 archipelago::CheckLog::UnboundFileName(save_id));
-  if (auto* pending = gml::mod::CurrentHost().State<GroundSet>(name.c_str()); pending != nullptr) {
+  if (auto* pending = gml::mod::CurrentHost().State<LegacyPickups>(name.c_str());
+      pending != nullptr) {
     return *pending;
   }
   return state.local_pickups[name];
@@ -79,8 +80,8 @@ bool OwnsPickup(const Saves& state) {
 // The pending placements the mod can resolve now: the Coin only once the bound room's slot data
 // says whether it is a check there.
 static GroundSet Resolvable(const Saves& state, GroundSet pending) {
-  if (!state.extra_pickups) pending &= static_cast<GroundSet>(~Bit(Ground::kCoin));
-  return pending & static_cast<GroundSet>(~state.reported_pickups);
+  if (!state.extra_pickups) pending &= ~Bit(Ground::kCoin);
+  return pending & ~state.reported_pickups;
 }
 
 bool HasUnreportedPickup(const Saves& state) {
@@ -164,7 +165,7 @@ static bool KeepOliverCheck(ue::GameThread game_thread) noexcept {
         !RequireAttachedSlotForEvidence(game_thread, *state.slot)) {
       return;
     }
-    *state.attached_pickup |= Bit(Ground::kOliver);
+    *state.attached_pickup = Legacy(*state.attached_pickup | Bit(Ground::kOliver));
     // The proven final win, kept with its check; the queued BossRewards job skips it.
     if (state.attached_goal != nullptr && IsGoal(BossRuleOf(Ground::kOliver).defeat_symbol)) {
       *state.attached_goal = true;
@@ -242,7 +243,7 @@ void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
     // The game gave the pickup already: a busy session holds its report, not its evidence.
     const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
     if (!field) return field;
-    *state.attached_pickup |= bit;
+    *state.attached_pickup = Legacy(*state.attached_pickup | bit);
     return {};
   }
   if (state.new_game && state.created_slot && state.first_snapshot_id) {
@@ -389,7 +390,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
     if ((placements & bit) == 0) continue;
     if (placement == Ground::kCoin && !state.extra_pickups.value_or(false)) {
       // The bound room's slot data says the Coin is no check: its vanilla award is all there is.
-      *state.attached_pickup &= static_cast<GroundSet>(~bit);
+      *state.attached_pickup = Legacy(*state.attached_pickup & ~bit);
       gml::mod::CurrentHost().Info("Archipelago: the locker Coin is not a check in this room");
       reported.handled |= bit;
       continue;
@@ -519,7 +520,7 @@ void ConfirmOutbound(Saves& state, int64_t location) {
     const auto checks = state.client->Checks();
     const auto check = std::ranges::find(checks, location, &archipelago::CheckInfo::location);
     if (check == checks.end() || !check->confirmed) return;
-    state.awaiting_confirmation &= static_cast<GroundSet>(~bit);
+    state.awaiting_confirmation &= ~bit;
     state.outbound.push_back(placement);
     state.outbound_wait_ticks = 0;
     return;
@@ -575,9 +576,9 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
   }
   // An unbound check still needs the recovery copy while it is merged into the slot log.
   if (bound) {
-    *state.attached_pickup &= static_cast<GroundSet>(~state.reported_pickups);
+    *state.attached_pickup = Legacy(*state.attached_pickup & ~state.reported_pickups);
   } else {
-    *state.attached_pickup |= state.reported_pickups;
+    *state.attached_pickup = Legacy(*state.attached_pickup | state.reported_pickups);
   }
 }
 

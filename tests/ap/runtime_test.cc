@@ -292,6 +292,52 @@ TEST_CASE("a pickup taken in a busy session keeps its evidence and is reported o
   CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
 }
 
+TEST_CASE("pending pickups stay in the version 2 byte that older builds share across reloads") {
+  RuntimeFixture fixture;
+  fake::Server server;
+  const auto saves = StartGenerated(fixture, server);
+  cv::SaveRecord saved;
+  test::OnGameThread([&](ue::GameThread token) {
+    StartNewCharacter(token);
+    game->slot = 0;
+    saved = FirstSave(token, 0);
+    game->session_busy = true;
+    TakeGround(token, "FieldTrigger_Item_UC4");
+  });
+  for (int tick = 0; tick < 5; ++tick) Tick();
+  // The host block older builds read: one byte, UC4's bit 1 (ap/generated.h).
+  const auto entry = std::ranges::find_if(fixture.saved_state, [](const auto& block) {
+    return block.first.starts_with("cvap.generated-pickup.binding.v2.");
+  });
+  REQUIRE(entry != fixture.saved_state.end());
+  const std::string key = entry->first;
+  CHECK_EQ(entry->second, std::vector{std::byte{0x02}});
+
+  // Each reload leaves the character and comes back to it with the byte as another build left it.
+  const auto reload = [&](std::byte pending) {
+    test::OnGameThread([](ue::GameThread token) {
+      game->field = false;
+      cv::Emit(token, {.data = cv::SaveUnloaded{}});
+    });
+    Tick();
+    test::Jobs().clear();
+    ap::Stop();
+    fixture.saved_state[key] = {pending};
+    REQUIRE(ap::Start(saves));
+    test::OnGameThread([&](ue::GameThread token) { Enter(token, 0, saved); });
+    for (int tick = 0; tick < 5; ++tick) Tick();
+  };
+  // An older build cleared UC4: it doesn't come back.
+  reload(std::byte{0x00});
+  game->session_busy = false;
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{});
+  // An older build kept UC4 pending: it isn't lost.
+  game->session_busy = true;
+  reload(std::byte{0x02});
+  game->session_busy = false;
+  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
+}
+
 TEST_CASE("a new character's slot change leaves the earlier slot's placement behind") {
   const RuntimeFixture fixture;
   fake::Server server;

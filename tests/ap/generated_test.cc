@@ -199,6 +199,23 @@ TEST_CASE("only compatible slot data says whether Oliver needs his Seal") {
   }
 }
 
+TEST_CASE("a placement set holds the 34th placement apart from the version 2 byte") {
+  // data/underground.json: 34 placements, so the last needs bit 33. The preview's five keep the
+  // low bits older builds saved, and only those reach the host's one byte.
+  constexpr uint64_t kLast = uint64_t{1} << 33U;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- no 34th enumerator yet
+  CHECK_EQ(Bit(static_cast<Ground>(kLast)), kLast);
+  CHECK_EQ(Bit(Ground::kAdd4), 0x01U);
+  CHECK_EQ(Bit(Ground::kUc4), 0x02U);
+  CHECK_EQ(Bit(Ground::kCoin), 0x04U);
+  CHECK_EQ(Bit(Ground::kFirstChest), 0x08U);
+  CHECK_EQ(Bit(Ground::kOliver), 0x10U);
+  CHECK_EQ(Legacy(kLast | Bit(Ground::kUc4)), 0x02U);
+  CHECK_EQ(Legacy(GroundSet{0xFFU}), 0x1FU);
+  CHECK_EQ(Legacy(GroundSet{0x02U} & ~kLast), 0x02U);
+  CHECK_EQ(Legacy(GroundSet{0x02U} & ~Bit(Ground::kUc4)), 0x00U);
+}
+
 TEST_CASE("each ground placement reports its own catalog check, matched by its actor") {
   // data/catalog.json: Add4 is 611000, UC4 611001 and the locker Coin 611004. Add4 and UC4 give
   // the same Awake MJ018 and UC4 sets no new flag (research/pickups.md), so only the actor

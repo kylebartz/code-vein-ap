@@ -191,8 +191,9 @@ static bool ReadbackPending(const Saves& state) {
 
   state.first_snapshot_id = binding.save_id;
   auto& pending = PickupForBinding(state, binding.save_id);
-  pending |= std::exchange(state.unresolved_pickups, GroundSet{});
-  if (state.provisional_slot == slot) pending |= state.provisional_pickups;
+  GroundSet taken = std::exchange(state.unresolved_pickups, GroundSet{});
+  if (state.provisional_slot == slot) taken |= state.provisional_pickups;
+  pending = Legacy(pending | taken);
   state.provisional_slot.reset();
   state.provisional_pickups = 0;
   state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};
@@ -230,7 +231,10 @@ Result<void> KeepPickupForCarrier(ue::GameThread game_thread, Saves& state, int3
   const auto record = cv::ReadSaveRecord(game_thread);
   if (!record) return std::unexpected(record.error());
   // Keep session evidence by character while attachment verifies the carrier.
-  if (PreparedCarrier(*slot, save_id, *record)) PickupForBinding(state, save_id) |= placements;
+  if (PreparedCarrier(*slot, save_id, *record)) {
+    auto& pending = PickupForBinding(state, save_id);
+    pending = Legacy(pending | placements);
+  }
   return {};
 }
 
@@ -486,8 +490,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
       !binding.Bound() || BoundRoomMatches(RigChecks(state), binding.seed, binding.slot);
   const bool provisional = std::exchange(state.provisional_slot, std::nullopt) == slot;
   const auto evidence = std::exchange(state.provisional_pickups, GroundSet{});
-  pending =
-      state.pickup_eligible ? static_cast<GroundSet>(pending | (provisional ? evidence : 0)) : 0;
+  pending = state.pickup_eligible ? Legacy(pending | (provisional ? evidence : 0)) : 0;
 
   if (!SnapshotReady(state, slot, binding.save_id)) {
     state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};

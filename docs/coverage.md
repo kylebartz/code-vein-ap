@@ -23,7 +23,8 @@ an offline test input. Its 24 additional ground checks and five additional chest
 vanilla in the mod and absent from release seeds. The six generator cases and Checks Only
 callbacks cover 33 or 34 checks, depending on the Coin. The [input table](../research/pickups.md#ground-rule-capacity)
 holds 27 ground rules in portable tests. Steam passed 16/16 with the three published
-rules. Runtime suppression, delivery, remote state and tracker map calibration remain
+rules. The in-memory placement set holds all 34 bits. The reload record still covers
+only the five preview placements. Runtime suppression, delivery, remote state and tracker map calibration remain
 open for the expanded set (#124).
 
 The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local

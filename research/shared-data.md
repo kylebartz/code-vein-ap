@@ -85,6 +85,14 @@ generated.
 
 ## Expanded Underground generation (#124)
 
+The mod's `GroundSet` can address bit 33 for the last of 34 placements. The five
+active placements keep their bit numbers. The host checks a block's size on reload,
+so `PickupForBinding` still requests a single byte for the version 2 key. That byte
+is the only record of pending pickups across loads. The fake-host reload test in
+`tests/ap/runtime_test.cc` checks that changing the byte between loads changes
+the pending report. Widening the block in place lost a pending UC4 check in that
+test. A larger persistent format is still needed before enabling the extra checks.
+
 The [offline catalog](../data/README.md#offline-underground-catalog-124) produced 25 item
 definitions including the Seal and 34 distinct checks. `tools/test_shared_data.py` compares
 the placements against the [Steam journal](checks-rcu.md#underground-catalog-124) and the

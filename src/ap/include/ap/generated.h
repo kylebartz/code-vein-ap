@@ -6,6 +6,7 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -39,7 +40,10 @@ namespace cvap::ap {
 // Heavy Axe chest, from its opening; and Oliver's reward, from his final-phase reward call. The
 // chest and Oliver share the ground placements' set and paths, only their evidence and their
 // rules' hooks differ (cv/chests.h, cv/bosses.h).
-enum class Ground : uint8_t {
+// One bit per placement, room for the expanded catalog's 34 (data/README.md); the five here keep
+// their bits, which older builds saved.
+// NOLINTNEXTLINE(performance-enum-size) -- the expanded placements need the room, not these five
+enum class Ground : uint64_t {
   kAdd4 = 1U << 0U,
   kUc4 = 1U << 1U,
   kCoin = 1U << 2U,
@@ -52,11 +56,28 @@ inline constexpr std::array kGround{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
 inline constexpr std::array kReported{Ground::kAdd4, Ground::kUc4, Ground::kFirstChest,
                                       Ground::kOliver, Ground::kCoin};
 
-// A set of Ground placements as bits: plain data the host keeps across a reload.
-using GroundSet = uint8_t;
+// A set of Ground placements as bits.
+using GroundSet = uint64_t;
 
 [[nodiscard]] constexpr GroundSet Bit(Ground placement) {
   return static_cast<GroundSet>(placement);
+}
+
+// The pending placements the host keeps across a reload, in the one byte its version 2 key has
+// always held: older builds read and write the same block, and the host gives no block to a
+// request of another size. The byte is the only copy, so whichever build runs last decides it.
+using LegacyPickups = uint8_t;
+// Only the five older builds know: one would take another bit for a pickup it can't report.
+inline constexpr GroundSet kLegacyPlacements = [] {
+  GroundSet placements = 0;
+  for (const Ground placement : kReported) placements |= Bit(placement);
+  return placements;
+}();
+static_assert(kLegacyPlacements <= std::numeric_limits<LegacyPickups>::max());
+
+// `placements` as the byte stores them: a placement above its bits stays out of it.
+[[nodiscard]] constexpr LegacyPickups Legacy(GroundSet placements) {
+  return static_cast<LegacyPickups>(placements & kLegacyPlacements);
 }
 
 // The placement that persistent hold evidence is of, matched by its level and actor against the
