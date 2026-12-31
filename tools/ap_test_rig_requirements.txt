@@ -4,7 +4,7 @@ jellyfish==1.2.1
 orjson==3.11.7
 pathspec==1.0.4
 platformdirs==4.10.1
-PyYAML==6.0.3
+PyYAML==6.0.5
 schema==0.7.8
 typing_extensions==4.15.0
 websockets==13.1
