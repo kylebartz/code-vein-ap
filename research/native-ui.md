@@ -1520,8 +1520,10 @@ notices open with the icon's MIT notice, then the license of each library `code-
 time from their fetched, hash-pinned sources. The release ZIP holds those three files, and
 `tools/release.py check` refuses one without the pak or the notices, with a pak that differs from
 a rebuild from the checkout, or with notices that don't open with the checkout's icon notice or
-lack one of the libraries. The pak built this way is
-the same `70a7036a…` as before.
+lack one of the libraries. It also checks the complete notices file against a reviewed digest.
+A release test with every heading intact and the license bodies removed passed preflight
+before that check. Recheck the license texts when the dependencies change. The pak built
+this way is the same `70a7036a…` as before.
 
 **Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and
 previews (`preview-pickup-label`, `preview-send`, `preview-burst` and `preview-lengths`) all go

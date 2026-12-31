@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import release
@@ -71,6 +72,9 @@ class ReleaseCheckTest(unittest.TestCase):
         shutil.rmtree(cls.folder)
 
     def setUp(self):
+        # This fixture uses short license bodies. Pin the intact fixture before each mutation.
+        digest = release.sha256(TEXTURE[release.NOTICES])
+        self.enterContext(mock.patch.object(release, "NOTICES_SHA256", digest))
         self.dist = Path(tempfile.mkdtemp()) / "dist"
         self.addCleanup(shutil.rmtree, self.dist.parent)
         shutil.copytree(self.good, self.dist)
@@ -192,6 +196,19 @@ class ReleaseCheckTest(unittest.TestCase):
         write_mod(self.dist / self.names["mod"], self.dll, files)
         self.reassemble()
         self.assertFails("doesn't open with the checkout's icon notice")
+
+    def test_library_headings_without_the_licenses_fail(self):
+        files = dict(TEXTURE)
+        files[release.NOTICES] = files[release.NOTICES].replace(b"license text", b"")
+        write_mod(self.dist / self.names["mod"], self.dll, files)
+        self.reassemble()
+        self.assertFails("license texts differ")
+
+    def test_missing_icon_input_reports_the_failed_path(self):
+        with mock.patch.object(release, "ROOT", self.dist):
+            result = release.check_mod("mod", {release.DLL: self.dll, **TEXTURE}, VERSION)
+        self.assertIn("cannot rebuild", result[0])
+        self.assertIn("archipelago", result[0])
 
     def test_notices_without_a_library_fail(self):
         self.assertEqual(

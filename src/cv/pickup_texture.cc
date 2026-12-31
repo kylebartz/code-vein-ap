@@ -72,26 +72,21 @@ bool LiveTexture(ue::GameThread thread, ue::Object object) {
 struct Size {
   int32_t width = 0;
   int32_t height = 0;
-  bool expired = false;
 };
-
-// A getter runs game code, so each one is followed by the liveness check before the next use.
-Size ReadSize(ue::GameThread thread, ue::Object texture) {
-  const auto& types = Types();
-  Size size{.width = types.texture.width.Call(thread, texture)};
-  if (!LiveTexture(thread, texture)) return {.width = size.width, .expired = true};
-  size.height = types.texture.height.Call(thread, texture);
-  size.expired = !LiveTexture(thread, texture);
-  return size;
-}
 
 // The identity first, so no getter runs on another object; then the size.
 [[nodiscard]] Result<Size> CheckTexture(ue::GameThread thread, ue::Object texture) {
   if (const auto checked = CheckIdentity(thread, texture); !checked) {
     return std::unexpected(checked.error());
   }
-  const Size size = ReadSize(thread, texture);
-  if (size.expired) return Fail(std::string(kExpired));
+
+  // Each getter runs game code. Recheck liveness before the next use.
+  const auto& types = Types();
+  Size size{.width = types.texture.width.Call(thread, texture)};
+  if (!LiveTexture(thread, texture)) return Fail(std::string(kExpired));
+  size.height = types.texture.height.Call(thread, texture);
+  if (!LiveTexture(thread, texture)) return Fail(std::string(kExpired));
+
   if (size.width != kSize || size.height != kSize) {
     return Fail(std::format("the pickup texture is {}x{}, expected {}x{}", size.width, size.height,
                             kSize, kSize));

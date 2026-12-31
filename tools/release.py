@@ -37,6 +37,9 @@ LIBRARIES = (
     "Mbed TLS (https://github.com/Mbed-TLS/mbedtls)",
     "zlib (https://github.com/madler/zlib)",
 )
+# Full UTF-8 notices from the pinned sources, including the extra json.hpp attributions.
+# Recheck the texts before updating this digest on dependency changes.
+NOTICES_SHA256 = "ef3626e13ba3c00c3ec09627e49cab241f6949eac4637c0b53a05851f1e34c90"
 APWORLD = "codevein.apworld"
 NOTES = """\
 **Preview: nothing is playable yet.** Built from {commit} by the Release workflow; the three
@@ -155,10 +158,15 @@ def check_mod(name, contents, version):
     if set(contents) != {DLL, PAK, NOTICES}:
         return [f"{name}: holds {sorted(contents)}, not {sorted([DLL, PAK, NOTICES])}"]
     dll = contents[DLL]
-    expected = texture()
+    try:
+        expected = texture()
+    except (OSError, ValueError) as error:
+        return [f"{name}: cannot rebuild pickup texture: {error}"]
     found = [f"{name}: {PAK} isn't the checkout's"] if contents[PAK] != expected[PAK] else []
     # The icon's notice opens NOTICES; the libraries' licenses come from the build's sources.
     notices = contents[NOTICES]
+    if sha256(notices) != NOTICES_SHA256:
+        found.append(f"{name}: {NOTICES} license texts differ from the reviewed notices")
     if not notices.startswith(expected[NOTICES]):
         found.append(f"{name}: {NOTICES} doesn't open with the checkout's icon notice")
     found += [
