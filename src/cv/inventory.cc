@@ -216,6 +216,18 @@ Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) 
   return Article{.object = article, .kind = ArticleKind::kItem};
 }
 
+#ifdef CVAP_DEV
+Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset) {
+  const InventoryTypes& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  const auto path = ArticleObjectPath(asset);
+  if (!path) return std::unexpected(path.error());
+  const auto name = StringToName(game_thread, *path);
+  if (!name) return std::unexpected(name.error());
+  return types.assets.get_asset.Call(game_thread, AssetData{.object_path = *name});
+}
+
+#endif
 Result<InventoryCount> CountArticle(ue::GameThread game_thread, ue::Object player, Article article,
                                     std::optional<int32_t> level) {
   const InventoryTypes& types = Types();

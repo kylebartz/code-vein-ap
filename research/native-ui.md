@@ -1479,15 +1479,37 @@ game. The next send loads it again. Nothing remains to undo on unload or hot rel
 missing pak or a wrong class keeps the Chemical Light icon, and the mod should remember the
 absence for the load instead of retrying on every send.
 
-**Open before the dev command.**
+**Development command (#135).** `pickup-texture` runs after the grant readiness gate (an
+Offline host field, a live player past the prologue, no menu, dialog or cutscene). It calls
+`LoadAsset` once for `CodeVein/Content/CodeVeinAP/T_Archipelago` through the shipped
+`GetAsset` declaration and times only that call. It requires a live, non-template object of
+exactly `Texture2D` named `T_Archipelago`, whose outer is the top-level package
+`/Game/CodeVeinAP/T_Archipelago`. Only then does it read `Blueprint_GetSizeX` and
+`Blueprint_GetSizeY`, which return 0 without platform data. It checks liveness again after
+those reads and requires 512 × 512. It reports plain data and keeps no reference. A null
+lookup reports "not found". Nothing displays, grants, writes or retries, and no send uses the
+texture. In `test_cv --test-case='pickup texture*'` the fake engine accepts the written texture.
+It rejects another name, a subclass, a class default object, an object still loading, another
+or nested package, a non-package outer, a wrong size, zero size and expiry during the size
+reads. Removing any one of nine guards (template, exact class, name, package name, nested
+package, recheck, size, identity before the size reads, absence) turned the tests red. No game
+code ran.
 
-1.  A live check that the pak mounts and `GetAsset` returns the texture. It must be a live,
-    non-template `Texture2D` whose outer is `/Game/CodeVeinAP/T_Archipelago`.
+To try it later in a live window, run `task pickup-icon` and `task pickup-texture`. Copy
+`local/pickup-texture/CodeVeinAP-WindowsNoEditor.pak` and its `LICENSE` by hand into a
+disposable copy's `CodeVein/Content/Paks/`, then start the game. In a quiet Offline field run
+`task host -- pickup-texture` twice: the first run times the load, the second a resident
+lookup. Remove both files afterwards. `task deploy` does not install them.
+
+**Open before any send uses it.**
+
+1.  A live run of `pickup-texture`: the pak mounts and the checks pass.
 2.  The cost of the first synchronous load on the game thread (performance budget) and of a
     reload after collection.
-3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. Choose
-    between a mip chain, a pre-scaled surface (stock icons are 100²) and the single mip,
-    then compare the result on screen with a stock icon through motion and tint.
+3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. The first
+    on-screen assessment keeps the single mip (decided 2026-12-31) and compares it with a
+    stock icon through motion and tint, before a mip chain or a pre-scaled surface is
+    considered.
 4.  Installation: copying the pak and license into `Content/Paks/` for development (`task
     deploy`), and their place in releases.
 

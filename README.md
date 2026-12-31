@@ -144,6 +144,7 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 | `preview-pickup-label` | In a quiet Offline field, submit one sample “Alice's Hookshot” ×1 with the Chemical Light icon. No award or AP traffic. Never retry an uncertain submission. |
 | `check-pickup-label` | In a quiet Offline field, set and check a temporary item’s name and Chemical Light icon. No grant or notification. |
 | `check-display-item` | In a quiet Offline field, create one temporary item and check its class and owner. No grant or notification. |
+| `pickup-texture` | In a quiet Offline field, look up the development pickup texture (`task pickup-texture`, installed by hand) once and check its name, class, package and 512 × 512 size. Reports the lookup time, or that it was not found. No display, grant or write. |
 | `preview-pickup <count>` | Submit one Chemical Light notice with count 1–8 to the field HUD without awarding anything. Acceptance alone does not establish that a row appeared. |
 | `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Weapons and veils arrive at +0. Use count 1 for keys, maps, vestiges, Blood Codes and gifts. |
 | `give-level <asset-path> <count> <level>` | Grant a weapon or Blood Veil at an explicit reinforcement level for testing. |

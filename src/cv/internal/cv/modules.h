@@ -58,6 +58,9 @@ namespace cvap::cv {
 #ifdef CVAP_DEV
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
+// inventory.cc: the object at a CodeVein/Content/ asset path through LoadArticle's GetAsset call,
+// unclassified, or null. Valid for the current game-thread operation only.
+[[nodiscard]] Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset);
 // Revert the previous development load's inventory request if its menu is still live.
 void RestoreInventoryCursor(ue::GameThread game_thread);
 [[nodiscard]] ue::Declarations& PointerDeclarations();

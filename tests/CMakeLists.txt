@@ -47,6 +47,7 @@ if(CODE_VEIN_AP_DEV)
       cv/display_item_test.cc
       cv/display_label_test.cc
       cv/inventory_cursor_test.cc
+      cv/pickup_texture_test.cc
       cv/pointer_receiver_test.cc
   )
   # The development cursor helper's header is internal to cv/; only its test reads it here.
