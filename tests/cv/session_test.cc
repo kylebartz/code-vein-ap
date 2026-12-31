@@ -5,6 +5,7 @@
 // and its session manager laid out as the Dumper-7 SDK has them (research/engine.md, "Network mode
 // and sessions"), their static queries answered by a fake ProcessEvent.
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -22,6 +23,7 @@
 #include "cv/cv.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
+#include "cv/ui.h"
 #include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/fake_engine.h"
@@ -59,6 +61,16 @@ struct MouseAnswers {
   int queries = 0;
 };
 MouseAnswers mouse;
+
+// The field menu FieldMenu reads: UIHelper.GetUIManager's manager and the menu its GetMenu gives.
+struct MenuAnswers {
+  Address get_manager = 0;
+  Address get_menu = 0;
+  Address manager = 0;
+  Address menu = 0;
+  Address string_to_name = 0;
+};
+MenuAnswers menus;
 #endif
 
 // The static queries' parameters: WorldContextObject at 0, the return at 8 (Dumper-7 SDK).
@@ -74,6 +86,19 @@ void SessionEvent(Address /*object*/, Address function, void* params) {
   }
   if (function == mouse.ignore) {
     *static_cast<std::byte*>(params) = std::byte{mouse.ignored};
+    return;
+  }
+  // Both return an object at 8 (Steam SDK UIHelper and UIManagerComponent).
+  if (function == menus.get_manager || function == menus.get_menu) {
+    const Address result = function == menus.get_manager ? menus.manager : menus.menu;
+    const std::span frame(static_cast<std::byte*>(params), 16);
+    std::memcpy(frame.subspan(8).data(), &result, sizeof(result));
+    return;
+  }
+  // Conv_StringToName's FString and FName (24 bytes): the name stays zero.
+  if (function == menus.string_to_name) {
+    const std::span frame(static_cast<std::byte*>(params), 24);
+    std::ranges::fill(frame.subspan(16), std::byte{0});
     return;
   }
 #endif
@@ -111,7 +136,9 @@ struct SessionEngine {
     answers = {};
 #ifdef CVAP_DEV
     mouse = {};
+    menus = {};
     AddController();
+    AddFieldMenu();
 #endif
     memory.Write<uint8_t>(thunk, 0xC3);
     AddFlow();
@@ -158,6 +185,41 @@ struct SessionEngine {
     mouse.controller = fake.AddObject("ControllerInstance", input);
     SetProcessEvent(mouse.controller);
   }
+
+  // Steam SDK UIHelper, UIManagerComponent, MenuBase and Conv_StringToName, which FieldMenu calls
+  // (src/cv/internal/cv/ui.h); the menu name's conversion keeps its FName zero.
+  void AddFieldMenu() {
+    const Address helper = fake.MakeClass("UIHelper", fake.ObjectClass());
+    menus.get_manager = AddQuery(helper, "GetUIManager", object_type, 8);
+    SetProcessEvent(
+        fake.AddObject("Default__UIHelper", helper, 0, FakeEngine::kRfClassDefaultObject));
+    const Address manager = fake.MakeClass("UIManagerComponent", fake.ObjectClass());
+    menus.get_menu = fake.AddFunction(manager, "GetMenu", kNative, 16, 8, thunk);
+    fake.AddProperty(menus.get_menu, "TargetMenuName", fake.PropertyClass("NameProperty"), 0, 8,
+                     kParm);
+    fake.AddProperty(menus.get_menu, "ReturnValue", object_type, 8, 8, kReturnParm);
+    manager_object = fake.AddObject("UIManager", manager);
+    SetProcessEvent(manager_object);
+    const Address menu = fake.MakeClass("MenuBase", fake.ObjectClass());
+    field_menu = fake.AddObject("FieldMenu", fake.MakeClass("WDT_FieldMenu_C", menu));
+    other_menu = fake.AddObject("TitleMenu", fake.MakeClass("WDT_TitleMenu_C", menu));
+    const Address strings = fake.MakeClass("KismetStringLibrary", fake.ObjectClass());
+    const Address name =
+        fake.AddFunction(strings, "Conv_StringToName", kNativeStatic, 24, 16, thunk);
+    menus.string_to_name = name;
+    fake.AddProperty(name, "inString", fake.PropertyClass("StrProperty"), 0, 16, kParm);
+    fake.AddProperty(name, "ReturnValue", fake.PropertyClass("NameProperty"), 16, 8, kReturnParm);
+    SetProcessEvent(fake.AddObject("Default__KismetStringLibrary", strings, 0,
+                                   FakeEngine::kRfClassDefaultObject));
+    const Address texts = fake.MakeClass("KismetTextLibrary", fake.ObjectClass());
+    const Address text = fake.AddFunction(texts, "Conv_StringToText", kNativeStatic, 40, 16, thunk);
+    fake.AddProperty(text, "inString", fake.PropertyClass("StrProperty"), 0, 16, kParm);
+    fake.AddProperty(text, "ReturnValue", fake.PropertyClass("TextProperty"), 16, 0x18,
+                     kReturnParm);
+  }
+  Address manager_object = 0;
+  Address field_menu = 0;
+  Address other_menu = 0;
 #endif
 
   void AddFlow() {
@@ -402,6 +464,37 @@ TEST_CASE("the synthetic refusal can't make unresolved session queries pass") {
   CHECK_FALSE(result);
   CHECK_FALSE(Synthetic(result));
   CHECK_FALSE(FieldReady());
+}
+
+TEST_CASE("an automatic Stats preview waits through a missing or unexpected owner") {
+  const SessionEngine engine;
+  // The preview read and the diagnostic one, each as the next tick gives it.
+  const auto read = [](cv::MenuRead purpose) {
+    Result<ue::Object> menu;
+    test::OnGameThread(
+        [&](ue::GameThread game_thread) { menu = cv::FieldMenu(game_thread, purpose); });
+    return menu;
+  };
+
+  // Between owners the manager is missing, then the stock tree holds a menu of another class
+  // (research/connection-ui.md, "Field menu panel"): a preview keeps waiting, a diagnostic fails.
+  for (const auto& [manager, menu] : {std::pair{Address{0}, engine.field_menu},
+                                      std::pair{engine.manager_object, engine.other_menu}}) {
+    menus.manager = manager;
+    menus.menu = menu;
+    const auto preview = read(cv::MenuRead::kPreview);
+    REQUIRE(preview);
+    CHECK_FALSE(*preview);
+    CHECK_FALSE(read(cv::MenuRead::kDiagnostic));
+  }
+
+  // The owner settles: both reads give it.
+  menus.menu = engine.field_menu;
+  for (const auto purpose : {cv::MenuRead::kPreview, cv::MenuRead::kDiagnostic}) {
+    const auto menu = read(purpose);
+    REQUIRE(menu);
+    CHECK_EQ(menu->Address(), engine.field_menu);
+  }
 }
 
 TEST_CASE("menu pointer reads the live cursor bit and independent look gate on each request") {

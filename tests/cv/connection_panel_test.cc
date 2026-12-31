@@ -183,7 +183,7 @@ TEST_CASE("inventory cursor retains failed cleanup across reload and blocks a re
   CHECK_EQ(attempts, 3);
 }
 
-TEST_CASE("automatic Stats waits through a missing owner and settles again") {
+TEST_CASE("the automatic Stats watch stays armed through a missing owner and settles again") {
   ConnectionPanelWatch watch;
   const StatsOwner owner{.tree = ue::Object{1}, .selected = ue::Object{2}};
   watch.SetAutomatic(true);

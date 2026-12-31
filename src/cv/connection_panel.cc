@@ -153,11 +153,9 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
          !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
 }
 
-enum class MenuRead : uint8_t { kPreview, kDiagnostic };
+}  // namespace
 
-// Automatic previews keep waiting when the stock tree is between owners. Diagnostics
-// must distinguish this from a valid manager reporting that the menu is closed.
-[[nodiscard]] Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
+Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
   const auto& ui = Ui();
   if (const auto offline = RequireOfflineField(thread); !offline) {
     return std::unexpected(offline.error());
@@ -189,6 +187,8 @@ enum class MenuRead : uint8_t { kPreview, kDiagnostic };
   }
   return menu;
 }
+
+namespace {
 
 [[nodiscard]] Result<StatsOwner> Selection(ue::GameThread thread) {
   const auto& ui = Ui();

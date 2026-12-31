@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 
+#include "base/error.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -194,6 +195,15 @@ struct UiTypes {
 };
 
 [[nodiscard]] UiTypes& Ui();
+
+#ifdef CVAP_DEV
+enum class MenuRead : uint8_t { kPreview, kDiagnostic };
+
+// The active field menu (WDT_FieldMenu_C), or none while it is closed. Automatic previews keep
+// waiting when the stock tree is between owners. Diagnostics must distinguish this from a valid
+// manager reporting that the menu is closed.
+[[nodiscard]] Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose);
+#endif
 
 // The first widget under `root`, itself included, that `wanted` accepts, breadth first through
 // the panels; empty if there is none.
