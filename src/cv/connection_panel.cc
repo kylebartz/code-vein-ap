@@ -137,7 +137,11 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
          !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
 }
 
-[[nodiscard]] Result<ue::Object> FieldMenu(ue::GameThread thread) {
+enum class MenuRead : uint8_t { kPreview, kDiagnostic };
+
+// Automatic previews keep waiting when the stock tree is between owners. Diagnostics
+// must distinguish this from a valid manager reporting that the menu is closed.
+[[nodiscard]] Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
   const auto& ui = Ui();
   if (const auto offline = RequireOfflineField(thread); !offline) {
     return std::unexpected(offline.error());
@@ -145,11 +149,13 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
   if (!ue::LiveObject(thread, instance->Address()) || ue::IsTemplate(*instance)) {
+    if (purpose == MenuRead::kPreview) return ue::Object{};
     return Fail("no game instance for field menu");
   }
   const auto manager = ui.ui_helper.get_ui_manager.Call(thread, *instance);
   if (!ue::LiveObject(thread, manager.Address()) || ue::IsTemplate(manager) ||
       !ui.ui_manager.Is(manager)) {
+    if (purpose == MenuRead::kPreview) return ue::Object{};
     return Fail("field menu manager unavailable");
   }
 
@@ -162,6 +168,7 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   const auto menu = ui.ui_manager.get_menu.Call(thread, manager, *panel.name);
   if (menu && (!ue::LiveObject(thread, menu.Address()) || ue::IsTemplate(menu) ||
                !ui.menu.Is(menu) || ue::ClassName(menu) != kOwner)) {
+    if (purpose == MenuRead::kPreview) return ue::Object{};
     return Fail("unexpected field menu owner");
   }
   return menu;
@@ -170,7 +177,7 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
 [[nodiscard]] Result<StatsOwner> Selection(ue::GameThread thread) {
   const auto& ui = Ui();
   if (!InField(thread)) return StatsOwner{};
-  const auto found = FieldMenu(thread);
+  const auto found = FieldMenu(thread, MenuRead::kPreview);
   if (!found) return std::unexpected(found.error());
   const auto menu = *found;
   if (!OpenStatsMenu(thread, menu)) return StatsOwner{};
@@ -360,7 +367,7 @@ Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread thread) {
   for (const auto* group : {&ui.group, &ui.panel_group, &ui.mouse_group}) {
     if (const auto ready = group->Ready(); !ready) return std::unexpected(ready.error());
   }
-  const auto menu = FieldMenu(thread);
+  const auto menu = FieldMenu(thread, MenuRead::kDiagnostic);
   if (!menu) return std::unexpected(menu.error());
   if (!*menu) return std::nullopt;
   if (!ui.mouse_widget.Is(*menu)) return Fail("field menu is not a widget");

@@ -128,6 +128,17 @@ TEST_CASE("automatic Stats settles the same tree and selection between actual in
   CHECK(inspect(first, 108));
 }
 
+TEST_CASE("automatic Stats waits through a missing owner and settles again") {
+  ConnectionPanelWatch watch;
+  const StatsOwner owner{.tree = ue::Object{1}, .selected = ue::Object{2}};
+  watch.SetAutomatic(true);
+  CHECK_FALSE(watch.ShouldMount(owner, 1));
+  CHECK_FALSE(watch.ShouldMount({}, 7));
+  REQUIRE(watch.Automatic());
+  CHECK_FALSE(watch.ShouldMount(owner, 13));
+  CHECK(watch.ShouldMount(owner, 19));
+}
+
 TEST_CASE("automatic Stats departure before any job disarms even while hidden") {
   ConnectionPanelWatch watch;
   watch.SetAutomatic(true);
