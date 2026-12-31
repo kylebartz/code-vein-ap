@@ -53,39 +53,11 @@ class ConnectionPanelWatch {
   uint64_t next_ = 0;
 };
 
-// Dev-only visual experiment. A toggle must follow an observed primary hold
-// with native mouse capture. Sampled state never authorizes a client request.
-struct SettingsSample {
-  bool pressed = false;
-  bool captured = false;
-  bool hovered = false;
-  bool checked = false;
-  bool focused = false;
-  bool dimmer_hovered = false;
-};
-
-class SettingsWatch {
- public:
-  enum class Change : uint8_t { kNone, kToggleHover, kDimmerHover, kShow, kHide, kRetire };
-  [[nodiscard]] Change Observe(SettingsSample sample);
-
- private:
-  bool held_ = false;
-  bool visible_ = false;
-  bool toggle_seen_ = false;
-  bool dimmer_seen_ = false;
-};
-
-// Mount only on explicit request in settled Stats. Disable removes this probe alone.
-[[nodiscard]] Result<void> PreviewSettings(ue::GameThread game_thread, bool enabled);
-[[nodiscard]] bool SettingsFit(float card_width, float card_height, float control_width,
-                               float control_height, float dialog_width, float dialog_height);
-
 enum class PanelTint : uint8_t { kNeutral, kGreen, kYellow, kRed };
 
-// "current" rechecks the full identity before publishing the widget and on
-// each Settings dialog transition. Routine inspections use only "held" to
-// check the character lifecycle without touching the carrier or server.
+// "current" rechecks the full identity once before publishing a new widget, after
+// the game calls that built it. Only "held" runs on subsequent inspections. It
+// checks the character lifecycle without touching the carrier or server.
 struct PanelCaption {
   std::u16string text;
   PanelTint tint = PanelTint::kNeutral;

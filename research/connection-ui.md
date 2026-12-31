@@ -1258,66 +1258,42 @@ No connection action should follow from a polled state change.
 
 ### Read-only Settings probe
 
-**Development only, #97.** From settled Stats on a verified Offline character at
-3840×2160 and 2× UI scale, `preview-settings 1` requests one native checkbox and a
-read-only dialog. Automatic Stats must be off. The status, full slot and full seed
-come from the same snapshot as [Stats preview](#stats-preview). Toggling this view
-cannot submit anything. It has no editors, credentials or links to multiplayer
-settings. `preview-settings 0` removes this probe alone.
+**Steam 1.53.93354, 2026-12-30, #97, #99.** The experimental build at
+`1cd3549` (DLL SHA-256
+`f04b657609a1c67be5397eec2c174648d85b659bb225f3d76e405af0a89ab690`)
+rendered a Settings checkbox but did not report the expected hover. The
+candidate omits that experiment. It retains the passive [Stats preview](#stats-preview).
 
-The Steam 1.53.93354 UMG SDK declares Widget.Slot, CanvasPanelSlot.GetZOrder
-and SetZOrder, CheckBox.IsPressed and IsChecked, Widget.HasMouseCapture,
-IsHovered and HasAnyUserFocus. ESlateVisibility values Visible (0) and
-SelfHitTestInvisible (4) let the private root and canvas admit hits to their
-children. Only the checkbox and the open dimmer take hits. Before mounting,
-use the Engine SDK's KismetSystemLibrary.SetBoolPropertyByName on each newly
-spawned private Button and CheckBox with its resolved IsFocusable field name,
-then verify the field reads false. The Button uses SetBackgroundColor and
-has no action. The checkbox uses the inventory's FieldName font. No widget
-points back into the DLL.
+The experiment placed a private Border and canvas above the highest slot on
+the inventory canvas. It split the 680×84 footer into a 504×84 status card,
+a 16-unit gap and a 160×84 CheckBox with a label using the FieldName font.
+Only the checkbox and an open dimmer could take hits. The dimmer was a
+Button with no action. The SDK exposes Widget.IsHovered, HasMouseCapture
+and HasAnyUserFocus, and CheckBox.IsPressed and IsChecked. The probe required
+a sampled press with capture and a hovered release before showing a read-only
+dialog. No sample could authorize a connection request.
 
-On the [observed design canvas](#stats-preview), put a transparent Border and
-its own 1920×1080 canvas above the highest existing slot. Measure the padded
-504×84 card and 160×84 Settings control separately, with a 16-unit gap in the
-old footer. The full-screen dimmer covers the card. The centered 680×260
-read-only panel, including its hint to click Settings again, sits above the
-dimmer. Settings stays on top at the same position. Require all three desired
-sizes to fit while hidden. Dismiss on loss of the Stats selection, owner,
-character lifetime, viewport or Offline state. Recheck the verified identity
-before changing the dialog. Retire the whole subtree by the recorded Border
-on failure, disable or shutdown. A replacement DLL can also find the saved
-root and remove it after a timeout.
+The disposable character joined as Vein in seed `85606265051996587371`.
+The game stayed Offline. On 3840×2160 Stats at 2× scale, the label appeared
+inside the reserved control rectangle below the map. Moving the Windows
+cursor with `SetCursorPos` to (3340, 1932) produced no control hover marker
+in either log sample. The trial stopped without a click. Explicit removal
+succeeded and stock Back returned to the quiet field. No dialog, focus,
+input isolation or reload result follows from this trial. All 32 declaration
+groups resolved. The first tick took 43.0 ms. Across 1546 mounted ticks,
+the longest panel step took 143.5 µs with no carry.
 
-**Standalone unload remains unsafe with the probe mounted.** If game ticks
-stop through the shutdown timeout, the host removes the hooks after the
-shutdown callback returns. Without a replacement DLL the recorded root
-cannot clean itself up. An open dimmer can still take mouse input when the
-game resumes. Remove the probe and verify normal inventory input before a
-development reload. Before enabling interactive controls for players, prove
-removal even when ticks stop, for example by having the host defer unloading
-until the game thread acknowledges removal.
+The cursor position alone cannot establish that Slate received a motion event
+or that the control was on its hit path. Establish stock response to ordinary
+movement independently before testing a private control again.
 
-**Disposable Steam trial.** Record untouched Stats first. After mounting,
-require the visible Settings label inside [3228,3548) × [1848,2016) pixels,
-the complete identity and a clear Switch Display prompt. Hover over the label
-and require the control hover log. Hold the primary button for about 400 ms
-and release on the label. Verify the inventory dims, selection stays put and
-the dialog fits [1240,2600) × [820,1340). Hover over its center without
-clicking. Require the dimmer hover log, then return to the control and check
-its second hover log. Repeat the same hold and release to hide the dialog.
-Disable the probe with Stats open. Verify removal, stock Back and a quiet
-closed-menu game-test reload. Compare the untouched frame, menu selection,
-focus, performance, room ledger and save state. Stop on any discrepancy.
-Keep clicks off the inventory behind the dimmer.
-
-**Limits.** Offline tests cover the fit and sampled gesture rules. A change
-requires a sampled pressed, hovered, captured checkbox followed by a hovered
-toggle with both press and capture clear. Reject focus on either private control,
-a conflicting hover or an unseen toggle. Sampling can miss short presses,
-an intervening loss of capture, or two toggles between reads. Even a successful
-trial cannot prove exclusive input, right-click or wheel isolation, release
-through capture loss or safe removal with a button held. Keep these samples
-out of the [request adapter](#settings-requests-from-the-inventory).
+**Standalone unload risk.** If game ticks stop through the shutdown timeout,
+the host removes the hooks after the shutdown callback returns. A replacement
+DLL can remove the recorded root, but without one an open dimmer can still
+intercept input when the game resumes. Require game-thread removal before
+unloading, including while paused, before introducing an interactive layer.
+Sampling also misses short presses or intervening capture loss. Keep it out
+of the [request adapter](#settings-requests-from-the-inventory).
 
 ### Offline policy and integration boundary
 

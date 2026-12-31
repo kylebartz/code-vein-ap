@@ -43,7 +43,6 @@ std::span<ue::Declarations* const> Declarations() {
 #ifdef CVAP_DEV
       &Ui().panel_group,          &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),  &PositioningDeclarations(),
-      &Ui().settings_group,
 #endif
   };
   return kGroups;
