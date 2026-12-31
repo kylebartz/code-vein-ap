@@ -1646,7 +1646,7 @@ clicks. `SCheckBox` and `SButton` handle only the left button, so the others pre
 bubble to the menu, where right-click reaches `Deactivate`. Also unproved: keyboard input
 behind the dimmer, and Back with the view open.
 
-**In-game evidence plan (needs your handoff).** Use the disposable slot and the room, scale and
+**In-game evidence plan.** Use the disposable slot and the room, scale and
 restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-pointer` and
 `settings-pointer` after each step and take a screenshot with each.
 
