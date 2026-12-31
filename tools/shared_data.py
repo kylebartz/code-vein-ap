@@ -174,9 +174,12 @@ def _validate(catalog, kinds=_ITEM_KINDS):
 
     for key, default in catalog["features"].items():
         _require(_KEY.fullmatch(key) and isinstance(default, bool), f"invalid feature {key}")
+    group_names = set()
     for key, name in catalog["groups"].items():
         _require(_KEY.fullmatch(key) and isinstance(name, str), f"invalid group {key}")
         _label(name, key)
+        _require(name.casefold() not in group_names, f"duplicate group name {name}")
+        group_names.add(name.casefold())
     _rows(catalog["regions"], dict(key=str, name=str), "regions", ("key", "name"))
     reserved_groups = {"Boss Rewards", *_FLAG_GROUPS.values()}
     for region in catalog["regions"]:

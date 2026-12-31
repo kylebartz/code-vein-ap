@@ -240,6 +240,10 @@ class UndergroundTest(unittest.TestCase):
         self.extension["groups"]["weapons"] = "Different"
         self.rejects("duplicate group")
 
+    def test_extra_group_cannot_replace_a_preview_display_name(self):
+        self.extension["groups"]["veils"] = "Upgrade Materials"
+        self.rejects("duplicate group name")
+
     def test_preview_actor_cannot_be_reused(self):
         self.extension["locations"][0]["game_key"] = "St02_Underpass_GameBP.BP_ItemBox2_1139"
         self.rejects("duplicate game_key")

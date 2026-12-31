@@ -1,8 +1,10 @@
-"""World framework checks against the #73 preview catalog and slot contract."""
+"""World framework checks against the preview or the offline #124 catalog and slot contract."""
 
 from collections import Counter
+import os
 
 from BaseClasses import CollectionState
+from BaseClasses import ItemClassification
 from Fill import distribute_items_restrictive
 from test import bases
 
@@ -10,6 +12,16 @@ BASE_CHECKS = {611000, 611001, 611002, 611003}
 BASE_ITEMS = Counter({610000: 2, 610001: 1, 610002: 1})
 OLIVER = 611003
 SEAL = 610004
+GATED = {OLIVER}
+# Choose the oracle independently of the package under test. See data/README.md and the
+# placement journal in research/checks-rcu.md.
+UNDERGROUND = os.environ.get("CODE_VEIN_TEST_UNDERGROUND") == "1"
+if UNDERGROUND:
+    BASE_CHECKS.update(range(611005, 611034))
+    BASE_ITEMS.update(range(610005, 610025))
+    # Three more Awake, a second Ichor and Vivifier, two more small shards and Queen Iron.
+    BASE_ITEMS.update({610000: 3, 610006: 1, 610007: 2, 610008: 2, 610017: 1})
+    GATED.update({611026, 611028})
 
 
 class TestUnderground(bases.WorldTestBase):
@@ -38,8 +50,25 @@ class TestUnderground(bases.WorldTestBase):
         for location in locations:
             with self.subTest(location=location.name):
                 self.assertEqual(
-                    location.can_reach(state), not (self.gated() and location.address == OLIVER)
+                    location.can_reach(state), not (self.gated() and location.address in GATED)
                 )
+
+    def test_classifications(self):
+        # docs/scope.md. The Underground has no Regeneration thresholds. Awake is the
+        # preview filler the Seal replaces, even in the extended pool.
+        progression = {SEAL}
+        useful = {610001, 610002}
+        if UNDERGROUND:
+            progression.add(610019)
+            useful.update({610008, 610016, 610020, 610021, 610022, 610023, 610024})
+        for item in self.multiworld.itempool:
+            expected = ItemClassification.filler
+            if item.code in progression:
+                expected = ItemClassification.progression
+            elif item.code in useful:
+                expected = ItemClassification.useful
+            with self.subTest(item=item.name):
+                self.assertEqual(item.classification, expected)
 
     def test_seal_alone_opens_oliver_whether_or_not_his_reward_is_checked(self):
         oliver = self.world.get_location("RCU: Juggernaut Sledgehammer - Oliver Collins")
@@ -65,7 +94,7 @@ class TestUnderground(bases.WorldTestBase):
         }
         if self.gated():
             (seal_at,) = (address for address, code in placed.items() if code == SEAL)
-            self.assertNotEqual(seal_at, OLIVER)
+            self.assertNotIn(seal_at, GATED)
         else:
             self.assertNotIn(SEAL, placed.values())
         self.multiworld.state.sweep_for_advancements()
@@ -100,7 +129,7 @@ class TestUnderground(bases.WorldTestBase):
             self.world.fill_slot_data(),
             {
                 "slot_data_version": 1,
-                "data_version": 2,
+                "data_version": 3 if UNDERGROUND else 2,
                 "goal": "oliver",
                 "features": {
                     "extra_pickups": bool(self.options.get("extra_pickups")),

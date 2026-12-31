@@ -12,6 +12,16 @@ ITEM_GROUPS = {
     for group, group_name in CATALOG["groups"].items()
 }
 PROGRESSION_IDS = {int(key) for row in CATALOG["locations"] for key in row["requires"]}
+USEFUL_IDS = {code for code, row in ITEMS.items() if row["kind"] == "weapon"}
+if CATALOG["data_version"] == 3:
+    # docs/scope.md. Depths maps unlock their Depth, even though this world ends at Oliver.
+    # With no Regeneration thresholds the factor is useful. Awake stays the Seal's filler.
+    PROGRESSION_IDS.update(code for code, row in ITEMS.items() if row["kind"] == "map")
+    USEFUL_IDS.update(
+        code
+        for code, row in ITEMS.items()
+        if row["kind"] == "veil" or row["key"] in {"queen_iron", "regen_extension_factor"}
+    )
 OLIVER_DEFEATED = "Oliver Defeated"
 
 
@@ -23,7 +33,7 @@ def create_item(name, player):
     item_id = ITEM_IDS[name]
     if item_id in PROGRESSION_IDS:
         classification = ItemClassification.progression
-    elif ITEMS[item_id]["kind"] == "weapon":
+    elif item_id in USEFUL_IDS:
         classification = ItemClassification.useful
     else:
         classification = ItemClassification.filler

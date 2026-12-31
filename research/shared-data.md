@@ -90,14 +90,21 @@ definitions including the Seal and 34 distinct checks. `tools/test_shared_data.p
 the placements against the [Steam journal](checks-rcu.md#underground-catalog-124) and the
 preview identities against the unchanged base. A C++23 compile of the generated header checked
 the counts, exit map, veil and Chemical Light bundle. Default generation produced byte-identical
-preview tables for all three consumers.
+preview tables for all three consumers. The shared item classifier changed the Python
+source in both archives. Installed separately in Archipelago 0.6.8, each passed 50
+framework tests. The preview kept its item classifications. In the expanded pool the
+Den of the Dead map is progression. Queen Iron, the Regen Extension Factor and both
+Blood Veils are useful. Before the correction all five were filler. The world has
+neither a Depths route nor Regeneration thresholds. The map flag does not gate Oliver.
 
 On 2026-12-30, Archipelago 0.6.8 (54803be) generated the following rooms in a private
 headless checkout with the opt-in archive installed under `custom_worlds/`. Use one YAML
 per slot, ordered by filename, with `partner: none`. Compare each generated slot's location
 IDs, feature flags and receipts by recipient against the active catalog, including amounts of
 each distinct item. All six rooms matched. Each gated slot received one Seal and four Awake
-copies. No Seal was at its own Oliver or either of its own exit-side checks.
+copies. No Seal was at its own Oliver or either of its own exit-side checks. Repeating the six
+seeds with the preview package produced four or five checks per slot. Both runs checked
+classification flags in the generated placements against the expected item IDs.
 
 | Generator seed | Slot 1 options | Slot 2 options | Active checks by slot |
 |---|---|---|---|

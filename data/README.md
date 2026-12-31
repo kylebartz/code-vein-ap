@@ -153,12 +153,22 @@ python3 -E -s poptracker/package.py --public \
 `underground.json` extends the reviewed preview with 29 locations (611005–611033)
 and 20 items (610005–610024). The new item kinds are `consumable`, `map` and `veil`.
 The base version must match. Additions share the preview's ID, key, article and name
-namespaces and cannot replace groups. The merged schema 2 tables carry data version 3.
+namespaces. Group keys and display names must both stay distinct. The merged schema 2
+tables carry data version 3.
 The Coin is still optional, giving 33 active checks without it or 34 with it.
 One check adds one receipt, even when the receipt grants a bundle. Each vanilla count
 must match its item's grant count. Five placements use Awake MJ018. Enabling Oliver's
 Seal replaces one copy and also restricts placement on two exit-side pickups pending
 [route verification](../research/checks-rcu.md#underground-catalog-124).
+
+In the test world, the Den of the Dead map is progression. The world ends at Oliver,
+so there is no Depths region or access rule for the map here. The Regen Extension Factor
+is useful under the [ungated Regeneration rule](../docs/scope.md#regen-logic).
+Queen Iron and Blood Veils are useful, as are weapons. Awake MJ018 stays the filler the
+Seal replaces. To test the expanded archive in a dedicated [framework checkout](../apworld/README.md#build-and-test),
+install it alone under `custom_worlds/` and run
+`CODE_VEIN_TEST_UNDERGROUND=1 task -d apworld test`. Without this test flag the suite
+expects the preview archive.
 
 The opt-in tracker uses Checks Only. Existing landmarks keep their labels. For a new
 check, the text after ` - ` in its catalog name identifies the place. Pending map
