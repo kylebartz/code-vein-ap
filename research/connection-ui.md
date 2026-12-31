@@ -1283,9 +1283,19 @@ input isolation or reload result follows from this trial. All 32 declaration
 groups resolved. The first tick took 43.0 ms. Across 1546 mounted ticks,
 the longest panel step took 143.5 µs with no carry.
 
-The cursor position alone cannot establish that Slate received a motion event
-or that the control was on its hit path. Establish stock response to ordinary
-movement independently before testing a private control again.
+**Stock comparison.** After the [Steam reload](pickups.md#ground-rule-capacity)
+in `508cc19`, with the experiment absent, one absolute `SendInput` mouse move
+went from (1920, 1080) to (718, 602) on the first weapon slot in stock Stats.
+Windows reported the target point and reset the input idle counter at the
+move. The Status tab stayed selected. The slot's RGB bytes in the rectangle
+[638, 797) × [522, 681) matched exactly before and after the move. No item
+detail appeared. No mouse button was pressed.
+
+These two runs used different inputs and targets. Neither establishes that
+Slate saw the motion, that the weapon slot responds to hover alone or that
+the checkbox was on the hit path. Before another private widget trial, find
+a stock target with a known visible mouse-enter response and verify it
+with the same input method.
 
 **Standalone unload risk.** If game ticks stop through the shutdown timeout,
 the host removes the hooks after the shutdown callback returns. A replacement

@@ -339,6 +339,30 @@ in another level alone, or cancels a refused release. A shorter list removes the
 tail. This tests capacity only. Before enabling all placements, measure the longest
 release path with cold and full name caches on Steam. The benchmark still covers three.
 
+**Steam regression with three published rules (#124).** On December 30, 2026
+(Babylon local time), Steam 1.53.93354 ran the development DLL from `508cc19`
+(SHA-256 `a13eb56531dc06ef234df49178cc8908f872fedde3d7b7732e87b37217578030`).
+The test fixture corrections in `2c0d316` produced the same DLL. Offline, disposable
+character T joined seed `85606265051996587371` as Vein. At the Underground Entrance
+Mistle, `task game-test` passed all 16 suites across one reload. Both generations
+resolved 31 groups without errors. First ticks took 40.8 ms and 33.3 ms.
+
+The suite exercised each idle input path 1,000 times. The earlier
+[chest send trial](pickup-ui.md#native-chest-send-on-steam) used another room.
+These are observer means in ns, with the same three-rule workload.
+
+| Build | Release | Refusal, names compared in place | Refusal, cached names |
+|---|---:|---:|---:|
+| `992683c` | 397 | 426 | 281 |
+| `508cc19` | 437 | 436 | 287 |
+
+One release took 37.5 µs. With commands and suites included, the worst queue tick
+was 219.9 ms and 28 ticks carried work. The longest job step took 3.9 ms (character
+save hooks). Settled tick work averaged 25.7 µs before the suite and 25.8 µs after
+reload. The longest settled job steps were 97.3 µs and 104.7 µs. During initial
+connection the longest Archipelago events step took 8.0 ms. This quiet room did
+not exercise deferred goal notices, an Online load or setting a partner aside.
+
 ### Steam run
 
 Steam 1.53.93354, Offline, 2026-12-27. The DLL was the cross development build of `7e0c200`

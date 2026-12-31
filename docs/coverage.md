@@ -22,8 +22,9 @@ The [expanded catalog](../research/shared-data.md#expanded-underground-generatio
 an offline test input. Its 24 additional ground checks and five additional chests remain
 vanilla in the mod and absent from release seeds. The six generator cases and Checks Only
 callbacks cover 33 or 34 checks, depending on the Coin. The [input table](../research/pickups.md#ground-rule-capacity)
-holds 27 ground rules in portable tests. The mod still publishes three. Runtime suppression, delivery,
-remote state and tracker map calibration remain open (#124).
+holds 27 ground rules in portable tests. Steam passed 16/16 with the three published
+rules. Runtime suppression, delivery, remote state and tracker map calibration remain
+open for the expanded set (#124).
 
 The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local
 recipient and a ChecksFinder recipient on the server. On Steam, Add4 gave one Heavy Axe
