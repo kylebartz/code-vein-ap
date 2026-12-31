@@ -345,7 +345,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
       state.events = state.client->Poll();
       // Even the client's buffer can hold a handshake older than an offline pickup.
       // After an empty poll only later handshakes can arm its notice (research/pickup-ui.md).
-      if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, 0);
+      if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, {});
       state.event_diagnostic = BindingDiagnostic::kDefault;
     } else {
       state.events = std::move(state.confirmation_events.front().events);
