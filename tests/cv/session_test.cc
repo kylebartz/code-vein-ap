@@ -273,6 +273,18 @@ TEST_CASE("the Offline host field for evidence holds whatever the session, never
   }
 }
 
+TEST_CASE("a missing game instance is an unreadable mode, never an Online choice") {
+  const SessionEngine engine;
+  test::SetEngine({});
+  test::OnGameThread([](ue::GameThread thread) {
+    const auto mode = cv::IsOffline(thread);
+    CHECK_FALSE(mode.has_value());
+  });
+  CHECK_FALSE(Quiet());
+  CHECK_FALSE(FieldReady());
+  CHECK_EQ(answers.mode_reads, 0);
+}
+
 TEST_CASE("each guard reads the network mode once") {
   const SessionEngine engine;
   CHECK(Quiet());

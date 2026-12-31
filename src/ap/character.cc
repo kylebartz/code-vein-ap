@@ -524,10 +524,10 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     }
     return std::unexpected(offline.error());
   }
-  if (!*offline && !state.new_game) {
+  state.online_load = !*offline;
+  if (state.online_load && !state.new_game) {
     // Told only with a room configured: a save played without archipelago.cfg isn't
     // Archipelago's. Boss rewards can't be refused, so an Online win gives no check.
-    state.online_load = true;
     if (!state.connection) return {};
     gml::mod::CurrentHost().Info(
         "Archipelago: the game is in Online mode, so this character isn't connected. Its items "

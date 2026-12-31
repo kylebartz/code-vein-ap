@@ -55,6 +55,11 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 // Submit one label to the native pickup page without awarding an item. Never retry.
 [[nodiscard]] Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label);
 
+// A settled host field with a live player, a HUD indicator and no fade, sequence or menu.
+// Also accepts the prologue and Online mode so a warning can explain why grants are unavailable.
+// This check never authorizes grants or other Archipelago effects.
+[[nodiscard]] Result<void> FieldNoticeReady(ue::GameThread game_thread);
+
 // Native field popup duration used in research/native-ui.md, "Popup message".
 inline constexpr std::chrono::seconds kFieldNoticeDuration{3};
 

@@ -1090,6 +1090,18 @@ TEST_CASE("a new game in Online mode is told it won't be Archipelago's, only wit
     return line.starts_with("info: Archipelago: the game is in Online mode, so this new character");
   });
   CHECK_EQ(notices, configured ? 1 : 0);
+  CHECK(game->notices.empty());
+
+  game->field = true;
+  Tick();
+  test::OnGameThread([](ue::GameThread token) { cv::Emit(token, {.data = cv::NewGameSaved{}}); });
+  for (int tick = 0; tick < 45; ++tick) Tick();
+  REQUIRE_EQ(game->notices.size(), configured ? 1 : 0);
+  if (configured) {
+    CHECK_EQ(game->notices.front(),
+             "Archipelago: Online mode. Quit to the title, choose Offline and start a new game.");
+  }
+  CHECK(game->table.empty());
 }
 
 TEST_CASE("an empty prepared carrier cannot publish an unbound native capture") {

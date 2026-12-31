@@ -38,6 +38,11 @@ namespace ev = archipelago::event;
 namespace fs = std::filesystem;
 inline constexpr std::size_t kEventsPerStep = 16;
 
+// The same actionable reason for the first visible field and refused placements.
+inline constexpr std::u16string_view kOnlineMode =
+    u"Archipelago: no checks in Online mode, bosses included. Quit to the title and choose "
+    u"Offline.";
+
 enum class BindingDiagnostic : uint8_t { kDefault, kHandled, kFollowUp, kLoadFailed };
 
 struct RetiredEvents {
@@ -211,8 +216,11 @@ struct Saves {
   bool polling_queued = false;
   bool attempted = false;
   // This load's attempt read the game's Online mode, so nothing attached; with a room configured,
-  // the refusals and the log say why.
+  // the refusals and a one-time field warning say why. Wait through fades and menus.
   bool online_load = false;
+  bool online_warning_done = false;
+  bool online_warning_queued = false;
+  uint32_t online_warning_wait_ticks = 0;
   bool retried_attachment = false;
   bool attachment_delayed = false;
   bool first_attachment = true;

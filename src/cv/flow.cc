@@ -117,6 +117,14 @@ FlowState ReadFlow(ue::Object instance) {
           .transition = types.manager.active_transition.Read(manager)};
 }
 
+// The game instance, required to exist.
+[[nodiscard]] Result<ue::Object> LiveInstance(ue::GameThread game_thread) {
+  const Result<ue::Object> instance = GameInstance(game_thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!*instance) return Fail("the game instance is gone");
+  return *instance;
+}
+
 [[nodiscard]] Result<bool> IsHostField(ue::Object instance) {
   if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
   if (!instance) return false;
@@ -231,9 +239,9 @@ Result<bool> IsOffline(ue::GameThread game_thread) {
   const OnlineTypes& types = Online();
   const auto ready = types.group.Ready();
   if (!ready) return std::unexpected(ready.error());
-  const auto instance = GameInstance(game_thread);
+  const auto instance = LiveInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
-  return *instance && !types.online.is_online.Call(game_thread, *instance);
+  return !types.online.is_online.Call(game_thread, *instance);
 }
 
 ue::Declarations& SessionDeclarations() { return Session().group; }
@@ -265,14 +273,6 @@ Result<void> CheckSession(const SessionReading& session) {
 }
 
 namespace {
-
-// The game instance, required to exist.
-[[nodiscard]] Result<ue::Object> LiveInstance(ue::GameThread game_thread) {
-  const Result<ue::Object> instance = GameInstance(game_thread);
-  if (!instance) return std::unexpected(instance.error());
-  if (!*instance) return Fail("the game instance is gone");
-  return *instance;
-}
 
 // Requires the settled host field: the part every field guard shares.
 [[nodiscard]] Result<void> RequireHostField(ue::Object instance) {

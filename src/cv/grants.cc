@@ -144,26 +144,25 @@ bool GuardAward(ue::Object target, ue::Object article, int32_t count,
 using AwardGuard =
     ue::NativeHook<decltype(GrantTypes::CharacterHelper::grant), &GuardAward, false, true>;
 
-[[nodiscard]] Result<ue::Object> GrantTarget(ue::GameThread game_thread) {
+[[nodiscard]] Result<Player> LivePlayer(ue::GameThread game_thread) {
   const GrantTypes& types = Types();
-  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
-  if (const auto offline = RequireOfflineField(game_thread); !offline) {
-    return std::unexpected(offline.error());
-  }
   const auto player = Player::Find(game_thread);
   if (!player) return std::unexpected(player.error());
   if (!*player || types.helper.dead.Call(game_thread, player->Character()) ||
       types.helper.dying.Call(game_thread, player->Character())) {
     return Fail("wait for a live player character");
   }
-  if (player->InPrologue()) return Fail("wait for the prologue to end: its inventory is not saved");
+  return player;
+}
 
+[[nodiscard]] Result<void> UnobstructedField(ue::GameThread game_thread, ue::Object player) {
+  const GrantTypes& types = Types();
   const auto instance = GameInstance(game_thread);
   if (!instance) return std::unexpected(instance.error());
   if (!*instance) return Fail("wait for the game instance");
   if (types.scenario.playing.Call(game_thread, *instance) ||
       types.scenario.direct_sequence.Call(game_thread, *instance) ||
-      types.helper.in_sequence.Call(game_thread, player->Character())) {
+      types.helper.in_sequence.Call(game_thread, player)) {
     return Fail("wait for the cutscene to finish");
   }
   const auto [fade_ready, fade, fading] =
@@ -175,8 +174,22 @@ using AwardGuard =
   if (!types.manager.Is(manager)) return Fail("wait for the field UI to initialize");
   if (types.manager.menu_open.Call(game_thread, manager, ue::FName{}) ||
       types.input.blocking_menu.Call(game_thread, *instance)) {
-    return Fail("close the open menu or dialog before granting items");
+    return Fail("close the open menu or dialog");
   }
+  return {};
+}
+
+[[nodiscard]] Result<ue::Object> GrantTarget(ue::GameThread game_thread) {
+  if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
+  if (const auto offline = RequireOfflineField(game_thread); !offline) {
+    return std::unexpected(offline.error());
+  }
+  const auto player = LivePlayer(game_thread);
+  if (!player) return std::unexpected(player.error());
+  if (player->InPrologue()) return Fail("wait for the prologue to end: its inventory is not saved");
+
+  const auto clear = UnobstructedField(game_thread, player->Character());
+  if (!clear) return std::unexpected(clear.error());
   return player->Character();
 }
 
@@ -228,6 +241,19 @@ bool IsUnique(ArticleKind kind) {
 }  // namespace
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
+
+Result<void> FieldNoticeReady(ue::GameThread game_thread) {
+  if (const auto ready = Types().group.Ready(); !ready) return ready;
+  const auto field = InFieldNow(game_thread);
+  if (!field) return std::unexpected(field.error());
+  if (!*field) return Fail("wait for the host field");
+
+  const auto player = LivePlayer(game_thread);
+  if (!player) return std::unexpected(player.error());
+  const auto clear = UnobstructedField(game_thread, player->Character());
+  if (!clear) return clear;
+  return PickupIndicator(game_thread, player->Character()).transform([](ue::Object) {});
+}
 
 Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   const GrantTypes& types = Types();

@@ -1234,11 +1234,40 @@ and its find, join, create and open latents; `AppSessionManager`'s `GetRescueSig
     latents are called only by `App_GameInstance_C`. The hideout's level Blueprint sets
     `SetIsSessionOperationProhibition` true and false. `WDT_TitleBG_C` runs
     `BlockWhileOnlineSessionClientChangesToOnlineMode`.
-*   What this does not show: native code (C++) isn't covered, so a native change of the mode (an
-    invitation accepted through Steam, for one) isn't ruled out; nor is what those menus do with
-    what they read, as no branch was followed and nothing ran. So it doesn't prove that rescue
-    and joining are unavailable in Offline: that was neither tried nor may be (the mod's work
-    never starts matchmaking).
+
+**Offline branches** (static, Steam 1.53.93354, 2026-12-30). Follow-up using the same readers on
+the effective FieldMenu, MatchingMenuPage, FieldMenuUIComponent, App_GameInstance and TitleTopMenu
+assets. Offsets here are in the loaded Kismet script, allowing eight bytes for object references
+and twelve for names. The target scripts matched their declared sizes and top-level jump targets.
+
+*   `WDT_FieldMenu_C:SwitchToMainMenuByEditionMain` tests the selected tag `MultiPlayMode` at
+    147. It opens `MatchingMultiMenu` at 382 only when `BPIsOnlineMode` and
+    `IsNotUIRestrictedMode` are both true. The false jump at 280 reaches
+    `SetMenuState('Idle')` at 3635. `UpdateOnlineMenuDisplay` at 497 branches to 656 when
+    Offline. On a successful `MultipleFlagInterface` cast it clears `Available` on
+    `FieldMenu02_00` at 735.
+*   `WDT_MatchingMenuPage_C:UpdateMenu` tests `BPIsOnlineMode` at 312. The false branch at
+    327 resets the menu, disables `CooperationGuest`, `BattleGuest`, `CooperationHost` and
+    `Border_InviteTrgCtrl` and exits via 491 to 2728. It bypasses the separate
+    `IsSessionOperationProhibition` query at 558. These are two stock UI checks. Native
+    invitations, other entry points and actual click behavior remain unverified.
+*   The idle branches of `SelectCooperationHost` and `SelectCooperationGuest` each update
+    session settings at 303 and call their component at 336. In `BP_FieldMenuUIComponent_C`,
+    `ConnectionCooperationHost` starts `Event_CreateLobby` and `ConnectionCooperationGuest`
+    calls `EventRequestSearchSession`, which leads to `Event_FindAndJoinSession`.
+    `App_GameInstance_C` sets `IsSearchingSessions` true at 3084 **before** requesting the
+    latent join at 3270. The continuation at 2456 clears it. Suppressing just the latent call
+    risks stranding that state. Any new refusal must act before these side effects and preserve
+    cancellation and disconnection.
+*   `WDT_TitleTopMenu_C:DecideMenu` selects Online (0) or Offline (1) from the selected piece
+    and calls `SetSelectedAppNetworkMode` at 217. Its native Steam thunk at RVA `0x90665A0`
+    calls the setter through `0x9CEB90` to `0x7423550`, which stores the byte at component
+    offset `0x128`. The decision body at `0x73678F0` tests that byte. Independently, the
+    script compares the selected piece to `Online` again at 302. Offline jumps to opening
+    `TitleMenu` at 511. Online checks availability at 358 before requesting the decision at
+    473. Rewriting only the setter argument would leave the second choice unchanged.
+
+No new hooks or session operations. Matchmaking and invitations were never attempted.
 
 **An Archipelago character in Online mode** (portable tests only; Online is never selected in the
 game for this work). With a room configured, a load whose mode reads Online attaches nothing: no
@@ -1258,9 +1287,22 @@ label") reads `Archipelago <version> · Choose Offline` instead of `· Mod loade
 gives the configuration `ap::Start` already read, and without a config the label is as before
 (portable; the no-config label wasn't run again). Seen in the game on 2026-12-29 (below).
 
-**The player-facing gap:** the label asks but doesn't explain; the log isn't on screen. In Online,
-nothing on screen says the character is off before a pickup's refusal, and nothing before a boss
-fight. The Online texts were never shown in the game: Online is never selected for this work.
+**Configured Online warning** (#117, portable only, 2026-12-30). A load that reads Online
+queues the same reason for the native field popup before any pickup is needed. A new character
+instead gets `Archipelago: Online mode. Quit to the title, choose Offline and start a new game.`
+The warning waits for a live player in a settled host field with a HUD indicator and no fade,
+sequence, menu or dialog. It can appear in the prologue. This presentation check never authorizes
+a grant. The game thread rechecks the mode on each attempt, waiting 30 ticks between retries
+while the HUD is blocked. An Offline or unreadable mode retires the warning. A missing game
+instance now fails the mode query. A load has at most one popup submission, even when the
+first save triggers another attachment attempt. A new load or DLL reload starts fresh.
+
+The fake in `tests/ap/delivery_test.cc` checks immediate, deferred, departed, changed-mode,
+unreadable and no-config cases. `tests/ap/runtime_test.cc` checks the new-game warning and
+empty carrier. `tests/cv/session_test.cc` checks that a missing instance makes no mode query.
+The warning tests failed without publication, and the instance test failed when absence was
+classified as Online. No live Online trial. A popup can be replaced or missed and cannot
+prevent an Online boss win. Keep all Steam trials Offline.
 
 **Live, 2026-12-29** (#127's window on Babylon, Steam 1.53.93354, Offline, a configured room, the
 dev cross stage of 6d22d65; read afterwards from that window's screenshots, `host-full.log`,
@@ -1366,7 +1408,7 @@ room B, seed 79003, with #111's bound clone; evidence in the window's local note
 Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
 forcing Offline at the title, which the window chose by hand with the cursor parked aside;
 refusing rescue signals and joining with a notice before the action (with #99's menus), and a
-notice for a held check; a warning in the field before a fight in Online (above); a native change of
+notice for a held check; actual popup visibility and timing before combat; a native change of
 the mode inside the field; with #111, a session that changes during a grant or a pickup's
 interaction.
 

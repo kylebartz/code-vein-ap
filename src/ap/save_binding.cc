@@ -44,6 +44,7 @@
 #include "cv/collected_triggers.h"
 #include "cv/events.h"
 #include "cv/flow.h"
+#include "cv/grants.h"
 #include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
@@ -129,6 +130,8 @@ static void Unload(Saves& state, bool new_game) {
   state.provisional_pickups = 0;
   state.attempted = false;
   state.online_load = false;
+  state.online_warning_done = false;
+  state.online_warning_wait_ticks = 0;
   state.awaiting_initial_snapshot = false;
   state.loaded_from_title = false;
   state.retried_attachment = false;
@@ -341,6 +344,10 @@ void Stop() {
     // The closing queue drops a waiting delivery job; a later start queues a new one.
     runtime::ResetDelivery(state);
     state.delivery_queued = false;
+    state.online_load = false;
+    state.online_warning_done = false;
+    state.online_warning_queued = false;
+    state.online_warning_wait_ticks = 0;
   });
   // The check itself was reported, or kept, by FinishChecks on the game thread.
   entry::Run("finishing character's Archipelago log validation", [&] {
@@ -380,6 +387,47 @@ OliverEntry OliverEntryFor(ue::GameThread game_thread) {
   Saves& state = State();
   const std::scoped_lock lock(state.mutex);
   return runtime::OliverEntryOf(state);
+}
+
+static bool NeedsOnlineWarning(const Saves& state) {
+  return state.online_load && state.connection && !state.online_warning_done && !state.slot;
+}
+
+static ue::Step WarnOnline(ue::GameThread game_thread) {
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  state.online_warning_queued = false;
+  if (!NeedsOnlineWarning(state)) return ue::Step::kDone;
+
+  entry::Run("warning about Online mode", [&]() -> Result<void> {
+    // A new character created Online has no binding. Loading it again cannot repair that.
+    constexpr std::u16string_view kNewGame =
+        u"Archipelago: Online mode. Quit to the title, choose Offline and start a new game.";
+    static_assert(kNewGame.size() <= runtime::kOnlineMode.size());
+
+    const auto offline = cv::IsOffline(game_thread);
+    if (offline && !*offline && !cv::FieldNoticeReady(game_thread)) {
+      // A loading fade or menu can outlast the popup. Recheck in half a second at 60 Hz.
+      state.online_warning_wait_ticks = 30;
+      return {};
+    }
+
+    state.online_warning_done = true;
+    if (!offline) return std::unexpected(offline.error());
+    if (*offline) return {};
+    return cv::ShowFieldNotice(game_thread, state.new_game ? kNewGame : runtime::kOnlineMode);
+  });
+  return ue::Step::kDone;
+}
+
+static void QueueOnlineWarning(Saves& state) {
+  if (!NeedsOnlineWarning(state) || state.online_warning_queued) return;
+  if (state.online_warning_wait_ticks > 0) {
+    --state.online_warning_wait_ticks;
+    return;
+  }
+  state.online_warning_queued =
+      ue::QueueOnGameThread("Archipelago Online warning", &WarnOnline).has_value();
 }
 
 void OnTick(ue::GameThread game_thread) {
@@ -433,6 +481,7 @@ void OnTick(ue::GameThread game_thread) {
     state.delivery_queued =
         ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
+  QueueOnlineWarning(state);
   QueuePartnerCheck(state);
   runtime::QueueOliverGate(state);
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||

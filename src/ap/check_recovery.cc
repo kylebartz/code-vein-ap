@@ -97,10 +97,6 @@ constexpr std::u16string_view kNotRecordable =
     u"Archipelago can't record this check right now. The item stays here.";
 constexpr std::u16string_view kOtherRoom =
     u"Archipelago: this character belongs to another kind of room. The item stays here.";
-// No check is recorded in Online mode, a boss's included (its reward can't be refused).
-constexpr std::u16string_view kOnlineMode =
-    u"Archipelago: no checks in Online mode, bosses included. Quit to the title and choose "
-    u"Offline.";
 // The popup showed the longest reason whole (research/pickups.md, "Notice runs"): none is longer.
 static_assert(kOnlineMode.size() <= kSettingsUnknown.size());
 

@@ -2450,6 +2450,10 @@ TEST_CASE("an attempt that attached nothing refuses the ground placements") {
            u"Archipelago: no checks in Online mode, bosses included. Quit to the title and "
            u"choose Offline.");
   CHECK_EQ(OnlineNotices(), 1);
+  REQUIRE_EQ(game->notices.size(), 1);
+  CHECK_EQ(game->notices.front(),
+           "Archipelago: no checks in Online mode, bosses included. Quit to the title and "
+           "choose Offline.");
 
   // An unknown mode is refused too, but isn't called Online.
   game->offline_known = false;
@@ -2457,6 +2461,7 @@ TEST_CASE("an attempt that attached nothing refuses the ground placements") {
   for (int tick = 0; tick < 5; ++tick) Tick();
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
   CHECK_FALSE(Reason(kAdd4Actor).contains(u"Online"));
+  CHECK_EQ(game->notices.size(), 1);
   CHECK_EQ(OnlineNotices(), 1);
 
   // Back in Offline the same character attaches, with no Online reason left over.
@@ -2466,6 +2471,45 @@ TEST_CASE("an attempt that attached nothing refuses the ground placements") {
   for (int tick = 0; tick < 5; ++tick) Tick();
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(OnlineNotices(), 1);
+  CHECK_EQ(game->notices.size(), 1);
+}
+
+TEST_CASE("Online warning waits for a visible field and checks the load again before drawing") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.Stop();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+  game->offline = false;
+  game->grant_ready = false;  // The shared fade and menu gate.
+  EnterBound(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 75; ++tick) Tick();
+  REQUIRE(game->notices.empty());
+  CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kRefuse);
+
+  bool warn = false;
+  SUBCASE("opening the field once shows the warning once") { warn = true; }
+  SUBCASE("the mode is no longer Online") { game->offline = true; }
+  SUBCASE("unreadable mode") { game->offline_known = false; }
+  SUBCASE("another load") {
+    game->offline = true;
+    Reload(Carrier(kGeneratedSeed));
+  }
+  SUBCASE("the player left for the title") { ToTitle(); }
+
+  game->grant_ready = true;
+  for (int tick = 0; tick < 90; ++tick) Tick();
+  CHECK_EQ(game->notices.size(), warn ? 1 : 0);
+  CHECK_EQ(game->grants, 0);
+
+  // A stale warning must not follow the player. A fresh Online load gets its own warning.
+  game->offline_known = true;
+  game->offline = false;
+  for (int tick = 0; tick < 35; ++tick) Tick();
+  CHECK_EQ(game->notices.size(), warn ? 1 : 0);
+  Reload(Carrier(kGeneratedSeed));
+  for (int tick = 0; tick < 35; ++tick) Tick();
+  CHECK_EQ(game->notices.size(), warn ? 2 : 1);
+  CHECK_EQ(game->grants, 0);
 }
 
 TEST_CASE("a save played Online without a config is told nothing") {
@@ -2480,6 +2524,7 @@ TEST_CASE("a save played Online without a config is told nothing") {
   CHECK_EQ(Award(kAdd4Actor), cv::GroundAward::kVanilla);
   CHECK(Reason(kAdd4Actor).empty());
   CHECK_EQ(OnlineNotices(), 0);
+  CHECK(game->notices.empty());
 }
 
 TEST_CASE("a character bound to another kind of room is refused the ground placements") {
