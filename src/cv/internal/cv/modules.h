@@ -58,6 +58,8 @@ namespace cvap::cv {
 #ifdef CVAP_DEV
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
+// Revert the previous development load's inventory request if its menu is still live.
+void RestoreInventoryCursor(ue::GameThread game_thread);
 [[nodiscard]] ue::Declarations& PointerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();

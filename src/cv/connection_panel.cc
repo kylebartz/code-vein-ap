@@ -19,6 +19,9 @@
 #include "base/error.h"
 #include "cv/flow.h"
 #include "cv/instance.h"
+#ifdef CVAP_DEV
+#include "cv/inventory_cursor.h"
+#endif
 #include "cv/modules.h"
 #include "cv/ui.h"
 #include "ue/containers.h"
@@ -123,6 +126,59 @@ Panel& State() {
   return panel;
 }
 
+// Retain only the obligation to put back a change we made. A new DLL can finish
+// this if the shutdown callback timed out while the game thread was paused.
+InventoryCursorState* CursorState() {
+  static auto* const kSaved =
+      gml::mod::CurrentHost().State<InventoryCursorState>("cvap.inventory-cursor.v1");
+  return kSaved;
+}
+
+[[nodiscard]] Result<void> ChangeCursor(ue::GameThread thread, InventoryOwner owner, bool enabled) {
+  const auto& ui = Ui();
+  if (const auto ready = ui.group.Ready(); !ready) return ready;
+  const auto menu = ue::StillAt(thread, owner.menu_index, owner.menu);
+  const auto tree = ue::StillAt(thread, owner.tree_index, owner.tree);
+  if (!menu || !tree || !ui.user_widget.Is(menu) || ue::IsTemplate(menu) ||
+      ue::ClassName(menu) != kOwner || !ui.widget_tree.Is(tree) ||
+      ui.user_widget.widget_tree.Read(menu) != tree) {
+    if (enabled) return Fail("inventory owner changed before enabling the cursor");
+    return {};  // The original tree is gone. Never restore through its replacement.
+  }
+  return SetInventoryCursor(thread, menu, enabled);
+}
+
+[[nodiscard]] Result<void> UpdateCursor(ue::GameThread thread, InventoryOwner next) {
+  auto* saved = CursorState();
+  if (saved == nullptr) {
+    if (next.menu) return Fail("inventory cursor reload storage unavailable");
+    return {};
+  }
+  return saved->Update(
+      next, [thread](InventoryOwner owner) { return InventoryCursor(thread, owner.menu); },
+      [thread](InventoryOwner owner, bool enabled) {
+        return ChangeCursor(thread, owner, enabled);
+      });
+}
+
+// The native UI manager owns the cursor count and the input mode. Only its
+// current listener may request an exemption from auto-hide (Stock cursor ownership).
+[[nodiscard]] Result<void> FollowInventory(ue::GameThread thread, ue::Object menu) {
+  if (!menu || State().watch.Stopping()) return UpdateCursor(thread, {});
+  const auto top = OwnsInventoryInput(thread, menu);
+  if (!top) return std::unexpected(top.error());
+  if (!*top) return UpdateCursor(thread, {});
+  const auto tree = Ui().user_widget.widget_tree.Read(menu);
+  if (!ue::LiveObject(thread, tree.Address()) || !Ui().widget_tree.Is(tree) ||
+      ue::IsTemplate(tree)) {
+    return Fail("no live inventory tree for the cursor");
+  }
+  return UpdateCursor(thread, {.menu = menu,
+                               .tree = tree,
+                               .menu_index = ue::ObjectIndex(menu),
+                               .tree_index = ue::ObjectIndex(tree)});
+}
+
 void Remove(ue::GameThread thread) {
   State().shown.reset();
   State().owner = {};
@@ -176,11 +232,21 @@ enum class MenuRead : uint8_t { kPreview, kDiagnostic };
 
 [[nodiscard]] Result<StatsOwner> Selection(ue::GameThread thread) {
   const auto& ui = Ui();
-  if (!InField(thread)) return StatsOwner{};
+  if (!InField(thread)) {
+    if (State().watch.Automatic()) RestoreInventoryCursor(thread);
+    return StatsOwner{};
+  }
   const auto found = FieldMenu(thread, MenuRead::kPreview);
   if (!found) return std::unexpected(found.error());
   const auto menu = *found;
-  if (!OpenStatsMenu(thread, menu)) return StatsOwner{};
+  const bool open = OpenStatsMenu(thread, menu);
+  // Follow the whole inventory before checking the tab or the caption's viewport.
+  // A one-shot preview and the read-only command never opt into this behavior.
+  if (State().watch.Automatic()) {
+    const auto cursor = FollowInventory(thread, open ? menu : ue::Object{});
+    if (!cursor) return std::unexpected(cursor.error());
+  }
+  if (!open) return StatsOwner{};
   const auto size = ui.layout.get_viewport_size.Call(thread, menu);
   if (size.x != 3840 || size.y != 2160 || ui.layout.get_viewport_scale.Call(thread, menu) != 2) {
     return StatsOwner{};
@@ -342,6 +408,10 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 
 }  // namespace
 
+void RestoreInventoryCursor(ue::GameThread game_thread) {
+  entry::Run("restore inventory cursor", [&] { return UpdateCursor(game_thread, {}); });
+}
+
 ue::Declarations& PointerDeclarations() { return Pointer().group; }
 
 Result<ControllerPointer> ReadControllerPointer(ue::GameThread thread) {
@@ -371,10 +441,15 @@ Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread thread) {
   if (!menu) return std::unexpected(menu.error());
   if (!*menu) return std::nullopt;
   if (!ui.mouse_widget.Is(*menu)) return Fail("field menu is not a widget");
+  const auto cursor = InventoryCursor(thread, *menu);
+  if (!cursor) return std::unexpected(cursor.error());
+  const auto listener = OwnsInventoryInput(thread, *menu);
+  if (!listener) return std::unexpected(listener.error());
   return FieldPointer{.settled = OpenStatsMenu(thread, *menu),
                       .enabled = ui.mouse_enabled.Call(thread, *menu),
                       .blocking = ui.mouse_blocking.Call(thread, *menu),
-                      .always_show = ui.always_show.Call(thread, *menu),
+                      .always_show = *cursor,
+                      .listener = *listener,
                       .hovered = ui.hovered.Call(thread, *menu)};
 }
 
@@ -403,9 +478,11 @@ Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled) {
       panel.watch.SetAutomatic(false);
       if (panel.shown) Remove(game_thread);
     }
-    return {};
+    return UpdateCursor(game_thread, {});
   }
   if (const auto ready = PreviewAvailable(); !ready) return ready;
+  if (const auto ready = InventoryCursorDeclarations().Ready(); !ready) return ready;
+  if (CursorState() == nullptr) return Fail("inventory cursor reload storage unavailable");
   if (panel.shown && !panel.watch.Automatic()) return Fail("explicit Stats preview in use");
   if (!InField(game_thread)) return Fail("automatic Stats requires the Offline field");
   if (const auto quiet = RequireOfflineField(game_thread); !quiet) return quiet;
@@ -523,10 +600,14 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
     auto& watch = State().watch;
     const auto work = watch.Begin();
     using Work = ConnectionPanelWatch::Work;
-    if (work == Work::kRemove) Remove(thread);
+    if (work == Work::kRemove) {
+      RestoreInventoryCursor(thread);
+      Remove(thread);
+    }
     if (work == Work::kInspect &&
         !entry::Run("connection panel", [&] { return Inspect(thread); })) {
       watch.SetAutomatic(false);
+      RestoreInventoryCursor(thread);
       Remove(thread);
     }
     return ue::Step::kDone;
@@ -535,6 +616,7 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
     // No callback will consume the pending inspection. Retire it here.
     static_cast<void>(panel.watch.Begin());
     panel.watch.SetAutomatic(false);
+    RestoreInventoryCursor(game_thread);
     Remove(game_thread);
   }
 }
@@ -547,6 +629,7 @@ void RemoveConnectionPanel() {
   const auto ran = ue::RunOnGameThread(
       [](ue::GameThread thread) {
         State().watch.Stop();
+        RestoreInventoryCursor(thread);
         Remove(thread);
       },
       std::chrono::seconds(2));

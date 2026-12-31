@@ -496,8 +496,9 @@ static std::string_view RescueName(cv::RescueSignalState state) {
   if (const auto& menu = sample->menu) {
     call.Reply().Print(
         "field menu: settled {}, mouse enabled {}, blocking {}, always show {}, "
-        "hovered {}\n",
-        menu->settled, menu->enabled, menu->blocking, menu->always_show, menu->hovered);
+        "listener {}, hovered {}\n",
+        menu->settled, menu->enabled, menu->blocking, menu->always_show, menu->listener,
+        menu->hovered);
   } else {
     call.Reply().Text("field menu: absent\n");
   }
@@ -702,7 +703,7 @@ static constexpr std::array kCommands = {
             .run = &Goto},
     Command{.name = "auto-stats",
             .arguments = kToggleArguments,
-            .help = "enables or disables automatic Stats snapshots until field exit or reload",
+            .help = "toggles automatic Stats and inventory cursor until field exit or reload",
             .needs_game_thread = true,
             .run = &AutoStats},
     Command{.name = "check-pickup-label",

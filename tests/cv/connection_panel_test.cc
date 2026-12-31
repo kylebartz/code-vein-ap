@@ -8,6 +8,8 @@
 
 #include "doctest/doctest.h"
 
+#include "base/error.h"
+
 namespace cvap::cv {
 
 TEST_CASE("only a measured Stats footer inside the observed Steam frame fits") {
@@ -126,6 +128,59 @@ TEST_CASE("automatic Stats settles the same tree and selection between actual in
   CHECK_FALSE(inspect({}, 96));
   CHECK_FALSE(inspect(first, 102));
   CHECK(inspect(first, 108));
+}
+
+TEST_CASE("inventory cursor changes only one current owner and restores only its own change") {
+  // The stock field menu auto-hides. Other MenuBase instances can already keep the cursor
+  // (research/connection-ui.md, Stock cursor ownership).
+  InventoryCursorState state;
+  const InventoryOwner first{.menu = ue::Object{1}, .tree = ue::Object{2}};
+  const InventoryOwner second{.menu = ue::Object{1}, .tree = ue::Object{3}};
+  int reads = 0;
+  int changes = 0;
+  const auto read = [&](InventoryOwner owner) -> Result<bool> {
+    ++reads;
+    return owner == second;
+  };
+  const auto write = [&](InventoryOwner owner, bool enabled) -> Result<void> {
+    CHECK(owner == first);
+    CHECK(enabled == (changes == 0));
+    ++changes;
+    return {};
+  };
+
+  REQUIRE(state.Update(first, read, write));
+  REQUIRE(state.Update(first, read, write));
+  CHECK_EQ(reads, 1);
+  CHECK_EQ(changes, 1);
+
+  REQUIRE(state.Update(second, read, write));
+  CHECK_EQ(reads, 2);
+  CHECK_EQ(changes, 2);
+  REQUIRE(state.Update({}, read, write));
+  CHECK_EQ(changes, 2);
+}
+
+TEST_CASE("inventory cursor retains failed cleanup across reload and blocks a replacement") {
+  InventoryCursorState state;
+  const InventoryOwner first{.menu = ue::Object{1}, .tree = ue::Object{2}};
+  const InventoryOwner next{.menu = ue::Object{3}, .tree = ue::Object{4}};
+  int attempts = 0;
+  const auto read = [](InventoryOwner) -> Result<bool> { return false; };
+  const auto write = [&](InventoryOwner owner, bool enabled) -> Result<void> {
+    ++attempts;
+    CHECK(owner == first);
+    CHECK(enabled == (attempts == 1));
+    if (attempts < 3) return Fail("unreadable after setter");
+    return {};
+  };
+
+  CHECK_FALSE(state.Update(first, read, write));
+  CHECK_FALSE(state.Update(next, read, write));
+  auto reloaded = state;
+  REQUIRE(reloaded.Update({}, read, write));
+  REQUIRE(reloaded.Update({}, read, write));
+  CHECK_EQ(attempts, 3);
 }
 
 TEST_CASE("automatic Stats waits through a missing owner and settles again") {

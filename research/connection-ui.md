@@ -1421,6 +1421,37 @@ read here.
     path in `MenuBase` and `MenuPieceBase` gates on `bEnableMouseEvent` or the
     blocking menu, and check camera input under GameAndUI in the game.
 
+### Automatic inventory cursor
+
+`auto-stats 1` in the development build follows the stock inventory before testing
+the selected tab, caption or viewport. While the settled field menu is the top
+input listener, request its native exemption from cursor hiding. Check the
+listener with `BaseInputController.GetTopListenerObject`. Leave the manager's
+request count, timeouts, camera settings and input modes alone. A child or dialog
+that takes input has its own policy. Explicit `preview-stats` stays passive.
+
+Steam 1.53.93354. Follow the exec thunks for `MenuBase.IsAlwaysShowMouseCursor`
+and `KismetSystemLibrary.SetBoolPropertyByName` to the bodies at virtual addresses
+`0x14713e250` and `0x141ec8080`. The getter reads the same byte as the manager.
+The setter finds the first matching bool in the receiver's class or its bases.
+It can return silently without changing anything. Require the actual field on
+`MenuBase`, one native bool with no shadow on the concrete class. Use its own
+name and compare field and getter before and after the call. Reject disagreement.
+
+Record an override only for a previously false flag. Retain the menu and tree
+slots as plain host data before the write, including if readback fails. Recheck
+both before restoring, never through a replacement. Back, ownership loss,
+departure, disable and shutdown end the request. If the game thread stops through
+the shutdown timeout, a subsequent development load can finish cleanup. Without
+another load a surviving menu may keep its cursor until it is destroyed. The
+stock close path still releases its own request. No mod callback is installed in
+a widget.
+
+Compare `menu-pointer` before opening, early and after idle, on disable, and after
+Back and reload. Check for an unchanged camera and a stock tab highlight on
+motion before attempting clicks. The property alone cannot establish that
+Slate consumed a particular event.
+
 ### Offline policy and integration boundary
 
 `ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.

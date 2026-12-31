@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <string>
@@ -30,9 +31,48 @@ struct FieldPointer {
   bool enabled = false;
   bool blocking = false;
   bool always_show = false;
+  bool listener = false;
   bool hovered = false;
 };
 [[nodiscard]] Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread game_thread);
+
+// The pair of live slots identifies one stock inventory and its own widget tree.
+// Only the game thread may use these handles. No input callback survives a reload.
+struct InventoryOwner {
+  ue::Object menu;
+  ue::Object tree;
+  int menu_index = -1;
+  int tree_index = -1;
+  bool operator==(const InventoryOwner&) const = default;
+};
+
+// Saved as plain host state. The caller supplies only the current eligible top menu
+// (empty on close) and revalidates both slots before restoring a previous owner.
+class InventoryCursorState {
+ public:
+  template <typename Read, typename Write>
+  [[nodiscard]] Result<void> Update(InventoryOwner next, Read read, Write write) {
+    if (next == held_) return {};
+    if (changed_) {
+      if (const auto restored = write(held_, false); !restored) return restored;
+    }
+    held_ = {};
+    changed_ = false;
+    if (!next.menu) return {};
+
+    const auto original = read(next);
+    if (!original) return std::unexpected(original.error());
+    held_ = next;
+    // Remember the obligation before the setter. A failed readback may follow a write.
+    changed_ = !*original;
+    if (changed_) return write(next, true);
+    return {};
+  }
+
+ private:
+  InventoryOwner held_;
+  bool changed_ = false;
+};
 
 struct StatsOwner {
   ue::Object tree;
@@ -90,7 +130,8 @@ using ReadPanelText = PanelCaption (*)(ue::GameThread);
 void SetPreviewReader(ReadPanelText read);
 [[nodiscard]] Result<void> PreviewConnectionPanel(ue::GameThread game_thread);
 // Enable only in a quiet Offline field with no explicit preview. Field departure or reload
-// clears the opt-in. Disabling removes only an automatic card and leaves the menu open.
+// clears the opt-in. The stock inventory keeps its cursor while it owns input. Disabling
+// restores that flag and removes the automatic card without closing the stock menu.
 [[nodiscard]] Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled);
 // Queue at most one inspection while armed or shown. The menu owns input and Back.
 void OnConnectionPanelTick(ue::GameThread game_thread);
