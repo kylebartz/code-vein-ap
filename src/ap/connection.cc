@@ -171,7 +171,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
   state.connection_suppressed = true;
   const bool restored = entry::Run("reattaching offline character", [&]() -> Result<void> {
     const auto binding = disconnected->Binding();
-    if (state.slot && state.attached_pickup != nullptr) {
+    if (state.slot && state.attached_pickup) {
       state.blocked_pickup = PickupIdentity{.slot = *state.slot, .save_id = binding.save_id};
     }
     disconnected.reset();
@@ -190,7 +190,7 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
   });
   if (!restored) {
     state.slot.reset();
-    state.attached_pickup = nullptr;
+    state.attached_pickup.reset();
     state.attached_goal = nullptr;
     state.attempted = false;
     state.retried_attachment = false;

@@ -105,11 +105,11 @@ static void Unload(Saves& state, bool new_game) {
     // A blocked snapshot leaves the evidence and the victory in the host, unreported: the
     // departure below must not report them once Unload has cleared the block.
     if (state.snapshot_blocked) {
-      state.attached_pickup = nullptr;
+      state.attached_pickup.reset();
       state.attached_goal = nullptr;
     }
     if (!state.departing) {
-      state.attached_pickup = nullptr;
+      state.attached_pickup.reset();
       state.attached_goal = nullptr;
       Detach(state, state.slot.has_value());
     }
@@ -328,11 +328,12 @@ void Stop() {
     state.first_save_started = false;
     state.at_title = false;
     state.connection.reset();
-    state.attached_pickup = nullptr;
+    state.attached_pickup.reset();
     state.attached_goal = nullptr;
     state.blocked_pickup.reset();
     state.creation = nullptr;
     state.local_pickups.clear();
+    state.local_extra_pickups.clear();
     state.local_goals.clear();
     state.provisional_slot.reset();
     state.unresolved_pickups = 0;

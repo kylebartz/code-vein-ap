@@ -68,10 +68,13 @@ using GroundSet = uint64_t;
 // request of another size. The byte is the only copy, so whichever build runs last decides it.
 using LegacyPickups = uint8_t;
 // Only the five older builds know: one would take another bit for a pickup it can't report.
-inline constexpr GroundSet kLegacyPlacements = [] {
+inline constexpr GroundSet kLegacyPlacements = Bit(Ground::kAdd4) | Bit(Ground::kUc4) |
+                                               Bit(Ground::kCoin) | Bit(Ground::kFirstChest) |
+                                               Bit(Ground::kOliver);
+inline constexpr GroundSet kExtraPlacements = [] {
   GroundSet placements = 0;
   for (const Ground placement : kReported) placements |= Bit(placement);
-  return placements;
+  return placements & ~kLegacyPlacements;
 }();
 static_assert(kLegacyPlacements <= std::numeric_limits<LegacyPickups>::max());
 
@@ -79,6 +82,32 @@ static_assert(kLegacyPlacements <= std::numeric_limits<LegacyPickups>::max());
 [[nodiscard]] constexpr LegacyPickups Legacy(GroundSet placements) {
   return static_cast<LegacyPickups>(placements & kLegacyPlacements);
 }
+
+// Non-owning view of one character's pending checks. Only the extra placements supported
+// by the current catalog belong to this build. Each bit has exactly one writable home.
+class PendingPickups {
+ public:
+  explicit PendingPickups(LegacyPickups& preview) : preview_(&preview) {}
+  PendingPickups(LegacyPickups& preview, GroundSet& extra, GroundSet mask)
+      : preview_(&preview), extra_(&extra), mask_(mask & ~kLegacyPlacements) {}
+
+  [[nodiscard]] GroundSet Read() const {
+    return Legacy(*preview_) | (extra_ == nullptr ? 0 : *extra_ & mask_);
+  }
+
+  void Store(GroundSet pending) const {
+    *preview_ = Legacy(pending);
+    if (extra_ != nullptr) *extra_ = (*extra_ & ~mask_) | (pending & mask_);
+  }
+
+  void Add(GroundSet bits) const { Store(Read() | bits); }
+  void Remove(GroundSet bits) const { Store(Read() & ~bits); }
+
+ private:
+  LegacyPickups* preview_;
+  GroundSet* extra_ = nullptr;
+  GroundSet mask_ = 0;
+};
 
 // The placement that persistent hold evidence is of, matched by its level and actor against the
 // catalog's placement key (`Level.Actor`), never by the item or flag it gives. A gain or a hold

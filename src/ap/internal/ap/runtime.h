@@ -111,7 +111,8 @@ struct Saves {
   // Ground evidence not yet given to Check(), by character and kind of room: in host state
   // across a reload, here when the host has none. Lost when the game exits.
   std::map<std::string, LegacyPickups> local_pickups;
-  LegacyPickups* attached_pickup = nullptr;
+  std::map<std::string, GroundSet> local_extra_pickups;
+  std::optional<PendingPickups> attached_pickup;
   // The goal boss's victory not yet given to Goal(), kept the same way beside the pickup
   // evidence: by character and kind of room, across a reload and a busy departure.
   std::map<std::string, bool> local_goals;
@@ -273,7 +274,7 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
 [[nodiscard]] std::optional<int64_t> PickupLocation(const Saves& state, Ground placement);
 // Returns the pending placements for this save ID and the configured kind of room, using host
 // state across reload.
-LegacyPickups& PickupForBinding(Saves& state, std::string_view save_id);
+[[nodiscard]] PendingPickups PickupForBinding(Saves& state, std::string_view save_id);
 // The same character's pending victory, beside its pickup evidence.
 bool& GoalForBinding(Saves& state, std::string_view save_id);
 // Whether the attached character has a victory not yet given to Goal() that can be reported now:

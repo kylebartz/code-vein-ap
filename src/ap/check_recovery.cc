@@ -43,18 +43,24 @@ std::optional<int64_t> PickupLocation(const Saves& state, Ground placement) {
   return std::nullopt;
 }
 
-LegacyPickups& PickupForBinding(Saves& state, std::string_view save_id) {
+PendingPickups PickupForBinding(Saves& state, std::string_view save_id) {
   // Each kind of room has its own evidence, so a pickup taken for one is never reported to the
   // other after the config changes. Version 2 shares a one-byte LegacyPickups mask with
   // older builds. Version 1 held one bool.
   const std::string_view kind = RigChecks(state) ? "rig" : "generated";
   const auto name = std::format("cvap.{}-pickup.binding.v2.{}", kind,
                                 archipelago::CheckLog::UnboundFileName(save_id));
-  if (auto* pending = gml::mod::CurrentHost().State<LegacyPickups>(name.c_str());
-      pending != nullptr) {
-    return *pending;
-  }
-  return state.local_pickups[name];
+  auto* preview = gml::mod::CurrentHost().State<LegacyPickups>(name.c_str());
+  if (preview == nullptr) preview = &state.local_pickups[name];
+  if (kExtraPlacements == 0 || RigChecks(state)) return PendingPickups(*preview);
+
+  // Additional placements have a separate block. Never shadow the five bits that
+  // another DLL can change in the version 2 byte between loads.
+  const auto extended = std::format("cvap.generated-pickup.binding.v3.{}",
+                                    archipelago::CheckLog::UnboundFileName(save_id));
+  auto* extra = gml::mod::CurrentHost().State<GroundSet>(extended.c_str());
+  if (extra == nullptr) extra = &state.local_extra_pickups[extended];
+  return {*preview, *extra, kExtraPlacements};
 }
 
 bool& GoalForBinding(Saves& state, std::string_view save_id) {
@@ -75,7 +81,7 @@ bool GoalReportable(const Saves& state) {
 }
 
 bool OwnsPickup(const Saves& state) {
-  return state.slot && state.attached_pickup != nullptr && *state.attached_pickup != 0;
+  return state.slot && state.attached_pickup && state.attached_pickup->Read() != 0;
 }
 
 // The pending placements the mod can resolve now: the Coin only once the bound room's slot data
@@ -86,8 +92,8 @@ static GroundSet Resolvable(const Saves& state, GroundSet pending) {
 }
 
 bool HasUnreportedPickup(const Saves& state) {
-  return OwnsPickup(state) && !state.snapshot_blocked &&
-         Resolvable(state, *state.attached_pickup) != 0 && !state.log_validation &&
+  return state.slot && state.attached_pickup && !state.snapshot_blocked &&
+         Resolvable(state, state.attached_pickup->Read()) != 0 && !state.log_validation &&
          !state.log_blocked;
 }
 
@@ -119,7 +125,7 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   };
   // Without the config there is no room to report to: play outside Archipelago.
   if (!state.connection) return rule(cv::GroundAward::kVanilla);
-  if (!state.client || !state.slot || state.attached_pickup == nullptr) {
+  if (!state.client || !state.slot || !state.attached_pickup) {
     return rule(UnattachedAward(state), state.online_load ? kOnlineMode : kNotRecordable);
   }
   if (!state.pickup_eligible) return rule(cv::GroundAward::kRefuse, kOtherRoom);
@@ -149,7 +155,7 @@ std::optional<cv::GroundRule> ChestRuleFor(const Saves& state) {
 
 // The attached character of the configured kind of room, whose evidence the host keeps by save.
 static bool AttachedEligible(const Saves& state) {
-  return state.client && state.slot && state.attached_pickup != nullptr && state.pickup_eligible;
+  return state.client && state.slot && state.attached_pickup && state.pickup_eligible;
 }
 
 // The guard must keep the evidence before it skips the weapon. The later arena job can
@@ -166,7 +172,7 @@ static bool KeepOliverCheck(ue::GameThread game_thread) noexcept {
         !RequireAttachedSlotForEvidence(game_thread, *state.slot)) {
       return;
     }
-    *state.attached_pickup = Legacy(*state.attached_pickup | Bit(Ground::kOliver));
+    state.attached_pickup->Add(Bit(Ground::kOliver));
     // The proven final win, kept with its check; the queued BossRewards job skips it.
     if (state.attached_goal != nullptr && IsGoal(BossRuleOf(Ground::kOliver).defeat_symbol)) {
       *state.attached_goal = true;
@@ -198,7 +204,7 @@ static std::optional<bool> SealReceived(Saves& state) {
 OliverEntry OliverEntryOf(Saves& state) {
   // Without the config there is no room: play outside Archipelago.
   if (!state.connection) return OliverEntry::kOpen;
-  if (!state.client || !state.slot || state.attached_pickup == nullptr) {
+  if (!state.client || !state.slot || !state.attached_pickup) {
     return UnattachedAward(state) == cv::GroundAward::kVanilla ? OliverEntry::kOpen
                                                                : OliverEntry::kUnknown;
   }
@@ -240,11 +246,11 @@ void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
     return KeepPickupForCarrier(game_thread, state, creation.slot,
                                 {creation.save_id.data(), creation.save_id.size()}, bit);
   }
-  if (state.attached_pickup != nullptr && state.slot) {
+  if (state.attached_pickup && state.slot) {
     // The game gave the pickup already: a busy session holds its report, not its evidence.
     const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
     if (!field) return field;
-    *state.attached_pickup = Legacy(*state.attached_pickup | bit);
+    state.attached_pickup->Add(bit);
     return {};
   }
   if (state.new_game && state.created_slot && state.first_snapshot_id) {
@@ -304,7 +310,7 @@ Result<void> CheckBossAward(const Saves& state, const cv::BossRewards& rewards) 
   if (rewards.award_withheld) return {};
   const auto boss = BossOf(rewards.defeat_symbol);
   if (!boss || !state.connection || !PickupLocation(state, *boss)) return {};
-  const bool unattached = !state.client || !state.slot || state.attached_pickup == nullptr;
+  const bool unattached = !state.client || !state.slot || !state.attached_pickup;
   if ((unattached && UnattachedAward(state) == cv::GroundAward::kVanilla) ||
       (!unattached && !state.pickup_eligible)) {
     return {};
@@ -378,8 +384,11 @@ struct Reported {
   std::optional<int64_t> retry;
 };
 
-// Reports each placement in `placements`, which Resolvable allows, in catalog order.
-static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundSet placements) {
+// Reports the resolvable placements in catalog order.
+static Reported ReportPickups(Saves& state, archipelago::Client& client) {
+  if (!state.attached_pickup) return {};
+  const auto pending = *state.attached_pickup;
+  const auto placements = Resolvable(state, pending.Read());
   const auto binding = client.Binding();
   if (binding.Bound() && !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
     return {.handled = placements, .retry = std::nullopt};
@@ -391,7 +400,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
     if ((placements & bit) == 0) continue;
     if (placement == Ground::kCoin && !state.extra_pickups.value_or(false)) {
       // The bound room's slot data says the Coin is no check: its vanilla award is all there is.
-      *state.attached_pickup = Legacy(*state.attached_pickup & ~bit);
+      pending.Remove(bit);
       gml::mod::CurrentHost().Info("Archipelago: the locker Coin is not a check in this room");
       reported.handled |= bit;
       continue;
@@ -428,8 +437,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client, GroundS
 void ReportActivePickup(Saves& state) {
   if (!state.client || !HasUnreportedPickup(state)) return;
   // Deliveries and saves wait until the same report is recorded; the grant is never repeated.
-  const auto reported =
-      ReportPickups(state, *state.client, Resolvable(state, *state.attached_pickup));
+  const auto reported = ReportPickups(state, *state.client);
   // Check can accept an offline check in memory while the library cannot write its log.
   // Keep the evidence until a fresh client reads it from the bound slot's log.
   state.reported_pickups |= reported.handled;
@@ -445,9 +453,9 @@ void ReportActivePickup(Saves& state) {
 }
 
 void ReportDepartingPickup(Saves& state) {
-  if (!state.log_blocked && state.attached_pickup != nullptr) {
+  if (!state.log_blocked && state.attached_pickup) {
     // An unresolved Coin stays in the host's evidence for the character's next attachment.
-    (void)ReportPickups(state, *state.client, Resolvable(state, *state.attached_pickup));
+    (void)ReportPickups(state, *state.client);
   }
 }
 
@@ -458,7 +466,7 @@ void FinishDeparture(ue::GameThread game_thread, Saves& state) {
     ReportDepartingPickup(state);
     ReportGoal(state);
   }
-  state.attached_pickup = nullptr;
+  state.attached_pickup.reset();
   state.attached_goal = nullptr;
   state.departing = false;
   Detach(state, true);
@@ -569,7 +577,7 @@ void ShowOutbound(ue::GameThread game_thread, Saves& state) {
 }
 
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
-  if (state.attached_pickup == nullptr) return;
+  if (!state.attached_pickup) return;
   state.reported_pickups = 0;
   for (const auto placement : kReported) {
     const auto location = PickupLocation(state, placement);
@@ -577,9 +585,9 @@ void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound
   }
   // An unbound check still needs the recovery copy while it is merged into the slot log.
   if (bound) {
-    *state.attached_pickup = Legacy(*state.attached_pickup & ~state.reported_pickups);
+    state.attached_pickup->Remove(state.reported_pickups);
   } else {
-    *state.attached_pickup = Legacy(*state.attached_pickup | state.reported_pickups);
+    state.attached_pickup->Add(state.reported_pickups);
   }
 }
 

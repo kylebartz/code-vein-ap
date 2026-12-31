@@ -87,11 +87,21 @@ generated.
 
 The mod's `GroundSet` can address bit 33 for the last of 34 placements. The five
 active placements keep their bit numbers. The host checks a block's size on reload,
-so `PickupForBinding` still requests a single byte for the version 2 key. That byte
-is the only record of pending pickups across loads. The fake-host reload test in
-`tests/ap/runtime_test.cc` checks that changing the byte between loads changes
-the pending report. Widening the block in place lost a pending UC4 check in that
-test. A larger persistent format is still needed before enabling the extra checks.
+so `PickupForBinding` still requests a single byte for the version 2 key. The
+fake-host test in `tests/ap/runtime_test.cc` checks that changing the byte between
+loads changes the pending report. Widening it in place lost a pending UC4 check.
+
+`PendingPickups` reads those five bits only from that byte. When the generated
+catalog reports more placements, a separate 64-bit host block
+(`cvap.generated-pickup.binding.v3.<save>`) holds only the additional bits.
+A write preserves extra placements outside the build's mask. The preview and
+delivery rig request only the original block. Both blocks last for the process,
+with local fallback until unload if the host provides no storage.
+
+A portable test switches views over the same storage, changes the low byte from
+UC4 to Coin and clears the last of 34 placements independently. Keeping only the
+byte lost both additional checks. The expanded block still needs a real reload
+test when the extra placements become reportable.
 
 The [offline catalog](../data/README.md#offline-underground-catalog-124) produced 25 item
 definitions including the Seal and 34 distinct checks. `tools/test_shared_data.py` compares

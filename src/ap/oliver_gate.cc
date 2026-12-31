@@ -68,7 +68,7 @@ Result<bool> ApplyGate(ue::GameThread game_thread, OliverEntry entry) {
 // save's, as the receipt read is another character's then.
 OliverEntry GateEntry(ue::GameThread game_thread, Saves& state) {
   const OliverEntry entry = OliverEntryOf(state);
-  if (entry == OliverEntry::kOpen && state.slot && state.attached_pickup != nullptr &&
+  if (entry == OliverEntry::kOpen && state.slot && state.attached_pickup &&
       !RequireAttachedSlotForEvidence(game_thread, *state.slot)) {
     return OliverEntry::kUnknown;
   }

@@ -64,7 +64,7 @@ Result<bool> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet 
 }  // namespace
 
 GroundSet CollectedElsewhere(const Saves& state) {
-  if (!state.connection || !state.client || !state.slot || state.attached_pickup == nullptr ||
+  if (!state.connection || !state.client || !state.slot || !state.attached_pickup ||
       !state.pickup_eligible) {
     return 0;
   }
@@ -75,7 +75,7 @@ GroundSet CollectedElsewhere(const Saves& state) {
     if (!location || (placement == Ground::kCoin && state.extra_pickups != true)) continue;
     // This character's own take, while its evidence is kept: no walk for it. Once
     // reported the bit is gone, and the trigger's own state (taken) leaves it alone.
-    if ((*state.attached_pickup & Bit(placement)) != 0) continue;
+    if ((state.attached_pickup->Read() & Bit(placement)) != 0) continue;
     if (state.client->Collected(*location)) collected |= Bit(placement);
   }
   return collected;

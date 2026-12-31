@@ -216,6 +216,38 @@ TEST_CASE("a placement set holds the 34th placement apart from the version 2 byt
   CHECK_EQ(Legacy(GroundSet{0x02U} & ~Bit(Ground::kUc4)), 0x00U);
 }
 
+TEST_CASE("pending checks survive switching between the preview and the Underground catalog") {
+  // Five preview bits, then 29 more placements (data/README.md, expanded C++ tables).
+  constexpr GroundSet kAll = (GroundSet{1} << 34U) - 1;
+  constexpr GroundSet kLast = GroundSet{1} << 33U;
+  constexpr GroundSet kSixth = GroundSet{1} << 5U;
+  LegacyPickups preview = 0x02;
+  GroundSet extra = 0;
+  const PendingPickups expanded(preview, extra, kAll);
+  expanded.Add(kLast | kSixth);
+  CHECK_EQ(preview, 0x02U);
+  CHECK_EQ(extra, kLast | kSixth);
+
+  // An older DLL clears UC4 and records the locker Coin while both new checks wait.
+  const PendingPickups older(preview);
+  CHECK_EQ(older.Read(), 0x02U);
+  older.Store(0x04U);
+  const PendingPickups resumed(preview, extra, kAll);
+  CHECK_EQ(resumed.Read(), kLast | kSixth | 0x04U);
+  resumed.Remove(kLast);
+  CHECK_EQ(extra, kSixth);
+  CHECK_EQ(older.Read(), 0x04U);
+
+  // Even an unexpected low bit in the extra block cannot revive UC4. An older
+  // catalog knows nothing about later placements and leaves them alone on clear.
+  extra |= 0x02U;
+  const PendingPickups partial(preview, extra, kLast);
+  CHECK_EQ(partial.Read(), 0x04U);
+  partial.Store(0);
+  CHECK_EQ(resumed.Read(), kSixth);
+  CHECK_EQ(older.Read(), 0U);
+}
+
 TEST_CASE("each ground placement reports its own catalog check, matched by its actor") {
   // data/catalog.json: Add4 is 611000, UC4 611001 and the locker Coin 611004. Add4 and UC4 give
   // the same Awake MJ018 and UC4 sets no new flag (research/pickups.md), so only the actor
