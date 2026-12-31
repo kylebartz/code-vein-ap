@@ -232,11 +232,14 @@ void SetPreviewReader(ReadPanelText read);
 [[nodiscard]] Result<void> PreviewConnectionPanel(ue::GameThread game_thread);
 // Enable only in a quiet Offline field with no explicit preview. Field departure or reload
 // clears the opt-in. The stock inventory keeps its cursor while it owns input. Disabling
-// restores that flag and removes the automatic card without closing the stock menu.
+// requests cursor restoration and card removal without closing the stock menu.
+// Cleanup can wait for a busy menu or widget to become available.
 [[nodiscard]] Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled);
 // Explicit development opt-in, only while automatic Stats is on and no card is shown:
 // the next settled Stats adds the read-only Settings control and its dimmed view.
-// Disabling removes them at once. Ends with automatic Stats.
+// Disabling disarms the control immediately. A busy root can still block clicks.
+// Both disable and ReadSettingsPointer report "Settings panel removal pending"
+// until cleanup completes. The opt-in ends with automatic Stats.
 [[nodiscard]] Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled);
 
 // Measured viewport pixels from the widget's last arranged geometry.
@@ -246,7 +249,8 @@ struct PixelRect {
   float right = 0;
   float bottom = 0;
 };
-// Read-only. No caption text, values or addresses. Absent while no control is mounted.
+// Read-only. No caption text, values or addresses. An empty result confirms
+// absence. A recorded root awaiting removal returns an error instead.
 struct SettingsPointer {
   SettingsSample sample;
   bool view = false;

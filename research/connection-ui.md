@@ -1591,8 +1591,9 @@ fits the stock 3 s cursor hide; this has not been tested. Explicit opt-in:
     It refuses without automatic Stats or the `Settings control` declarations.
 3.  Open Stats at 3840×2160, 2× scale. The footer becomes a 504×84 status strip, a 16-unit
     gap and a 160×84 native `CheckBox` labeled Settings, all in design units.
-4.  `settings-control 0` removes the control at once. `auto-stats 0`, field exit, reload and
-    shutdown also end it.
+4.  `settings-control 0` disarms immediately. A busy panel can still block clicks until
+    removal completes. If removal is pending, wait for `settings-pointer` to confirm
+    absence. `auto-stats 0`, field exit, reload and shutdown also end the opt-in.
 
 `task host -- settings-pointer` reads the control once: hovered, captured, pressed, checked,
 focused, dimmer hovered, whether the view is open, and the control's and dialog's bounds in
