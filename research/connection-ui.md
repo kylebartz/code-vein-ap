@@ -1330,7 +1330,36 @@ of the [request adapter](#settings-requests-from-the-inventory).
 **Steam 1.53.93354 (exe SHA-256 `8fa550fe…0e172`), static only, 2026-12-31, #97, #99.**
 Addresses are virtual at image base 0x140000000. This executable relocates function
 bodies into `.code` behind `jmp` thunks. Each address below is the body. Offsets are
-instruction reads in that body. The SDK supplies the field names. No live check yet.
+instruction reads in that body. The SDK supplies the field names.
+
+**Finding the routines.** Start at each reflected function's native exec pointer
+and follow jump stubs. Each offset below locates a call or jump in the named body.
+The constructor signatures each matched once in executable sections. Resolve the
+vtable address at the indicated instruction, then follow the named slot's stub.
+
+| Body | Path |
+|---|---|
+| CreateMenu native `0x1470ef450` | `UIManagerComponent.CreateMenu` exec, body `0x1490d5a30`, +0x1DB |
+| placement `0x14713cff0` (cited `0x14713d167` = +0x177) | CreateMenu native +0x45D |
+| enable `0x14719e9a0` (cited `0x14719e9a6` = +0x6) | placement +0x1A8 |
+| `bGamePadOnly` gate `0x1468e4370` | enable +0x1CC. The owner object (singleton +0xF8, byte +0x30) is still unproved |
+| show `0x147196e80` | enable +0x4C3, tick +0x5DF |
+| hide `0x147196cb0` | tick +0x5C2, close +0xDF |
+| StartFinishing native `0x14719fdc0` | `MenuBase.StartFinishing` exec, body `0x1487c85a0`, +0xB8 |
+| close `0x1470fe020` (cited `0x1470fe0c1` = +0xA1) | StartFinishing native +0x1A7 is `call [rax+0x548]`. MenuBase vtable +0x548 holds stub `0x14093cc50`, which leads here |
+| top listener `0x146f33d70` | `BaseInputController.GetTopListenerObject` exec, body `0x147b4bd50`, +0x68, tick +0x2D8 |
+| `SetTimeToHideMouseCursor` impl `0x14719a720` | its exec, body `0x149124530`, +0x6B. The impl is `movss [rcx+0x160], xmm1; ret`, which confirms TimeToHideMouseCursor = +0x160 |
+| GameOnly applier `0x14d1e9af0` | `WidgetBlueprintLibrary.SetInputMode_GameOnly` exec, body `0x14d4a5210`, +0x60. The vtable `0x142d98940` is from its `lea` at +0x9 |
+| GameAndUI applier `0x1418efe40` | `SetInputMode_GameAndUIEx` exec, body `0x14d4a4f20`, +0x121. The vtable `0x142d98930` is from its `lea` at +0x18 |
+| hide and show mode structs | hide +0x129 `lea` → `0x142d98940`, show +0x12B `lea` → `0x142d98930` |
+| `IsAlwaysShowMouseCursor` impl `0x14713e250` | its exec, body `0x1487b7630`, +0x1E. The impl is `movzx eax, byte [rcx+0x274]; ret` |
+| `SetBoolPropertyByName` impl `0x141ec8080` | its exec, body `0x150b59950`, +0xE1 |
+| FindField walk `0x14ee586d0` | setter impl +0x23 |
+
+| Body | Signature (exactly one match in the executable sections) | Use |
+|---|---|---|
+| UIManagerComponent constructor `0x1470b0850` (cited `0x1470b08e9` = +0x99) | `40 53 48 83 EC 20 48 89 CB E8 ?? ?? ?? ?? 48 89 C2 48 89 D9 E8 ?? ?? ?? ?? 48 8D 05 ?? ?? ?? ?? 48 89 03 48 8D 05 ?? ?? ?? ?? 48 89 43 28 48 8D 05 ?? ?? ?? ?? 48 89 83 F8 00 00 00 48 8D 05 ??` | +0x19 `lea` → vtable `0x142d9da80`. Slot +0x300 holds stub `0x14096f590`, which leads to tick `0x1471a5970` |
+| MenuBase constructor `0x1470aed90` (cited `0x1470aee0d` = +0x7D) | `48 89 5C 24 08 57 48 83 EC 20 48 89 CB E8 ?? ?? ?? ?? 31 FF C6 83 58 02` | +0x1B `lea` → vtable `0x142d9aa40` (its +0x548 is the close entry above) |
 
 **The stock owner.** `UIManagerComponent.CreateMenu` (body near `0x1470ef71d`) stores
 its ShowCursor argument at MenuBase+0x2BD and sets +0x2BC. Both lie in the SDK's
@@ -1460,6 +1489,14 @@ the shutdown timeout, a subsequent development load can finish cleanup. Without
 another load a surviving menu may keep its cursor until it is destroyed. The
 stock close path still releases its own request. No mod callback is installed in
 a widget.
+
+**Final development unload (#97).** Close the inventory before unloading. The
+two-second game-thread wait cannot force a busy menu to become writable. The
+surviving-menu test in `tests/cv/inventory_cursor_test.cc` checks both an available
+menu and one still busy during the last callback, with no subsequent tick or load.
+In the second case only the native preference and plain cleanup record survive.
+Before shipping, require an acknowledged game-thread release before final unload
+or use a stock owner whose lifetime ends with the menu.
 
 Compare `menu-pointer` before opening, early and after idle, on disable, and after
 Back and reload. Check for an unchanged camera and a stock tab highlight on

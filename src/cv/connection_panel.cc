@@ -629,6 +629,10 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
   }
 }
 
+// std-exception: hot-reload until #97 -- only a live game thread may restore the menu flag.
+// A final unload during a stall or a busy owner can leave this development-only
+// preference on the surviving inventory. No handler or pointer to mod code stays
+// with it. Close the inventory before unloading (research/connection-ui.md).
 void RemoveConnectionPanel() {
   // A timed-out command can be abandoned. A resumed tick or queued inspection
   // must still remove the old panel, even if shutdown is waiting on another job.

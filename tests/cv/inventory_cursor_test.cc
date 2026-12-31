@@ -232,6 +232,37 @@ TEST_CASE("cursor restoration waits for the original menu even without a widget 
   });
 }
 
+TEST_CASE("inventory cursor shutdown with a surviving menu and no next load") {
+  Cursor t;
+  bool available = true;
+  SUBCASE("game thread runs the final cleanup") {}
+  SUBCASE("the last callback finds the menu loading") { available = false; }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    Cursor::Resolve(thread);
+    cv::InventoryCursorState state;
+    cv::ConnectionPanelWatch watch;
+    watch.SetAutomatic(true);
+    t.log.listener = t.menu;
+    REQUIRE(watch.FollowInventory(thread, state, t.Menu()) == true);
+    REQUIRE(t.Flag());
+
+    watch.RequestStop();
+    watch.Stop();
+    if (!available) {
+      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+    }
+    // Same final game-thread operation as RemoveConnectionPanel. No more ticks
+    // from this DLL and no new DLL to read the host record (bounded exception #97).
+    const auto result = state.Update(thread, {});
+    CHECK_EQ(result.has_value(), available);
+    CHECK_EQ(state.Changed(), !available);
+    t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
+    CHECK_EQ(t.Flag(), !available);
+    CHECK(test::Jobs().empty());
+  });
+}
+
 TEST_CASE("automatic inventory waits for a busy menu before transferring cursor ownership") {
   Cursor t;
   const auto replacement = t.Object("WDT_FieldMenu_C_1", t.field_menu_class);
