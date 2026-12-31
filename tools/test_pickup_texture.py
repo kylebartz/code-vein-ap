@@ -23,6 +23,8 @@ from story_audit_pak import read_string
 
 _TAG = b"\xc1\x83\x2a\x9e"
 _ASSETS = Path(__file__).resolve().parents[1] / "assets" / "archipelago"
+# The pak's name in the install steps (research/native-ui.md, "A texture package").
+_PAK = "CodeVeinAP-WindowsNoEditor.pak"
 
 
 def _surface():
@@ -203,10 +205,10 @@ class PickupTextureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             stage, output = self.stage(folder, self.notice), Path(folder) / "out"
             path = pickup_texture.build(stage, output)
-            self.assertEqual(path, output / pickup_texture.PAK)
+            self.assertEqual(path, output / _PAK)
             self.assertEqual(
                 sorted(entry.name for entry in output.iterdir()),
-                sorted([pickup_texture.PAK, "LICENSE"]),
+                sorted([_PAK, "LICENSE"]),
             )
             self.assertEqual((output / "LICENSE").read_bytes(), self.notice)
             archive = Pak(io.BytesIO(path.read_bytes()))
