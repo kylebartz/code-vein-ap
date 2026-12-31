@@ -7,7 +7,10 @@
 #include <expected>
 #include <mutex>
 #include <optional>
+#include <type_traits>
 #include <utility>
+
+#include "gml/mod.h"
 
 #include "ap/generated.h"
 #include "ap/runtime.h"
@@ -41,6 +44,16 @@ namespace {
 // "Partner").
 constexpr uint32_t kPartnerRetryTicks = 30;
 
+// Development builds log each step of a set-aside, so a live window can tell the notice call and
+// the call order from the outcome (research/story-order.md, "Partner"). Release builds don't.
+template <typename... Args>
+void Trace([[maybe_unused]] gml::mod::FormatString<std::type_identity_t<Args>...> format,
+           [[maybe_unused]] const Args&... args) {
+#ifdef CVAP_DEV
+  gml::mod::CurrentHost().Info(format, args...);
+#endif
+}
+
 // Whether this character's room asks for no partner: a bound character of a generated room, never
 // the #19 rig's.
 bool Enforced(const Saves& state) {
@@ -54,10 +67,14 @@ Result<void> FinishRemoval(ue::GameThread game_thread, Saves& state,
   const PartnerRemoval removal = *state.partner_removal;
   state.partner_removal.reset();
   if (!RemovalStillDue(removal, state.partner, now, cv::PartnerChanges())) {
+    Trace(
+        "Archipelago: left the partner's actor; the partner or the field changed since the reset");
     state.partner_due = true;  // look again at what is there now
     return {};
   }
-  return cv::DestroyPartnerInstance(game_thread, removal.player);
+  const Result<void> destroyed = cv::DestroyPartnerInstance(game_thread, removal.player);
+  if (destroyed) Trace("Archipelago: removed the set-aside partner's actor");
+  return destroyed;
 }
 
 Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
@@ -78,7 +95,12 @@ Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
     state.partner_removal = PartnerRemoval{
         .player = (*reading)->player, .instance = (*reading)->instance, .changes = changes};
   }
-  return cv::ShowPartnerNotice(game_thread, kPartnerNotice);
+  const Result<void> shown = cv::ShowPartnerNotice(game_thread, kPartnerNotice);
+  if (shown) {
+    Trace("Archipelago: set partner {} aside (partner: none), with the notice",
+          static_cast<int>((*reading)->buddy));
+  }
+  return shown;
 }
 
 }  // namespace

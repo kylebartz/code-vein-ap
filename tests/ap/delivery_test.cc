@@ -2896,6 +2896,22 @@ void SettlePartner() {
   for (int tick = 0; tick < 200; ++tick) Tick();
 }
 
+// How many times `line` was logged.
+int64_t LoggedCount(std::string_view line) {
+  return std::ranges::count(test::Logged(), std::string(line));
+}
+
+#ifdef CVAP_DEV
+// The lines a development build logs for a set-aside, in order, so a live window shows the notice
+// call and the calls that removed the actor.
+constexpr std::string_view kYakumoSetAside =
+    "info: Archipelago: set partner 1 aside (partner: none), with the notice";
+constexpr std::string_view kActorRemoved =
+    "info: Archipelago: removed the set-aside partner's actor";
+constexpr std::string_view kActorLeft =
+    "info: Archipelago: left the partner's actor; the partner or the field changed since the reset";
+#endif
+
 TEST_CASE(
     "partner none sets aside a chosen partner once, as the native choice does, with a notice") {
   const RuntimeFixture fixture;
@@ -2907,6 +2923,12 @@ TEST_CASE(
   CHECK_EQ(game->partner_destroys, 1);
   CHECK_FALSE(game->partner_instance);
   CHECK_EQ(game->partner_notices, 1);
+#ifdef CVAP_DEV
+  const auto set_aside = std::ranges::find(test::Logged(), std::string(kYakumoSetAside));
+  REQUIRE_NE(set_aside, test::Logged().end());
+  CHECK_EQ(std::count(set_aside, test::Logged().end(), std::string(kActorRemoved)), 1);
+  CHECK_EQ(LoggedCount(kActorLeft), 0);
+#endif
 
   // A partner chosen later in the menu (a SetBuddy call) is set aside the same way.
   game->buddy = kYakumo;
@@ -2916,6 +2938,53 @@ TEST_CASE(
   CHECK_EQ(game->partner_resets, 2);
   CHECK_EQ(game->partner_destroys, 2);
   CHECK_EQ(game->partner_notices, 2);
+}
+
+TEST_CASE(
+    "a title return and Continue set a saved chosen partner aside again and keep the story's") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  const cv::SaveRecord carrier = game->table;
+  SettlePartner();
+  REQUIRE_EQ(game->partner_resets, 1);
+
+  // The player quits without a native save, so Continue loads a save that still holds a partner
+  // and respawns it with no SetBuddy call. The title disconnects; the room's setting comes back
+  // with the next connection. The mod logs a connection after it has read that connection's
+  // options (OnConnected), so a new line and new scouts show the second handshake's setting
+  // arrived; the first handshake's line and scouts don't count.
+  constexpr std::string_view kConnectedLine = "info: Archipelago: connected as slot 1";
+  ToTitle();
+  const int64_t connections = LoggedCount(kConnectedLine);
+  const auto scouts = server.Count("LocationScouts");
+  REQUIRE_EQ(connections, 1);
+  const auto continue_save = [&] {
+    EnterBound(carrier);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return LoggedCount(kConnectedLine) > connections && server.Count("LocationScouts") > scouts;
+    }));
+    SettlePartner();
+  };
+  SUBCASE("a chosen partner") {
+    game->buddy = kYakumo;
+    game->partner_instance = kPartnerActor;
+    continue_save();
+    CHECK_EQ(game->partner_resets, 2);
+    CHECK_EQ(game->partner_destroys, 2);
+    CHECK_EQ(game->partner_notices, 2);
+    CHECK_EQ(game->buddy, cv::kNoBuddy);
+  }
+  SUBCASE("the story's Oliver stays") {
+    game->buddy = kOliver;
+    game->partner_instance = kPartnerActor;
+    continue_save();
+    CHECK_EQ(game->partner_resets, 1);
+    CHECK_EQ(game->partner_notices, 1);
+    CHECK_EQ(game->buddy, kOliver);
+    CHECK_EQ(game->partner_instance, kPartnerActor);
+  }
 }
 
 TEST_CASE("vanilla, a legacy room, an unreadable option and the rig leave the partner alone") {
@@ -3067,6 +3136,10 @@ TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal
   CHECK_EQ(game->partner_destroys, 0);
   CHECK_EQ(game->partner_resets, 1);
   CHECK_EQ(game->partner_instance, kPartnerActor);
+#ifdef CVAP_DEV
+  CHECK_EQ(LoggedCount(kActorLeft), 1);
+  CHECK_EQ(LoggedCount(kActorRemoved), 0);
+#endif
 }
 
 // --- Oliver's reward (data/catalog.json, oliver): one check from his withheld award.

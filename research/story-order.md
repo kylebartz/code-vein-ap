@@ -490,13 +490,15 @@ of Oliver counted once and left alone, and "Mia: White Ver." (type 7) counted on
 points:
 
 *   The field names match at Home Base and in the City.
-*   The notice is shown when a partner is set aside (not observed in W4).
+*   The notice is shown when a partner is set aside (not observed in W4; the development log's
+    set-aside line now shows the popup call succeeded).
 *   Which calls removed Mia's actor: the reset, then the delayed destroy, or the game after the
-    reset. W4 saw only the outcome.
+    reset. W4 saw only the outcome; the development log lines above now tell them apart.
 *   Why the menu offers "Mia: White Ver." on this save, which [Partner choice](#partner-choice)
     doesn't explain.
 *   The set-aside holds after a load, travel, a title return and a revisit. Travel into the
-    Underground with a chosen partner is covered only by a unit test.
+    Underground with a chosen partner, and a title return and Continue with the partner still
+    in the save, are covered only by unit tests.
 *   What a first run with `none` looks like, and whether `e02100` is written on the normal path.
 *   Whether the menu offers partners in the Underground before `e02100`, as
     [Partner choice](#partner-choice) predicts. Check the entry, the `Single` piece and the
@@ -510,6 +512,17 @@ points:
     tests a retry, not the first fight.
 
 A hot reload between the reset and the destroy leaves the actor until the next respawn.
+
+**After W4, not yet live** (#118). A development build (`CVAP_DEV`) now logs each step of a
+set-aside, so the next window can answer the two W4 questions from the log, not from screenshots; a
+release build logs nothing new. After the reset and a successful popup call, the mod logs "set
+partner N aside (partner: none), with the notice". After the delayed destroy it logs "removed the
+set-aside partner's actor". When the partner or the field changed before the destroy, it logs "left
+the partner's actor; the partner or the field changed since the reset" and destroys nothing. A
+logged notice line shows only that the popup call succeeded, not that the popup was seen. A delivery
+test covers a title return and Continue of a save that still holds the chosen partner: the partner
+is set aside again, with a second notice, and a saved Oliver stays. The live check is the same with
+a quit after the set-aside and no native save.
 
 ### Partner choice
 
