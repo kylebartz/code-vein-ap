@@ -777,9 +777,15 @@ Both loads resolved 30 groups without errors. The visited counts matched the
 offline prediction. Both first ticks were below 50 ms. The suite passed 16/16,
 including performance (Task exit 0). The parts are separately timed and do
 not include all first-tick work. Other timings also varied between trials.
-Repeat cold starts and hot reloads before closing #89.
+Later Steam trials repeated both measurements with 31 declaration groups. The
+[single label preview](native-ui.md#single-label-preview) took 42.9 ms cold
+and 30.6 ms on reload. The [mixed previews](native-ui.md#recipient-first-previews)
+took 42.4 and 31.2 ms. The [confirmed chest send](pickup-ui.md#native-chest-send-on-steam)
+took 43.0 and 33.5 ms. All three runs passed 16/16 including performance.
+These separate builds stayed within the same 50 ms first-tick budget. The
+startup event job and input observers have separate budgets.
 
-During the suite the worst frame was 221.6 ms, the worst tick and queue tick
+During the Stats suite the worst frame was 221.6 ms, the worst tick and queue tick
 both 216.5 ms. The queue carried work over on 28 ticks. The longest job step
 was character save hooks at 4.4 ms. These whole-suite measurements include
 synchronous work and are separate from the performance suite's bulk test.
