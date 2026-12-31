@@ -47,6 +47,8 @@ static Result<void> Start(const gml::mod::Host& host) {
   host.Info("code-vein-ap " CVAP_VERSION " loaded (generation {}, pid {})", host.Generation(),
             GetCurrentProcessId());
 
+  // Label rows require the texture pak; without it the mod does not start.
+  if (const auto pak = build::FindPickupTexturePak(); !pak) return std::unexpected(pak.error());
   const Result<build::Engine> engine = build::FindEngine(host);
   if (!engine) return std::unexpected(engine.error());  // nothing else can work
   if (const Result<bool> checked = build::CheckEngine(host, *engine); !checked) {

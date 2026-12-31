@@ -29,6 +29,9 @@ struct Build {
 [[nodiscard]] const Build* Detect();
 // The save directory for the detected game build (research/save.md).
 [[nodiscard]] Result<std::filesystem::path> FindSaveDirectory();
+// The mod's texture pak in the detected build's install, if it is there (research/native-ui.md,
+// "Label rows"). Label rows require it.
+[[nodiscard]] Result<std::filesystem::path> FindPickupTexturePak();
 
 // Resolves the active character slot in AppSaveManager (research/save.md).
 [[nodiscard]] Result<void> FindCharacterSlot(const gml::mod::Host& host);

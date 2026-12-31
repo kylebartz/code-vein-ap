@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "gml/mod.h"
@@ -394,6 +395,22 @@ Result<std::filesystem::path> FindSaveDirectory() {
   const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> path(raw, &CoTaskMemFree);
   if (FAILED(found) || !path) return Fail("cannot find the Code Vein save directory");
   return std::filesystem::path(path.get()) / "CodeVein" / "Saved" / "SaveGames";
+}
+
+Result<std::filesystem::path> FindPickupTexturePak() {
+  // Only Steam's layout is established: the exe in CodeVein/Binaries/Win64, the paks in
+  // CodeVein/Content/Paks.
+  if (Detect() != &kBuilds.front()) return Fail("the pak folder is unknown on this build");
+  std::array<wchar_t, MAX_PATH> exe{};
+  const DWORD length = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+  if (length == 0 || length == exe.size()) return Fail("cannot find the game's executable");
+  auto pak = std::filesystem::path(exe.data()).parent_path().parent_path().parent_path() /
+             "Content" / "Paks" / "CodeVeinAP-WindowsNoEditor.pak";
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(pak, error)) {
+    return Fail(std::format("the pickup texture pak is not installed: {}", pak.string()));
+  }
+  return pak;
 }
 
 Result<void> FindCharacterSlot(const gml::mod::Host& host) {

@@ -1529,8 +1529,12 @@ expires there drops the row with no submission and no retry. The row otherwise s
 count 1, the label, the recipient, the order and the stock article untouched. Native gains,
 award notices and the stock count preview `PreviewPickup` neither look the texture up nor change.
 The declaration group (`Texture2D`, its two getters and `Package`) resolves on the first tick in
-release builds too. A check that the pak is installed before the mod starts is proposed outside
-cv/ and not yet made.
+release builds too. The mod does not start without the pak:
+`build::FindPickupTexturePak` looks for `CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak`
+beside the Steam exe's folders, and `Start` returns its error before anything else, logged once
+as the init failure, with no title label. It proves the file, not that the game mounted it; the
+game mounts paks only at its own start, so the per-row lookup remains the proof. Development
+builds need the pak installed too.
 
 In `test_cv --test-case='pickup texture*,display label*'` the fake engine shows the texture
 through one submission of count 1 with the stock article's bytes unchanged. It refuses another
