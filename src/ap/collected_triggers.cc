@@ -39,7 +39,8 @@ static_assert(kHideable.size() <= cv::kMaxCollectedPlacements);
 enum class Attempt : uint8_t { kDone, kRetry, kDeferred };
 
 // One attempt for `wanted`.
-Result<Attempt> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet wanted) {
+[[nodiscard]] Result<Attempt> ApplyCollected(ue::GameThread game_thread, Saves& state,
+                                             GroundSet wanted) {
   bool stale = false;
   if (wanted != 0) {
     // Hiding waits for a quiet Offline field, as the mod's other effects; showing never waits.

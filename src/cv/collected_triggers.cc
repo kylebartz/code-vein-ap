@@ -269,8 +269,9 @@ bool InSlot(const HiddenTrigger& record) {
 // Shows each held trigger that isn't listed now, drops the records of those gone, shown or left
 // alone, and marks the listed placements still hidden. Keeps a busy trigger's record, and sets
 // `retry`. Goes on past a failure, whose record it keeps, and returns the first.
-Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
-                          std::span<bool> hidden, bool& retry) {
+[[nodiscard]] Result<void> ShowUnlisted(ue::GameThread game_thread,
+                                        std::span<const CollectedPlacement> collected,
+                                        std::span<bool> hidden, bool& retry) {
   Result<void> result;
   for (HiddenTrigger& record : Held() | std::views::join) {
     if (record.actor == 0) continue;

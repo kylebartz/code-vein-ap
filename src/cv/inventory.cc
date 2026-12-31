@@ -187,8 +187,12 @@ template <typename Component>
       .stored = EquipmentCount(type.storage_entry, type.storage.Read(*component), article, level)};
 }
 
+}  // namespace
+
+ue::Declarations& InventoryDeclarations() { return Types().group; }
+
 // The object at a CodeVein/Content/ asset path through AssetRegistryHelpers.GetAsset, or null.
-[[nodiscard]] Result<ue::Object> GetAsset(ue::GameThread game_thread, std::string_view asset) {
+Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset) {
   const InventoryTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
   const auto path = ArticleObjectPath(asset);
@@ -198,13 +202,9 @@ template <typename Component>
   return types.assets.get_asset.Call(game_thread, AssetData{.object_path = *name});
 }
 
-}  // namespace
-
-ue::Declarations& InventoryDeclarations() { return Types().group; }
-
 Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) {
   const InventoryTypes& types = Types();
-  const auto loaded = GetAsset(game_thread, asset);
+  const auto loaded = LoadAsset(game_thread, asset);
   if (!loaded) return std::unexpected(loaded.error());
 
   const ue::Object article = *loaded;
@@ -221,10 +221,6 @@ Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) 
     return Article{.object = article, .kind = ArticleKind::kUniqueItem};
   }
   return Article{.object = article, .kind = ArticleKind::kItem};
-}
-
-Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset) {
-  return GetAsset(game_thread, asset);
 }
 
 Result<InventoryCount> CountArticle(ue::GameThread game_thread, ue::Object player, Article article,
