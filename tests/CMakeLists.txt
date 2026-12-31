@@ -59,6 +59,11 @@ cvap_generate_shared_data("${shared_data_dir}")
 add_library(cvap_shared_data_test OBJECT shared_data_test.cc)
 target_include_directories(cvap_shared_data_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(cvap_shared_data_test PRIVATE cvap_options)
+# The offline #124 tables beside them, for dev runtime preflight; nothing in src/ includes them yet.
+cvap_generate_shared_data("${CMAKE_CURRENT_BINARY_DIR}/underground-data" UNDERGROUND)
+add_library(cvap_underground_data_test OBJECT underground_data_test.cc)
+target_include_directories(cvap_underground_data_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(cvap_underground_data_test PRIVATE cvap_options)
 
 if(TARGET gml::archipelago)
   FetchContent_GetProperties(game-mod-libs SOURCE_DIR ap_library_source)

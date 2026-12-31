@@ -170,6 +170,19 @@ install it alone under `custom_worlds/` and run
 `CODE_VEIN_TEST_UNDERGROUND=1 task -d apworld test`. Without this test flag the suite
 expects the preview archive.
 
+### Expanded C++ tables
+
+With `--underground` the generator writes `underground_data.h` in place of `shared_data.h`.
+Its namespace, `cvap::underground_data`, and include guard differ from the client's, so a
+translation unit can include both. It declares the same constants, enums and row types as
+`cvap::shared_data`, with data version 3, the three new item kinds, 25 items and 34 locations.
+`kLocationsByGameKey` lists `kLocations` indices in game key order. `FindLocation(game_key)`
+binary-searches it and returns null for a key outside the catalog. Generate the header in CMake
+with `cvap_generate_shared_data(<directory> UNDERGROUND)` and include it as
+`<folder>/underground_data.h`. Only `tests/underground_data_test.cc` includes it. Use it only in
+development builds, for a runtime preflight or index. Nothing may grant, report or suppress a
+placement from it until the mod supports eligibility and suppression for the expanded set (#124).
+
 The opt-in tracker uses Checks Only. Existing landmarks keep their labels. For a new
 check, the text after ` - ` in its catalog name identifies the place. Pending map
 calibration, the packager refuses the map variant rather than inventing coordinates.

@@ -118,22 +118,27 @@ function(cvap_layer name)
   target_compile_options(cvap_${name} PRIVATE ${cvap_mod_warnings})
 endfunction()
 
-# cvap_generate_shared_data(<directory>)
+# cvap_generate_shared_data(<directory> [UNDERGROUND])
 #   Writes the shared game data's consumer artifacts (data/README.md) into <directory> at configure
-#   time, again whenever the catalog or the generator changes.
+#   time, again whenever the catalog or the generator changes. UNDERGROUND writes the offline #124
+#   tables instead, with underground_data.h in place of shared_data.h.
 function(cvap_generate_shared_data directory)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "UNDERGROUND" "" "")
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
-  set_property(
-    DIRECTORY
-    APPEND
-    PROPERTY
-      CMAKE_CONFIGURE_DEPENDS
-        "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
-        "${PROJECT_SOURCE_DIR}/data/catalog.json"
+  set(
+    sources
+    "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
+    "${PROJECT_SOURCE_DIR}/data/catalog.json"
   )
+  set(flags)
+  if(arg_UNDERGROUND)
+    list(APPEND sources "${PROJECT_SOURCE_DIR}/data/underground.json")
+    set(flags --underground)
+  endif()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources})
   execute_process(
     COMMAND
-      "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/shared_data.py" --output
+      "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/shared_data.py" ${flags} --output
       "${directory}"
     COMMAND_ERROR_IS_FATAL ANY
   )

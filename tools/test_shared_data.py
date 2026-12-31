@@ -188,6 +188,18 @@ class SharedDataTest(unittest.TestCase):
             {path.name: path.read_bytes() for path in (self.work / "reordered").iterdir()},
         )
 
+    def test_default_generation_has_no_underground_header(self):
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.work / "out"
+        self.assertEqual(
+            sorted(path.name for path in output.iterdir()),
+            ["shared_data.h", "tracker.json", "world.json"],
+        )
+        header = (output / "shared_data.h").read_text(encoding="utf-8")
+        self.assertIn("namespace cvap::shared_data {", header)
+        self.assertNotIn("underground", header.lower())
+
 
 class UndergroundTest(unittest.TestCase):
     """Offline #124 projection against the independent Steam #9 journal."""
@@ -265,7 +277,7 @@ class UndergroundTest(unittest.TestCase):
         self.assertEqual(len(placements), 34)
         self.assertEqual(placements.pop("Boss_St02")["vanilla_item"], 610002)
         items = {row["id"]: row for row in world["items"]}
-        header = (self.work / "out/shared_data.h").read_text(encoding="utf-8")
+        header = (self.work / "out/underground_data.h").read_text(encoding="utf-8")
         journal = (_ROOT / "research/checks-rcu.md").read_text(encoding="utf-8")
         for line in journal.splitlines():
             if not line.startswith("| `") or " | Fresh " not in line:
@@ -284,6 +296,28 @@ class UndergroundTest(unittest.TestCase):
             self.assertIn(f'Location{{{row["id"]}, "{game_key}"', header)
             self.assertIn(f'"{item["article"]}"', header)
         self.assertFalse(placements)
+
+    def test_header_is_a_separate_namespace_with_a_game_key_index(self):
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.work / "out"
+        # data/README.md: the expanded tables never replace the client's cvap::shared_data.
+        self.assertEqual(
+            sorted(path.name for path in output.iterdir()),
+            ["tracker.json", "underground_data.h", "world.json"],
+        )
+        header = (output / "underground_data.h").read_text(encoding="utf-8")
+        self.assertIn("#ifndef UNDERGROUND_DATA_H_", header)
+        self.assertIn("namespace cvap::underground_data {", header)
+        self.assertIn("kDataVersion = 3;", header)
+        keys = sorted(row["game_key"] for row in self.read("world.json")["locations"])
+        ids = {row["game_key"]: row["id"] for row in self.read("world.json")["locations"]}
+        index = header.split("kLocationsByGameKey{{", 1)[1].split("}}", 1)[0]
+        locations = sorted(ids.values())
+        self.assertEqual(
+            [locations[int(entry)] for entry in index.replace(",", " ").split()],
+            [ids[key] for key in keys],
+        )
 
     def test_projection_counts_and_exit_rules(self):
         result = self.generate()

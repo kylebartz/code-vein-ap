@@ -89,7 +89,11 @@ The [offline catalog](../data/README.md#offline-underground-catalog-124) produce
 definitions including the Seal and 34 distinct checks. `tools/test_shared_data.py` compares
 the placements against the [Steam journal](checks-rcu.md#underground-catalog-124) and the
 preview identities against the unchanged base. A C++23 compile of the generated header checked
-the counts, exit map, veil and Chemical Light bundle. Default generation produced byte-identical
+the counts, exit map, veil and Chemical Light bundle. The [expanded header](../data/README.md#expanded-c-tables)
+now has its own namespace and a game key index. `tests/underground_data_test.cc` checks it in
+the native and cross builds beside the preview header. Every placement is found by its own
+key, Boss_St02 is Oliver and UC5 gives the map. A key outside the catalog is not found. A
+generator that skipped the key comparison failed it. Default generation produced byte-identical
 preview tables for all three consumers. The shared item classifier changed the Python
 source in both archives. Installed separately in Archipelago 0.6.8, each passed 50
 framework tests. The preview kept its item classifications. In the expanded pool the
