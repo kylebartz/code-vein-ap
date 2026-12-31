@@ -1325,6 +1325,102 @@ unloading, including while paused, before introducing an interactive layer.
 Sampling also misses short presses or intervening capture loss. Keep it out
 of the [request adapter](#settings-requests-from-the-inventory).
 
+### Stock cursor ownership
+
+**Steam 1.53.93354 (exe SHA-256 `8fa550fe…0e172`), static only, 2026-12-31, #97, #99.**
+Addresses are virtual at image base 0x140000000. This executable relocates function
+bodies into `.code` behind `jmp` thunks. Each address below is the body. Offsets are
+instruction reads in that body. The SDK supplies the field names. No live check yet.
+
+**The stock owner.** `UIManagerComponent.CreateMenu` (body near `0x1470ef71d`) stores
+its ShowCursor argument at MenuBase+0x2BD and sets +0x2BC. Both lie in the SDK's
+`Pad_2B0`. The stack slot matches the eighth argument. When the menu is placed
+(`0x14713d167`), the manager increments a cursor request count at UIManager+0x210
+if both bytes are set. It then calls the enable function (`0x14719e9a6`). On close
+(`0x1470fe0c1`), it decrements the count. At zero, with UIManager+0x214 set, it calls
+hide and clears +0x214. `BP_FieldMenuUIComponent.Open` passes ShowCursor true for
+`WDT_FieldMenu_C`, so the inventory owns one count from open to close.
+
+**Enable** (`0x14719e9a6`) returns at once if +0x214 is already set. Otherwise it
+needs the platform name `"Windows"` and a false byte at +0x30 of an object reached
+from a singleton (`0x1468e4370`). That offset matches `UAppSettings.bGamePadOnly`.
+The owner was not proved. No cooked `DefaultGame.ini` sets an AppSettings section.
+If the cursor has been hidden for longer than `HiddenTimeToCenterMouse` (+0x164,
+using the hide time at +0x228), it calls the viewport's vfunc +0xE0 with half the
+viewport size, which centers the mouse. Then it sets +0x214 and calls show. W34b's
+Stats park at (1920, 1080) on 3840×2160 matches this centering.
+
+**Show and hide change the input mode.** Show (`0x147196e80`) sets
+`APlayerController.bShowMouseCursor` (0x5B0 bit 0) and calls the controller's vfunc
++0xB18 with the struct vtable at `0x142d98930`. It records the show time at
+UIManager+0x230. Hide (`0x147196cb0`) clears the bit, calls +0xB18 with the vtable at
+`0x142d98940` and byte +8 = 1, and records +0x228. UMG's `SetInputMode_GameOnly`
+body (`0x14d1e9af0`) builds the second struct the same way. `SetInputMode_GameAndUIEx`
+(`0x1418efe40`) builds the first. So show applies GameAndUI with no focus widget,
+DoNotLock and no hide-during-capture. Hide applies GameOnly with
+bConsumeCaptureMouseDown.
+
+**Auto-hide in the tick.** UIManager vtable `0x142d9da80`, slot 0x300 (`0x1471a5970`),
+runs only while +0x214 is set. If the top input listener (`BaseInputController`+0x6E0,
+`0x146f33d70`) is a MenuBase with `bAlwaysShowMouseCursor` (+0x274), it zeroes +0x220
+and makes sure the cursor is shown. Otherwise it reads a Slate application time at
++0x4C0 and subtracts it from the current time. The +0x4C0 field is probably the last
+user interaction, which is unverified. If that idle time reaches
+`TimeToHideMouseCursor` (+0x160), and the cursor has been shown longer than +0x160
+(using +0x230), it calls hide. If the idle time is below the threshold and the cursor
+is hidden, it calls show. The UIManager constructor (`0x1470b08e9`) sets both
+timeouts to 3.0 s. `SetTimeToHideMouseCursor` only writes +0x160. Neither field is
+in a cooked asset (both Transient).
+
+**Who keeps the cursor.** The MenuBase constructor (`0x1470aee0d`) sets
+`bEnableMouseEvent` 1, `bEnableMouseEventBlocking` 0 and `bAlwaysShowMouseCursor` 0.
+In UserInterface packages only `WDT_PageSkin` and `WDT_TitleLicensePage` name
+`bAlwaysShowMouseCursor`. `WDT_FieldMenu` names only `bConsumeLeftClickEvent`, so it
+keeps the defaults and is subject to the 3 s hide. `WDT_FieldMenu` calls
+`BeginListeningInput(3, MaskAnalog false, MaskButton true)` at ubergraph 1993 and 2413.
+The cooked input maps MouseX/MouseY to `Turn`/`LookUp`. Capture is
+`CapturePermanently_IncludingInitialMouseDown` with `LockOnCapture`.
+
+**A possible cause of the W34b result (unproved).** Stats was open for 67 s with no
+mouse input before the first move, and 100 s before the return. If the tick hid the
+cursor as read above, the manager had applied GameOnly before either move. A
+captured move in GameOnly would reach the viewport as MouseX/MouseY. The field menu
+leaves analog unmasked, so that move could turn the camera without any widget
+hover. This would fit the camera turn on the return and no hover on the forward
+move. It was not observed. Neither the cursor state nor the input mode at each move
+was recorded. The result also does not show that the weapon slot lacks a hover
+response. The hover frame shows no cursor, but captures may omit the hardware
+cursor. Whether GameAndUI deltas reach the look axes is engine behavior and was not
+read here.
+
+**Consequences.**
+
+*   Ownership: the stock count already pairs inventory open with show and close
+    with hide, and hide applies GameOnly for gameplay. A second owner that calls
+    SetInputMode or SetShowMouseCursor, or changes the timeouts or the count, would
+    unbalance the count or fight the tick.
+*   Observation: the states that matter are `bShowMouseCursor`, IgnoreLookInput, the
+    manager's request count and enabled flag, both timeouts and timestamps, the top
+    listener's class and its MenuBase mouse flags. Compare them on open, after 3 s
+    idle, after one wake and on close. The offsets above locate these fields in this
+    executable only. They do not specify how to read them.
+    `InputDeviceManager.GetCurrentInputDeviceType` reads the manager's +0x100. It is
+    not one of the cursor gates read here.
+*   Trials: if the hide path is real, a move made while `bShowMouseCursor` is 0 may
+    go to the camera, not to widgets. Confirm the cursor is shown before targeting
+    and keep within the 3 s window.
+*   Camera isolation: the tick keeps the cursor shown while the top listener is a
+    MenuBase with `bAlwaysShowMouseCursor`. Analog masking on the listener is the
+    other stock mechanism. Neither has been tested on the inventory.
+*   Candidate positive target (unverified): `WDT_FieldMenu.OnMouseEnterMenuPiece`
+    (6403) can change selection (6814). If the top tab row consists of its menu pieces,
+    hovering the tab next to Status while the cursor is shown should move the visible
+    selection frame without a click. That frame is visible around Status in
+    w34b-hover. The weapon slot belongs to a page, not to the field menu.
+*   Open: identify Slate +0x4C0 and the `bGamePadOnly` owner, read whether the hover
+    path in `MenuBase` and `MenuPieceBase` gates on `bEnableMouseEvent` or the
+    blocking menu, and check camera input under GameAndUI in the game.
+
 ### Offline policy and integration boundary
 
 `ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.
