@@ -1,0 +1,36 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+// The stock inventory's cursor ownership, development builds only. The UI manager hides the
+// cursor and applies GameOnly after its idle timeout unless the top input listener is a MenuBase
+// with bAlwaysShowMouseCursor (Steam 1.53.93354, research/connection-ui.md, "Stock cursor
+// ownership"). These calls read and set that flag on one live field menu and nothing else: the
+// manager keeps its request count, timeouts and input modes, and still closes the menu.
+#ifndef SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_
+#define SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_
+
+#include "base/error.h"
+#include "ue/declare.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
+
+namespace cvap::cv {
+
+[[nodiscard]] ue::Declarations& InventoryCursorDeclarations();
+
+// Whether `field_menu`, a live WDT_FieldMenu_C instance, is the input controller's top listener
+// now. Fails for any other object, or without a live game instance or input controller.
+[[nodiscard]] Result<bool> OwnsInventoryInput(ue::GameThread thread, ue::Object field_menu);
+
+// The menu's bAlwaysShowMouseCursor, read from the field and from IsAlwaysShowMouseCursor, which
+// must agree. Ownership isn't required, so it can be read after the menu closes.
+[[nodiscard]] Result<bool> InventoryCursor(ue::GameThread thread, ue::Object field_menu);
+
+// Sets only this menu's bAlwaysShowMouseCursor through the reflected by-name setter, then reads
+// it back. Enabling requires the menu to own input; disabling doesn't, so the flag can be
+// cleared on close or unload. Fails if the readback doesn't show the requested value.
+[[nodiscard]] Result<void> SetInventoryCursor(ue::GameThread thread, ue::Object field_menu,
+                                              bool enabled);
+
+}  // namespace cvap::cv
+#endif  // SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_

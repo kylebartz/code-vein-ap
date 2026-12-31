@@ -46,8 +46,11 @@ if(CODE_VEIN_AP_DEV)
       cv/approach_test.cc
       cv/display_item_test.cc
       cv/display_label_test.cc
+      cv/inventory_cursor_test.cc
       cv/pointer_receiver_test.cc
   )
+  # The development cursor helper's header is internal to cv/; only its test reads it here.
+  target_include_directories(test_cv PRIVATE ${PROJECT_SOURCE_DIR}/src/cv/internal)
 endif()
 if(TARGET cvap::dev)
   cvap_test(dev SOURCES dev/journal_test.cc dev/pickup_preview_test.cc dev/registry_test.cc)

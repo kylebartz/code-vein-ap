@@ -32,5 +32,8 @@ cvap_layer(
 )
 
 if(CODE_VEIN_AP_DEV)
-  target_sources(cvap_cv PRIVATE approach.cc checkpoints.cc pointer_receiver.cc positioning.cc)
+  target_sources(
+    cvap_cv
+    PRIVATE approach.cc checkpoints.cc inventory_cursor.cc pointer_receiver.cc positioning.cc
+  )
 endif()
