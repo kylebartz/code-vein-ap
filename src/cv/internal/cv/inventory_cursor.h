@@ -25,7 +25,7 @@ inline constexpr std::string_view kFieldMenu = "WDT_FieldMenu_C";
 [[nodiscard]] ue::Declarations& InventoryCursorDeclarations();
 
 // Whether `field_menu`, a live WDT_FieldMenu_C instance, is the input controller's top listener
-// now. Fails for any other object, or without a live game instance or input controller.
+// now. An absent or different listener yields false. An invalid menu or game instance fails.
 [[nodiscard]] Result<bool> OwnsInventoryInput(ue::GameThread thread, ue::Object field_menu);
 
 // The menu's bAlwaysShowMouseCursor, read from the field and from IsAlwaysShowMouseCursor, which

@@ -98,7 +98,7 @@ class ConnectionPanelWatch {
   // False while waiting for a busy owner or when another listener has input.
   // A deferred restore blocks acquiring any replacement until the next inspection.
   [[nodiscard]] Result<bool> FollowInventory(ue::GameThread thread, InventoryCursorState& cursor,
-                                             ue::Object menu) const;
+                                             ue::Object menu);
   // If the original menu was busy on disable, retry cleanup even with no card or
   // active watcher. Both objects outlive their queued jobs.
   [[nodiscard]] Result<void> RetryCleanup(InventoryCursorState& cursor, uint64_t tick);
@@ -114,6 +114,7 @@ class ConnectionPanelWatch {
   std::atomic<bool> stopping_ = false;
   StatsOwner candidate_;
   bool automatic_ = false;
+  bool first_inventory_check_ = false;
   bool suppressed_ = false;
   bool absent_ = false;
   bool cancelled_ = false;

@@ -1483,7 +1483,10 @@ name and compare field and getter before and after the call. Reject disagreement
 Record an override only for a previously false flag. Retain the menu slot,
 address and name as plain host data before the write, including if readback fails.
 The flag follows the menu across a widget tree rebuild. A busy slot stays pending
-for cleanup. The game thread retries independently of the card and opt-in, with
+for cleanup. A fresh opt-in finishes any prior restoration before accepting the
+same owner again. The setter might have cleared the flag before readback failed.
+This recovery is covered by a fake game-thread test after the Steam trial below.
+The game thread retries independently of the card and opt-in, with
 at most one job outstanding. Never write through a different slot occupant. Back, ownership loss,
 departure, disable and shutdown end the request. If the game thread stops through
 the shutdown timeout, a subsequent development load can finish cleanup. Without

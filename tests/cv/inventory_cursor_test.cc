@@ -47,6 +47,7 @@ struct Calls {
   test::FakeMemory* memory = nullptr;
   bool drop_writes = false;  // the setter finds nothing and returns, as it does by name
   bool getter_lies = false;
+  bool fail_after_clear = false;
   struct Set {
     Address object;
     ue::FName name;
@@ -79,6 +80,7 @@ void ProcessEvent(Address receiver, Address function, void* params) {
   calls->sets.push_back(set);
   if (!calls->drop_writes && set.name.index == calls->name_index) {
     calls->memory->Write<uint8_t>(set.object + kFlag, set.value ? 1 : 0);
+    if (!set.value && calls->fail_after_clear) calls->getter_lies = true;
   }
 }
 
@@ -97,7 +99,8 @@ struct Cursor {
     calls = &log;
     log.memory = &memory;
     ue::SetGlobals(engine.Globals());
-    memory.Write(vtable + 0x1F8, &ProcessEvent);
+    const auto slot = static_cast<Address>(engine.Globals().process_event_slot);
+    memory.Write(vtable + (slot * sizeof(Address)), &ProcessEvent);
     AddMenus();
     AddInput();
     AddSetter();
@@ -267,6 +270,36 @@ TEST_CASE("inventory cursor shutdown with a surviving menu and no next load") {
   CHECK_EQ(t.Flag(), !available);
   CHECK(test::Jobs().empty());
   *saved = {};
+}
+
+TEST_CASE("automatic inventory rechecks the same menu after failed disable readback") {
+  Cursor t;
+  t.log.listener = t.menu;
+  test::OnGameThread([&](ue::GameThread thread) {
+    Cursor::Resolve(thread);
+    cv::InventoryCursorState state;
+    cv::ConnectionPanelWatch watch;
+    watch.SetAutomatic(true);
+    REQUIRE(watch.FollowInventory(thread, state, t.Menu()) == true);
+    REQUIRE(t.Flag());
+
+    watch.SetAutomatic(false);
+    t.log.fail_after_clear = true;
+    REQUIRE_FALSE(state.Update(thread, {}));
+    REQUIRE_FALSE(t.Flag());
+    REQUIRE(state.Changed());
+
+    watch.SetAutomatic(true);
+    CHECK_FALSE(watch.FollowInventory(thread, state, t.Menu()).has_value());
+    t.log.getter_lies = false;
+    t.log.fail_after_clear = false;
+    REQUIRE(watch.FollowInventory(thread, state, t.Menu()) == true);
+    CHECK(t.Flag());
+    CHECK_EQ(t.log.sets.size(), 3);
+
+    REQUIRE(state.Update(thread, {}));
+    CHECK_FALSE(t.Flag());
+  });
 }
 
 TEST_CASE("automatic inventory waits for a busy menu before transferring cursor ownership") {

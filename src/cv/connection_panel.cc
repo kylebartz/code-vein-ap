@@ -379,9 +379,17 @@ Result<void> InventoryCursorState::Update(ue::GameThread thread, InventoryOwner 
 // The native manager owns the cursor count, timeouts and input mode. Only its
 // current menu listener may request an exemption from auto-hide.
 Result<bool> ConnectionPanelWatch::FollowInventory(ue::GameThread thread,
-                                                   InventoryCursorState& cursor,
-                                                   ue::Object menu) const {
+                                                   InventoryCursorState& cursor, ue::Object menu) {
   if (!automatic_ || Stopping() || cursor.Busy(thread)) return false;
+
+  // A previous disable can write the flag and then fail readback. Finish
+  // that cleanup before trusting a cached owner, even on the same menu.
+  if (first_inventory_check_) {
+    const auto cleared = cursor.Update(thread, {});
+    if (!cleared) return std::unexpected(cleared.error());
+    first_inventory_check_ = false;
+  }
+
   InventoryOwner next;
   if (menu) {
     const auto top = OwnsInventoryInput(thread, menu);
@@ -492,6 +500,7 @@ Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
 void ConnectionPanelWatch::SetAutomatic(bool enabled) {
   if (automatic_ == enabled) return;
   automatic_ = enabled;
+  first_inventory_check_ = enabled;
   cancelled_ = pending_;
   candidate_ = {};
   suppressed_ = false;
