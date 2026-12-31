@@ -176,24 +176,28 @@ class SealTest(unittest.TestCase):
             }
             for _, items in _SEAL_LEDGERS.values()
         ]
-        for replay, start, error in (
-            (RuntimeError("InvalidPacket"), 0, "InvalidPacket"),
-            (TimeoutError(), 7, "index"),
+        # MultiServer broadcasts Goal to all teams with the finishing player's identity.
+        vein = {"team": 0, "slot": 1}
+        for player, replay, start, error in (
+            (vein, RuntimeError("InvalidPacket"), 0, "InvalidPacket"),
+            (vein, TimeoutError(), 7, "index"),
+            ({"team": 0, "slot": 2}, TimeoutError(), 0, "one Goal"),
+            ({"team": 1, "slot": 1}, TimeoutError(), 0, "one Goal"),
         ):
             with (
-                self.subTest(replay=replay, start=start),
+                self.subTest(player=player, replay=replay, start=start),
                 mock.patch.object(rooms.ap_test_rig, "connect_player") as connect,
                 mock.patch.object(rooms.ap_test_rig, "check"),
                 mock.patch("sys.stdout"),
             ):
                 client = mock.Mock()
-                logins = [{}, {}, {}, {}] + [
+                logins = [{}, vein, vein, vein] + [
                     {"checked_locations": checked} for checked, _ in _SEAL_LEDGERS.values()
                 ]
                 connect.return_value.__enter__.side_effect = [(client, login) for login in logins]
                 client.receive.side_effect = [
                     {"checked_locations": [611000]},
-                    {"type": "Goal"},
+                    {"type": "Goal", **player},
                     TimeoutError(),
                     replay,
                     receipts[0] | {"index": start},

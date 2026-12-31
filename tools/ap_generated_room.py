@@ -242,15 +242,16 @@ def _status(port, name, game):
         )
 
 
-def _goals(client):
-    """How many `Goal` broadcasts the client reads before the server has been quiet for 2 s."""
+def _goals(client, connected):
+    """Count this player's Goal broadcasts until 2 s of silence (MultiServer.py)."""
     goals = 0
     while True:
         try:
             packet = client.receive("PrintJSON", timeout=2)
         except TimeoutError:
             return goals
-        goals += packet.get("type") == "Goal"
+        if packet.get("type") == "Goal":
+            goals += (packet["team"], packet["slot"]) == (connected["team"], connected["slot"])
 
 
 def _resend(client, locations, new):
@@ -277,13 +278,13 @@ def rehearse_route(port):
             ap_test_rig.check(script, script_connected, 611002)  # step 6: the Seal
             ap_test_rig.check(vein, connected, 611003)  # step 7: Oliver, then the goal
             vein.send("StatusUpdate", status=30)
-            if _goals(vein) != 1:
+            if _goals(vein, connected) != 1:
                 raise RuntimeError("expected one Goal broadcast after Oliver")
-        with connect(port, "Vein") as (vein, _):  # step 9: the cold Continue's replay
+        with connect(port, "Vein") as (vein, connected):  # step 9: the cold Continue's replay
             print("Cold Continue: Vein resends its log and its goal", flush=True)
             vein.send("LocationChecks", locations=sorted(_SEAL_LEDGERS["Vein"][0]))
             vein.send("StatusUpdate", status=30)
-            if _goals(vein):
+            if _goals(vein, connected):
                 raise RuntimeError("the cold Continue's replay broadcast a second Goal")
     ledgers = {}
     for name in _PLAYERS:
