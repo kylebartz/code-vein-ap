@@ -1,5 +1,6 @@
 """Tests for the generated room's player files and scenario reading."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import unittest
 from unittest import mock
@@ -137,6 +138,54 @@ _SEAL_LEDGERS = {
 }
 
 
+def _seal_room(player, reject_replay, start):
+    """One server, with independent command replies for every slot, reconnect and tracker."""
+    checked = {name: set() for name in _SEAL_LEDGERS}
+    goals = set()
+
+    @contextmanager
+    def connect(port, name, **_options):
+        del port
+        slot = 1 if name == "Vein" else 2
+        inbox = {}
+
+        def send(command, **args):
+            if command == "LocationChecks":
+                new = sorted(set(args["locations"]) - checked[name])
+                checked[name].update(new)
+                if new:
+                    inbox["RoomUpdate"] = {"checked_locations": new}
+            elif command == "StatusUpdate":
+                if name not in goals:
+                    goals.add(name)
+                    inbox["PrintJSON"] = {"type": "Goal", **player}
+                elif reject_replay:
+                    inbox["PrintJSON"] = RuntimeError("InvalidPacket")
+            elif command == "Sync":
+                inbox["ReceivedItems"] = {
+                    "index": start,
+                    "items": [
+                        {"item": item, "location": loc, "player": finder}
+                        for item, loc, finder in _SEAL_LEDGERS[name][1]
+                    ],
+                }
+            else:
+                raise AssertionError(command)
+
+        def receive(command, **_options):
+            reply = inbox.pop(command, None)
+            if reply is None:
+                raise TimeoutError(command)
+            if isinstance(reply, RuntimeError):
+                raise reply
+            return reply
+
+        client = mock.Mock(send=send, receive=receive)
+        yield client, {"team": 0, "slot": slot, "checked_locations": sorted(checked[name])}
+
+    return connect
+
+
 class SealTest(unittest.TestCase):
     """The #125 rehearsal room: Vein's Seal in Script's world."""
 
@@ -166,45 +215,27 @@ class SealTest(unittest.TestCase):
                 check_rewards("seal", _NAMES, changed)
 
     def test_replay_requires_success_and_full_receipts(self):
-        # Simulate the replies that remain after each check's own acknowledgement.
-        receipts = [
-            {
-                "index": 0,
-                "items": [
-                    {"item": item, "location": loc, "player": finder} for item, loc, finder in items
-                ],
-            }
-            for _, items in _SEAL_LEDGERS.values()
-        ]
         # MultiServer broadcasts Goal to all teams with the finishing player's identity.
         vein = {"team": 0, "slot": 1}
-        for player, replay, start, error in (
-            (vein, RuntimeError("InvalidPacket"), 0, "InvalidPacket"),
-            (vein, TimeoutError(), 7, "index"),
-            ({"team": 0, "slot": 2}, TimeoutError(), 0, "one Goal"),
-            ({"team": 1, "slot": 1}, TimeoutError(), 0, "one Goal"),
+        for player, reject, start, error in (
+            (vein, False, 0, None),
+            (vein, True, 0, "InvalidPacket"),
+            (vein, False, 7, "index"),
+            ({"team": 0, "slot": 2}, False, 0, "one Goal"),
+            ({"team": 1, "slot": 1}, False, 0, "one Goal"),
         ):
             with (
-                self.subTest(player=player, replay=replay, start=start),
-                mock.patch.object(rooms.ap_test_rig, "connect_player") as connect,
-                mock.patch.object(rooms.ap_test_rig, "check"),
+                self.subTest(player=player, reject=reject, start=start),
+                mock.patch.object(
+                    rooms.ap_test_rig, "connect_player", _seal_room(player, reject, start)
+                ),
                 mock.patch("sys.stdout"),
             ):
-                client = mock.Mock()
-                logins = [{}, vein, vein, vein] + [
-                    {"checked_locations": checked} for checked, _ in _SEAL_LEDGERS.values()
-                ]
-                connect.return_value.__enter__.side_effect = [(client, login) for login in logins]
-                client.receive.side_effect = [
-                    {"checked_locations": [611000]},
-                    {"type": "Goal", **player},
-                    TimeoutError(),
-                    replay,
-                    receipts[0] | {"index": start},
-                    receipts[1],
-                ]
-                with self.assertRaisesRegex(RuntimeError, error):
+                if error is None:
                     rooms.rehearse_route(38281)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, error):
+                        rooms.rehearse_route(38281)
 
     def test_ledgers(self):
         check_ledgers(_SEAL_LEDGERS)
