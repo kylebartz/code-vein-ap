@@ -162,7 +162,7 @@ CVAP_EXPECT(character_slot, "Steam 1.53.93354", 0x6D280F9)
 CVAP_SIGNATURE(character_save_task, "character async save task", "48 89 35 ?? ?? ?? ?? EB 0A 48 89 DE 48 89 1D ?? ?? ?? ?? F6 C3 01 74 ?? 48 8B 8D F8 00 00 00", 3, kRip32)
 CVAP_EXPECT(character_save_task, "Steam 1.53.93354", 0x413F990)
 
-// Steam property operations for the development label check (native-ui.md).
+// Steam property operations for pickup labels (native-ui.md).
 CVAP_SIGNATURE(text_initialize, "initialize a text property", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 31 DB 48 89 D6 48 89 CF 39 59 30 7E 1E 0F 1F 40 00 89 D8 0F AF 47 34", 0, kNone)
 CVAP_EXPECT(text_initialize, "Steam 1.53.93354", 0x9F8D830)
 CVAP_SIGNATURE(text_destroy, "destroy a text property", "48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 31 FF 48 89 D5 48 89 CE 39 79 30 7E 54 48 89 5C 24 30 89 F8 0F AF 46 34 48 63 D8 48 8B 5C 2B 08 48 85 DB 74 30 83 C8 FF F0 0F C1 43 08 83 F8 01", 0, kNone)

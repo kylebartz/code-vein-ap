@@ -11,8 +11,9 @@
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
-#ifdef CVAP_DEV
 namespace cvap::cv {
+
+#ifdef CVAP_DEV
 
 // The caller must protect creation through dispatch and revalidate the attachment
 // and HUD. The fake engine is the only provider so far (research/native-ui.md).
@@ -31,6 +32,8 @@ class DisplayItemScope {
                                                 std::u16string_view label, ue::Object icon) = 0;
 };
 
+#endif
+
 struct DisplayItemTarget {
   ue::Object instance;
   ue::Object indicator;
@@ -41,6 +44,7 @@ struct DisplayItemTarget {
 // agree. The caller keeps the article live throughout this game-thread call.
 [[nodiscard]] Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article);
 
+#ifdef CVAP_DEV
 // After field readiness, test construction alone. No reference escapes the call.
 [[nodiscard]] Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance);
 
@@ -48,19 +52,23 @@ struct DisplayItemTarget {
 [[nodiscard]] Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance,
                                              ue::Object source, std::u16string_view label);
 
-// One synchronous development preview after the caller checks the quiet field
-// and resolves its HUD. No inventory change, retry or notice ownership.
-[[nodiscard]] Result<void> PreviewDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
-                                               std::u16string_view label);
+#endif
 
-// Resolved on the first development tick.
+// One synchronous submission after the caller checks the quiet field
+// and resolves its HUD. No inventory change, retry or notice ownership.
+[[nodiscard]] Result<void> ShowDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
+                                            std::u16string_view label);
+
+// Resolved on the first tick.
 [[nodiscard]] ue::Declarations& DisplayItemDeclarations();
 
+#ifdef CVAP_DEV
 // One synchronous attempt. Success means the indicator returned true. It cannot
 // establish that the page displayed the row. Never retry a submitted notification.
 [[nodiscard]] Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
                                              DisplayItemTarget target, std::u16string_view label);
 
-}  // namespace cvap::cv
 #endif
+
+}  // namespace cvap::cv
 #endif  // SRC_CV_INCLUDE_CV_DISPLAY_ITEM_H_

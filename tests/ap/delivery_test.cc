@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -1679,37 +1678,53 @@ TEST_CASE("a burst of confirmed sends waits for the field and preserves confirma
   }));
   Settle();
   CHECK(game->notices.empty());
-
+  CHECK(game->pickup_labels.empty());
   CHECK_EQ(game->grants, 0);
-  game->notice_time.emplace();
-  game->grant_ready = true;
-  REQUIRE(fake::WaitUntil([] {
-    Tick();
-    return !game->notices.empty() && Applied(2);
-  }));
-  Settle();
-  REQUIRE_EQ(game->notices, std::vector<std::string>{"Script's Bow"});
 
-  CHECK_EQ(Count(kHeavyAxe), 2);
-  SUBCASE("the single stock popup has time to finish before the next send") {
-    *game->notice_time += std::chrono::milliseconds(2999);
-    Settle();
-    CHECK_EQ(game->notices.size(), 1);
-    *game->notice_time += std::chrono::milliseconds(1);
-    Settle();
-    REQUIRE_EQ(game->notices.size(), 2);
-    CHECK_EQ(game->notices.back(), "Script's Hookshot");
+  SUBCASE("a refused row is consumed once without a fallback popup") {
+    game->reject_pickup_label = true;
   }
-  SUBCASE("detaching drops the waiting send") {
+  SUBCASE("both rows reach the native stack without advancing a popup clock") {
+    game->reject_pickup_label = false;
+  }
+  SUBCASE("detaching drops both unsubmitted rows") {
     Reload(Save());
     REQUIRE(fake::WaitUntil([&] {
       Tick();
-      return server.Count("Connect") >= 2 && Applied(2);
+      return server.Count("Connect") >= 2;
     }));
-    *game->notice_time += std::chrono::seconds(4);
+    game->grant_ready = true;
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return Applied(2);
+    }));
     Settle();
-    CHECK_EQ(game->notices.size(), 1);
+    CHECK(game->pickup_labels.empty());
+    CHECK(game->notices.empty());
+    CHECK_EQ(game->grants, 2);
+    return;
   }
+
+  game->grant_ready = true;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return Applied(2);
+  }));
+  Settle();
+
+  CHECK(game->notices.empty());
+  REQUIRE_EQ(game->pickup_labels, std::vector<std::string>{"Script's Bow", "Script's Hookshot"});
+  CHECK_EQ(Count(kHeavyAxe), 2);
+  CHECK_EQ(game->grants, 2);
+
+  Reload(Save());
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return server.Count("Connect") >= 2 && Applied(2);
+  }));
+  Settle();
+  CHECK_EQ(game->pickup_labels.size(), 2);
+  CHECK(game->notices.empty());
   CHECK_EQ(game->grants, 2);
 }
 
@@ -1728,6 +1743,7 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
     return Connected(server) && CachedReward(saves, kGeneratedSeed, kAdd4, "Hookshot", "Script");
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   const auto attempts = server.Count("LocationChecks");
@@ -1738,6 +1754,7 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
   }));
   Settle();
   CHECK(Checked(server).empty());
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   server.Stop();
@@ -1751,6 +1768,7 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
     return LoggedCheck(kUc4);
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   SUBCASE("the same client reconnects") {}
@@ -1759,11 +1777,11 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
   server.Start();
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return Checked(server).contains(kUc4) && game->notices.size() == 2;
+    return Checked(server).contains(kUc4) && game->pickup_labels.size() == 2;
   }));
   CHECK(Checked(server).contains(kAdd4));
-  CHECK_EQ(std::ranges::count(game->notices, "Script's Hookshot"), 1);
-  CHECK_EQ(std::ranges::count(game->notices, "Script's Bow"), 1);
+  CHECK_EQ(std::ranges::count(game->pickup_labels, "Script's Hookshot"), 1);
+  CHECK_EQ(std::ranges::count(game->pickup_labels, "Script's Bow"), 1);
 
   // With the confirmed log, a fresh client and an older save both stay silent.
   const auto connects = server.Count("Connect");
@@ -1773,7 +1791,7 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
     return server.Count("Connect") > connects;
   }));
   Settle();
-  CHECK_EQ(game->notices.size(), 2);
+  CHECK_EQ(game->pickup_labels.size(), 2);
   Reload(Carrier(kGeneratedSeed));
   REQUIRE(fake::WaitUntil([&] {
     Tick();
@@ -1787,7 +1805,7 @@ TEST_CASE("an outbound pickup waits for confirmation even with cached names") {
     return LoggedCheck(kAdd4);
   }));
   Settle();
-  CHECK_EQ(game->notices.size(), 2);
+  CHECK_EQ(game->pickup_labels.size(), 2);
 }
 
 TEST_CASE("a check collected remotely before its first send stays silent on reconnect and replay") {
@@ -1820,6 +1838,7 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
     Tick();
     return LoggedCheck(kUc4) && LoggedCheck(kAdd4);
   }));
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
   CHECK_EQ(server.Count("LocationChecks"), 0);
 
@@ -1830,10 +1849,10 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     return Sent(server, kUc4) && Checked(server).contains(kAdd4) &&
-           std::ranges::contains(game->notices, "Script's Hookshot");
+           std::ranges::contains(game->pickup_labels, "Script's Hookshot");
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
+  CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Script's Hookshot"});
 
   // For an unbound character the server's initial checked list precedes binding.
   // The library can first confirm UC4 on the next connection.
@@ -1846,7 +1865,7 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
                                  std::string("info: Archipelago: confirmed check 611001"));
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
+  CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Script's Hookshot"});
   CHECK_EQ(game->grants, 0);
 }
 
@@ -1880,6 +1899,7 @@ TEST_CASE("an earlier handshake cannot announce a later offline pickup collected
         test::Logged(), std::string("info: Archipelago: check 611001 queued for reconnect"));
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   server.WithRoom([](fake::Room& room) { room.checked.insert(kUc4); });
@@ -1892,6 +1912,7 @@ TEST_CASE("an earlier handshake cannot announce a later offline pickup collected
                                  std::string("info: Archipelago: confirmed check 611001"));
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 }
 
@@ -1916,6 +1937,7 @@ TEST_CASE("an outbound pickup whose names are pending shows them once, at its co
   }));
   Settle();
   // The library holds the confirmation for the names; no pending notice comes first.
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   SUBCASE("names arrive on the same connection") {
@@ -1929,16 +1951,17 @@ TEST_CASE("an outbound pickup whose names are pending shows them once, at its co
       return std::ranges::contains(test::Logged(),
                                    std::string("info: Archipelago: confirmed check 611000"));
     }));
+    CHECK(game->pickup_labels.empty());
     CHECK(game->notices.empty());
     hold = false;
     server.Start();
   }
   REQUIRE(fake::WaitUntil([] {
     Tick();
-    return !game->notices.empty();
+    return !game->pickup_labels.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
+  CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Script's Hookshot"});
 }
 
 TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attached field") {
@@ -1965,6 +1988,7 @@ TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attac
                                  std::string("info: Archipelago: confirmed check 611000"));
   }));
   for (int tick = 0; tick < 120; ++tick) Tick();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   game->session_busy = true;
@@ -1976,14 +2000,15 @@ TEST_CASE("a confirmed outbound pickup waits for the recipient and a quiet attac
            CachedReward(saves, kGeneratedSeed, kAdd4, "Hookshot", "Bartholomew_1234");
   }));
   for (int tick = 0; tick < 120; ++tick) Tick();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
   game->session_busy = false;
   REQUIRE(fake::WaitUntil([] {
     Tick();
-    return !game->notices.empty();
+    return !game->pickup_labels.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Bartholomew_1234's Hookshot"});
+  CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Bartholomew_1234's Hookshot"});
   CHECK_EQ(game->grants, 0);
 }
 
@@ -2026,14 +2051,15 @@ TEST_CASE("a character of another seed shows its own seed's contents, never the 
     return CachedReward(saves, kOtherSeed, kAdd4, "Bow", "Script");
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
   Take("BP_FieldTriggerItem_Add4");
   REQUIRE(fake::WaitUntil([&] {
     Tick();
-    return Checked(server).contains(kAdd4) && !game->notices.empty();
+    return Checked(server).contains(kAdd4) && !game->pickup_labels.empty();
   }));
   Settle();
-  CHECK_EQ(game->notices, std::vector<std::string>{"Script's Bow"});
+  CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Script's Bow"});
 }
 
 TEST_CASE("slot data the mod cannot read never resolves the Coin") {
@@ -2552,6 +2578,7 @@ TEST_CASE("an outbound chest already on the server stays silent after cold repla
     return server.Count("LocationChecks") > 0 && Checked(server).contains(kFirstChest);
   }));
   Settle();
+  CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
 
   server.Stop();
@@ -2566,9 +2593,10 @@ TEST_CASE("an outbound chest already on the server stays silent after cold repla
   }));
   Settle();
   if (restart) {
+    CHECK(game->pickup_labels.empty());
     CHECK(game->notices.empty());
   } else {
-    CHECK_EQ(game->notices, std::vector<std::string>{"Script's Hookshot"});
+    CHECK_EQ(game->pickup_labels, std::vector<std::string>{"Script's Hookshot"});
   }
   CHECK_EQ(game->grants, 0);
 }
@@ -3966,6 +3994,7 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   }
   CHECK_EQ(server.Count("StatusUpdate"), 0U);
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
   CHECK_EQ(game->grants, 0);
   CHECK_EQ(Checked(server), collected);
   // Only Add4 loses its prompt. The chest keeps Open and its replacement rule.
@@ -3985,6 +4014,7 @@ TEST_CASE("a remote collect reports, grants and shows nothing, live, offline and
   Settle();
   CHECK_EQ(game->grants, 1);
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
 }
 
 TEST_CASE("a live collect leaves the chest openable and its real opening reports once") {
@@ -4026,6 +4056,7 @@ TEST_CASE("a live collect leaves the chest openable and its real opening reports
   CHECK_EQ(SentChecks(kFirstChest), 1);
   CHECK_EQ(game->grants, 0);
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
 }
 
 TEST_CASE("a released chest stays openable after its own indexed item arrives") {
@@ -4058,6 +4089,7 @@ TEST_CASE("a released chest stays openable after its own indexed item arrives") 
   CHECK_EQ(Count(kHeavyAxe), 1);
   CHECK_EQ(game->grants, 1);
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
 }
 
 TEST_CASE("a collected trigger is hidden only for the attached character's slot") {
@@ -4162,6 +4194,7 @@ TEST_CASE("a remotely checked placement taken in the game reports the take and g
   }));
   Settle();
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
   CHECK_EQ(game->grants, 0);
   // Only the real victory is the goal, once.
   REQUIRE(fake::WaitUntil([&] {
@@ -4218,6 +4251,7 @@ TEST_CASE("a released own item arrives once, from the receipt or the take, which
   CHECK_EQ(Count(kHeavyAxe), 1);
   CHECK_EQ(game->grants, 1);
   CHECK(game->notices.empty());
+  CHECK(game->pickup_labels.empty());
 }
 
 }  // namespace

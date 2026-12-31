@@ -32,7 +32,6 @@
 #include "cv/pickups.h"
 #include "cv/save.h"
 #include "ue/game_thread.h"
-#include "ue/ue.h"
 
 namespace cvap::ap::runtime {
 
@@ -485,7 +484,6 @@ void RestoreOutbound(Saves& state, const archipelago::Client& client) {
   state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.outbound.clear();
-  state.next_outbound = {};
   state.outbound_wait_ticks = 0;
   const auto checks = client.Checks();
   for (const auto placement : kReported) {
@@ -533,7 +531,6 @@ void ConfirmOutbound(Saves& state, int64_t location) {
 
 void ShowOutbound(ue::GameThread game_thread, Saves& state) {
   if (state.outbound.empty() || !state.slot || !state.slot_compatible) return;
-  if (cv::FieldNoticeTime() < state.next_outbound) return;
   // Space retries like the collected trigger poll while waiting for the HUD or names.
   constexpr uint32_t kRetryTicks = 30;
   if (state.outbound_wait_ticks != 0) {
@@ -563,15 +560,10 @@ void ShowOutbound(ue::GameThread game_thread, Saves& state) {
     }
     state.outbound.erase(it);
     state.outbound_wait_ticks = 0;
-    const auto shown =
-        cv::ShowFieldNotice(game_thread, ue::ToUtf16(cv::SendLabel(row->item, row->destination)));
+    const auto shown = ShowOutboundPickup(game_thread, *row);
     if (!shown) {
       gml::mod::CurrentHost().Error("Archipelago: the notice for check {} failed: {}", *location,
                                     shown.error().message);
-    } else {
-      // WDT_Message replaces the last popup. Protect its display interval until
-      // we can hand these rows to the native pickup page (research/native-ui.md).
-      state.next_outbound = cv::FieldNoticeTime() + cv::kFieldNoticeDuration;
     }
     return;
   }

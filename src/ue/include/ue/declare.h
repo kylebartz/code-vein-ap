@@ -741,15 +741,12 @@ class Field : public Member {
   [[nodiscard]] Result<void> Find(Struct owner) override;
 
  private:
-#ifdef CVAP_DEV
   // The private label writer uses the same validated offsets as Read.
   friend struct LabelFields;
-#endif
   std::size_t offset_ = 0;
   Shape shape_;
 };
 
-#ifdef CVAP_DEV
 namespace detail {
 [[nodiscard]] Result<void> CheckDirectField(Struct owner, Property field, const Bind* target);
 }  // namespace detail
@@ -777,7 +774,6 @@ class DirectField final : public Field<T> {
   friend struct LabelFields;
   const Bind* target_ = nullptr;
 };
-#endif
 
 namespace detail {
 

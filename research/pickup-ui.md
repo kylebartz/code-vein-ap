@@ -42,8 +42,8 @@ under [reward disclosure](../docs/scope.md#reward-disclosure-and-acquisition).
 | Boss | Oliver's final-phase reward event, separate from any later physical pickup | Test victory, cutscene, transition and reload with local and foreign rewards. Preserve story progress |
 | Shop (#132) | Offer and confirmation with item, quantity, recipient, classification and full price | Check affordability, cancel, payment and sold-out state. Show the result once after success |
 | Blood Code source | Preserve the NPC, memory or story sequence. A received code has its own acquisition dialog | Suppress the original award without skipping story progress. Test safe timing, focus and the next pending grant |
-| Gift learning and mastery (#130, #131) | List prerequisites, cost where applicable, outcome and recipient. Trace the separate mastery notice | Distinguish learning, combat mastery and material mastery. Check first completion once and avoid confusing mastery with an incoming Gift |
-| Vestige pickup and restoration (#131) | Ground prompt for loose parts. Io's list for restoration requirements, outcome and recipient | Verify part consumption, cancellation, memory playback and the timing of any award or send |
+| Gift learning and mastery (#130, #131) | Investigate the list and mastery notice. Native stack compatibility for purchases is unknown | Distinguish learning, combat mastery and material mastery. Check first completion once and avoid confusing mastery with an incoming Gift |
+| Vestige pickup and restoration (#131) | Investigate loose parts and Io's restoration list separately. Native stack compatibility is unknown | Verify part consumption, cancellation, memory playback and the timing of any award or send |
 
 For each source test local rewards, confirmed foreign sends and incoming deliveries during
 the interaction. Check that any blocking menu clears before the next grant. Record the
@@ -181,8 +181,8 @@ Send only a confirmed local outbound check with both names to the
 [shared game page](native-ui.md#smallest-design-and-gates). Keep both names in
 the label, for example `Alice's Hookshot`. A neutral icon is acceptable
 until #135. The native count of one can stay.
-The [centered popup](#outbound-notice-123) remains temporary. Its
-three-second spacing has no place in the game queue.
+The [confirmed send path](#outbound-notice-123) hands one row to the native page per
+poll step. Centered messages remain available for other feedback such as Seal denials.
 
 ### Mixed page regression
 
@@ -475,7 +475,7 @@ the logs and the manifests are private.
 
 **Status:** partial, game-mod-libs `5aa6765`. The [confirmed send on Steam](#confirmed-send-on-steam-2026-12-29)
 used the temporary centered field popup. The earlier room d and mixed room windows
-showed a popup at collection time. The right-hand row remains open.
+showed a popup at collection time. Those captures predate the native handoff below.
 
 **Which action counts.** Ground, chest and Oliver evidence reaches `ReportPickups` after
 the action. Approach, cancel and menu inspection never reach it. A new local `Check`
@@ -512,24 +512,22 @@ steps before trying again. A new confirmation permits an immediate retry.
 `CacheIsSaves` requires the bound seed and slot.
 A package can fill an empty item name, and a new scout after reconnect can supply a
 missing alias. An item-link group can stay unnamed indefinitely. Leave it silent.
-The development [pickup handoff](native-ui.md#display-item-handoff)
-formats the same pair as `Alice's Hookshot` in the article name.
-The native count stays separate. Only the offline test supplies the scope
-for this handoff. It does not change confirmation or call the live popup.
 
-Only a complete pair produces `Alice's Hookshot` in the centered popup. At most one call to
-`cv::ShowFieldNotice` is made per poll step. No second call follows a popup failure.
+**Native handoff.** Consume one ready row per poll step in confirmation order. A
+missing name cannot block another complete pair. Validate the single-line UTF-8 label,
+then use the same synchronous path as the [Steam previews](native-ui.md#recipient-first-previews).
+Load the Chemical Light as an icon source, recheck the player, resolve the field
+indicator and prepare a fresh item named `Alice's Hookshot`. Submit it once with
+count one through `NotifyItemGet`. Never call a grant. The game owns display,
+overflow order and expiry. A failure is logged once with the location. Do not retry
+an uncertain submission or open a centered popup. No three-second delay remains.
 
-**Bursts, portable only.** Wait for the same field readiness as a grant. Show the
-first ready send and leave three seconds of wall time before the next send, matching
-the requested popup duration. An unresolved name does not hold up a complete pair.
-The loopback case holds two incoming axes and two confirmations behind a menu, then
-checks both grants and the two sends in reverse placement order. The fake game
-records calls only. The [shared pickup page](native-ui.md#shared-pickup-page-90-107)
-remains open for sends.
+**Bursts.** The loopback case holds two incoming axes and two confirmed sends
+behind a menu. It checks both grants and both submissions in reverse placement order,
+including refusal, reload and detach before submission. The fake game records calls
+only. Shop, Gift purchase and vestige interactions still need their own UI studies.
 
-**Limits.** Another popup source can still replace a send. The clock keeps advancing
-while the game is paused. A confirmed notice still
+**Limits.** A confirmed notice still
 waiting in the mod is lost across detach, reload or process exit, including a stop between
 the log append and event delivery. There is no presentation journal. As the pinned spec
 notes, an unwritable confirmation followed by process exit can allow a repeat event.

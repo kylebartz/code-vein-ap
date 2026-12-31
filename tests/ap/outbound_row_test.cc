@@ -109,8 +109,8 @@ TEST_CASE("native send labels reject malformed or split text before creation") {
     test::display::Trial::Resolve(thread);
 
     for (const std::string& bad :
-         {std::string("A\0B", 3), std::string("A\nB"), std::string("A\rB"), std::string("A\xFF"),
-          std::string("A\u2028B"), std::string("A\u2029B")}) {
+         {std::string("A\0B", 3), std::string("A\nB"), std::string("A\rB"), std::string("A\tB"),
+          std::string("A\xFF"), std::string("A\u2028B"), std::string("A\u2029B")}) {
       const auto row = RowFor(Remote("Bow", bad, "Other", 1));
       CHECK_FALSE(SubmitOutboundPickup(thread, t, t.Target(), row));
       const auto item = RowFor(Remote(bad, "Alice", "Other", 1));

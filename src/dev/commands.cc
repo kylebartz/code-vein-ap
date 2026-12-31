@@ -413,7 +413,7 @@ static constexpr std::size_t kNearestLimit = 10;
 // submissions. Resolve the current player and HUD anew on each step.
 [[nodiscard]] static Result<void> ShowPreviewRow(std::u16string_view label, int count) {
   return RunCommand<void>([=](ue::GameThread thread) {
-    return label.empty() ? cv::PreviewPickup(thread, count) : cv::PreviewPickupLabel(thread, label);
+    return label.empty() ? cv::PreviewPickup(thread, count) : cv::ShowPickupLabel(thread, label);
   });
 }
 

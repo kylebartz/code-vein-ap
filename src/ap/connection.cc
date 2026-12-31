@@ -390,7 +390,6 @@ void Detach(Saves& state, bool attached) {
   state.awaiting_connection = 0;
   state.awaiting_confirmation = 0;
   state.outbound.clear();
-  state.next_outbound = {};
   state.outbound_wait_ticks = 0;
   state.client->UnloadSave();
   Retire(state, state.client->Poll());

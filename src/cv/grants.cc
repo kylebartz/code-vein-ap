@@ -229,8 +229,6 @@ bool IsUnique(ArticleKind kind) {
 
 ue::Declarations& GrantDeclarations() { return Types().group; }
 
-std::chrono::steady_clock::time_point FieldNoticeTime() { return std::chrono::steady_clock::now(); }
-
 Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text) {
   const GrantTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
@@ -283,13 +281,12 @@ Result<void> CallAwardGuardIdle(ue::GameThread game_thread, int calls) {
   return {};
 }
 
-#ifdef CVAP_DEV
-struct PreviewItem {
+struct NoticeItem {
   ue::Object player;
   ue::Object source;
 };
 
-[[nodiscard]] static Result<PreviewItem> PreviewSource(ue::GameThread thread) {
+[[nodiscard]] static Result<NoticeItem> NoticeSource(ue::GameThread thread) {
   // Chemical Light in the Steam article census (research/native-ui.md, Temporary item evidence).
   constexpr std::string_view kLight =
       "CodeVein/Content/Items/Category/GameSystem/DA_Item_GameSystem_Milestone_1";
@@ -298,50 +295,53 @@ struct PreviewItem {
   if (!before) return std::unexpected(before.error());
   const auto article = LoadArticle(thread, kLight);
   if (!article) return std::unexpected(article.error());
-  if (article->kind != ArticleKind::kItem) return Fail("expected an ordinary item for the preview");
+  if (article->kind != ArticleKind::kItem) {
+    return Fail("expected an ordinary item for the pickup notice");
+  }
 
-  return PreviewItem{.player = *before, .source = article->object};
+  return NoticeItem{.player = *before, .source = article->object};
 }
 
-[[nodiscard]] static Result<void> CheckPreviewPlayer(ue::GameThread thread, ue::Object player) {
+[[nodiscard]] static Result<void> CheckNoticePlayer(ue::GameThread thread, ue::Object player) {
   const auto target = GrantTarget(thread);
   if (!target) return std::unexpected(target.error());
   if (*target != player) return Fail("the player changed during the asset load");
   return {};
 }
 
-constexpr std::u16string_view kPreviewLabel = u"Alice's Hookshot";
-
-Result<void> CheckPickupLabel(ue::GameThread thread) {
-  const auto item = PreviewSource(thread);
+Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label) {
+  const auto item = NoticeSource(thread);
   if (!item) return std::unexpected(item.error());
-  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
-  const auto instance = GameInstance(thread);
-  if (!instance) return std::unexpected(instance.error());
-  return CheckDisplayLabel(thread, *instance, item->source, kPreviewLabel);
-}
-
-Result<void> PreviewPickupLabel(ue::GameThread thread, std::u16string_view label) {
-  const auto item = PreviewSource(thread);
-  if (!item) return std::unexpected(item.error());
-  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
+  if (const auto checked = CheckNoticePlayer(thread, item->player); !checked) return checked;
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
   const auto indicator = PickupIndicator(thread, item->player);
   if (!indicator) return std::unexpected(indicator.error());
 
-  return PreviewDisplayLabel(
+  return ShowDisplayLabel(
       thread, {.instance = *instance, .indicator = *indicator, .icon_source = item->source}, label);
+}
+
+#ifdef CVAP_DEV
+constexpr std::u16string_view kPreviewLabel = u"Alice's Hookshot";
+
+Result<void> CheckPickupLabel(ue::GameThread thread) {
+  const auto item = NoticeSource(thread);
+  if (!item) return std::unexpected(item.error());
+  if (const auto checked = CheckNoticePlayer(thread, item->player); !checked) return checked;
+  const auto instance = GameInstance(thread);
+  if (!instance) return std::unexpected(instance.error());
+  return CheckDisplayLabel(thread, *instance, item->source, kPreviewLabel);
 }
 
 Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
   if (count < 1 || count > kMaxPreviewCount) return Fail("invalid preview count");
-  const auto item = PreviewSource(thread);
+  const auto item = NoticeSource(thread);
   if (!item) return std::unexpected(item.error());
   const auto icon = DisplayItemIcon(thread, item->source);
   if (!icon) return std::unexpected(icon.error());
 
-  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
+  if (const auto checked = CheckNoticePlayer(thread, item->player); !checked) return checked;
   const auto indicator = PickupIndicator(thread, item->player);
   if (!indicator) return std::unexpected(indicator.error());
   return Types().indicator_interface.Show(thread, *indicator, item->source, count);

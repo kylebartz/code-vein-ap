@@ -118,8 +118,9 @@ a confirmed local check and both names. In the [Steam drop test](../research/pic
 the chest opened silently. One temporary centered popup appeared after confirmation
 on reconnect. Neither the next reconnect nor a hot reload repeated it.
 Portable tests cover remote collection before the first send, a stale handshake and
-two confirmed sends held alongside two incoming items. Production sends use temporary centered popups
-spaced three seconds apart.
+two confirmed sends held alongside two incoming items. Confirmed sends use the same native
+submission path as previews. A refused row is consumed without retry or popup.
+Gift purchases and vestige interactions have no verified stack integration.
 The [mixed burst check](../research/pickup-ui.md#mixed-page-regression) expects a
 surviving page to keep all submitted rows across detach.
 The [Steam previews](../research/native-ui.md#recipient-first-previews)

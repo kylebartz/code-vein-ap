@@ -53,9 +53,9 @@ namespace cvap::cv {
 // grants.cc: shows `text` in the field HUD's popup for 3 s. The game gives no answer to check: its
 // popup always reports false (research/native-ui.md, "Popup message").
 [[nodiscard]] Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text);
-#ifdef CVAP_DEV
 // names.cc: shared declaration for a scoped text return.
 [[nodiscard]] ue::LabelConversion TextConversion();
+#ifdef CVAP_DEV
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();

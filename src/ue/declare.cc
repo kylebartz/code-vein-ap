@@ -145,7 +145,6 @@ Property MapKey(Property map) { return InnerAt(map, kPropertyInner); }
 Property MapValue(Property map) { return InnerAt(map, kMapValueProperty); }
 Property SetElement(Property set) { return InnerAt(set, kPropertyInner); }
 
-#ifdef CVAP_DEV
 // These fields hold whole values, never packed bits. Widen before multiplying
 // the reflected array length so invalid metadata cannot wrap into range.
 static bool SeparateField(Struct owner, const PropertyInfo& value) {
@@ -193,7 +192,6 @@ Result<void> CheckDirectField(Struct owner, Property field, const Bind* target) 
   }
   return Fail(std::format("expected the resolved {} as the field type", target->Name()));
 }
-#endif
 
 Struct PropertyStruct(Property structure) {
   return Struct{Read<Address>(structure.Address() + kPropertyInner)};

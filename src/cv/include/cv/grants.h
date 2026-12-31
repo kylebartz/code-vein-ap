@@ -44,9 +44,6 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 // Checks the fixed example label on a private article. Never notifies the HUD.
 [[nodiscard]] Result<void> CheckPickupLabel(ue::GameThread thread);
 
-// Submit one label to the field HUD without awarding the item.
-[[nodiscard]] Result<void> PreviewPickupLabel(ue::GameThread thread, std::u16string_view label);
-
 // One Chemical Light notice, with no inventory change. Acceptance does not prove display.
 [[nodiscard]] Result<void> PreviewPickup(ue::GameThread thread, int32_t count);
 #endif
@@ -55,8 +52,8 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 // cutscene, exclusive menu or dialog (research/granting.md, "Timing").
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
 
-// Monotonic time for spacing calls to the single field popup.
-[[nodiscard]] std::chrono::steady_clock::time_point FieldNoticeTime();
+// Submit one label to the native pickup page without awarding an item. Never retry.
+[[nodiscard]] Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label);
 
 // Native field popup duration used in research/native-ui.md, "Popup message".
 inline constexpr std::chrono::seconds kFieldNoticeDuration{3};

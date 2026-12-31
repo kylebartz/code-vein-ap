@@ -9,11 +9,11 @@
 
 #include "gml/archipelago/location_cache.h"
 
-#ifdef CVAP_DEV
 #include "base/error.h"
+#ifdef CVAP_DEV
 #include "cv/display_item.h"
-#include "ue/game_thread.h"
 #endif
+#include "ue/game_thread.h"
 
 namespace cvap::ap {
 
@@ -28,6 +28,9 @@ struct OutboundRow {
 // native presentation. Wait for both names before drawing anything.
 [[nodiscard]] std::optional<OutboundRow> SelectOutboundRow(
     const std::optional<gml::archipelago::LocationContents>& contents);
+
+// Validate both names and hand one consumed row to the native pickup page.
+[[nodiscard]] Result<void> ShowOutboundPickup(ue::GameThread thread, const OutboundRow& row);
 
 #ifdef CVAP_DEV
 // One attempt for a confirmed local check after the caller consumes its ready row.

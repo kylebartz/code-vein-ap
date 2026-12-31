@@ -66,6 +66,7 @@ bool MatchesItem(ue::GameThread thread, ue::Object article, ue::Object instance)
          ue::Outer(article) == instance;
 }
 
+#ifdef CVAP_DEV
 bool Current(ue::GameThread thread, const DisplayItemScope& scope, DisplayItemTarget target) {
   const auto& types = Types();
   return scope.Current(thread) && Live(thread, target.instance, types.instance) &&
@@ -73,10 +74,12 @@ bool Current(ue::GameThread thread, const DisplayItemScope& scope, DisplayItemTa
          Live(thread, target.icon_source, types.item);
 }
 
+#endif
 }  // namespace
 
 ue::Declarations& DisplayItemDeclarations() { return Types().group; }
 
+#ifdef CVAP_DEV
 Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance) {
   thread.Check();
   const auto& types = Types();
@@ -92,6 +95,8 @@ Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance) {
   }
   return {};
 }
+
+#endif
 
 Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
   thread.Check();
@@ -110,7 +115,7 @@ Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
 }
 
 // Keep construction, assignment and any handoff on this game-thread stack.
-// The experiment leaves the page in charge of any accepted item. It does
+// The indicator leaves the page in charge of any accepted item. It does
 // not install a root or claim protection across collection (research/native-ui.md).
 [[nodiscard]] static Result<ue::Object> PrepareLabel(ue::GameThread thread, ue::Object instance,
                                                      ue::Object source, std::u16string_view label) {
@@ -143,13 +148,16 @@ Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
   return fresh;
 }
 
+#ifdef CVAP_DEV
 Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance, ue::Object source,
                                std::u16string_view label) {
   return PrepareLabel(thread, instance, source, label).transform([](ue::Object) {});
 }
 
-Result<void> PreviewDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
-                                 std::u16string_view label) {
+#endif
+
+Result<void> ShowDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
+                              std::u16string_view label) {
   thread.Check();
   const auto& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
@@ -162,6 +170,7 @@ Result<void> PreviewDisplayLabel(ue::GameThread thread, DisplayItemTarget target
   return types.notice.Show(thread, target.indicator, *fresh, 1);
 }
 
+#ifdef CVAP_DEV
 Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
                                DisplayItemTarget target, std::u16string_view label) {
   thread.Check();
@@ -199,4 +208,5 @@ Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,
   return types.notice.Show(thread, target.indicator, fresh, 1);
 }
 
+#endif
 }  // namespace cvap::cv

@@ -10,6 +10,7 @@ cvap_layer(
     connection_panel.cc
     cv.cc
     death.cc
+    display_item.cc
     events.cc
     flag_copy.cc
     flag_journal.cc
@@ -31,8 +32,5 @@ cvap_layer(
 )
 
 if(CODE_VEIN_AP_DEV)
-  target_sources(
-    cvap_cv
-    PRIVATE approach.cc checkpoints.cc display_item.cc pointer_receiver.cc positioning.cc
-  )
+  target_sources(cvap_cv PRIVATE approach.cc checkpoints.cc pointer_receiver.cc positioning.cc)
 endif()

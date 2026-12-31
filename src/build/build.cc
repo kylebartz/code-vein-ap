@@ -258,7 +258,6 @@ const Build* Detect() {
   return nullptr;
 }
 
-#ifdef CVAP_DEV
 namespace {
 // Steam 1.53.93354 SDK vtables (research/native-ui.md, "Label assignment check").
 // The entry may be an E9 stub. The signature identifies the body independently.
@@ -339,6 +338,7 @@ Address FindLabelMethod(Address table, std::string_view operation) {
   return selected;
 }
 
+#ifdef CVAP_DEV
 std::optional<Address> ExpectedAddress(std::string_view name) {
   const Build* build = Detect();
   if (build == nullptr) return std::nullopt;

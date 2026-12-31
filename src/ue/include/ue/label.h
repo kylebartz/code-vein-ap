@@ -16,7 +16,6 @@
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
-#ifdef CVAP_DEV
 namespace cvap::ue {
 
 // Installed before the first game tick. Returns zero for an unsupported table or operation.
@@ -65,5 +64,4 @@ struct LabelFields {
                                        std::u16string_view label, Object texture,
                                        const std::function<Result<Object>()>& create);
 }  // namespace cvap::ue
-#endif
 #endif  // SRC_UE_INCLUDE_UE_LABEL_H_

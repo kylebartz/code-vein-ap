@@ -48,9 +48,7 @@ Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view t
   return types.strings.string_to_name.Call(game_thread, text);
 }
 
-#ifdef CVAP_DEV
 ue::LabelConversion TextConversion() { return ue::LabelConversion(Types().texts.string_to_text); }
-#endif
 
 Result<ue::FText> StringToText(ue::GameThread game_thread, std::u16string_view text) {
   const NameTypes& types = Types();

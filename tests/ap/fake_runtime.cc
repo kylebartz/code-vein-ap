@@ -4,7 +4,6 @@
 #include "ap/fake_runtime.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -170,8 +169,10 @@ Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_vi
   return {};
 }
 
-std::chrono::steady_clock::time_point FieldNoticeTime() {
-  return game->notice_time.value_or(std::chrono::steady_clock::now());
+Result<void> ShowPickupLabel(ue::GameThread /*thread*/, std::u16string_view label) {
+  game->pickup_labels.push_back(ue::ToUtf8(label));
+  if (game->reject_pickup_label) return Fail("indicator refused label");
+  return {};
 }
 
 Result<void> ShowFieldNotice(ue::GameThread /*game_thread*/, std::u16string_view message) {

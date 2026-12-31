@@ -204,7 +204,7 @@ struct LabelTrial {
     test::OnGameThread([&](ue::GameThread thread) {
       Resolve(thread);
       const auto stock = memory::Read<std::array<std::byte, 248>>(t.log.source);
-      const auto shown = cv::PreviewDisplayLabel(thread, t.Target(), kLabel);
+      const auto shown = cv::ShowDisplayLabel(thread, t.Target(), kLabel);
 
       CHECK_EQ(shown.has_value(), accepted);
       CHECK_EQ(t.log.submitted.size(), submitted ? 1U : 0U);
