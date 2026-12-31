@@ -3,7 +3,7 @@ colorama==0.4.6
 jellyfish==1.2.1
 orjson==3.11.7
 pathspec==1.0.4
-platformdirs==4.10.1
+platformdirs==4.16.0
 PyYAML==6.0.3
 schema==0.7.8
 typing_extensions==4.15.0
