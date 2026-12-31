@@ -15,10 +15,16 @@ namespace cvap::dev {
 // a stock Chemical Light notice. Stop on the first uncertain handoff.
 using PreviewRow = std::function<Result<void>(std::u16string_view label, int count)>;
 
+// Preview one possessive label. Reject empty or space-only names, line breaks,
+// control characters, invalid UTF-8 and names over 256 bytes before submission.
 // The two command words use ASCII US for spaces (tools/host.py).
 [[nodiscard]] Result<void> PreviewSend(std::string_view item, std::string_view player,
                                        const PreviewRow& submit);
+
+// Alternate stock counts and one-count sends. Only 8 or 12 rows are supported.
 [[nodiscard]] Result<void> PreviewBurst(int count, const PreviewRow& submit);
+
+// Submit eight one-count sends to compare narrow, wide, Unicode and long labels.
 [[nodiscard]] Result<void> PreviewLengths(const PreviewRow& submit);
 
 }  // namespace cvap::dev

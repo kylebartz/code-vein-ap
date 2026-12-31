@@ -855,7 +855,59 @@ and stops at the first error. Earlier rows stay with the game. No retry.
 The [Dark Souls III randomizer](https://github.com/nex3/SoulsRandomizers/blob/c084ece335158847dfdaa16beb6e433fb9f55c85/RandomizerCommon/ArchipelagoForm.cs#L564-L583)
 uses a possessive and shortens aliases under pressure. We use the possessive
 but keep both names intact. The older Steam runs below used the longer
-item-first wording. Live fit and overflow of the new samples are open.
+item-first wording.
+
+**Steam 1.53.93354, 2026-12-30 (Babylon local time).** Development build
+`3a021fb`, DLL SHA-256
+`8bbeac33b7de24f04d2854e48548fa463ae0dbca8da79f2f313b0a9f1c5337d2`.
+In one disposable Offline session without a config, reach Underground
+Entrance from the tutorial and record the quiet field by the Mistle.
+Run each of the four commands above once after the previous stack clears.
+Check the reply and compare full 3840×2160 captures against the inputs.
+The indicator accepted 1, 8, 12 and 8 submissions. All 29 were accounted
+for across the sampled pages, including both identical Hookshots per burst.
+
+*   The single row read `Alice Smith's Progressive Hookshot` with count one.
+*   The eight-row mix showed 1–4, then 8, 7, 6, 5. The twelve-row mix
+    showed 1–4, then 12, 11, 10, 9, then 8, 7, 6, 5. Stock counts ran from
+    one through four or six by submission. Each send had count one.
+*   The length series followed the eight-row order. Éva in the bursts and
+    雪 in the length series rendered. No sampled label wrapped or clipped.
+    Measure the name ink below 36% gray inside the text cell, excluding
+    the icon and count. `Alice's Hookshot` spanned 281 pixels. The narrow
+    and wide 16-letter aliases plus possessive and Hookshot produced text
+    31 and 22 pixels high respectively. The full 62-character bow label
+    spanned 527 × 18 pixels. The native scaling preserved the string but
+    made that row hard to read. Ink bounds depend on the glyphs.
+*   Relative to each first capture, page samples started at about 1.9,
+    6.1 and (for twelve) 11.1 seconds. The stacks were clear at 9.3,
+    14.3, 19.3 and 14.3 seconds respectively. These are observations,
+    not exact transition times.
+
+| Interval | Frames | Max frame (ms) | Mean tick work (µs) | Worst tick work (µs) |
+|---|---:|---:|---:|---:|
+| Settled before | 214 | 16.7 | 20.0 | 312.2 |
+| Single | 1656 | 17.9 | 19.8 | 1500 |
+| Mixed 8 | 1969 | 16.8 | 21.3 | 994.7 |
+| Mixed 12 | 2290 | 16.7 | 21.9 | 1000 |
+| Lengths | 1939 | 16.8 | 23.0 | 1100 |
+
+The intervals include diagnostic reads. No queue carry or tick work above
+2 ms during previews. Each comparison matched session, position, player,
+journal (apart from pass count) and save hashes. No gain or save hook fired
+and Chemical Light stayed at zero carried and stored. The stock voiced
+phrase and CountedVoiceNum change appeared later on opening the quit menu.
+
+One closed-field `task game-test` passed 16/16. First ticks measured 42.4 ms
+cold and 31.2 ms on reload. Both loads resolved 31 groups with zero errors.
+The suite separately recorded a worst queue tick of 216.7 ms, 25 ticks with
+carry and one over-budget step (character save hooks, 3.7 ms). No repeat
+or grant appeared in the post-reload sample. Exit was normal and both
+audits matched the original saves and deployment after restoration.
+
+No actual awards, AP traffic, forced collection or reload during display.
+Real confirmations interleaved with grants, alternate resolutions and the
+lifetime of a temporary object across collection remain open.
 
 ##### Single label preview
 
@@ -907,8 +959,8 @@ sample showed no repeat or grant. Normal exit returned zero. Both audits
 matched the original deployment and saves after restoration.
 
 This trial assumes synchronous game-thread creation and handoff. It installs
-no root and forces no collection. Delayed reads during overflow, mixed
-bursts and long labels still need live evidence. The confirmed-send path
+no root and forces no collection. For later mixed bursts and long labels see the
+[recipient-first previews](#recipient-first-previews). The confirmed-send path
 still uses its existing popup.
 
 ##### Display item handoff
