@@ -28,6 +28,49 @@ A **dev grant** is the development `give` command. It uses the same
 delivery: no library batch, mode or receipt is involved. A **true delivery** is the library's
 `PendingItems` path ([game delivery](ap-test-rig.md#game-delivery)).
 
+### Native UI work by check type
+
+For each new location, record the player's decision, the event that commits it and the
+surface for the resulting reward. A shop selling another player's item needs a shop offer
+before payment and a confirmed send afterwards. A chest holding a Blood Code needs the
+ordinary opening animation followed by the acquisition dialog. These are design targets
+under [reward disclosure](../docs/scope.md#reward-disclosure-and-acquisition).
+
+| Source | Native UI to keep or investigate | Proof needed before enabling |
+|---|---|---|
+| Ground and chest | Generic prompts and native animations | Cancellation, remote collection and retries produce no duplicate reward or send |
+| Boss | Oliver's final-phase reward event, separate from any later physical pickup | Test victory, cutscene, transition and reload with local and foreign rewards. Preserve story progress |
+| Shop (#132) | Offer and confirmation with item, quantity, recipient, classification and full price | Check affordability, cancel, payment and sold-out state. Show the result once after success |
+| Blood Code source | Preserve the NPC, memory or story sequence. A received code has its own acquisition dialog | Suppress the original award without skipping story progress. Test safe timing, focus and the next pending grant |
+| Gift learning and mastery (#130, #131) | List prerequisites, cost where applicable, outcome and recipient. Trace the separate mastery notice | Distinguish learning, combat mastery and material mastery. Check first completion once and avoid confusing mastery with an incoming Gift |
+| Vestige pickup and restoration (#131) | Ground prompt for loose parts. Io's list for restoration requirements, outcome and recipient | Verify part consumption, cancellation, memory playback and the timing of any award or send |
+
+For each source test local rewards, confirmed foreign sends and incoming deliveries during
+the interaction. Check that any blocking menu clears before the next grant. Record the
+vanilla feedback alongside the randomized result so a second notice is easy to spot.
+The [Steam previews](native-ui.md#recipient-first-previews) exercise the row layout and
+queue. They leave production routing and the later menu interactions unverified.
+
+### Placement and delivery counts
+
+In Archipelago 0.6.8, `MultiServer.register_location_checks` processes each new known
+location once. The placement supplies one item ID, target slot and flags. A group target
+can distribute that item to multiple members. Extra pool entries cannot turn a location
+into a list of rewards. In `Fill.py` the final check can warn about unplaced items when
+all locations are full. Treat surplus as a generator defect in this world.
+
+[Underground generation](../apworld/codevein/__init__.py) contributes one pool item per
+active address. The Coin adds a pair and Oliver's Seal replaces one Awake MJ018. Oliver's
+completion event is separate. Keep the [pool tests](../apworld/tests/test_underground.py)
+balanced for every option combination. If one purchase offers a bundle, define its
+quantity in the item semantics and test the grant independently of the check count.
+
+The [network protocol](https://github.com/ArchipelagoMW/Archipelago/blob/0.6.8/docs/network%20protocol.md#receiveditems)
+batches indexed receipts and can resend history. Use the client library's pending items
+and outcomes for delivery. Two equal names at distinct receipt indices can both be due.
+A repeated packet or an acknowledgment of an already applied Found item adds no grant.
+A displayed quantity, a four-row page and a packet length are independent of one another.
+
 ### Source interactions: when a reward may show
 
 The interaction decides when anything about the reward may appear. Nothing before the

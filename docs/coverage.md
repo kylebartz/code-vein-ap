@@ -110,19 +110,23 @@ record; the location table's `missable` column is generated from it or checked a
 The [prompt experiment](../research/pickup-ui.md) stayed separate from the mod. Ground and
 chest prompts remain generic. [Grant tests](../research/granting.md) verified native item
 notices and a Blood Code dialog. The [presentation matrix](../research/pickup-ui.md#reward-presentation-matrix)
-maps each source and reward kind to its native surface, with the notice's stacking and focus
-seen live. The [outbound notice](../research/pickup-ui.md#outbound-notice-123) waits for
+maps each source and reward kind to its native surface. The
+[UI checklist](../research/pickup-ui.md#native-ui-work-by-check-type) tracks separate
+work for victory, shop offers, Blood Code dialogs, Gifts and vestige restoration.
+The [outbound notice](../research/pickup-ui.md#outbound-notice-123) waits for
 a confirmed local check and both names. In the [Steam drop test](../research/pickup-ui.md#confirmed-send-on-steam-2026-12-29)
 the chest opened silently. One temporary centered popup appeared after confirmation
 on reconnect. Neither the next reconnect nor a hot reload repeated it.
 Portable tests cover remote collection before the first send, a stale handshake and
-two confirmed sends held alongside two incoming items. The temporary send popups
-are spaced three seconds apart. Only real gains use the native pickup stack today.
+two confirmed sends held alongside two incoming items. Production sends use temporary centered popups
+spaced three seconds apart.
 The [mixed burst check](../research/pickup-ui.md#mixed-page-regression) expects a
-surviving page to keep all submitted rows across detach. Native expiry for sends
-still needs live verification.
+surviving page to keep all submitted rows across detach.
+The [Steam previews](../research/native-ui.md#recipient-first-previews)
+showed mixed stock and custom rows draining naturally with the Chemical Light icon.
+A real confirmed send still needs to exercise this path.
 The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
-stopped on a crash during the text trial. The right-hand row and icon remain unverified.
+stopped on a crash during the text trial. The custom Archipelago icon remains unverified.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
