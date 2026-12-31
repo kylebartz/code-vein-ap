@@ -1465,7 +1465,9 @@ package in a pak of the mod's own, and the shipped loader loads it by name.
     and a structural checker of their own. The checker accepted all 105 stock textures and the
     written package. It rejected a moved payload, a wrong count, wrong flags, a wrong format string,
     a wrong trailing size and a broken tail tag. Moving the payload by four bytes in the
-    writer turned the tests red.
+    writer turned the tests red. The successful build stages the repository's licensed inputs
+    through `pickup_icon.stage` and compares the written mip with the manifest's digest, so a
+    wrong surface pin in the writer turns it red.
 *   **Independent reader.** CUE4Parse 1.2.2.202612 with the census's lock and `GAME_CodeVein`
     read the pak, alone and beside every stock pak, as a `UTexture2D`. Its mip 0 equaled the
     libpng surface (`9f80e79a…`). CUE4Parse ignored bulk offsets, counts, format strings and
@@ -1499,7 +1501,8 @@ package, a non-package outer (nested or top-level), a wrong size, zero size and 
 size read. The expected lookup path is written out in the test, not taken from the mod's constant.
 Removing any one of nine guards (template, exact class, name, package name, nested package, recheck,
 size, identity before the size reads, absence) turned the tests red, and so did the earlier single
-recheck after both reads, a removed package class check and a changed lookup path. No game code ran.
+recheck after both reads, a removed package class check, a changed lookup path and a failed
+lookup reported as "not found". No game code ran.
 
 To try it later in a live window, run `task pickup-icon` and `task pickup-texture`. Copy
 `local/pickup-texture/CodeVeinAP-WindowsNoEditor.pak` and its `LICENSE` by hand into a

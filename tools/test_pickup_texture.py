@@ -15,6 +15,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+import pickup_icon
 import pickup_texture
 from story_audit_kismet import Package
 from story_audit_pak import Pak
@@ -88,8 +89,10 @@ class PickupTextureTest(unittest.TestCase):
         self.surface = _surface()
         # The notice as the pinned manifest names it, independent of the writer's constant.
         self.notice = (_ASSETS / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
-        manifest = json.loads((_ASSETS / "import.json").read_bytes())
-        self.assertEqual(hashlib.sha256(self.notice).hexdigest(), manifest["sha256"]["LICENSE"])
+        self.manifest = json.loads((_ASSETS / "import.json").read_bytes())
+        self.assertEqual(
+            hashlib.sha256(self.notice).hexdigest(), self.manifest["sha256"]["LICENSE"]
+        )
         self.uasset, self.uexp = pickup_texture.package(self.surface)
 
     def test_name_hashes_match_cooked_name_tables(self):
@@ -169,22 +172,18 @@ class PickupTextureTest(unittest.TestCase):
         self.assertEqual(data[-20:], hashlib.sha1(index).digest())
 
     def stage(self, folder, notice):
+        """Stage the repository's licensed inputs as task pickup-icon does, then set the notice."""
         stage = Path(folder) / "stage"
-        stage.mkdir()
+        pickup_icon.stage(_ASSETS, stage)
+        (stage / "LICENSE").unlink()
         if notice is not None:
             (stage / "LICENSE").write_bytes(notice)
-        (stage / "T_Archipelago.bgra").write_bytes(self.surface)
         return stage
-
-    def build(self, stage, output):
-        # The stand-in surface takes the checked surface's place; the notice stays pinned.
-        digest = hashlib.sha256(self.surface).hexdigest()
-        with mock.patch.object(pickup_texture, "SURFACE_SHA256", digest):
-            return pickup_texture.build(stage, output)
 
     def test_build_needs_the_checked_surface(self):
         with tempfile.TemporaryDirectory() as folder:
             stage, output = self.stage(folder, self.notice), Path(folder) / "out"
+            (stage / "T_Archipelago.bgra").write_bytes(self.surface)
             with self.assertRaisesRegex(ValueError, "surface"):
                 pickup_texture.build(stage, output)
             self.assertFalse(output.exists())
@@ -197,13 +196,13 @@ class PickupTextureTest(unittest.TestCase):
             ):
                 stage, output = self.stage(folder, notice), Path(folder) / "out"
                 with self.assertRaises(FileNotFoundError if notice is None else ValueError):
-                    self.build(stage, output)
+                    pickup_texture.build(stage, output)
                 self.assertFalse(output.exists())
 
-    def test_build_ships_the_pak_and_the_notice_byte_for_byte(self):
+    def test_build_ships_the_checked_surface_and_the_notice_byte_for_byte(self):
         with tempfile.TemporaryDirectory() as folder:
             stage, output = self.stage(folder, self.notice), Path(folder) / "out"
-            path = self.build(stage, output)
+            path = pickup_texture.build(stage, output)
             self.assertEqual(path, output / pickup_texture.PAK)
             self.assertEqual(
                 sorted(entry.name for entry in output.iterdir()),
@@ -215,6 +214,8 @@ class PickupTextureTest(unittest.TestCase):
             uasset = archive.read(archive.entries[f"{asset}.uasset"])
             uexp = archive.read(archive.entries[f"{asset}.uexp"])
             self.assertIsNone(texture_problem(uasset, uexp))
+            mip = hashlib.sha256(pixels(uexp, 512 * 512 * 4)).hexdigest()
+            self.assertEqual(mip, self.manifest["sha256"]["T_Archipelago.bgra"])
 
     def test_command_line_reports_a_bad_stage_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as folder:
