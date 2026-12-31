@@ -91,6 +91,7 @@ struct Game {
   // finds, and how many attempts and shows there were.
   std::vector<std::string> hidden_triggers;
   cv::CollectedTriggers triggers = cv::CollectedTriggers::kSettled;
+  std::optional<std::string> trigger_failure;  // what each attempt then fails with, after its work
   int trigger_attempts = 0;
   int triggers_shown = 0;
   int arena_attempts = 0;  // closes asked for, whatever they found

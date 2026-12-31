@@ -105,6 +105,7 @@ struct Saves {
   std::optional<Connection> connection;
   std::optional<LogValidation> log_validation;
   std::string failed_unbound_log;
+  std::string collected_error;  // the collected triggers' last failure logged (collected_due)
   std::optional<std::string> first_snapshot_id;
   uint64_t first_save_attempt = 0;
   uint64_t save_attempt_sequence = 0;
@@ -196,8 +197,11 @@ struct Saves {
   // The collected triggers (cv/collected_triggers.h): due on a new settled field while anything
   // is collected or held, and when CollectedElsewhere, read every collected_poll_ticks, changes
   // from the set the last attempt saw; a deferred attempt (no quiet field, the level not loaded, a
-  // trigger in use, another slot active) waits collected_wait_ticks before the next.
+  // trigger in use, another slot active) waits collected_wait_ticks before the next. A failed
+  // attempt is tried once more after the same wait (collected_failure_retried), then not until a
+  // success, a change or a new field; a failure the same as the last since then isn't logged.
   bool collected_due = false;
+  bool collected_failure_retried = false;
   bool collected_queued = false;
   bool collected_in_field = false;
   uint32_t collected_wait_ticks = 0;

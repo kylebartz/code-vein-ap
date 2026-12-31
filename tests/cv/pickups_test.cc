@@ -1965,8 +1965,8 @@ int HeldRecords() {
       FourSlotRecords(), [](const FourSlotRecord& record) { return record.actor != 0; }));
 }
 
-// Still in its slot, but loading (NeedLoad) or being destroyed (BeginDestroyed): the load guard
-// keeps it from being read.
+// Still in its slot, but loading (RF_NeedLoad) or being destroyed (RF_BeginDestroyed, 0x8000):
+// the load guard keeps it from being read (research/engine.md, "Load guard").
 constexpr std::array kBusyFlags{FakeEngine::kRfNeedLoad, int32_t{0x8000}};
 
 TEST_CASE("a busy hidden trigger keeps its record and is shown once it can be read") {
@@ -2012,6 +2012,38 @@ TEST_CASE("a busy hidden trigger still listed is neither hidden again nor record
     CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
     CHECK_EQ(HeldRecords(), 1);
   }
+}
+
+TEST_CASE("a failed show still lets a new placement be hidden, and both records recover") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  UseReloadState();
+  const std::array<cv::CollectedPlacement, 2> items{
+      {kCoinAndChest[0], {.level = "St02_Underpass_GameBP", .actor = "FieldTrigger_Item_C12"}}};
+  REQUIRE_EQ(SetCollected(items), cv::CollectedTriggers::kSettled);
+  REQUIRE_EQ(TriggerCalls(), std::vector<std::string>(2, "SetState"));
+
+  // Neither item is listed now: the Coin's show is refused and the other item is busy. The chest
+  // is newly collected.
+  Triggers().refuse_activate = true;
+  const Address flags = engine.other_trigger + FakeEngine::kObjectFlags;
+  engine.memory.Write<int32_t>(flags, FakeEngine::kRfNeedLoad);
+  const auto chest = std::span(kCoinAndChest).last(1);
+  CHECK_FALSE(SetCollected(chest));
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps", "SetState"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.chest), 0);
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+  CHECK_EQ(HeldRecords(), 3);
+
+  // The next attempt, with the show allowed and the item readable, finishes both.
+  Triggers().refuse_activate = false;
+  engine.memory.Write<int32_t>(flags, 0);
+  CHECK_EQ(SetCollected(chest), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>(2, "ActivateAndUpdateOverlaps"));
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK_EQ(PickupEngine::TriggerState(engine.other_trigger), 1);
+  CHECK_EQ(PickupEngine::TriggerState(engine.chest), 0);
+  CHECK_EQ(HeldRecords(), 1);
 }
 
 TEST_CASE("a hidden trigger whose slot holds another object, or none, is dropped untouched") {

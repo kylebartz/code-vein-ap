@@ -37,6 +37,7 @@
 #include "archipelago/tests/fake_server.h"
 #include "base/error.h"
 #include "cv/arena_gate.h"
+#include "cv/collected_triggers.h"
 #include "cv/connection_panel.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
@@ -4435,6 +4436,53 @@ TEST_CASE("an unreadable character slot hides nothing and is logged once") {
   CHECK(Hidden().empty());
   CHECK_EQ(failures(), 1);
   game->slot_known = true;
+}
+
+TEST_CASE("a failed trigger attempt is tried once more, logged once, and its retries resume") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  CheckRemotely(server, {kAdd4});
+  SettleHidden({std::string(kAdd4Actor)});
+
+  // The next attempts fail after their work (cv/collected_triggers.h: a show refused, past which a
+  // new placement is still hidden) with a busy trigger still to come back to.
+  test::Logged().clear();
+  game->trigger_failure = "injected show failure";
+  game->triggers = cv::CollectedTriggers::kRetry;
+  const int before = game->trigger_attempts;
+  const auto failures = [] {
+    return std::ranges::count(
+        test::Logged(), std::string("error: hiding collected triggers: injected show failure"));
+  };
+  CheckRemotely(server, {kUc4});
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return failures() > 0;
+  }));
+  CHECK_EQ(Hidden(), std::set<std::string>{std::string(kAdd4Actor), std::string(kUc4Actor)});
+
+  SUBCASE("still failing: one more attempt after the wait, then none") {
+    for (int tick = 0; tick < 150; ++tick) Tick();
+    Settle();
+    CHECK_EQ(game->trigger_attempts - before, 2);
+  }
+  SUBCASE("recovered: the busy trigger's retries go on until it settles") {
+    game->trigger_failure.reset();
+    CHECK(fake::WaitUntil([&] {
+      Tick();
+      return game->trigger_attempts - before >= 3;
+    }));
+    game->triggers = cv::CollectedTriggers::kSettled;
+    for (int tick = 0; tick < 60; ++tick) Tick();
+    Settle();
+    const int settled = game->trigger_attempts;
+    for (int tick = 0; tick < 150; ++tick) Tick();
+    Settle();
+    CHECK_EQ(game->trigger_attempts, settled);
+  }
+  CHECK_EQ(failures(), 1);
 }
 
 TEST_CASE("a disabled Coin and a placement taken here are never hidden") {

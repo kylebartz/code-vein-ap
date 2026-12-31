@@ -775,11 +775,17 @@ after a failed release. A show that does not read back keeps its record, so a la
 still try again. A trigger that is still in its slot but busy, loading or being destroyed, is
 not read. It keeps its record and the job is retried. The level walk skips it too, so it
 cannot be hidden or recorded twice. A record is dropped only when its slot holds another
-object or none. Portable tests use a host state that refuses a size change as the host does.
-They cover hiding and showing 27 items, an old record shown or kept hidden after the upgrade,
-the first four records in the old layout, and a failed show recovered by the next load. They
-also cover a busy trigger, listed and unlisted, and a replaced or freed slot. Not run in the
-game: 27 hides in one job, that job's cost against the performance budget, and a busy trigger.
+object or none. A failed show no longer stops the job. The job still hides newly collected
+placements and returns the first failure. The AP layer then tries once more after the usual
+wait, and resumes its retries if that attempt succeeds. A failure that persists stops after
+that second attempt until the set changes or a new field begins, and the same failure is logged
+only once. Portable tests use a host state that refuses a size change as the host does. They
+cover hiding and showing 27 items, an old record shown or kept hidden after the upgrade, the
+first four records in the old layout, and a failed show recovered by the next load. They also
+cover a busy trigger, listed and unlisted, a replaced or freed slot, and a failed show beside a
+busy trigger and a new placement. The AP tests cover the second attempt and its single log. Not
+run in the game: 27 hides in one job, that job's cost against the performance budget, a busy
+trigger and a refused show.
 
 ## Chest contents
 

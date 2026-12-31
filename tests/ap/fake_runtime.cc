@@ -230,6 +230,7 @@ Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread /*game_thread*/,
       game->hidden_triggers.emplace_back(placement.actor);
     }
   }
+  if (game->trigger_failure) return Fail(*game->trigger_failure);
   return game->triggers;
 }
 

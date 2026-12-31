@@ -347,12 +347,10 @@ Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread game_thread,
 
   std::array<bool, kMaxCollectedPlacements> hidden{};
   bool retry = false;
-  if (const Result<void> shown = ShowUnlisted(game_thread, collected, hidden, retry); !shown) {
-    return std::unexpected(shown.error());
-  }
+  // A failed show is returned after the hides, which don't depend on it.
+  Result<void> result = ShowUnlisted(game_thread, collected, hidden, retry);
 
   // One level lookup and one walk per level the unhidden placements name.
-  Result<void> result;
   std::array<bool, kMaxCollectedPlacements> walked = hidden;
   for (std::size_t i = 0; i < collected.size(); ++i) {
     if (walked.at(i)) continue;

@@ -47,7 +47,8 @@ enum class CollectedTriggers : uint8_t {
 // and the trigger left as it is. A trigger left as it is is no failure; one that doesn't read back
 // as shown keeps its record, for this load or a later one to try again, and so does one still in
 // its slot but loading or being destroyed, which is never read and asks for a retry. Past a failure
-// the rest are still handled, and the first is returned. Nothing is listed for a stale character or
+// the rest, shows and hides, are still handled, and the first is returned; a failure carries no
+// kRetry, so the caller tries again on its own. Nothing is listed for a stale character or
 // outside a room: the AP layer passes none.
 [[nodiscard]] Result<CollectedTriggers> SetCollectedTriggers(
     ue::GameThread game_thread, std::span<const CollectedPlacement> collected);

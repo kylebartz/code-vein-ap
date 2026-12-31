@@ -9,6 +9,7 @@
 #include <expected>
 #include <mutex>
 #include <span>
+#include <string>
 #include <utility>
 
 #include "ap/generated.h"
@@ -91,6 +92,8 @@ void QueueCollectedTriggers(Saves& state) {
         (new_field && (wanted != 0 || cv::CollectedTriggersHeld()))) {
       state.collected_due = true;
       state.collected_wait_ticks = 0;
+      state.collected_failure_retried = false;
+      state.collected_error.clear();
     }
   } else {
     --state.collected_poll_ticks;
@@ -112,10 +115,22 @@ ue::Step CollectedTriggersOnGameThread(ue::GameThread game_thread) {
   entry::Run("hiding collected triggers", [&]() -> Result<void> {
     state.collected_seen = CollectedElsewhere(state);
     const Result<bool> due = ApplyCollected(game_thread, state, state.collected_seen);
-    state.collected_due = due.value_or(false);  // a failure is logged once; a change tries again
+    if (due) {
+      state.collected_due = *due;
+      state.collected_failure_retried = false;
+      state.collected_error.clear();
+    } else {
+      // A failure may have left work behind (a trigger kept hidden, one busy): one more attempt
+      // after the wait, then none until a success, a change or a new field.
+      state.collected_due = !std::exchange(state.collected_failure_retried, true);
+    }
     state.collected_wait_ticks = state.collected_due ? kCollectedRetryTicks : 0;
-    if (!due) return std::unexpected(due.error());
-    return {};
+    if (due) return {};
+    // Logged once while it repeats.
+    if (std::exchange(state.collected_error, due.error().message) == due.error().message) {
+      return {};
+    }
+    return std::unexpected(due.error());
   });
   return ue::Step::kDone;
 }
