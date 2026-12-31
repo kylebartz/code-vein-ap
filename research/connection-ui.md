@@ -1580,6 +1580,92 @@ an 8.3 ms Archipelago events step. During the suite the worst queue tick was
 save hooks. The host log through the second toggle had no errors or warnings.
 The failed-readback case remains a fake game-thread test.
 
+### Settings control
+
+**Development only, offline so far (#97, #99).** This revives the [read-only probe](#read-only-settings-probe)
+under the [automatic inventory cursor](#automatic-inventory-cursor). The probe's missing hover
+fits the stock 3 s cursor hide; this has not been tested. Explicit opt-in:
+
+1.  `task host -- auto-stats 1` in a quiet Offline field.
+2.  `task host -- settings-control 1` while no card is shown (inventory closed or not on Stats).
+    It refuses without automatic Stats or the `Settings control` declarations.
+3.  Open Stats at 3840×2160, 2× scale. The footer becomes a 504×84 status strip, a 16-unit
+    gap and a 160×84 native `CheckBox` labeled Settings, all in design units.
+4.  `settings-control 0` removes the control at once. `auto-stats 0`, field exit, reload and
+    shutdown also end it.
+
+`task host -- settings-pointer` reads the control once: hovered, captured, pressed, checked,
+focused, dimmer hovered, whether the view is open, and the control's and dialog's bounds in
+viewport pixels. The bounds come from `Widget.GetCachedGeometry` through
+`SlateBlueprintLibrary.LocalToViewport` at the local origin and at `GetLocalSize`. Steam SDK
+`FGeometry` is opaque, 0x38 bytes, and Resolve checks the size. The command prints no caption
+text, values or addresses. The bounds are the last arranged geometry. A hidden dialog's
+bounds may be stale.
+
+**Receiver.** The spawned checkbox has `IsFocusable` cleared before its Slate widget exists.
+From the [static routing](#native-checkbox-as-a-possible-settings-control), only its own left
+down and up inside its bounds, with capture, can toggle it. The default DownAndUp mode makes
+the toggle a completed native click. No delegate, hook or mod pointer lives in a widget. The
+existing six-tick inspection samples the control after the stock owner, tree, Status
+selection and caption lifecycle are rechecked (stale). `SettingsWatch` in
+`cv/connection_panel.h` then decides:
+
+*   A held press (pressed with capture) defers the decision until release. A drag off the
+    control and a double click between samples change nothing.
+*   The view follows the checked level only after the control logged `Settings control
+    hovered` in the same view. Passing over the dimmer clears that, so a close click needs
+    a fresh hover.
+*   Focus on either private widget, pressed without capture or capture without a press, or
+    a hover on a hidden dimmer or on both widgets at once retires the panel. The cursor is
+    restored and automatic Stats ends. The full identity check (`current`) runs again on
+    every open and close.
+
+The view is a full-screen inert `Button` dimmer (alpha 0.76, not focusable) under the control,
+plus a hit-test-invisible dialog showing the same verified caption. It is read only and
+cannot reach the [request adapter](#settings-requests-from-the-inventory). Closing is a second
+click on Settings. Stock Back, a selection change or owner loss removes the whole panel.
+`cv::PointerReceiver` is untouched. It stays the boundary for a future event-driven receiver.
+These samples are levels, not events.
+
+**Offline evidence.** Six watch tests failed 15 assertions against an inert stub and pass now.
+They cover short clicks, a held press, a double click, drag-off, the hover gate, retirement
+and fit. They exercise no Slate routing.
+
+**Unload.** Every widget hangs from one recorded root `Border` in the menu's own tree.
+Removal runs on the game thread at shutdown, and the next development load removes a
+recorded root left behind. If shutdown cannot reach the game thread (paused or stalled) and
+no further load follows, the widgets survive with the menu. A closed view leaves only a
+check box that flips its mark and takes left clicks inside its 160×84 bounds. An open view
+leaves the inert dimmer taking left clicks over the whole inventory until the menu goes.
+Close the view and the inventory before any final unload. This is under the
+`hot-reload until #97` exception on `RemoveConnectionPanel`.
+
+**Not established.** Whether Slate gives the control hover and capture in game, whether
+`WDT_FieldMenu` or a piece sees a preview down or the left click, and right and middle
+clicks. `SCheckBox` and `SButton` handle only the left button, so the others presumably
+bubble to the menu, where right-click reaches `Deactivate`. Also unproved: keyboard input
+behind the dimmer, and Back with the view open.
+
+**In-game evidence plan (needs your handoff).** Use the disposable slot and the room, scale and
+restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-pointer` and
+`settings-pointer` after each step and take a screenshot with each.
+
+1.  Enable as above, then open Stats. Require the card and control, `view false` and the
+    cursor shown. Record the control's pixel bounds.
+2.  Make one absolute move to the centre of the measured control. Require `hovered true` and
+    a `Settings control hovered` log line. Without both, stop and send no click.
+3.  Send one left click. Require `checked true`, `view true`, the dimmer and dialog in the
+    screenshot, the selected tab still Status (white frame unchanged) and no menu switch,
+    item detail or camera turn.
+4.  Move to a stock tab behind the dimmer without clicking. Require no selection change and
+    `dimmer hovered true`. Left-click there once. Require no selection change.
+5.  Move back to the control. Require the hover again, then click. Require `view false` and
+    the dimmer gone. Click the second tab once and require one stock selection change, which
+    removes the card.
+6.  Separately, with the view open: Escape once (inventory closes, panel removed, cursor
+    hidden). Then `settings-control 0` with the view open (panel removed, menu still open).
+    Then a closed-menu reload. Leave right and middle clicks until left isolation holds.
+
 ### Offline policy and integration boundary
 
 `ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.

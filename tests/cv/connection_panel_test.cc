@@ -242,4 +242,114 @@ TEST_CASE("automatic Stats rearming cannot inherit pending work or partial settl
   CHECK_FALSE(watch.ShouldMount(owner, 14));
 }
 
+TEST_CASE("a native Settings click opens the view and a second closes it, without a sampled hold") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  CHECK(watch.Observe({}) == Change::kNone);
+  REQUIRE(watch.Observe({.hovered = true}) == Change::kToggleHover);
+  // A click shorter than the inspection interval is seen only as the toggled level.
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+  CHECK(watch.Visible());
+  CHECK(watch.Observe({.checked = true}) == Change::kNone);
+  CHECK(watch.Observe({}) == Change::kHide);
+  CHECK_FALSE(watch.Visible());
+  CHECK(watch.Observe({}) == Change::kNone);
+}
+
+TEST_CASE("a held Settings press defers the view until release and nets out a double click") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  REQUIRE(watch.Observe({.hovered = true}) == Change::kToggleHover);
+  const SettingsSample held{.pressed = true, .captured = true, .hovered = true};
+  CHECK(watch.Observe(held) == Change::kNone);
+  auto again = held;
+  again.checked = true;
+  // The first click toggled; the second is still held.
+  CHECK(watch.Observe(again) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true}) == Change::kNone);
+  CHECK_FALSE(watch.Visible());
+
+  // Dragging off keeps capture; releasing outside never toggles.
+  CHECK(watch.Observe({.pressed = true, .captured = true}) == Change::kNone);
+  CHECK(watch.Observe({}) == Change::kNone);
+  auto opened = held;
+  opened.checked = false;
+  CHECK(watch.Observe(opened) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+}
+
+TEST_CASE("Settings retires on focus or an inconsistent native state") {
+  using Change = SettingsWatch::Change;
+  for (const auto sample :
+       {SettingsSample{.focused = true}, SettingsSample{.pressed = true, .hovered = true},
+        SettingsSample{.captured = true}, SettingsSample{.dimmer_hovered = true},
+        SettingsSample{.checked = true, .focused = true}}) {
+    SettingsWatch watch;
+    CHECK(watch.Observe(sample) == Change::kRetire);
+  }
+
+  SettingsWatch shown;
+  REQUIRE(shown.Observe({.hovered = true}) == Change::kToggleHover);
+  REQUIRE(shown.Observe({.checked = true}) == Change::kShow);
+  CHECK(shown.Observe({.hovered = true, .checked = true, .dimmer_hovered = true}) ==
+        Change::kRetire);
+}
+
+TEST_CASE("a Settings click needs an instrumented hover on the control in the same view") {
+  using Change = SettingsWatch::Change;
+  SettingsWatch unseen;
+  // A held press is not a hover report.
+  CHECK(unseen.Observe({.pressed = true, .captured = true, .hovered = true}) == Change::kNone);
+  CHECK(unseen.Observe({.hovered = true, .checked = true}) == Change::kRetire);
+
+  SettingsWatch moved;
+  REQUIRE(moved.Observe({.hovered = true}) == Change::kToggleHover);
+  REQUIRE(moved.Observe({.checked = true}) == Change::kShow);
+  // Passing over the dimmer resets the hover; closing needs the control again.
+  REQUIRE(moved.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
+  CHECK(moved.Observe({}) == Change::kRetire);
+}
+
+TEST_CASE("Settings reports native hit targets once per view") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  CHECK(watch.Observe({.hovered = true}) == Change::kToggleHover);
+  CHECK(watch.Observe({.hovered = true}) == Change::kNone);
+  REQUIRE(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+  CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
+  CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kToggleHover);
+}
+
+TEST_CASE("Settings accounts for both footer pieces and the whole dimmed dialog") {
+  CHECK(SettingsFit(504, 84, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(505, 84, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 85, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 161, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 85, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 84, 681, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 84, 680, 261));
+  CHECK_FALSE(SettingsFit(40, 8, 140, 72, 560, 240));
+  CHECK_FALSE(SettingsFit(480, 70, 0, 72, 560, 240));
+  CHECK_FALSE(SettingsFit(480, 70, 140, 72, 40, 8));
+  CHECK_FALSE(SettingsFit(480, 70, 140, std::numeric_limits<float>::quiet_NaN(), 560, 240));
+}
+
+TEST_CASE("the Settings control lasts only while automatic Stats does") {
+  ConnectionPanelWatch watch;
+  watch.SetSettings(true);
+  CHECK_FALSE(watch.Settings());
+  watch.SetAutomatic(true);
+  watch.SetSettings(true);
+  CHECK(watch.Settings());
+  // Leaving the field ends the opt-in, Settings included.
+  REQUIRE(watch.Tick(true, 1));
+  static_cast<void>(watch.Begin());
+  static_cast<void>(watch.Tick(false, 2));
+  CHECK_FALSE(watch.Automatic());
+  CHECK_FALSE(watch.Settings());
+  watch.SetAutomatic(true);
+  CHECK_FALSE(watch.Settings());
+}
+
 }  // namespace cvap::cv

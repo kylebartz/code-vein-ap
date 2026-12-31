@@ -3,14 +3,18 @@
 
 #include "cv/connection_panel.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "gml/mod.h"
@@ -118,6 +122,7 @@ struct Panel {
   std::optional<ue::FName> name;
   std::map<std::u16string, ue::FText> captions;
   std::optional<PanelCaption> shown;
+  std::optional<SettingsWatch> settings;
 };
 
 Panel& State() {
@@ -139,6 +144,7 @@ InventoryCursorState* CursorState() {
 }
 
 void Remove(ue::GameThread thread) {
+  State().settings.reset();
   State().shown.reset();
   State().owner = {};
   RemovePriorConnectionPanel(thread);
@@ -251,29 +257,44 @@ LinearColor Background(PanelTint tint) {
   return {};
 }
 
+[[nodiscard]] Result<ue::Object> Spawn(ue::GameThread thread, ue::Object tree,
+                                       const ue::Bind& type) {
+  const auto widget =
+      Ui().statics.spawn_object.Call(thread, ue::Class(type.Type().Address()), tree);
+  if (!widget) return Fail(std::format("could not create panel {}", type.Name()));
+  if (!ue::LiveObject(thread, widget.Address()) || ue::ClassOf(widget) != type.Type() ||
+      ue::IsTemplate(widget) || ue::Outer(widget) != tree) {
+    return Fail(std::format("invalid panel {} from SpawnObject", type.Name()));
+  }
+  return widget;
+}
+
+[[nodiscard]] Result<ue::Object> StyledText(ue::GameThread thread, ue::Object tree,
+                                            ue::Object style, const ue::FText& text) {
+  const auto& ui = Ui();
+  const auto block = Spawn(thread, tree, ui.text_block);
+  if (!block) return block;
+  ui.text_block.set_font.Call(thread, *block, ui.text_block.font.Read(style));
+  ui.text_block.set_color.Call(thread, *block, ui.text_block.color.Read(style));
+  ui.text_block.set_text.Call(thread, *block, text);
+  return block;
+}
+
 [[nodiscard]] Result<ue::Object> MakeCard(ue::GameThread thread, ue::Object tree, ue::Object style,
                                           const ue::FText& text, PanelTint tint) {
   const auto& ui = Ui();
-  const auto spawn = [&](const ue::Bind& type) {
-    return ui.statics.spawn_object.Call(thread, ue::Class(type.Type().Address()), tree);
-  };
-  const auto border = spawn(ui.border);
-  const auto block = spawn(ui.text_block);
-  if (!ui.border.Is(border) || !ui.text_block.Is(block)) {
-    return Fail("could not create the connection panel widgets");
-  }
+  const auto border = Spawn(thread, tree, ui.border);
+  if (!border) return border;
+  const auto block = StyledText(thread, tree, style, text);
+  if (!block) return block;
 
-  ui.visibility.set_visibility.Call(thread, border, SlateVisibility::kHidden);
-  ui.border.set_brush_color.Call(thread, border, Background(tint));
-  ui.border.set_padding.Call(thread, border, kPadding);
-  ui.text_block.set_font.Call(thread, block, ui.text_block.font.Read(style));
-  ui.text_block.set_color.Call(thread, block, ui.text_block.color.Read(style));
-  ui.text_block.set_text.Call(thread, block, text);
-
-  if (!ui.content.add_child.Call(thread, border, block)) {
+  ui.visibility.set_visibility.Call(thread, *border, SlateVisibility::kHidden);
+  ui.border.set_brush_color.Call(thread, *border, Background(tint));
+  ui.border.set_padding.Call(thread, *border, kPadding);
+  if (!ui.content.add_child.Call(thread, *border, *block)) {
     return Fail("could not assemble the connection panel");
   }
-  return border;
+  return *border;
 }
 
 [[nodiscard]] Result<bool> Current(ue::GameThread thread, StatsOwner owner,
@@ -284,16 +305,19 @@ LinearColor Background(PanelTint tint) {
 }
 
 // Record the border before adding it so even a failed fit check can remove it.
-[[nodiscard]] Result<void> InsertHiddenCard(ue::GameThread thread, StatsOwner owner,
-                                            ue::Object canvas, ue::Object card) {
-  const auto& ui = Ui();
-  const auto tree = owner.tree;
-  if (State().watch.Stopping()) return Fail("preview stopping");
+void Remember(ue::GameThread thread, ue::Object card, ue::Object tree) {
+  thread.Check();
   Mounted() = {.border = card,
                .index = ue::ObjectIndex(card),
                .tree = tree,
                .tree_index = ue::ObjectIndex(tree)};
+}
 
+[[nodiscard]] Result<void> InsertHiddenCard(ue::GameThread thread, StatsOwner owner,
+                                            ue::Object canvas, ue::Object card) {
+  const auto& ui = Ui();
+  if (State().watch.Stopping()) return Fail("preview stopping");
+  Remember(thread, card, owner.tree);
   const auto slot = ui.canvas.add_child_to_canvas.Call(thread, canvas, card);
   if (!ui.canvas_slot.Is(slot)) return Fail("connection panel canvas slot missing");
   ui.canvas_slot.set_layout.Call(thread, slot, kPlacement);
@@ -329,7 +353,208 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
   return canvas;
 }
 
-[[nodiscard]] Result<void> Mount(ue::GameThread thread, StatsOwner owner, ReadPanelText read) {
+// The Settings control splits the proven 680 x 84 footer, leaving a 16-unit gap.
+// The private canvas and root use the parent design size (research/connection-ui.md,
+// "Settings control"). Only the checkbox and the open dimmer take hits.
+constexpr AnchorData kScreen{.right = 1920, .bottom = 1080};
+constexpr AnchorData kStrip{.left = 1094, .top = 924, .right = 504, .bottom = 84};
+constexpr AnchorData kControl{.left = 1614, .top = 924, .right = 160, .bottom = 84};
+constexpr AnchorData kDialog{.left = 620, .top = 410, .right = 680, .bottom = 260};
+
+[[nodiscard]] Result<int32_t> FrontOrder(ue::GameThread thread, ue::Object canvas) {
+  const auto& ui = Ui();
+  const auto count = ui.panel.get_children_count.Call(thread, canvas);
+  if (count <= 0 || std::cmp_greater(count, kSearchLimit)) {
+    return Fail("unexpected Stats child count");
+  }
+
+  int32_t order = 0;
+  for (int32_t i = 0; i < count; ++i) {
+    const auto child = ui.panel.get_child_at.Call(thread, canvas, i);
+    if (!ui.widget.Is(child)) return Fail("Stats child missing");
+    const auto slot = ui.settings_widget.slot.Read(child);
+    if (!ui.canvas_slot.Is(slot)) return Fail("Stats slot missing");
+    order = std::max(order, ui.settings_slot.order.Call(thread, slot));
+  }
+  if (order == std::numeric_limits<int32_t>::max()) return Fail("no layer above Stats");
+  return order + 1;
+}
+
+[[nodiscard]] Result<void> Place(ue::GameThread thread, ue::Object canvas, ue::Object child,
+                                 AnchorData placement, int32_t order) {
+  const auto& ui = Ui();
+  const auto slot = ui.canvas.add_child_to_canvas.Call(thread, canvas, child);
+  if (!ui.canvas_slot.Is(slot)) return Fail("Settings canvas slot missing");
+  ui.canvas_slot.set_layout.Call(thread, slot, placement);
+  ui.settings_slot.set_order.Call(thread, slot, order);
+  if (ui.settings_slot.order.Call(thread, slot) != order) return Fail("Settings layer mismatch");
+  return {};
+}
+
+// Set only the resolved IsFocusable field on a fresh private widget, before its Slate
+// counterpart exists. Never change a default object or a stock menu control.
+template <typename Type>
+[[nodiscard]] Result<ue::Object> MouseOnly(ue::GameThread thread, ue::Object tree,
+                                           const Type& type) {
+  const auto widget = Spawn(thread, tree, type);
+  if (!widget) return widget;
+  Ui().system.set_bool.Call(thread, *widget, ue::NameOf(type.focusable.Found()), false);
+  if (type.focusable.Read(*widget)) return Fail("Settings control still focusable");
+  return widget;
+}
+
+struct SettingsWidgets {
+  ue::Object strip;
+  ue::Object dimmer;
+  ue::Object dialog;
+  ue::Object toggle;
+};
+
+[[nodiscard]] Result<SettingsWidgets> MakeSettings(ue::GameThread thread, ue::Object tree,
+                                                   ue::Object style, ue::Object strip,
+                                                   const PanelCaption& shown) {
+  const auto& ui = Ui();
+  const auto label = Caption(thread, u"Settings");
+  if (!label) return std::unexpected(label.error());
+  const auto body = Caption(thread, u"Archipelago Settings\n\n" + shown.text +
+                                        u"\n\nRead only    ·    Click Settings to return");
+  if (!body) return std::unexpected(body.error());
+  const auto dialog = MakeCard(thread, tree, style, *body, PanelTint::kNeutral);
+  if (!dialog) return std::unexpected(dialog.error());
+
+  const auto dimmer = MouseOnly(thread, tree, ui.button);
+  if (!dimmer) return std::unexpected(dimmer.error());
+  ui.button.set_background.Call(thread, *dimmer, {.red = 0, .green = 0, .blue = 0, .alpha = 0.76F});
+  const auto toggle = MouseOnly(thread, tree, ui.checkbox);
+  if (!toggle) return std::unexpected(toggle.error());
+  const auto block = StyledText(thread, tree, style, *label);
+  if (!block) return std::unexpected(block.error());
+  if (!ui.content.add_child.Call(thread, *toggle, *block)) {
+    return Fail("Settings label missing");
+  }
+  ui.visibility.set_visibility.Call(thread, *block, SlateVisibility::kHitTestInvisible);
+  ui.visibility.set_visibility.Call(thread, *toggle, SlateVisibility::kVisible);
+  ui.visibility.set_visibility.Call(thread, strip, SlateVisibility::kHitTestInvisible);
+  ui.visibility.set_visibility.Call(thread, *dimmer, SlateVisibility::kHidden);
+  return SettingsWidgets{.strip = strip, .dimmer = *dimmer, .dialog = *dialog, .toggle = *toggle};
+}
+
+[[nodiscard]] Result<void> AssembleSettings(ue::GameThread thread, ue::Object layer,
+                                            const SettingsWidgets& widgets) {
+  const auto strip = Place(thread, layer, widgets.strip, kStrip, 0);
+  if (!strip) return strip;
+  const auto dimmer = Place(thread, layer, widgets.dimmer, kScreen, 1);
+  if (!dimmer) return dimmer;
+  const auto dialog = Place(thread, layer, widgets.dialog, kDialog, 2);
+  if (!dialog) return dialog;
+  return Place(thread, layer, widgets.toggle, kControl, 3);
+}
+
+// One recorded root holds every Settings widget, so the existing removal takes them all.
+[[nodiscard]] Result<void> InsertSettings(ue::GameThread thread, StatsOwner owner,
+                                          ue::Object canvas, ue::Object style, ue::Object strip,
+                                          const PanelCaption& shown) {
+  const auto& ui = Ui();
+  const auto order = FrontOrder(thread, canvas);
+  if (!order) return std::unexpected(order.error());
+  const auto root = Spawn(thread, owner.tree, ui.border);
+  if (!root) return std::unexpected(root.error());
+  const auto layer = Spawn(thread, owner.tree, ui.canvas);
+  if (!layer) return std::unexpected(layer.error());
+  ui.visibility.set_visibility.Call(thread, *root, SlateVisibility::kHidden);
+  ui.visibility.set_visibility.Call(thread, *layer, SlateVisibility::kSelfHitTestInvisible);
+  ui.border.set_padding.Call(thread, *root, {});
+  ui.border.set_brush_color.Call(thread, *root, {});
+  if (!ui.content.add_child.Call(thread, *root, *layer)) return Fail("Settings layer missing");
+
+  const auto widgets = MakeSettings(thread, owner.tree, style, strip, shown);
+  if (!widgets) return std::unexpected(widgets.error());
+  const auto built = AssembleSettings(thread, *layer, *widgets);
+  if (!built) return built;
+
+  if (State().watch.Stopping()) return Fail("preview stopping");
+  Remember(thread, *root, owner.tree);
+  const auto placed = Place(thread, canvas, *root, kScreen, *order);
+  if (!placed) return placed;
+  ui.visibility.force_layout_prepass.Call(thread, *root);
+  const auto card = ui.visibility.get_desired_size.Call(thread, strip);
+  const auto control = ui.visibility.get_desired_size.Call(thread, widgets->toggle);
+  const auto body = ui.visibility.get_desired_size.Call(thread, widgets->dialog);
+  if (!SettingsFit(card.x, card.y, control.x, control.y, body.x, body.y)) {
+    return Fail("Settings control does not fit");
+  }
+  return {};
+}
+
+// Reacquire the fixed four siblings through our recorded root. None of these
+// widgets points back to DLL code, including on a timed-out unload.
+[[nodiscard]] Result<SettingsWidgets> ReadSettings(ue::GameThread thread) {
+  const auto root = LiveBorder(thread);
+  const auto& ui = Ui();
+  if (!root || !ui.border.Is(root)) return Fail("Settings root expired");
+  const auto child = [&](ue::Object parent, int32_t index, const ue::Bind& type) {
+    const auto widget = ui.panel.get_child_at.Call(thread, parent, index);
+    if (!ue::LiveObject(thread, widget.Address()) || ue::ClassOf(widget) != type.Type() ||
+        ue::Outer(widget) != State().owner.tree || ue::IsTemplate(widget)) {
+      return ue::Object{};
+    }
+    return widget;
+  };
+  const auto layer = child(root, 0, ui.canvas);
+  if (!layer || ui.panel.get_children_count.Call(thread, layer) != 4) {
+    return Fail("Settings layout expired");
+  }
+  SettingsWidgets widgets{.strip = child(layer, 0, ui.border),
+                          .dimmer = child(layer, 1, ui.button),
+                          .dialog = child(layer, 2, ui.border),
+                          .toggle = child(layer, 3, ui.checkbox)};
+  if (!widgets.strip || !widgets.dimmer || !widgets.dialog || !widgets.toggle) {
+    return Fail("Settings control expired");
+  }
+  return widgets;
+}
+
+SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
+  const auto& ui = Ui();
+  const auto toggle = widgets.toggle;
+  return {.pressed = ui.checkbox.pressed.Call(thread, toggle),
+          .captured = ui.settings_widget.captured.Call(thread, toggle),
+          .hovered = ui.settings_widget.hovered.Call(thread, toggle),
+          .checked = ui.checkbox.checked.Call(thread, toggle),
+          .focused = ui.settings_widget.focused.Call(thread, toggle) ||
+                     ui.settings_widget.focused.Call(thread, widgets.dimmer),
+          .dimmer_hovered = ui.settings_widget.hovered.Call(thread, widgets.dimmer)};
+}
+
+[[nodiscard]] Result<void> InspectSettings(ue::GameThread thread) {
+  const auto widgets = ReadSettings(thread);
+  if (!widgets) return std::unexpected(widgets.error());
+  auto& panel = State();
+  if (!panel.settings || !panel.shown) return Fail("Settings owner missing");
+  const auto change = panel.settings->Observe(Sample(thread, *widgets));
+
+  using Change = SettingsWatch::Change;
+  if (change == Change::kNone) return {};
+  if (change == Change::kToggleHover || change == Change::kDimmerHover) {
+    gml::mod::CurrentHost().Info("Settings {} hovered",
+                                 change == Change::kToggleHover ? "control" : "dimmer");
+    return {};
+  }
+  if (change == Change::kRetire) return Fail("ambiguous Settings gesture or focus change");
+  // A transition rechecks the full identity, not only the character lifecycle.
+  if (!panel.shown->current(thread) || panel.watch.Stopping()) return Fail("Settings expired");
+
+  const bool show = change == Change::kShow;
+  using enum SlateVisibility;
+  const auto& ui = Ui();
+  ui.visibility.set_visibility.Call(thread, widgets->dimmer, show ? kVisible : kHidden);
+  ui.visibility.set_visibility.Call(thread, widgets->dialog, show ? kHitTestInvisible : kHidden);
+  gml::mod::CurrentHost().Info("read-only Settings view {}", show ? "shown" : "hidden");
+  return {};
+}
+
+[[nodiscard]] Result<void> Mount(ue::GameThread thread, StatsOwner owner, ReadPanelText read,
+                                 bool settings) {
   const auto tree = owner.tree;
   const auto& ui = Ui();
   const auto canvas = StatsCanvas(thread, tree);
@@ -353,7 +578,8 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
   const auto card = MakeCard(thread, tree, style, *text, shown.tint);
   if (!card) return std::unexpected(card.error());
 
-  const auto inserted = InsertHiddenCard(thread, owner, canvas, *card);
+  const auto inserted = settings ? InsertSettings(thread, owner, canvas, style, *card, shown)
+                                 : InsertHiddenCard(thread, owner, canvas, *card);
   if (!inserted) return inserted;
 
   const auto current = Current(thread, owner, shown);
@@ -364,7 +590,10 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 
   State().owner = owner;
   State().shown = std::move(shown);
-  ui.visibility.set_visibility.Call(thread, *card, SlateVisibility::kHitTestInvisible);
+  if (settings) State().settings.emplace();
+  ui.visibility.set_visibility.Call(
+      thread, Mounted().border,
+      settings ? SlateVisibility::kSelfHitTestInvisible : SlateVisibility::kHitTestInvisible);
   return {};
 }
 
@@ -455,6 +684,37 @@ bool PreviewFits(float width, float height, float scale, float text_width, float
          text_height <= kPlacement.bottom;
 }
 
+SettingsWatch::Change SettingsWatch::Observe(SettingsSample sample) {
+  if (sample.focused || sample.pressed != sample.captured) return Change::kRetire;
+  if (sample.dimmer_hovered && (!visible_ || sample.hovered)) return Change::kRetire;
+  // SCheckBox toggles on release. Decide only once nothing is held.
+  if (sample.pressed) return Change::kNone;
+
+  if (sample.checked == visible_) {
+    if (sample.hovered && !std::exchange(toggle_seen_, true)) return Change::kToggleHover;
+    if (sample.dimmer_hovered && !std::exchange(dimmer_seen_, true)) {
+      toggle_seen_ = false;
+      return Change::kDimmerHover;
+    }
+    return Change::kNone;
+  }
+  // Require instrumented hover on the control in this view before accepting its click.
+  if (!toggle_seen_) return Change::kRetire;
+  visible_ = sample.checked;
+  dimmer_seen_ = false;
+  return visible_ ? Change::kShow : Change::kHide;
+}
+
+bool SettingsFit(float card_width, float card_height, float control_width, float control_height,
+                 float dialog_width, float dialog_height) {
+  return card_width > kPadding.left + kPadding.right && card_width <= kStrip.right &&
+         card_height > kPadding.top + kPadding.bottom && card_height <= kStrip.bottom &&
+         control_width > 0 && control_width <= kControl.right && control_height > 0 &&
+         control_height <= kControl.bottom && dialog_width > kPadding.left + kPadding.right &&
+         dialog_width <= kDialog.right && dialog_height > kPadding.top + kPadding.bottom &&
+         dialog_height <= kDialog.bottom;
+}
+
 void SetPreviewReader(ReadPanelText read) { State().read = read; }
 
 [[nodiscard]] static Result<void> PreviewAvailable() {
@@ -485,6 +745,51 @@ Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled) {
   return {};
 }
 
+Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled) {
+  auto& panel = State();
+  if (!enabled) {
+    panel.watch.SetSettings(false);
+    if (panel.settings) Remove(game_thread);
+    return {};
+  }
+  if (const auto ready = Ui().settings_group.Ready(); !ready) return ready;
+  if (!panel.watch.Automatic()) return Fail("enable automatic Stats first");
+  if (panel.shown) return Fail("close the inventory before enabling the Settings control");
+  panel.watch.SetSettings(true);
+  return {};
+}
+
+namespace {
+
+PixelRect Bounds(ue::GameThread thread, ue::Object widget) {
+  const auto& ui = Ui();
+  const auto geometry = ui.settings_widget.geometry.Call(thread, widget);
+  const auto size = ui.slate.local_size.Call(thread, geometry);
+  const auto corner = [&](Vector2D local) {
+    return std::get<0>(
+        ui.slate.to_viewport.CallReading<3>(thread, widget, geometry, local, {}, {}));
+  };
+  const auto top_left = corner({.x = 0, .y = 0});
+  const auto bottom_right = corner(size);
+  return {.left = top_left.x, .top = top_left.y, .right = bottom_right.x, .bottom = bottom_right.y};
+}
+
+}  // namespace
+
+Result<std::optional<SettingsPointer>> ReadSettingsPointer(ue::GameThread game_thread) {
+  if (const auto ready = Ui().settings_group.Ready(); !ready) {
+    return std::unexpected(ready.error());
+  }
+  const auto& panel = State();
+  if (!panel.settings || !panel.shown) return std::nullopt;
+  const auto widgets = ReadSettings(game_thread);
+  if (!widgets) return std::unexpected(widgets.error());
+  return SettingsPointer{.sample = Sample(game_thread, *widgets),
+                         .view = panel.settings->Visible(),
+                         .control = Bounds(game_thread, widgets->toggle),
+                         .dialog = Bounds(game_thread, widgets->dialog)};
+}
+
 Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
   auto& panel = State();
   if (const auto ready = PreviewAvailable(); !ready) return ready;
@@ -492,7 +797,7 @@ Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
   const auto owner = Selection(game_thread);
   if (!owner) return std::unexpected(owner.error());
   if (!owner->tree) return Fail("open stable Offline Stats at 3840x2160 with 2x UI scale");
-  const auto mounted = Mount(game_thread, *owner, panel.read);
+  const auto mounted = Mount(game_thread, *owner, panel.read, false);
   if (!mounted) Remove(game_thread);
   return mounted;
 }
@@ -500,6 +805,7 @@ Result<void> PreviewConnectionPanel(ue::GameThread game_thread) {
 void ConnectionPanelWatch::SetAutomatic(bool enabled) {
   if (automatic_ == enabled) return;
   automatic_ = enabled;
+  settings_ = false;
   first_inventory_check_ = enabled;
   cancelled_ = pending_;
   candidate_ = {};
@@ -576,14 +882,18 @@ void ConnectionPanelWatch::Stop() {
   if (panel.shown) {
     const auto current = Current(thread, panel.owner, *panel.shown);
     if (!current) return std::unexpected(current.error());
-    if (!*current) Remove(thread);
+    if (!*current) {
+      Remove(thread);
+      return {};
+    }
+    if (panel.settings) return InspectSettings(thread);
     return {};
   }
   if (!panel.watch.Automatic()) return {};
   const auto owner = Selection(thread);
   if (!owner) return std::unexpected(owner.error());
   if (!panel.watch.ShouldMount(*owner, ue::TickCount())) return {};
-  return Mount(thread, *owner, panel.read);
+  return Mount(thread, *owner, panel.read, panel.watch.Settings());
 }
 
 Result<void> ConnectionPanelWatch::RetryCleanup(InventoryCursorState& cursor, uint64_t tick) {
@@ -639,8 +949,10 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
 
 // std-exception: hot-reload until #97 -- only a live game thread may restore the menu flag.
 // A final unload during a stall or a busy owner can leave this development-only
-// preference on the surviving inventory. No handler or pointer to mod code stays
-// with it. Close the inventory before unloading (research/connection-ui.md).
+// preference, and the Settings widgets, on the surviving inventory. No handler or
+// pointer to mod code stays with them; an open dimmer keeps taking left clicks until
+// the menu goes. A later load removes the recorded root. Close the Settings view and
+// the inventory before unloading (research/connection-ui.md, "Settings control").
 void RemoveConnectionPanel() {
   // A timed-out command can be abandoned. A resumed tick or queued inspection
   // must still remove the old panel, even if shutdown is waiting on another job.

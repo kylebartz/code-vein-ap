@@ -61,6 +61,7 @@ std::span<ue::Declarations* const> Declarations() {
       &PointerDeclarations(),
       &Ui().mouse_group,
       &Ui().panel_group,
+      &Ui().settings_group,
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &PositioningDeclarations(),

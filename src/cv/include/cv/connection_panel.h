@@ -90,8 +90,12 @@ struct StatsOwner {
 // that requested it. After departure it may remove an old panel, never mount one.
 class ConnectionPanelWatch {
  public:
+  // Disabling, departure and reload also end the Settings control.
   void SetAutomatic(bool enabled);
   [[nodiscard]] bool Automatic() const { return automatic_; }
+  // Only while automatic. The caller removes a card mounted in the other mode.
+  void SetSettings(bool enabled) { settings_ = automatic_ && enabled; }
+  [[nodiscard]] bool Settings() const { return settings_; }
   // Hidden inspections only. One attempt per settled selection, then wait for
   // two absent samples before considering a new selection.
   [[nodiscard]] bool ShouldMount(StatsOwner owner, uint64_t tick);
@@ -114,6 +118,7 @@ class ConnectionPanelWatch {
   std::atomic<bool> stopping_ = false;
   StatsOwner candidate_;
   bool automatic_ = false;
+  bool settings_ = false;
   bool first_inventory_check_ = false;
   bool suppressed_ = false;
   bool absent_ = false;
@@ -126,6 +131,38 @@ class ConnectionPanelWatch {
   bool in_field_ = false;
   uint64_t next_ = 0;
 };
+
+// Development only. The private native CheckBox is not focusable, so only its own
+// left-button down and up inside its bounds, with mouse capture, can toggle it
+// (research/connection-ui.md, "Native checkbox as a possible Settings control").
+// The sampled checked level opens and closes a read-only view. It never
+// authorizes a client request. Samples come from the panel's periodic inspection.
+struct SettingsSample {
+  bool pressed = false;
+  bool captured = false;
+  bool hovered = false;
+  bool checked = false;
+  bool focused = false;
+  bool dimmer_hovered = false;
+};
+
+class SettingsWatch {
+ public:
+  enum class Change : uint8_t { kNone, kToggleHover, kDimmerHover, kShow, kHide, kRetire };
+  // A held press defers the view until release, so a drag off the control or a
+  // double click between samples changes nothing. Focus or an inconsistent
+  // native state retires the whole panel.
+  [[nodiscard]] Change Observe(SettingsSample sample);
+  [[nodiscard]] bool Visible() const { return visible_; }
+
+ private:
+  bool visible_ = false;
+  bool toggle_seen_ = false;
+  bool dimmer_seen_ = false;
+};
+
+[[nodiscard]] bool SettingsFit(float card_width, float card_height, float control_width,
+                               float control_height, float dialog_width, float dialog_height);
 
 enum class PanelTint : uint8_t { kNeutral, kGreen, kYellow, kRed };
 
@@ -149,6 +186,27 @@ void SetPreviewReader(ReadPanelText read);
 // clears the opt-in. The stock inventory keeps its cursor while it owns input. Disabling
 // restores that flag and removes the automatic card without closing the stock menu.
 [[nodiscard]] Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled);
+// Explicit development opt-in, only while automatic Stats is on and no card is shown:
+// the next settled Stats adds the read-only Settings control and its dimmed view.
+// Disabling removes them at once. Ends with automatic Stats.
+[[nodiscard]] Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled);
+
+// Measured viewport pixels from the widget's last arranged geometry.
+struct PixelRect {
+  float left = 0;
+  float top = 0;
+  float right = 0;
+  float bottom = 0;
+};
+// Read-only. No caption text, values or addresses. Absent while no control is mounted.
+struct SettingsPointer {
+  SettingsSample sample;
+  bool view = false;
+  PixelRect control;
+  PixelRect dialog;
+};
+[[nodiscard]] Result<std::optional<SettingsPointer>> ReadSettingsPointer(
+    ue::GameThread game_thread);
 // Queue at most one inspection while armed or shown. The menu owns input and Back.
 void OnConnectionPanelTick(ue::GameThread game_thread);
 // From shutdown before the game thread stops. Removes only the panel we mounted.

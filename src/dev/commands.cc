@@ -505,6 +505,39 @@ static std::string_view RescueName(cv::RescueSignalState state) {
   return {};
 }
 
+[[nodiscard]] static Result<void> SettingsControl(const Call& call) {
+  const bool enabled = call.Arguments().Integer(0) == 1;
+  const auto set = RunCommand<void>(
+      [enabled](ue::GameThread thread) { return cv::SetSettingsControl(thread, enabled); });
+  if (!set) return set;
+  call.Reply().Print("read-only Settings control {}\n", enabled ? "on at the next Stats" : "off");
+  return {};
+}
+
+// Flags and measured viewport pixels only; never caption text or addresses.
+[[nodiscard]] static Result<void> ShowSettingsPointer(const Call& call) {
+  const auto read = RunCommand<std::optional<cv::SettingsPointer>>(&cv::ReadSettingsPointer);
+  if (!read) return std::unexpected(read.error());
+  if (!*read) {
+    call.Reply().Text("Settings control: absent\n");
+    return {};
+  }
+  const auto& pointer = **read;
+  const auto& sample = pointer.sample;
+  call.Reply().Print(
+      "Settings control: hovered {}, captured {}, pressed {}, checked {}, focused {}, "
+      "dimmer hovered {}, view {}\n",
+      sample.hovered, sample.captured, sample.pressed, sample.checked, sample.focused,
+      sample.dimmer_hovered, pointer.view);
+  const auto print = [&](std::string_view name, const cv::PixelRect& rect) {
+    call.Reply().Print("{} pixels: [{:.1f}, {:.1f}) x [{:.1f}, {:.1f})\n", name, rect.left,
+                       rect.right, rect.top, rect.bottom);
+  };
+  print("control", pointer.control);
+  print("dialog", pointer.dialog);
+  return {};
+}
+
 // The real reading and its verdict, then the synthetic override, kept apart.
 struct SessionShown {
   cv::SessionReading reading;
@@ -746,6 +779,17 @@ static constexpr std::array kCommands = {
             .help = "reads cursor, look and field menu mouse flags once in a quiet Offline field",
             .needs_game_thread = true,
             .run = &ShowMenuPointer},
+    Command{
+        .name = "settings-control",
+        .arguments = kToggleArguments,
+        .help = "adds the read-only Settings control at the next automatic Stats, or removes it",
+        .needs_game_thread = true,
+        .run = &SettingsControl},
+    Command{.name = "settings-pointer",
+            .arguments = {},
+            .help = "reads the Settings control's mouse flags and viewport pixel bounds once",
+            .needs_game_thread = true,
+            .run = &ShowSettingsPointer},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity and AP status at open on 4K field Stats",
