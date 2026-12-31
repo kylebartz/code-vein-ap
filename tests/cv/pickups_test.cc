@@ -1882,7 +1882,18 @@ TEST_CASE("all 27 collected ground items are hidden, and shown again across a re
   CHECK_EQ(SetCollected(many.placements), cv::CollectedTriggers::kSettled);
   CHECK(TriggerCalls().empty());
 
-  // The records are the host's: what this load hid, a later load shows.
+  // A later load starts with only the host's blocks: keep them, clear everything this load holds
+  // (the release shows and forgets all 27), then put back the game and the blocks as they were.
+  const std::map<std::string, std::vector<std::byte>> persisted = ReloadBlocks();
+  test::OnGameThread(cv::ReleaseCollectedTriggers);
+  REQUIRE_EQ(TriggerCalls(), std::vector<std::string>(27, "ActivateAndUpdateOverlaps"));
+  REQUIRE_FALSE(cv::CollectedTriggersHeld());
+  for (const Address item : many.items) {
+    engine.memory.Write<uint8_t>(item + PickupEngine::kTriggerState, 0);
+    Triggers().profile[Triggers().area.at(item)] = Triggers().hidden;
+  }
+  ReloadBlocks() = persisted;
+
   CHECK(cv::CollectedTriggersHeld());
   CHECK_EQ(SetCollected(std::span(many.placements).first(1)), cv::CollectedTriggers::kSettled);
   CHECK_EQ(TriggerCalls(), std::vector<std::string>(26, "ActivateAndUpdateOverlaps"));
