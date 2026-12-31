@@ -43,6 +43,10 @@ class ClientTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "expected Archipelago command array"):
                     client.receive("RoomInfo")
 
+    def test_elapsed_receive_deadline_is_a_timeout(self):
+        with self.assertRaises(TimeoutError):
+            Client(_Socket([])).receive("PrintJSON", timeout=0)
+
     def test_refusal_reports_the_server_reason(self):
         client = Client(_Socket([{"cmd": "ConnectionRefused", "errors": ["InvalidSlot"]}]))
 

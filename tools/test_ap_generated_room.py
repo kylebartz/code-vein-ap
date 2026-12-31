@@ -165,6 +165,43 @@ class SealTest(unittest.TestCase):
             with self.subTest(slot=slot, location=location), self.assertRaises(ValueError):
                 check_rewards("seal", _NAMES, changed)
 
+    def test_replay_requires_success_and_full_receipts(self):
+        # Simulate the replies that remain after each check's own acknowledgement.
+        receipts = [
+            {
+                "index": 0,
+                "items": [
+                    {"item": item, "location": loc, "player": finder} for item, loc, finder in items
+                ],
+            }
+            for _, items in _SEAL_LEDGERS.values()
+        ]
+        for replay, start, error in (
+            (RuntimeError("InvalidPacket"), 0, "InvalidPacket"),
+            (TimeoutError(), 7, "index"),
+        ):
+            with (
+                self.subTest(replay=replay, start=start),
+                mock.patch.object(rooms.ap_test_rig, "connect_player") as connect,
+                mock.patch.object(rooms.ap_test_rig, "check"),
+                mock.patch("sys.stdout"),
+            ):
+                client = mock.Mock()
+                logins = [{}, {}, {}, {}] + [
+                    {"checked_locations": checked} for checked, _ in _SEAL_LEDGERS.values()
+                ]
+                connect.return_value.__enter__.side_effect = [(client, login) for login in logins]
+                client.receive.side_effect = [
+                    {"checked_locations": [611000]},
+                    {"type": "Goal"},
+                    TimeoutError(),
+                    replay,
+                    receipts[0] | {"index": start},
+                    receipts[1],
+                ]
+                with self.assertRaisesRegex(RuntimeError, error):
+                    rooms.rehearse_route(38281)
+
     def test_ledgers(self):
         check_ledgers(_SEAL_LEDGERS)
         for name, change in (

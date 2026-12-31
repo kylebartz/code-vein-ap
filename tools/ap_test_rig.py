@@ -225,7 +225,7 @@ class Client:
                 return packet
             if packet["cmd"] in ("ConnectionRefused", "InvalidPacket"):
                 raise RuntimeError(f"MultiServer rejected command: {packet}")
-        raise RuntimeError(f"Timed out waiting for {cmd}")
+        raise TimeoutError(f"Timed out waiting for {cmd}")
 
 
 @contextlib.contextmanager

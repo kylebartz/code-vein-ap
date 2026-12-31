@@ -211,7 +211,7 @@ def _print_room(path, room=None):
 
 
 def _ledger(port, name, game="Code Vein"):
-    """A slot's `Connected` packet and its whole receipt list from index 0, as a tracker."""
+    """A slot's `Connected` and receipt packets, including the server's starting index."""
     with ap_test_rig.connect_player(port, name, tags=("AP", "Tracker"), game=game) as (
         client,
         connected,
@@ -222,16 +222,16 @@ def _ledger(port, name, game="Code Vein"):
             received = client.receive("ReceivedItems", timeout=5)
         except TimeoutError:  # the server sends nothing for an empty list
             received = {"index": 0, "items": []}
-    return connected, received["items"]
+    return connected, received
 
 
 def _status(port, name, game):
-    connected, items = _ledger(port, name, game)
+    connected, received = _ledger(port, name, game)
     print(name, "slot", connected["slot"])
     print("checked_locations:", sorted(connected["checked_locations"]))
     print("missing_locations:", sorted(connected["missing_locations"]))
     print("slot_data:", connected["slot_data"])
-    for index, item in enumerate(items):
+    for index, item in enumerate(received["items"], start=received["index"]):
         print(
             f"ReceivedItems {index}: item",
             item["item"],
@@ -248,7 +248,7 @@ def _goals(client):
     while True:
         try:
             packet = client.receive("PrintJSON", timeout=2)
-        except (RuntimeError, TimeoutError):
+        except TimeoutError:
             return goals
         goals += packet.get("type") == "Goal"
 
@@ -261,7 +261,7 @@ def _resend(client, locations, new):
         raise RuntimeError(f"resent {locations}: expected {new} acknowledged, got {received}")
 
 
-def _rehearse(port):
+def rehearse_route(port):
     """The seal room's route with scripted players in its order (research/ap-test-rig.md)."""
     connect = ap_test_rig.connect_player
     with connect(port, "Script") as (script, script_connected):
@@ -287,7 +287,11 @@ def _rehearse(port):
                 raise RuntimeError("the cold Continue's replay broadcast a second Goal")
     ledgers = {}
     for name in _PLAYERS:
-        connected, items = _ledger(port, name)
+        connected, received = _ledger(port, name)
+        index = received["index"]
+        if index != 0:
+            raise RuntimeError(f"{name}: expected receipts from index 0, got {index}")
+        items = received["items"]
         receipts = [(item["item"], item["location"], item["player"]) for item in items]
         ledgers[name] = (sorted(connected["checked_locations"]), receipts)
     check_ledgers(ledgers)
@@ -316,7 +320,7 @@ def _serve(port, room, apworld, rehearse=False):
     with ap_test_rig.serve_room(port, path, run, options) as (served, process):
         print(f"Endpoint: ws://127.0.0.1:{served}", flush=True)
         if rehearse:
-            _rehearse(served)
+            rehearse_route(served)
         elif process.wait():
             raise RuntimeError(f"MultiServer exited with status {process.returncode}")
 
