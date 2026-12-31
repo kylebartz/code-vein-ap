@@ -206,12 +206,12 @@ struct UiTypes {
   } border{panel_group};
 
   // Steam 1.53.93354 UMG and Engine SDK (research/connection-ui.md, "Settings control").
-  // Separate, so a missing member leaves the passive Stats card intact.
+  // Separate, so a missing member leaves the passive Stats card intact. The control also
+  // needs mouse_group's IsHovered and the inventory cursor's by-name setter.
   ue::Declarations settings_group{"Settings control"};
   struct SettingsWidget : ue::Bind {
     explicit SettingsWidget(ue::Declarations& g) : Bind(g, "Widget") {}
     ue::Field<ue::Object> slot{*this, "Slot"};
-    ue::MemberFunction<bool()> hovered{*this, "IsHovered", {}};
     ue::MemberFunction<bool()> captured{*this, "HasMouseCapture", {}};
     ue::MemberFunction<bool()> focused{*this, "HasAnyUserFocus", {}};
     ue::MemberFunction<Geometry()> geometry{*this, "GetCachedGeometry", {}};
@@ -236,12 +236,6 @@ struct UiTypes {
     ue::MemberFunction<void(LinearColor)> set_background{
         *this, "SetBackgroundColor", {"InBackgroundColor"}};
   } button{settings_group};
-
-  struct System : ue::Bind {
-    explicit System(ue::Declarations& g) : Bind(g, "KismetSystemLibrary") {}
-    ue::StaticFunction<void(ue::Object, ue::FName, bool)> set_bool{
-        *this, "SetBoolPropertyByName", {"Object", "PropertyName", "Value"}};
-  } system{settings_group};
 
   struct SlateLibrary : ue::Bind {
     explicit SlateLibrary(ue::Declarations& g) : Bind(g, "SlateBlueprintLibrary") {}

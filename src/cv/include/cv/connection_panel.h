@@ -150,8 +150,9 @@ class SettingsWatch {
  public:
   enum class Change : uint8_t { kNone, kToggleHover, kDimmerHover, kShow, kHide, kRetire };
   // A held press defers the view until release, so a drag off the control or a
-  // double click between samples changes nothing. Focus or an inconsistent
-  // native state retires the whole panel.
+  // double click between samples changes nothing. A click counts only after a
+  // control hover reported since the last open, close or dimmer crossing. Focus
+  // or an inconsistent native state retires the whole panel.
   [[nodiscard]] Change Observe(SettingsSample sample);
   [[nodiscard]] bool Visible() const { return visible_; }
 

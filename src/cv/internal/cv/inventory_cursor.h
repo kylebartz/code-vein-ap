@@ -38,5 +38,11 @@ inline constexpr std::string_view kFieldMenu = "WDT_FieldMenu_C";
 [[nodiscard]] Result<void> SetInventoryCursor(ue::GameThread thread, ue::Object field_menu,
                                               bool enabled);
 
+// KismetSystemLibrary.SetBoolPropertyByName from this module's declarations, shared with the
+// Settings control. Fails unless they resolved. The setter writes the first bool of that name in
+// the object's class or its bases and can return without writing: callers read the field back.
+[[nodiscard]] Result<void> SetBoolPropertyByName(ue::GameThread thread, ue::Object object,
+                                                 ue::FName name, bool value);
+
 }  // namespace cvap::cv
 #endif  // SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_

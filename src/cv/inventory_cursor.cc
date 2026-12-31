@@ -128,6 +128,13 @@ Result<void> InventoryOwner::ChangeCursor(ue::GameThread thread, bool enabled) c
 
 ue::Declarations& InventoryCursorDeclarations() { return Types().group; }
 
+Result<void> SetBoolPropertyByName(ue::GameThread thread, ue::Object object, ue::FName name,
+                                   bool value) {
+  if (const auto ready = Types().group.Ready(); !ready) return ready;
+  Types().kismet.set_bool.Call(thread, object, name, value);
+  return {};
+}
+
 Result<bool> OwnsInventoryInput(ue::GameThread thread, ue::Object field_menu) {
   if (const auto owner = CheckMenu(thread, field_menu); !owner) {
     return std::unexpected(owner.error());

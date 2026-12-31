@@ -251,6 +251,7 @@ TEST_CASE("a native Settings click opens the view and a second closes it, withou
   CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
   CHECK(watch.Visible());
   CHECK(watch.Observe({.checked = true}) == Change::kNone);
+  REQUIRE(watch.Observe({.hovered = true, .checked = true}) == Change::kToggleHover);
   CHECK(watch.Observe({}) == Change::kHide);
   CHECK_FALSE(watch.Visible());
   CHECK(watch.Observe({}) == Change::kNone);
@@ -308,6 +309,29 @@ TEST_CASE("a Settings click needs an instrumented hover on the control in the sa
   // Passing over the dimmer resets the hover; closing needs the control again.
   REQUIRE(moved.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
   CHECK(moved.Observe({}) == Change::kRetire);
+}
+
+TEST_CASE("every Settings transition and dimmer crossing needs a fresh control hover") {
+  using Change = SettingsWatch::Change;
+  SettingsWatch watch;
+  REQUIRE(watch.Observe({.hovered = true}) == Change::kToggleHover);
+  REQUIRE(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+  // Opening is a transition: the pointer still on the control is reported again.
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kToggleHover);
+
+  // Cross the dimmer and back twice; each crossing is reported and clears the hover.
+  for (int crossing = 0; crossing < 2; ++crossing) {
+    CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
+    CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kNone);
+    CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kToggleHover);
+  }
+  CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
+  CHECK(watch.Observe({}) == Change::kRetire);
+
+  SettingsWatch closing;
+  REQUIRE(closing.Observe({.hovered = true}) == Change::kToggleHover);
+  REQUIRE(closing.Observe({.hovered = true, .checked = true}) == Change::kShow);
+  CHECK(closing.Observe({.hovered = true}) == Change::kRetire);
 }
 
 TEST_CASE("Settings reports native hit targets once per view") {

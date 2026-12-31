@@ -1605,16 +1605,19 @@ bounds may be stale.
 **Receiver.** The spawned checkbox has `IsFocusable` cleared before its Slate widget exists.
 From the [static routing](#native-checkbox-as-a-possible-settings-control), only its own left
 down and up inside its bounds, with capture, can toggle it. The default DownAndUp mode makes
-the toggle a completed native click. No delegate, hook or mod pointer lives in a widget. The
-existing six-tick inspection samples the control after the stock owner, tree, Status
-selection and caption lifecycle are rechecked (stale). `SettingsWatch` in
+the toggle a completed native click. No delegate, hook or mod pointer lives in a widget.
+While a card is shown, the panel queues one inspection on every tick it isn't already
+pending (`PreviewTick` clears the six-tick spacing). That is the spacing used to look for
+a new Stats owner. Each inspection rechecks the stock owner, tree, Status selection and
+caption lifecycle (stale), then samples the control. `SettingsWatch` in
 `cv/connection_panel.h` then decides:
 
 *   A held press (pressed with capture) defers the decision until release. A drag off the
     control and a double click between samples change nothing.
 *   The view follows the checked level only after the control logged `Settings control
-    hovered` in the same view. Passing over the dimmer clears that, so a close click needs
-    a fresh hover.
+    hovered` since the last open, close or dimmer crossing. Every open and close, and every
+    sample over the dimmer, clears that hover, whether or not it was logged. Each crossing
+    back to the control is logged again, so every close click needs a fresh hover.
 *   Focus on either private widget, pressed without capture or capture without a press, or
     a hover on a hidden dimmer or on both widgets at once retires the panel. The cursor is
     restored and automatic Stats ends. The full identity check (`current`) runs again on
@@ -1627,9 +1630,12 @@ click on Settings. Stock Back, a selection change or owner loss removes the whol
 `cv::PointerReceiver` is untouched. It stays the boundary for a future event-driven receiver.
 These samples are levels, not events.
 
-**Offline evidence.** Six watch tests failed 15 assertions against an inert stub and pass now.
-They cover short clicks, a held press, a double click, drag-off, the hover gate, retirement
-and fit. They exercise no Slate routing.
+**Offline evidence.** Six watch tests failed 15 assertions against an inert stub. They cover
+short clicks, a held press, a double click, drag-off, the hover gate, retirement and fit.
+Against `01f9438`, a test of repeated crossings and of closing without a fresh hover failed
+seven assertions in two cases, then passed. The automatic-lifetime test failed in two
+mutants: one assertion when `SetSettings` ignored automatic Stats, and two when
+`SetAutomatic` kept Settings across departure. None of these tests exercises Slate routing.
 
 **Unload.** Every widget hangs from one recorded root `Border` in the menu's own tree.
 Removal runs on the game thread at shutdown, and the next development load removes a
@@ -1651,7 +1657,9 @@ restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-po
 `settings-pointer` after each step and take a screenshot with each.
 
 1.  Enable as above, then open Stats. Require the card and control, `view false` and the
-    cursor shown. Record the control's pixel bounds.
+    cursor shown. Record the control's pixel bounds. Record `perf` for the open interval:
+    the inspection runs on every visible tick, so its longest step and queue carry need
+    measuring.
 2.  Make one absolute move to the centre of the measured control. Require `hovered true` and
     a `Settings control hovered` log line. Without both, stop and send no click.
 3.  Send one left click. Require `checked true`, `view true`, the dimmer and dialog in the
@@ -1659,9 +1667,9 @@ restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-po
     item detail or camera turn.
 4.  Move to a stock tab behind the dimmer without clicking. Require no selection change and
     `dimmer hovered true`. Left-click there once. Require no selection change.
-5.  Move back to the control. Require the hover again, then click. Require `view false` and
-    the dimmer gone. Click the second tab once and require one stock selection change, which
-    removes the card.
+5.  Move back to the control. Require a new `Settings control hovered` line, then click.
+    Require `view false` and the dimmer gone. Click the second tab once and require one
+    stock selection change, which removes the card.
 6.  Separately, with the view open: Escape once (inventory closes, panel removed, cursor
     hidden). Then `settings-control 0` with the view open (panel removed, menu still open).
     Then a closed-menu reload. Leave right and middle clicks until left isolation holds.

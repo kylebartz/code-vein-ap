@@ -398,7 +398,9 @@ template <typename Type>
                                            const Type& type) {
   const auto widget = Spawn(thread, tree, type);
   if (!widget) return widget;
-  Ui().system.set_bool.Call(thread, *widget, ue::NameOf(type.focusable.Found()), false);
+  const auto set =
+      SetBoolPropertyByName(thread, *widget, ue::NameOf(type.focusable.Found()), false);
+  if (!set) return std::unexpected(set.error());
   if (type.focusable.Read(*widget)) return Fail("Settings control still focusable");
   return widget;
 }
@@ -519,14 +521,24 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
   const auto toggle = widgets.toggle;
   return {.pressed = ui.checkbox.pressed.Call(thread, toggle),
           .captured = ui.settings_widget.captured.Call(thread, toggle),
-          .hovered = ui.settings_widget.hovered.Call(thread, toggle),
+          .hovered = ui.hovered.Call(thread, toggle),
           .checked = ui.checkbox.checked.Call(thread, toggle),
           .focused = ui.settings_widget.focused.Call(thread, toggle) ||
                      ui.settings_widget.focused.Call(thread, widgets.dimmer),
-          .dimmer_hovered = ui.settings_widget.hovered.Call(thread, widgets.dimmer)};
+          .dimmer_hovered = ui.hovered.Call(thread, widgets.dimmer)};
+}
+
+// The control's own group and the two it shares (IsHovered, the by-name setter).
+[[nodiscard]] Result<void> SettingsReady() {
+  for (const auto* group :
+       {&Ui().settings_group, &Ui().mouse_group, &InventoryCursorDeclarations()}) {
+    if (const auto ready = group->Ready(); !ready) return ready;
+  }
+  return {};
 }
 
 [[nodiscard]] Result<void> InspectSettings(ue::GameThread thread) {
+  if (const auto ready = SettingsReady(); !ready) return ready;
   const auto widgets = ReadSettings(thread);
   if (!widgets) return std::unexpected(widgets.error());
   auto& panel = State();
@@ -687,20 +699,23 @@ bool PreviewFits(float width, float height, float scale, float text_width, float
 SettingsWatch::Change SettingsWatch::Observe(SettingsSample sample) {
   if (sample.focused || sample.pressed != sample.captured) return Change::kRetire;
   if (sample.dimmer_hovered && (!visible_ || sample.hovered)) return Change::kRetire;
+  // Any sample over the dimmer withdraws the control hover, reported or not.
+  if (sample.dimmer_hovered) toggle_seen_ = false;
   // SCheckBox toggles on release. Decide only once nothing is held.
   if (sample.pressed) return Change::kNone;
 
   if (sample.checked == visible_) {
-    if (sample.hovered && !std::exchange(toggle_seen_, true)) return Change::kToggleHover;
-    if (sample.dimmer_hovered && !std::exchange(dimmer_seen_, true)) {
-      toggle_seen_ = false;
-      return Change::kDimmerHover;
+    if (sample.hovered && !std::exchange(toggle_seen_, true)) {
+      dimmer_seen_ = false;
+      return Change::kToggleHover;
     }
+    if (sample.dimmer_hovered && !std::exchange(dimmer_seen_, true)) return Change::kDimmerHover;
     return Change::kNone;
   }
-  // Require instrumented hover on the control in this view before accepting its click.
+  // Require an instrumented control hover since the last transition or dimmer crossing.
   if (!toggle_seen_) return Change::kRetire;
   visible_ = sample.checked;
+  toggle_seen_ = false;
   dimmer_seen_ = false;
   return visible_ ? Change::kShow : Change::kHide;
 }
@@ -752,7 +767,7 @@ Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled) {
     if (panel.settings) Remove(game_thread);
     return {};
   }
-  if (const auto ready = Ui().settings_group.Ready(); !ready) return ready;
+  if (const auto ready = SettingsReady(); !ready) return ready;
   if (!panel.watch.Automatic()) return Fail("enable automatic Stats first");
   if (panel.shown) return Fail("close the inventory before enabling the Settings control");
   panel.watch.SetSettings(true);
@@ -777,9 +792,7 @@ PixelRect Bounds(ue::GameThread thread, ue::Object widget) {
 }  // namespace
 
 Result<std::optional<SettingsPointer>> ReadSettingsPointer(ue::GameThread game_thread) {
-  if (const auto ready = Ui().settings_group.Ready(); !ready) {
-    return std::unexpected(ready.error());
-  }
+  if (const auto ready = SettingsReady(); !ready) return std::unexpected(ready.error());
   const auto& panel = State();
   if (!panel.settings || !panel.shown) return std::nullopt;
   const auto widgets = ReadSettings(game_thread);
