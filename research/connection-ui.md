@@ -907,9 +907,11 @@ and foreground. This checks desired size only. See the
 [Steam trial](#steam-stats-trial) for clearance on the tested frame.
 
 The first line shows Archipelago, the status sampled at command time and the full
-slot name. The second shows the full seed. Use the existing Border brush for green
-Online, yellow Connecting and red Offline. A refusal is Offline. A disconnected
-socket alone cannot distinguish a retry from a manual stop, so the preview uses
+slot name. The second shows the full seed. This development preview uses the Border
+brush to tint the whole card. That tint is temporary. The
+[player design](../docs/scope.md#connection-menus) keeps the background neutral and
+colors a small dot and the status word directly after it. A refusal is Offline. A
+disconnected socket alone cannot distinguish a retry from a manual stop, so the preview uses
 neutral Unavailable. Loopback checks cover connection, refusal and disconnect.
 This passive preview has no icon, mouse handler, settings or live status updates.
 

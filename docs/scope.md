@@ -765,7 +765,9 @@ Offline` instead (#117). Show connection status separately.
 
 The playable prologue includes connection controls (#97, #99). Keep Code Vein itself Offline.
 Reuse the game's widgets, fonts, frames, selection glow, sounds and animations.
-Players click controls and type into text fields. The PC prologue needs no new category,
+Make the connection flow work from all four entry points first. Then review each screen
+in its own native menu against the intended design. The inventory mockup covers only the
+in-game flow. Players click controls and type into text fields. The PC prologue needs no new category,
 keybindings or controller navigation. Restore the original selection on Back or cancel.
 Retain the config file for development and automated tests.
 
@@ -783,13 +785,16 @@ Retain the config file for development and automated tests.
     For each verified bound character, display the full seed and slot name together in
     Load Game and Continue, including while disconnected. Keep both read-only. Use the
     character's binding even if the config names another slot. Label an eligible character
-    without a binding `Unbound`. Prefill the last server and allow server and password
-    changes. A bound character can play disconnected.
+    without a binding `Unbound`. Let players connect or change the server and masked
+    password for the selected save in Load Game and for the actual resume target in
+    Continue. Prefill the last server. A bound character can play disconnected.
 *   **In game**, show a clickable Archipelago strip below the inventory map. Keep the
     map and its controls unobstructed. Show the icon, verified slot name, full seed and
-    current Archipelago status. Pair green with `Online`, yellow with `Connecting`
-    (including retries) and red with `Offline`. Always label the service so players can
-    distinguish it from Code Vein's own Offline mode.
+    current Archipelago status. The inventory owns the mouse while open.
+    Keep the background neutral. Put a small status dot immediately before the status
+    word. Color both the dot and the word green for `Online`, yellow for `Connecting`
+    (including retries) and red for `Offline`. Keep the Archipelago label visible so
+    players can distinguish this status from Code Vein's own Offline mode.
 *   **Settings** opens a native dialog over a dimmed inventory. Block clicks behind it.
     Keep server and masked password editable. Allow slot edits only before binding.
     Offer Connect, Reconnect, Disconnect and Back without a character reload. Explain
