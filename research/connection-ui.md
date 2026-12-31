@@ -1650,13 +1650,14 @@ inventory until the menu goes.
 Close the view and the inventory before any final unload. This is under the
 `hot-reload until #97` exception on `RemoveConnectionPanel`.
 
-**Not established.** Whether Slate gives the control hover and capture in game, whether
+**Not established.** Whether the control captured the pointer during the click, whether
 `WDT_FieldMenu` or a piece sees a preview down or the left click, and right and middle
 clicks. `SCheckBox` and `SButton` handle only the left button, so the others presumably
 bubble to the menu, where right-click reaches `Deactivate`. Also unproved: keyboard input
 behind the dimmer, and Back with the view open.
 
-**In-game evidence plan.** Use the disposable slot and the room, scale and
+**Further tests.** Repeat the [first click](#settings-on-steam) before testing input behind
+the dimmer. Use the disposable slot and the room, scale and
 restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-pointer` and
 `settings-pointer` after each step and take a screenshot with each.
 
@@ -1677,6 +1678,47 @@ restore rules of the [cursor trial](#steam-inventory-cursor-trial). Run `menu-po
 6.  Separately, with the view open: Escape once (inventory closes, panel removed, cursor
     hidden). Then `settings-control 0` with the view open (panel removed, menu still open).
     Then a closed-menu reload. Leave right and middle clicks until left isolation holds.
+
+### Settings on Steam
+
+Steam 1.53.93354, 2026-12-31, development build `f2a0656`, DLL SHA-256
+`fc7b4895f253a386311cbbf9657f1b53d113d3aa1bcd73f695c8a2c405668a71`. This was an assisted
+Offline test with a disposable character, the isolated room95 and one teleport from the
+tutorial to the Underground Entrance Mistle. It did not test the route to Oliver.
+
+*   Before reload, disabling and re-enabling automatic Stats in the open menu left the
+    cursor and card present after 20 seconds. Back closed the inventory.
+*   One closed-menu `task game-test` passed 16/16. First ticks took 49.1 ms cold and
+    34.4 ms on reload. Both loads resolved 35 groups without errors. The suite's longest
+    queue tick was 220.2 ms with 28 ticks carrying work over. The longest step took 3.7 ms
+    in character save hooks. After reload, settled play peaked at 344.5 µs per queue tick.
+    Before reload the re-arm interval peaked at 458.5 µs, including a 456.7 µs panel step.
+    These measurements exclude the click and dimmed dialog.
+*   After reload and one reconnect, enabled automatic Stats and the read-only control.
+    At 3840 × 2160 the checkbox occupied [3228, 3548) × [1848, 2016). The card showed
+    Online in green, slot Vein and seed 85606265051996587371 below the map. Two settled
+    samples followed the 12-second wait. An earlier read at 11.46 seconds was excluded.
+*   One absolute move to (3388, 1932) produced one hover log line and two positive
+    samples. One left click opened the view. The log recorded one new hover after the
+    view opened. The dialog occupied [1240, 2600) × [820, 1340). The two samples showed
+    checked, hovered and visible, with no press, capture, focus or dimmer hover remaining.
+    The stock Status tab and camera looked unchanged.
+*   `settings-control 0` removed the panel, confirmed by the absent reply and frames.
+    The inventory stayed open. Back returned to play. The last frame before Back was
+    about 25 seconds old. The first attempt to capture a pre-reload frame had omitted
+    required arguments and produced no image. No gameplay input was repeated.
+
+The button opened a read-only view. These samples cannot establish who saw the original
+down or capture during the click. The trial did not click behind the dimmer, click again
+to close, press Back while dimmed, edit settings or test disconnection. Measure the
+visible control and dimmer intervals separately when testing those paths.
+
+The first local stage check reported a mismatch for `global.ini`. Both deployment checks
+verified all six files before launch. The retrieved `global.ini` also matched the verified
+digest. After reload two quiet checks used the old expected connection count. Checking the
+two joins and checking the transcript after exit confirmed no checks or deliveries. The game
+exited normally. Both channels verified all 384 original Saved entries and the deployment
+after restoration. This trial preceded the separate collected-trigger retry correction.
 
 ### Offline policy and integration boundary
 

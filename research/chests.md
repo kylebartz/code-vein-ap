@@ -213,7 +213,9 @@ level and actor as in `ChestOpened`. Only the Heavy Axe chest has a preview rule
 test publishes all six rules and accepts the last chest, refuses another and clears the table.
 The first opening still withholds its award. Both limiting lookup to the first slot and
 clearing all accepted releases on one refusal broke the test. The six-rule timing case
-matches the last slot after five actor misses. The windows below used a single rule.
+matches the last slot after five actor misses. The [Steam Settings trial](connection-ui.md#settings-on-steam)
+ran 1,000 such idle calls after reload, with a mean of 425 ns and a maximum of 7.3 µs.
+No player opened a chest in that trial. The earlier windows below used a single rule.
 
 A replacing rule takes effect at the chest's own input (below, "Wiring"), and the
 opening it accepted arms the guard. The steps run on the game thread, each requiring the one
