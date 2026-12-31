@@ -11,6 +11,9 @@ import argparse
 import hashlib
 from pathlib import Path
 import struct
+import tempfile
+
+import pickup_icon
 
 _ROOT = Path(__file__).resolve().parents[1]
 # T_Archipelago.bgra, decoded by libpng 1.6.59 (assets/README.md).
@@ -21,6 +24,16 @@ SIZE = 512
 PACKAGE = "/Game/CodeVeinAP/T_Archipelago"
 OBJECT = "T_Archipelago"
 PAK = "CodeVeinAP-WindowsNoEditor.pak"
+# Shipped beside the mod's DLL in scripts/: what the release holds from others, and its terms.
+NOTICES = "THIRD-PARTY-NOTICES.txt"
+NOTICES_HEADER = b"""\
+Third-party notices for Code Vein Archipelago (code-vein-ap)
+
+The Archipelago icon in CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak is data/icon.png
+of Archipelago 0.6.8 (https://github.com/ArchipelagoMW/Archipelago, commit
+54803be064fc7e80c4628777ed0b46a9390f255f), used under the MIT License:
+
+"""
 MOUNT = "../../../CodeVein/Content/"
 
 _TAG = 0x9E2A83C1
@@ -266,7 +279,7 @@ def pak(files, mount=MOUNT):
 
 
 def build(stage, output):
-    """Write the pak and the license that goes with it from a checked pickup-icon stage."""
+    """Write the pak and the notices that go with it from a checked pickup-icon stage."""
     bgra = (stage / "T_Archipelago.bgra").read_bytes()
     if hashlib.sha256(bgra).hexdigest() != SURFACE_SHA256:
         raise ValueError("staged surface is not the checked T_Archipelago.bgra")
@@ -278,17 +291,30 @@ def build(stage, output):
     contents = pak([(f"{folder}.uasset", uasset), (f"{folder}.uexp", uexp)])
     output.mkdir(parents=True, exist_ok=True)
     (output / PAK).write_bytes(contents)
-    (output / "LICENSE").write_bytes(notice)
+    (output / NOTICES).write_bytes(NOTICES_HEADER + notice)
     return output / PAK
+
+
+def build_from_assets(assets, output):
+    """Stage the licensed inputs as task pickup-icon does, in a scratch folder, then build."""
+    with tempfile.TemporaryDirectory() as folder:
+        stage = Path(folder) / "stage"
+        pickup_icon.stage(assets, stage)
+        return build(stage, output)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--stage", type=Path, default=_ROOT / "local" / "pickup-icon")
+    # The build's way in (src/CMakeLists.txt): from the repository's assets, staged on the fly.
+    parser.add_argument("--assets", type=Path, help="stage from this assets/archipelago instead")
     parser.add_argument("--output", type=Path, default=_ROOT / "local" / "pickup-texture")
     args = parser.parse_args()
     try:
-        path = build(args.stage, args.output)
+        if args.assets:
+            path = build_from_assets(args.assets, args.output)
+        else:
+            path = build(args.stage, args.output)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Wrote {path} ({PACKAGE}.{OBJECT})")

@@ -1507,11 +1507,17 @@ size, identity before the size reads, absence) turned the tests red, and so did 
 recheck after both reads, a removed package class check, a changed lookup path and a failed
 lookup reported as "not found". No game code ran.
 
-To try it later in a live window, run `task pickup-icon` and `task pickup-texture`. Copy
-`local/pickup-texture/CodeVeinAP-WindowsNoEditor.pak` and its `LICENSE` by hand into a
-disposable copy's `CodeVein/Content/Paks/`, then start the game. In a quiet Offline field run
+To try it in a live window, `task deploy` into a disposable copy installs the pak in
+`CodeVein/Content/Paks/`, then start the game. In a quiet Offline field run
 `task host -- pickup-texture` twice: the first run times the load, the second a resident
-lookup. Remove both files afterwards. `task deploy` does not install them.
+lookup.
+
+**Packaging (#135).** The build writes the pak and `THIRD-PARTY-NOTICES.txt` at configure time
+(`tools/pickup_texture.py --assets`) and installs them into the stage: the pak in
+`CodeVein/Content/Paks/`, the notices beside the DLL in `CodeVein/Binaries/Win64/scripts/`. The
+release ZIP holds those three files and `tools/release.py check` refuses one without the pak or
+the notices, or with either differing from a rebuild from the checkout. The pak built this way is
+the same `70a7036a…` as before.
 
 **Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and
 previews (`pickup-preview <label>`, the send, burst and length samples, `pickup-label`) all go
@@ -1534,7 +1540,7 @@ release builds too. The mod does not start without the pak:
 beside the Steam exe's folders, and `Start` returns its error before anything else, logged once
 as the init failure, with no title label. It proves the file, not that the game mounted it; the
 game mounts paks only at its own start, so the per-row lookup remains the proof. Development
-builds need the pak installed too.
+builds need it too; `task deploy` installs it.
 
 In `test_cv --test-case='pickup texture*,display label*'` the fake engine shows the texture
 through one submission of count 1 with the stock article's bytes unchanged. It refuses another
@@ -1561,8 +1567,7 @@ game code ran.
     on-screen assessment keeps the single mip (decided 2026-12-31) and compares it with a
     stock icon through motion and tint, before a mip chain or a pre-scaled surface is
     considered.
-4.  Installation: copying the pak and license into `Content/Paks/` for development (`task
-    deploy`), and their place in releases.
+4.  The player loader: nothing in the release ZIP loads the DLL yet (#139).
 
 ### On screen (live, text only)
 
