@@ -1545,6 +1545,41 @@ tick, 28 ticks carrying work and a 3.8 ms character save hooks step. These
 intervals include setup and test work. No unload or reload with the menu open.
 Two connections, one bind, no checks or deliveries. Normal Offline exit, code 0.
 
+#### Re-enabling the cursor on an open inventory
+
+Same Steam build, room setup and scale, fresh disposable character on 2026-12-31.
+Development revision `57f8963`, DLL SHA-256
+`d61d7debb4b757ccc02f6c8291a1c119f338b5afbb798aa926c85e28f846396e`.
+Opened Stats from the field with automatic display enabled. With Stats still
+open, sent `auto-stats 0` and then `auto-stats 1` once before and once after
+a closed-menu reload. In each pair the second request started 1 ms after the
+first successful reply. No mouse motion, clicks or forced game faults.
+
+| Observation | First load | After reload |
+|---|---|---|
+| Seconds after Escape returned, before toggling | 12.588, 15.707 | 11.805, 14.921 |
+| Seconds after the new on reply | 24.777, 27.894 | 21.013, 24.127 |
+| Longest panel step in the open interval | 795.9 µs | 473.2 µs |
+| Session read mean and count over 20 µs | 7.2 µs, 24 of 9325 | 6.7 µs, 33 of 7223 |
+| First tick | 42.4 ms | 33.1 ms |
+
+One passive pre-toggle sample came 195 ms before the planned 12 s minimum.
+Kept it as early evidence. All four post-toggle samples exceeded 20 s.
+The settled inventory was the top listener with the controller cursor shown and
+always-show true at all eight readings. The card was visible after each pair.
+Back removed the menu and hid the cursor both times. The exit plan inherited
+a no-card expectation from the previous run. This run ended with automatic
+display enabled, so reopening Stats for normal exit showed the card as designed.
+Neither open interval carried queued work forward. The commands and samples do not measure
+intermediate frames or prove that a failed readback occurred in the game.
+
+One `task game-test` passed 16/16. Both loads resolved 34 groups with zero
+errors. The host restored the slot 1 binding and reconnected. Startup included
+an 8.3 ms Archipelago events step. During the suite the worst queue tick was
+215.2 ms, with 28 ticks carrying work and a longest step of 3.9 ms in character
+save hooks. The host log through the second toggle had no errors or warnings.
+The failed-readback case remains a fake game-thread test.
+
 ### Offline policy and integration boundary
 
 `ap/inventory_menu.h` and `tests/ap/inventory_menu_test.cc` model one owner at a time.
