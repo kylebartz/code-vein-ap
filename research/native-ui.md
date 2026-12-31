@@ -748,7 +748,12 @@ text padding. No further ProcessEvent runs on the private item, and the command
 does not grant it or submit it to the pickup page.
 
 The Steam SDK and executable give these byte offsets and RVAs. The development
-resolver checks the detected build, reflected property table and its entries.
+resolver scans for each body before installing the finder, outside the game
+tick. Each match must be unique and agree with the entry after following
+its jump stub. The signatures cover the property loops, copy branch and
+text assignment stride. The four-byte object store and return need the
+following twelve bytes of breakpoint padding for identification. The
+command rechecks the reflected table, entries and jump targets on use.
 It calls through the checked entries. A different build or target fails closed.
 
 | Property table RVA | Offset | Entry RVA | Operation |

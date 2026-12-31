@@ -37,6 +37,9 @@ struct Build {
 [[nodiscard]] Result<bool> CharacterSaveActive();
 
 #ifdef CVAP_DEV
+// Verify the native bodies against their table entries once before installing the finder.
+[[nodiscard]] Result<void> CheckLabelMethods(const gml::mod::Host& host);
+
 // Looks up an operation only on the audited Steam property tables.
 // Zero means that this build, table or slot is unsupported.
 [[nodiscard]] memory::Address FindLabelMethod(memory::Address table, std::string_view operation);

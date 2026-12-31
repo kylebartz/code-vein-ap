@@ -232,6 +232,11 @@ class SigscanTest(unittest.TestCase):
                 "save_character_async",
                 "character_slot",
                 "character_save_task",
+                "text_initialize",
+                "text_destroy",
+                "property_copy",
+                "text_copy",
+                "object_set",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))

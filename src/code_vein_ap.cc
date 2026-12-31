@@ -58,7 +58,11 @@ static Result<void> Start(const gml::mod::Host& host) {
                   .process_event_slot = engine->process_event_slot,
                   .find_implementation = &build::FindImplementation});
 #ifdef CVAP_DEV
-  ue::SetLabelMethodFinder(&build::FindLabelMethod);
+  if (const auto labels = build::CheckLabelMethods(host); labels) {
+    ue::SetLabelMethodFinder(&build::FindLabelMethod);
+  } else {
+    host.Error("{}", labels.error().message);
+  }
 #endif
   const auto trade_item_row = build::FindTradeItemRow(host);
   if (trade_item_row) {

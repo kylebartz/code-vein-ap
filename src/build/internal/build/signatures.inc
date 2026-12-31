@@ -161,3 +161,15 @@ CVAP_EXPECT(character_slot, "Steam 1.53.93354", 0x6D280F9)
 // SaveASync publishes its character task after it captures the guarded progress table (save.md).
 CVAP_SIGNATURE(character_save_task, "character async save task", "48 89 35 ?? ?? ?? ?? EB 0A 48 89 DE 48 89 1D ?? ?? ?? ?? F6 C3 01 74 ?? 48 8B 8D F8 00 00 00", 3, kRip32)
 CVAP_EXPECT(character_save_task, "Steam 1.53.93354", 0x413F990)
+
+// Steam property operations for the development label check (native-ui.md).
+CVAP_SIGNATURE(text_initialize, "initialize a text property", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 31 DB 48 89 D6 48 89 CF 39 59 30 7E 1E 0F 1F 40 00 89 D8 0F AF 47 34", 0, kNone)
+CVAP_EXPECT(text_initialize, "Steam 1.53.93354", 0x9F8D830)
+CVAP_SIGNATURE(text_destroy, "destroy a text property", "48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 20 31 FF 48 89 D5 48 89 CE 39 79 30 7E 54 48 89 5C 24 30 89 F8 0F AF 46 34 48 63 D8 48 8B 5C 2B 08 48 85 DB 74 30 83 C8 FF F0 0F C1 43 08 83 F8 01", 0, kNone)
+CVAP_EXPECT(text_destroy, "Steam 1.53.93354", 0x9F771E0)
+CVAP_SIGNATURE(property_copy, "copy one property value", "4D 8B D0 4C 8B DA 49 3B D0 74 29 8B 41 38 48 0F BA E0 1E 73 0F 4C 63 41 34 49 8B D2 49 8B CB E9 ?? ?? ?? ?? 48 8B 01 41 B9 01 00 00 00 48 FF A0 98 02 00 00", 0, kNone)
+CVAP_EXPECT(property_copy, "Steam 1.53.93354", 0xE96960)
+CVAP_SIGNATURE(text_copy, "assign a text property", "45 85 C9 7E 40 48 89 5C 24 10 56 48 83 EC 20 4C 89 C6 48 89 7C 24 30 48 29 D6 44 89 CF 48 89 D3 48 8D 14 1E 48 89 D9 E8 ?? ?? ?? ?? 48 83 C3 18 48 83 EF 01 75 EA", 0, kNone)
+CVAP_EXPECT(text_copy, "Steam 1.53.93354", 0x9F74650)
+CVAP_SIGNATURE(object_set, "assign an object property", "4C 89 02 C3 CC CC CC CC CC CC CC CC CC CC CC CC", 0, kNone)
+CVAP_EXPECT(object_set, "Steam 1.53.93354", 0xEA10B0)

@@ -259,22 +259,64 @@ const Build* Detect() {
 }
 
 #ifdef CVAP_DEV
-// Steam 1.53.93354. The SDK vtables and the corresponding property methods
-// are cross-checked at each use (research/native-ui.md, "Label assignment check").
+namespace {
+// Steam 1.53.93354 SDK vtables (research/native-ui.md, "Label assignment check").
+// The entry may be an E9 stub. The signature identifies the body independently.
+struct LabelSlot {
+  std::string_view operation;
+  Address table;
+  Address offset;
+  Address entry;
+  Signature body;
+};
+
+constexpr Address kTextTable = 0x3108cf0;
+constexpr std::array kLabelSlots = {
+    LabelSlot{"initialize", kTextTable, 0x2d8, 0xec4750, kSignatures.text_initialize},
+    LabelSlot{"destroy", kTextTable, 0x2d0, 0xeb7890, kSignatures.text_destroy},
+    LabelSlot{"copy", kTextTable, 0x2a8, 0xe96960, kSignatures.property_copy},
+    LabelSlot{"assign", kTextTable, 0x298, 0xeb5d70, kSignatures.text_copy},
+    LabelSlot{"set", 0x30e26c0, 0x328, 0xea10b0, kSignatures.object_set},
+};
+
+// Populated on the loader thread before installing the command. No writes after startup.
+std::array<Address, kLabelSlots.size()> label_bodies{};
+
+Address LabelEntry(Address base, const LabelSlot& slot, Address body) {
+  const auto entry = memory::TryRead<Address>(base + slot.table + slot.offset);
+  if (!entry || *entry != base + slot.entry || FollowJmp(*entry) != body) return 0;
+  return *entry;
+}
+}  // namespace
+
+Result<void> CheckLabelMethods(const gml::mod::Host& host) {
+  if (Detect() != &kBuilds.front()) return Fail("unsupported build for pickup labels");
+
+  const Image image = MainModule();
+  for (std::size_t i = 0; i < kLabelSlots.size(); ++i) {
+    const auto& slot = kLabelSlots.at(i);
+    const auto found = Find(host, image, slot.body);
+    if (!found) return std::unexpected(found.error());
+    if (LabelEntry(image.base, slot, *found) == 0) {
+      return Fail(std::format("unexpected label method for {}", slot.operation));
+    }
+    label_bodies.at(i) = *found;
+  }
+  return {};
+}
+
 Address FindLabelMethod(Address table, std::string_view operation) {
-  if (Detect() != &kBuilds.front()) return 0;
   const Address base = MainModuleHeaders().base;
-  const auto slot = [&](Address offset, Address expected) -> Address {
-    const auto entry = memory::TryRead<Address>(table + offset);
-    return entry && *entry == base + expected ? *entry : 0;
-  };
-  if (table == base + 0x30e26c0 && operation == "set") return slot(0x328, 0xea10b0);
-  if (table != base + 0x3108cf0) return 0;
-  if (operation == "initialize") return slot(0x2d8, 0xec4750);
-  if (operation == "destroy") return slot(0x2d0, 0xeb7890);
-  // CopySingleValue tail calls the text property's nontrivial copy method.
-  if (operation == "copy" && slot(0x298, 0xeb5d70) != 0) return slot(0x2a8, 0xe96960);
-  return 0;
+  Address selected = 0;
+  for (std::size_t i = 0; i < kLabelSlots.size(); ++i) {
+    const auto& slot = kLabelSlots.at(i);
+    if (table != base + slot.table) continue;
+    // CopySingleValue calls the text property's nontrivial assignment.
+    const auto entry = LabelEntry(base, slot, label_bodies.at(i));
+    if (entry == 0) return 0;
+    if (operation == slot.operation) selected = entry;
+  }
+  return selected;
 }
 
 std::optional<Address> ExpectedAddress(std::string_view name) {
