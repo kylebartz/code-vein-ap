@@ -790,6 +790,7 @@ Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled) {
   if (!enabled) {
     panel.watch.SetSettings(false);
     if (panel.settings) Remove(game_thread);
+    if (!panel.shown) return Mounted().CheckRemoved();
     return {};
   }
   if (const auto ready = SettingsReady(); !ready) return ready;
@@ -819,6 +820,10 @@ PixelRect Bounds(ue::GameThread thread, ue::Object widget) {
 Result<std::optional<SettingsPointer>> ReadSettingsPointer(ue::GameThread game_thread) {
   if (const auto ready = SettingsReady(); !ready) return std::unexpected(ready.error());
   const auto& panel = State();
+  if (!panel.shown) {
+    if (const auto removed = Mounted().CheckRemoved(); !removed)
+      return std::unexpected(removed.error());
+  }
   if (!panel.settings || !panel.shown) return std::nullopt;
   const auto widgets = ReadSettings(game_thread);
   if (!widgets) return std::unexpected(widgets.error());

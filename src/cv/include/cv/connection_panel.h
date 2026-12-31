@@ -37,6 +37,12 @@ struct MountedPanel {
 
   [[nodiscard]] bool Pending() const { return border != ue::Object{}; }
 
+  // A disabled control can still block clicks until its recorded root detaches.
+  [[nodiscard]] Result<void> CheckRemoved() const {
+    if (Pending()) return Fail("Settings panel removal pending");
+    return {};
+  }
+
   // Detaches the root once both slots are live, keeps the record while either is busy, and
   // forgets it once either slot holds another object. True when nothing is recorded any more.
   template <typename Probe, typename Detach>

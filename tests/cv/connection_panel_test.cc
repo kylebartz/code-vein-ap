@@ -63,6 +63,9 @@ TEST_CASE("a busy recorded panel keeps its record until it can be removed") {
             RecordedSlot::kBusy);
       CHECK_FALSE(panel.Retire(probe, detach));
       CHECK(panel.Pending());
+      const auto status = panel.CheckRemoved();
+      CHECK_FALSE(status);
+      if (!status) CHECK(status.error().message == "Settings panel removal pending");
       CHECK(panel.border == border_object);
       CHECK(panel.tree_index == tree_index);
       CHECK(detached.empty());
@@ -71,6 +74,7 @@ TEST_CASE("a busy recorded panel keeps its record until it can be removed") {
 
     CHECK(panel.Retire(probe, detach));
     CHECK_FALSE(panel.Pending());
+    CHECK(panel.CheckRemoved());
     REQUIRE(detached.size() == 1);
     CHECK(detached[0].first == border_object);
     CHECK(detached[0].second == tree_object);
