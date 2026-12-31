@@ -1484,9 +1484,8 @@ stock article is loaded and held the same way, so this adds no lifetime assumpti
 shipped path does not already make: no collection between the load and the first reachable
 store ([creation protection](#direct-item-assignment) is still open). Once the last row
 releases it, collection may unload the package; `RF_Standalone` does not keep it alive in the
-game. The next send loads it again. Nothing remains to undo on unload or hot reload. A
-missing pak or a wrong class keeps the Chemical Light icon, and the mod should remember the
-absence for the load instead of retrying on every send. Label rows now do so (below).
+game. The next send loads it again. Nothing remains to undo on unload or hot reload. Label
+rows require the texture (below).
 
 **Development command (#135).** `pickup-texture` runs after the grant readiness gate (an Offline
 host field, a live player past the prologue, no menu, dialog or cutscene). It calls `LoadAsset` once
@@ -1516,39 +1515,33 @@ lookup. Remove both files afterwards. `task deploy` does not install them.
 
 **Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and
 previews (`pickup-preview <label>`, the send, burst and length samples, `pickup-label`) all go
-through `ShowPickupLabel`, which now shows the texture when its pak is installed. In order: the
-grant target, then Chemical Light's load (both as before), then `SelectPickupTexture`, then the
-player check that covers both loads. The selection runs the development command's checks
-(identity, then each size getter followed by a liveness check, 512 × 512) on a fresh lookup for
-every row, and the mod keeps no texture between rows. `PrepareLabel` still reads and checks the
-stock article's icon through `GetIcon`, so a stock source that expired during the lookup stops
-the row. It refuses a label texture that is not a live `Texture2D` before conversion and checks
-it again with the stock source before conversion, after the spawn and after the assignment,
-whose read-back confirms the icon. A texture that expires there drops the row with no
-submission and no retry, as a stock icon does; the row does not switch textures halfway. The row
-otherwise stays as it was: count 1, the label, the recipient, the order and the stock article
-untouched. Native gains, award notices and the stock count preview `PreviewPickup` neither look
-the texture up nor change.
-
-Without the texture the row keeps Chemical Light's icon. No package, a failed lookup, another
-object or another size is remembered in a plain flag for the DLL's life (a reload starts afresh
-with one lookup), so later rows make no lookup and no failed load. An expiry during the check
-falls back for that row only. The first fallback is logged once as
-`pickup texture: <reason>; label rows use Chemical Light's icon`, where it is handled. The
-declaration group (`Texture2D`, its two getters and `Package`) now resolves on the first tick in
-release builds too; when it does not resolve, only the selection falls back. The
-`pickup-texture` command stays development-only and ignores the flag.
+through `ShowPickupLabel`, which shows the texture. It is required: there is no fallback to
+Chemical Light's icon, and a row without it fails like any other row, logged once where the send
+or command handles its error. In order: the grant target, then Chemical Light's load (both as
+before), then `PickupTexture`, then the player check that covers both loads. `PickupTexture`
+runs the development command's checks (identity, then each size getter followed by a liveness
+check, 512 × 512) on a fresh lookup for every row, and the mod keeps nothing between rows.
+`PrepareLabel` still reads and checks the stock article's icon through `GetIcon`, so a stock
+source that expired during the lookup stops the row. It refuses a label texture that is not a
+live `Texture2D` before conversion and checks it again with the stock source before conversion,
+after the spawn and after the assignment, whose read-back confirms the icon. A texture that
+expires there drops the row with no submission and no retry. The row otherwise stays as it was:
+count 1, the label, the recipient, the order and the stock article untouched. Native gains,
+award notices and the stock count preview `PreviewPickup` neither look the texture up nor change.
+The declaration group (`Texture2D`, its two getters and `Package`) resolves on the first tick in
+release builds too. A check that the pak is installed before the mod starts is proposed outside
+cv/ and not yet made.
 
 In `test_cv --test-case='pickup texture*,display label*'` the fake engine shows the texture
 through one submission of count 1 with the stock article's bytes unchanged. It refuses another
 class and an object still loading before conversion, drops the row on expiry during conversion,
-spawn or assignment, and stops when the stock source expired. The selection returns the texture
-on two lookups, remembers and logs once each lasting fallback, and falls back for one row on
-expiry in either getter. Each of these changes alone turned a test red: the stock icon shown in
-place of the texture, no label texture check, no late texture check, the stock check skipped
-when a texture is given, no flag, a lasting expiry, a log on every fallback, no size check, no
-identity check and a kept texture object. The order in `ShowPickupLabel` has no fake of its own.
-No game code ran.
+spawn or assignment, and stops when the stock source expired. `PickupTexture` returns the texture
+on two lookups and fails each row it cannot check (not installed, a failed lookup, another
+object, another size, expiry in a getter), looking it up again for the next. Each of these
+changes alone turned a test red: the stock icon shown in place of the texture, no label texture
+check, no late texture check, the stock check skipped, a null lookup accepted, no size check, no
+expiry check and a kept lookup result. The order in `ShowPickupLabel` has no fake of its own. No
+game code ran.
 
 **Open before a release relies on it.**
 
@@ -1556,8 +1549,8 @@ No game code ran.
     run of `pickup-texture` with and without the pak and after a hot reload (the pak mounts,
     the checks pass, the replies and logs), with the cold and resident lookup times and the
     performance results before and after. For label rows: confirmed sends and label previews
-    with and without the pak (the texture shown, one fallback line, no failed load per row),
-    delayed rows and a reload while rows are shown, and the release build's first tick.
+    with the pak (the texture shown), delayed rows and a reload while rows are shown, and the
+    release build's first tick.
 2.  The cost of the first synchronous load on the game thread (performance budget) and of a
     reload after collection.
 3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. The first

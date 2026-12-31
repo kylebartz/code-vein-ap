@@ -16,7 +16,6 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "cv/fake_game_thread.h"
-#include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/declare.h"
 #include "ue/fake_engine.h"
@@ -114,9 +113,11 @@ struct Fixture {
     return cv::CheckPickupTexture(thread, Lookup());
   }
 
-  [[nodiscard]] Address Select(ue::GameThread thread, cv::PickupTextureMemory& selection) {
+  [[nodiscard]] Address Found(ue::GameThread thread) {
     Resolve(thread);
-    return cv::SelectPickupTexture(thread, selection, Lookup()).Address();
+    const auto found = cv::PickupTexture(thread, Lookup());
+    REQUIRE(found);
+    return found->Address();
   }
 };
 
@@ -242,85 +243,51 @@ TEST_CASE("pickup texture check passes a failed lookup on once") {
   });
 }
 
-TEST_CASE("pickup texture selection returns the checked texture and looks it up for every row") {
+TEST_CASE("pickup texture returns the checked texture and looks it up for every row") {
   Fixture f;
-  test::UseFakeHost();
-  cv::PickupTextureMemory memory;
 
   test::OnGameThread([&](ue::GameThread thread) {
-    CHECK_EQ(f.Select(thread, memory), f.texture);
-    CHECK_EQ(f.Select(thread, memory), f.texture);
+    CHECK_EQ(f.Found(thread), f.texture);
+    CHECK_EQ(f.Found(thread), f.texture);
 
     CHECK_EQ(f.lookups, std::vector<std::string>(2, std::string(kAsset)));
     CHECK_EQ(f.size_reads.size(), 4);
-    CHECK_FALSE(memory.unavailable);
-    CHECK(test::Logged().empty());
   });
 }
 
-TEST_CASE("pickup texture selection remembers a lasting fallback and reports it once") {
+TEST_CASE("pickup texture fails each row it cannot check, looking it up again each time") {
   Fixture f;
-  test::UseFakeHost();
-  cv::PickupTextureMemory memory;
-  std::string reason;
+  std::string error;
   SUBCASE("no package") {
     f.returned = 0;
-    reason = "not found";
+    error = "the pickup texture is not installed";
   }
   SUBCASE("a failed lookup") {
     f.fail_lookup = true;
-    reason = "simulated lookup failure";
+    error = "simulated lookup failure";
   }
   SUBCASE("another object") {
     f.returned = f.Texture("T_Other", f.texture_class, f.package);
-    reason = "unexpected pickup texture name";
+    error = "unexpected pickup texture name";
   }
   SUBCASE("another size") {
     f.width = 0;
-    reason = "the pickup texture is 0x512, expected 512x512";
+    error = "the pickup texture is 0x512, expected 512x512";
   }
-
-  test::OnGameThread([&](ue::GameThread thread) {
-    CHECK_EQ(f.Select(thread, memory), 0);
-    CHECK_EQ(f.Select(thread, memory), 0);
-
-    CHECK_EQ(f.lookups.size(), 1);
-    CHECK(memory.unavailable);
-    CHECK_EQ(test::Logged(), std::vector<std::string>{"info: pickup texture: " + reason +
-                                                      "; label rows use Chemical Light's icon"});
-  });
-}
-
-TEST_CASE("pickup texture selection falls back for one row when the texture expires in a getter") {
-  Fixture f;
-  test::UseFakeHost();
-  cv::PickupTextureMemory memory;
-  std::size_t reads = 0;
-  SUBCASE("width") {
-    f.expire_after = f.width_fn;
-    reads = 1;
-  }
-  SUBCASE("height") {
+  SUBCASE("expired in a getter") {
     f.expire_after = f.height_fn;
-    reads = 2;
+    error = "the pickup texture expired during the check";
   }
 
   test::OnGameThread([&](ue::GameThread thread) {
-    CHECK_EQ(f.Select(thread, memory), 0);
-    CHECK_EQ(f.size_reads.size(), reads);
-    CHECK_FALSE(memory.unavailable);
-
-    // The next row looks the texture up again, and a second expiry is not reported again.
-    f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
-    CHECK_EQ(f.Select(thread, memory), 0);
-    f.expire_after = 0;
-    f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
-    CHECK_EQ(f.Select(thread, memory), f.texture);
-
-    CHECK_EQ(f.lookups.size(), 3);
-    CHECK_EQ(test::Logged(),
-             std::vector<std::string>{"info: pickup texture: the pickup texture expired during "
-                                      "the check; label rows use Chemical Light's icon"});
+    for (int row = 0; row < 2; ++row) {
+      Fixture::Resolve(thread);
+      const auto found = cv::PickupTexture(thread, f.Lookup());
+      REQUIRE_FALSE(found);
+      CHECK_EQ(found.error().message, error);
+      f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
+    }
+    CHECK_EQ(f.lookups.size(), 2);
   });
 }
 }  // namespace

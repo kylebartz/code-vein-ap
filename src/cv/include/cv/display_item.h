@@ -48,8 +48,7 @@ struct DisplayItemTarget {
 // After field readiness, test construction alone. No reference escapes the call.
 [[nodiscard]] Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance);
 
-// Converts the label before spawning one private article with `label_icon`, or the source's
-// stock icon when it is null. Never submits it.
+// Converts the label before spawning one private article with `label_icon`. Never submits it.
 [[nodiscard]] Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance,
                                              ue::Object source, std::u16string_view label,
                                              ue::Object label_icon);
@@ -58,8 +57,8 @@ struct DisplayItemTarget {
 
 // One synchronous submission after the caller checks the quiet field
 // and resolves its HUD. No inventory change, retry or notice ownership. The row shows
-// `label_icon`, a live Texture2D the caller found in this operation, or the stock icon of
-// `target.icon_source` when it is null; the source is checked either way and never changed.
+// `label_icon`, a live Texture2D the caller found in this operation; `target.icon_source` is
+// checked and never changed.
 [[nodiscard]] Result<void> ShowDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
                                             std::u16string_view label, ue::Object label_icon);
 

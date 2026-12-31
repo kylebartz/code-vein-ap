@@ -12,8 +12,6 @@
 #include <string>
 #include <string_view>
 
-#include "gml/mod.h"
-
 #include "base/error.h"
 #ifdef CVAP_DEV
 #include "base/timing.h"
@@ -87,55 +85,36 @@ Size ReadSize(ue::GameThread thread, ue::Object texture) {
   return size;
 }
 
-[[nodiscard]] Result<void> CheckSize(Size size) {
+// The identity first, so no getter runs on another object; then the size.
+[[nodiscard]] Result<Size> CheckTexture(ue::GameThread thread, ue::Object texture) {
+  if (const auto checked = CheckIdentity(thread, texture); !checked) {
+    return std::unexpected(checked.error());
+  }
+  const Size size = ReadSize(thread, texture);
+  if (size.expired) return Fail(std::string(kExpired));
   if (size.width != kSize || size.height != kSize) {
     return Fail(std::format("the pickup texture is {}x{}, expected {}x{}", size.width, size.height,
                             kSize, kSize));
   }
-  return {};
-}
-
-// Falls back to the stock icon: for good unless only this row's texture expired. The fallback is
-// handled here, so this is where it is logged, once for the memory's life.
-ue::Object Fallback(PickupTextureMemory& memory, std::string_view reason, bool lasting) {
-  if (lasting) memory.unavailable = true;
-  if (!memory.reported) {
-    memory.reported = true;
-    gml::mod::CurrentHost().Info("pickup texture: {}; label rows use Chemical Light's icon",
-                                 reason);
-  }
-  return {};
+  return size;
 }
 
 }  // namespace
 
 ue::Declarations& PickupTextureDeclarations() { return Types().group; }
 
-ue::Object SelectPickupTexture(ue::GameThread thread, PickupTextureMemory& memory,
-                               const AssetLookup& lookup) {
+Result<ue::Object> PickupTexture(ue::GameThread thread, const AssetLookup& lookup) {
   thread.Check();
-  if (memory.unavailable) return {};
-  if (const auto ready = Types().group.Ready(); !ready) {
-    return Fallback(memory, ready.error().message, true);
-  }
+  if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
 
   const auto texture = lookup(thread, kPickupTextureAsset);
-  if (!texture) return Fallback(memory, texture.error().message, true);
-  if (!*texture) return Fallback(memory, "not found", true);
-  if (const auto checked = CheckIdentity(thread, *texture); !checked) {
-    return Fallback(memory, checked.error().message, true);
-  }
-  const Size size = ReadSize(thread, *texture);
-  if (size.expired) return Fallback(memory, kExpired, false);
-  if (const auto checked = CheckSize(size); !checked) {
-    return Fallback(memory, checked.error().message, true);
-  }
-  return *texture;
+  if (!texture) return std::unexpected(texture.error());
+  if (!*texture) return Fail("the pickup texture is not installed");
+  return CheckTexture(thread, *texture).transform([&](Size) { return *texture; });
 }
 
-ue::Object SelectPickupTexture(ue::GameThread thread) {
-  static PickupTextureMemory memory;
-  return SelectPickupTexture(thread, memory, &LoadAsset);
+Result<ue::Object> PickupTexture(ue::GameThread thread) {
+  return PickupTexture(thread, &LoadAsset);
 }
 
 #ifdef CVAP_DEV
@@ -149,16 +128,11 @@ Result<PickupTextureStatus> CheckPickupTexture(ue::GameThread thread, const Asse
   if (!texture) return std::unexpected(texture.error());
   PickupTextureStatus status{.lookup = lookup_time};
   if (!*texture) return status;
-  if (const auto checked = CheckIdentity(thread, *texture); !checked) {
-    return std::unexpected(checked.error());
-  }
-
-  const Size size = ReadSize(thread, *texture);
-  if (size.expired) return Fail(std::string(kExpired));
-  if (const auto checked = CheckSize(size); !checked) return std::unexpected(checked.error());
+  const auto size = CheckTexture(thread, *texture);
+  if (!size) return std::unexpected(size.error());
   status.found = true;
-  status.width = size.width;
-  status.height = size.height;
+  status.width = size->width;
+  status.height = size->height;
   return status;
 }
 

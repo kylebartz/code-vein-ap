@@ -53,7 +53,7 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 [[nodiscard]] Result<void> GrantReady(ue::GameThread game_thread);
 
 // Submit one label to the native pickup page without awarding an item. Never retry. The row shows
-// the Archipelago texture when its pak is installed and Chemical Light's icon otherwise.
+// the Archipelago texture (PickupTexture).
 [[nodiscard]] Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label);
 
 // A settled host field with a live player, a HUD indicator and no fade, sequence or menu.

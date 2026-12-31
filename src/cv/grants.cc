@@ -337,11 +337,12 @@ struct NoticeItem {
 }
 
 // After NoticeSource's GrantTarget and stock load, and before the player check that covers
-// both loads. The row checks the stock source again before it uses either texture.
+// both loads. The row checks the stock source again before it uses the texture.
 Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label) {
   const auto item = NoticeSource(thread);
   if (!item) return std::unexpected(item.error());
-  const ue::Object texture = SelectPickupTexture(thread);
+  const auto texture = PickupTexture(thread);
+  if (!texture) return std::unexpected(texture.error());
   if (const auto checked = CheckNoticePlayer(thread, item->player); !checked) return checked;
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
@@ -350,7 +351,7 @@ Result<void> ShowPickupLabel(ue::GameThread thread, std::u16string_view label) {
 
   return ShowDisplayLabel(
       thread, {.instance = *instance, .indicator = *indicator, .icon_source = item->source}, label,
-      texture);
+      *texture);
 }
 
 #ifdef CVAP_DEV
@@ -359,11 +360,12 @@ constexpr std::u16string_view kPreviewLabel = u"Alice's Hookshot";
 Result<void> CheckPickupLabel(ue::GameThread thread) {
   const auto item = NoticeSource(thread);
   if (!item) return std::unexpected(item.error());
-  const ue::Object texture = SelectPickupTexture(thread);
+  const auto texture = PickupTexture(thread);
+  if (!texture) return std::unexpected(texture.error());
   if (const auto checked = CheckNoticePlayer(thread, item->player); !checked) return checked;
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
-  return CheckDisplayLabel(thread, *instance, item->source, kPreviewLabel, texture);
+  return CheckDisplayLabel(thread, *instance, item->source, kPreviewLabel, *texture);
 }
 
 Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
