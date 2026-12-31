@@ -1,7 +1,7 @@
 bsdiff4==1.2.6
 colorama==0.4.6
 jellyfish==1.2.1
-orjson==3.11.7
+orjson==3.13.0
 pathspec==1.0.4
 platformdirs==4.10.1
 PyYAML==6.0.3
