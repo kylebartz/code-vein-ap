@@ -335,7 +335,7 @@ static void ObserveGoal(Saves& state, const ev::PrintJSON& message) {
 static void ShowGoal(ue::GameThread game_thread, Saves& state) {
   if (state.goal_notice != GoalNotice::kPending || state.departing || state.snapshot_blocked ||
       !state.pickup_eligible || !RequireAttachedField(game_thread, *state.slot) ||
-      !cv::GrantReady(game_thread)) {
+      !cv::GrantReady(game_thread) || !cv::FieldNoticeReady(game_thread)) {
     return;
   }
   state.goal_notice = GoalNotice::kConsumed;

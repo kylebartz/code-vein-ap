@@ -70,6 +70,8 @@ Result<void> FinishRemoval(ue::GameThread game_thread, Saves& state,
   if (!RemovalStillDue(removal, state.partner, now, cv::PartnerChanges())) {
     if (now.player == removal.player && !now.instance) {
       Trace("Archipelago: no BuddyInstanceDestroy call; the partner's actor was already absent");
+    } else if (!now.underground.has_value()) {
+      Trace("Archipelago: no BuddyInstanceDestroy call; field unavailable");
     } else {
       Trace(
           "Archipelago: no BuddyInstanceDestroy call; the partner, player or field changed since "

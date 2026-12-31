@@ -177,7 +177,8 @@ Result<void> ShowPickupLabel(ue::GameThread /*thread*/, std::u16string_view labe
 }
 
 Result<void> FieldNoticeReady(ue::GameThread /*game_thread*/) {
-  if (!game->field || !game->grant_ready) return Fail("injected unready HUD");
+  if (!game->field || !game->grant_ready || !game->indicator_ready)
+    return Fail("injected unready HUD");
   return {};
 }
 

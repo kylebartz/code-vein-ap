@@ -489,17 +489,17 @@ both. The mod accepts that pair only after a compatible generated room handshake
 seed, slot and name. A disconnect clears the pair. The room-wide congratulations text, the local
 report, a check confirmation and another slot's victory cannot trigger the notice.
 
-The existing event job waits for a quiet attached field and grant readiness, then attempts one
-centered native **Archipelago goal complete!** notice per attachment. The fixed caption uses no
-packet text. There is no grant, chat, new protocol traffic or replay queue. Detaching discards a
-pending notice. A lost broadcast, including a disconnect after acceptance but before receipt,
+The existing event job waits for a quiet attached field, grant readiness and the HUD indicator,
+then attempts one centered native **Archipelago goal complete!** notice per attachment.
+The fixed caption uses no packet text. There is no grant, chat, new protocol traffic or
+replay queue. Detaching discards a pending notice. A disconnect after acceptance but before receipt
 can leave a completed slot without a notice. Replaying the status does not repeat the broadcast.
 The packet carries no seed or connection ID of its own.
 
 Loopback tests use the server packet shape for a live report and a cold replay of an offline win.
 Both lacked the notice before the change. Subsequent check confirmations fence the unrelated and
-duplicate messages in the live-report test. A covered field and a different active save slot
-defer the notice.
+duplicate messages in the live-report test. A covered field, a different active save slot
+and a missing HUD after the player becomes ready each defer the notice.
 
 An isolated 0.6.8 MultiServer run used the pinned client and a simulated Oliver win in the
 swaps room (seed `81884490062645558975`). The server saw one check for 611003 and one

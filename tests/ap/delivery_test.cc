@@ -3173,6 +3173,25 @@ TEST_CASE("a failed notice keeps the reset and the delayed removal and logs its 
 #endif
 }
 
+TEST_CASE("an unreadable field cancels partner removal without claiming a field change") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->partner_resets == 1;
+  }));
+
+  game->underground.reset();
+  SettlePartner();
+  CHECK_EQ(game->partner_destroys, 0);
+  CHECK_EQ(game->partner_instance, kPartnerActor);
+#ifdef CVAP_DEV
+  CHECK_EQ(LoggedCount("info: Archipelago: no BuddyInstanceDestroy call; field unavailable"), 1);
+  CHECK_EQ(LoggedCount(kPartnerChanged), 0);
+#endif
+}
+
 TEST_CASE("an actor already absent at the delayed removal gets no destroy call") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -3559,7 +3578,13 @@ TEST_CASE("the goal notice waits for the server's own team and slot and a clear 
   game->grant_ready = true;
   Settle();
   CHECK(game->notices.empty());
+
+  // The player can be ready before the field indicator is available after the outro.
   game->slot = kSlot;
+  game->indicator_ready = false;
+  Settle();
+  CHECK(game->notices.empty());
+  game->indicator_ready = true;
   REQUIRE(fake::WaitUntil([] {
     Tick();
     return !game->notices.empty();
