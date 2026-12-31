@@ -2480,7 +2480,7 @@ TEST_CASE("Online warning waits for a visible field and checks the load again be
   server.Stop();
   REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
   game->offline = false;
-  game->grant_ready = false;  // The shared fade and menu gate.
+  game->indicator_ready = false;  // The field HUD is still unavailable.
   EnterBound(Carrier(kGeneratedSeed));
   for (int tick = 0; tick < 75; ++tick) Tick();
   REQUIRE(game->notices.empty());
@@ -2496,7 +2496,7 @@ TEST_CASE("Online warning waits for a visible field and checks the load again be
   }
   SUBCASE("the player left for the title") { ToTitle(); }
 
-  game->grant_ready = true;
+  game->indicator_ready = true;
   for (int tick = 0; tick < 90; ++tick) Tick();
   CHECK_EQ(game->notices.size(), warn ? 1 : 0);
   CHECK_EQ(game->grants, 0);
@@ -3564,7 +3564,9 @@ TEST_CASE("the goal notice waits for the server's own team and slot and a clear 
   }));
   CHECK(game->notices.empty());
 
+  // A clear field HUD does not imply grant eligibility (GrantTarget excludes the prologue).
   game->grant_ready = false;
+  REQUIRE(game->indicator_ready);
   server.Send(fake::json::array({GoalPacket(0, 1), GoalPacket(0, 1)}));
   Take("BP_FieldTriggerItem_Add4");
   REQUIRE(fake::WaitUntil([] {

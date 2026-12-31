@@ -51,7 +51,7 @@ struct Game {
   std::map<std::string, int64_t, std::less<>> inventory;
   std::optional<int64_t> grant_limit;  // the most one grant adds
   bool grant_ready = true;
-  bool indicator_ready = true;
+  bool indicator_ready = true;  // Independent of grant eligibility, as in the prologue.
   bool fail_grant = false;
   int grants = 0;
   int32_t heal_level = 0;
