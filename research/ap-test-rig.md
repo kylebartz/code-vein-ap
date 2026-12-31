@@ -701,3 +701,119 @@ Vein and the same receipt lists for both slots. Fifteen suites passed. Performan
 failed on the 53.4 ms first tick against 50 ms (#89). Replaying Vein's snapshots and
 updates through the two tracker variants again marked only the chest DONE. This
 replay excluded checks in Script's world and did not run the desktop application.
+
+## Underground rehearsal (#125)
+
+**Prepared, not played.** This section is the route, room and expectations for one rehearsal
+of #125. It covers the five release checks, the goal notice (#116), the Offline guards (#117),
+the solo partner (#118) and the Oliver Seal gate (#121). The loopback run below replaced the
+game with a scripted Vein client. It shows what the server will hold, not what the mod does.
+
+### Room
+
+Two Code Vein slots from the apworld packaged at `e1935b4` (`apworld/package.py`, default
+`--mtime`; SHA-256 `0ffe288f…895ee3`). The generator seed is 125004, the seed name
+`05563119495299411201`, and the spoiler is level 2. Vein (slot 1) has `extra_pickups: true`,
+`oliver_seal: true` and `partner: none`. Script (slot 2) has the template's options with
+`extra_pickups` and `oliver_seal` off. Script stays a scripted Code Vein client. Serve with
+`!collect` enabled and `!release` off, as for the generated rooms, on a fresh server each time.
+`ap_generated_room.py` has no room with the Seal on yet. Until it gains one, generate with
+`Generate.py`, using these two player files and the seed, and serve the result as `serve` does.
+
+| Source | Vanilla award (withheld) | AP item | Recipient |
+|---|---|---|---|
+| Vein, first chest 611002 | Heavy Axe | Awake MJ018 | Vein |
+| Vein, Coin 611004 | Antique Coin | Juggernaut Sledgehammer | Vein |
+| Vein, Add4 611000 | Awake MJ018 | Awake MJ018 | Script |
+| Vein, UC4 611001 | Awake MJ018 | Juggernaut Sledgehammer | Script |
+| Vein, Oliver 611003 | Juggernaut Sledgehammer | Antique Coin | Vein |
+| Script 611001 | — | Heavy Axe | Vein |
+| Script 611002 | — | Seal: Oliver Collins | Vein |
+
+Seed 125004 is the first seed from 125001 that puts Vein's Seal in Script's world, so the
+operator decides when it arrives. It also meets the other conditions. No Vein check gives Vein
+its own vanilla award, so a suppression failure shows up. Vein has both local and outbound
+checks, and Script sends one ordinary item. Two generations gave the same seed name, slot data and
+placements. Script's other two locations (611000 and 611003) stay unchecked.
+
+### Route
+
+The character is new, made at character creation. The cfg names slot Vein, the title choice is
+Offline, and the save and tracker are disposable. The player walks and fights normally. There
+is no `teleport`, `goto`, Frida placement, console command or log access. The order below comes
+from the catalog's descriptions and earlier approach evidence. Nobody has walked it as one
+route: the first chest is reached from the Entrance Mistle through a lit passage and past a
+pair of Lost, and the Coin stands in the locker row beside the passage that ends at Add4. The
+expectations are tied to each source, not to the order. If the tester picks things up in
+another order, Vein's own receipts take their indices in that order.
+
+| Step | Player action | Operator | Expected on the server | Expected in the game |
+|---|---|---|---|---|
+| 0 | Prologue to the Underground Entrance | Server up, both slots fresh | Vein bound; nothing checked | No AP item in the prologue; no Online warning (#117); Oliver walks with the player (#118: the mod changes nothing) |
+| 1 | Open the first chest | — | 611002 checked; Vein index 0 Awake MJ018 | One Awake row, no Heavy Axe |
+| 2 | Pick up the Coin (connected) | — | 611004; index 1 Sledgehammer | One Sledgehammer row, no Antique Coin |
+| R1 | — | Drop the forward after step 2 | Vein disconnected | The disconnected state, with nothing lost |
+| 3 | Pick up Add4 while disconnected | Script checks its 611001 | Script 611001 checked; Vein index 2 Heavy Axe | Add4 queued; no Awake from Add4 |
+| R2 | Rest at the next Mistle | Restore the forward | Reconnect replays 0–2; 611000 confirmed; Script index 0 Awake | Heavy Axe once, as received while away; one outbound Awake for Script; no second Awake or Sledgehammer |
+| 4 | Pick up UC4 | — | 611001; Script index 1 Sledgehammer | One outbound notice; no Awake |
+| 5 | Walk into Oliver's arena | — | Nothing | Denied, one centered Seal warning per push; back away and push again for a second warning (#121) |
+| 6 | Wait outside the arena | Script checks its 611002 | Vein index 3 Seal | The gate opens with no warning; no inventory row for the Seal |
+| 7 | Enter, fight, defeat Oliver | — | 611003; index 4 Antique Coin; one `Goal` broadcast for Vein | Louis joins at the intro (`e01700`); no Sledgehammer; one Antique Coin row; one completion notice once the HUD is ready (#116); Berserker Core from its own story sequence, separately |
+| 8 | Continue to Home Base, then Quit Game | Keep the room running | Unchanged | — |
+| 9 | Cold start, Offline Continue, travel back to the Underground | — | Replay 0–4; no new checks, receipts or `Goal` | Nothing given; taken pickups absent and chests open; no second completion notice; a returning partner set aside with its notice (#118, after `e02100`) |
+
+Take the Coin only while connected. A Coin taken before this session's room has connected waits
+only in the host and is lost at exit ([Generated rooms](#generated-rooms)). After play, compare
+the server, tracker and inventory once. The expected final server state matches the loopback
+run below. Vein has checked all five, with receipts 0 Awake (611002, slot 1), 1 Sledgehammer
+(611004, 1), 2 Heavy Axe (611001, 2), 3 Seal (611002, 2) and 4 Antique Coin (611003, 1). Script
+has checked 611001 and 611002, with receipts 0 Awake (611000, 1) and 1 Sledgehammer (611001, 1).
+Awake counts don't settle the comparison: vanilla Add1–Add3 stay Awake pickups outside the
+catalog. Count rows and receipts instead. Note the starting class's weapons at the first Mistle.
+
+Each case runs once. When a step fails, record it as failed and stop before the next step that
+needs it. Don't retry in the same window and don't route around it. `!collect` never opens the
+gate (#121), and no assisted move replaces a walk.
+
+### Gate gaps
+
+The Seal is off by default. Turning it on here is deliberate, so that #121 gets its route.
+These cases stay open after this route unless they happen in it:
+
+*   Only the west approach has evidence. If the player gets in another way without the Seal,
+    that's a #121 defect. Record the approach, as #119 asks.
+*   A death without the Seal, a cold Continue without the Seal, and a retry after a loss with
+    the Seal (Louis stays away then, per [story-order.md](story-order.md)) are covered only if
+    they happen. Don't force them.
+*   If the gate stays shut after the Seal arrives, Oliver is out of reach. Record it as a
+    failure. No fallback exists in this route.
+*   The goal notice depends on the server's broadcast. A missed broadcast or a late or
+    disconnected delivery isn't forced here (#116).
+*   No Online load is made, so #117's configured warning stays unobserved.
+*   The status display is a passive preview, and there is no in-game disconnect, endpoint change
+    or connection editing (#99). R1 is a network drop by the operator, not a player control.
+*   The other 29 placements in #124's catalog stay vanilla, and the release catalog has five.
+*   The PopTracker desktop app didn't connect to this room.
+
+### Loopback run
+
+**Loopback, 2026-12-31.** Archipelago 0.6.8 at the rig pin on Linux, Python 3.13.18, pure
+Python location store, a fresh MultiServer on loopback. A scripted Vein (mask 7) stood in for
+the game and Script was scripted. The script sent checks in the route's order. It closed Vein's
+socket for R1 and R2, resent Vein's whole log on reconnect, and closed it again for the cold
+Continue.
+
+| Step | Server |
+|---|---|
+| 1, 2 | Vein receipts 0 Awake and 1 Sledgehammer, each with its `RoomUpdate` |
+| 3, disconnected | Script's 611001 checked; nothing sent to Vein yet |
+| R2 | `Connected` listed 611002 and 611004 as checked; `ReceivedItems` from index 0 gave 0 Awake, 1 Sledgehammer and 2 Heavy Axe (from slot 2). The resent log added only 611000, and Script got index 0 Awake. |
+| 4 | 611001; Script index 1 Sledgehammer |
+| 6 | Vein index 3 Seal, found by slot 2 |
+| 7 | 611003 alone gave index 4 Antique Coin and no `Goal`. `StatusUpdate` 30 gave one `Goal` broadcast: "Vein (Team #1) has completed their goal." |
+| 9 | `Connected` showed all five checked and none missing. The replay was 0–4 unchanged. Resending all five checks and `StatusUpdate` 30 added no `RoomUpdate`, receipt or second `Goal`. |
+
+The final `Sync` for each slot matched the expected state above. A second run on a fresh
+server gave the same transcript. Each run took 33 s, mostly the script's quiet-period waits.
+This confirms the server side of steps 1–9. Whether the mod produces those packets from a
+player's actions, with the feedback in the game column, is what the route itself must show.
