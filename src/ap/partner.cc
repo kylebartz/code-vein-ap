@@ -98,15 +98,14 @@ Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
   if (const Result<void> reset = cv::ResetPartner(game_thread, (*reading)->player); !reset) {
     return reset;
   }
+  Trace("Archipelago: called ResetBuddy for partner {} (partner: none)",
+        static_cast<int>((*reading)->buddy));
   if ((*reading)->instance) {
     state.partner_removal = PartnerRemoval{
         .player = (*reading)->player, .instance = (*reading)->instance, .changes = changes};
   }
   const Result<void> shown = cv::ShowPartnerNotice(game_thread, kPartnerNotice);
-  if (shown) {
-    Trace("Archipelago: called ResetBuddy and the notice popup for partner {} (partner: none)",
-          static_cast<int>((*reading)->buddy));
-  }
+  if (shown) Trace("Archipelago: called the partner notice popup");
   return shown;
 }
 

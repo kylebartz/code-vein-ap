@@ -2905,7 +2905,8 @@ int64_t LoggedCount(std::string_view line) {
 // The lines a development build logs for a set-aside: the calls it made, in order, and why a
 // delayed destroy was not called.
 constexpr std::string_view kYakumoReset =
-    "info: Archipelago: called ResetBuddy and the notice popup for partner 1 (partner: none)";
+    "info: Archipelago: called ResetBuddy for partner 1 (partner: none)";
+constexpr std::string_view kNoticeCalled = "info: Archipelago: called the partner notice popup";
 constexpr std::string_view kDestroyCalled =
     "info: Archipelago: called BuddyInstanceDestroy for the set-aside partner";
 constexpr std::string_view kActorAbsent =
@@ -2929,7 +2930,9 @@ TEST_CASE(
 #ifdef CVAP_DEV
   const auto reset = std::ranges::find(test::Logged(), std::string(kYakumoReset));
   REQUIRE_NE(reset, test::Logged().end());
-  CHECK_EQ(std::count(reset, test::Logged().end(), std::string(kDestroyCalled)), 1);
+  const auto notice = std::find(reset, test::Logged().end(), std::string(kNoticeCalled));
+  REQUIRE_NE(notice, test::Logged().end());
+  CHECK_EQ(std::count(notice, test::Logged().end(), std::string(kDestroyCalled)), 1);
   CHECK_EQ(LoggedCount(kActorAbsent), 0);
   CHECK_EQ(LoggedCount(kPartnerChanged), 0);
 #endif
@@ -3148,6 +3151,25 @@ TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal
   CHECK_EQ(LoggedCount(kPartnerChanged), 1);
   CHECK_EQ(LoggedCount(kActorAbsent), 0);
   CHECK_EQ(LoggedCount(kDestroyCalled), 0);
+#endif
+}
+
+TEST_CASE("a failed notice keeps the reset and the delayed removal and logs its error once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  game->fail_partner_notice = true;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  SettlePartner();
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->partner_notices, 1);
+  CHECK_EQ(game->partner_destroys, 1);
+  CHECK_EQ(game->buddy, cv::kNoBuddy);
+  CHECK_FALSE(game->partner_instance);
+  CHECK_EQ(LoggedCount("error: checking the partner: popup refused"), 1);
+#ifdef CVAP_DEV
+  CHECK_EQ(LoggedCount(kYakumoReset), 1);
+  CHECK_EQ(LoggedCount(kNoticeCalled), 0);
+  CHECK_EQ(LoggedCount(kDestroyCalled), 1);
 #endif
 }
 

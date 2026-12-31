@@ -166,6 +166,7 @@ Result<void> DestroyPartnerInstance(ue::GameThread /*game_thread*/, ue::Object p
 
 Result<void> ShowPartnerNotice(ue::GameThread /*game_thread*/, std::u16string_view /*message*/) {
   ++game->partner_notices;
+  if (game->fail_partner_notice) return Fail("popup refused");
   return {};
 }
 

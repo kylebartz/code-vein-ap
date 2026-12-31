@@ -74,6 +74,7 @@ struct Game {
   int partner_resets = 0;
   int partner_destroys = 0;
   int partner_notices = 0;
+  bool fail_partner_notice = false;  // ShowPartnerNotice fails after counting
   // The field notices the AP layer showed (cv::ShowFieldNotice), as UTF-8.
   std::vector<std::string> notices;
   std::vector<std::string> pickup_labels;

@@ -514,19 +514,20 @@ points:
 
 A hot reload between the reset and the destroy leaves the actor until the next respawn.
 
-**After W4, not yet live** (#118). A development build (`CVAP_DEV`) now logs each native call of
-a set-aside, so the next window can answer the two W4 questions from the log, not from screenshots;
-a release build logs nothing new. The lines record calls, not their effect. After `ResetBuddy` and a
-popup call that returned no error, the mod logs "called ResetBuddy and the notice popup for partner
-N (partner: none)". When the delayed destroy is due, it logs "called BuddyInstanceDestroy for the
-set-aside partner": the native returns nothing, so the line doesn't show that the actor went. When
-the destroy is not called, it logs why, from the reading at that moment: "the partner's actor was
-already absent" (same player, no actor: the game took it out after the reset) or "the partner,
-player or field changed since ResetBuddy". A popup line shows only that the call was made, not that
-the popup was seen. Delivery tests cover each line, an actor already absent at the delayed destroy
-included, and a title return and Continue of a save that still holds the chosen partner: the
-partner is set aside again, with a second notice, and a saved Oliver stays. The live check is the
-same with a quit after the set-aside and no native save.
+**After W4, not yet live** (#118). A development build (`CVAP_DEV`) now logs each native call of a
+set-aside, so the next window can answer the two W4 questions from the log, not from screenshots; a
+release build logs nothing new. The lines record calls, not their effect. Right after `ResetBuddy`
+returns, the mod logs "called ResetBuddy for partner N (partner: none)"; after the popup call
+returns no error, it logs "called the partner notice popup". A failed popup logs its error once and
+leaves the reset and the delayed destroy as they were. When the delayed destroy is due, it logs
+"called BuddyInstanceDestroy for the set-aside partner": the native returns nothing, so the line
+doesn't show that the actor went. When the destroy is not called, it logs why, from the reading at
+that moment: "the partner's actor was already absent" (same player, no actor: the game took it out
+after the reset) or "the partner, player or field changed since ResetBuddy". A popup line shows only
+that the call was made, not that the popup was seen. Delivery tests cover each line, a failed popup
+and an actor already absent at the delayed destroy included, and a title return and Continue of a
+save that still holds the chosen partner: the partner is set aside again, with a second notice, and
+a saved Oliver stays. The live check is the same with a quit after the set-aside and no native save.
 
 ### Partner choice
 
