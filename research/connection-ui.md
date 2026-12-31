@@ -1437,11 +1437,12 @@ read here.
     not one of the cursor gates read here.
 *   Trials: if the hide path is real, a move made while `bShowMouseCursor` is 0 may
     go to the camera, not to widgets. Confirm the cursor is shown before targeting
-    and keep within the 3 s window.
+    and, on the stock timeout, keep within the 3 s window.
 *   Camera isolation: the tick keeps the cursor shown while the top listener is a
     MenuBase with `bAlwaysShowMouseCursor`. Analog masking on the listener is the
-    other stock mechanism. Neither has been tested on the inventory.
-*   Candidate positive target (unverified): `WDT_FieldMenu.OnMouseEnterMenuPiece`
+    other stock mechanism. The [Steam trial](#steam-inventory-cursor-trial)
+    tested only the cursor exemption.
+*   Stock target (one movement sample): `WDT_FieldMenu.OnMouseEnterMenuPiece`
     (6403) can change selection (6814). If the top tab row consists of its menu pieces,
     hovering the tab next to Status while the cursor is shown should move the visible
     selection frame without a click. That frame is visible around Status in
@@ -1498,10 +1499,48 @@ In the second case only the native preference and plain cleanup record survive.
 Before shipping, require an acknowledged game-thread release before final unload
 or use a stock owner whose lifetime ends with the menu.
 
-Compare `menu-pointer` before opening, early and after idle, on disable, and after
-Back and reload. Check for an unchanged camera and a stock tab highlight on
-motion before attempting clicks. The property alone cannot establish that
-Slate consumed a particular event.
+#### Steam inventory cursor trial
+
+On 2026-12-31, Steam 1.53.93354, development revision `16416e1` (DLL SHA-256
+`02adbf7c54c89e1db5626d9e04de601972d050f5dff18a2d0f10574ebc53452e`).
+Offline, disposable slot 1 in the isolated five-check room, Underground Entrance,
+3840 × 2160 at scale 2. Used `auto-stats 1` once from the closed field in each
+load. Sampled settled menus, without measuring the first frame or the precise
+timeout. Seconds below start at the return of the Escape command or the disable reply.
+
+| Observation | Cursor | Always show | Top listener | Hovered |
+|---|---|---|---|---|
+| Inventory closed | hidden | absent | absent | absent |
+| Stats at 18.7 and 21.8 s | shown | yes | yes | no |
+| Back before and after reload | hidden | absent | absent | absent |
+| Closed-menu reload, fresh opt-in, Stats at 14.7 and 17.8 s | shown | yes | yes | no |
+| Pointer moved onto the second tab | shown | yes | yes | yes |
+| Disabled while open, 27.5 and 30.6 s later | hidden | no | yes | yes |
+
+The two Stats views showed the green Online card, slot Vein and the full seed.
+One mouse move from (1920, 1080) to (776, 392) moved the white frame from Stats
+to Inventory, changed the heading and hid the card. The equipment and map
+remained on screen. This shows a stock response to movement. It leaves open
+whether the stock selection changed with the hover. Stopped movement there.
+No mouse buttons, return movement, custom click handling or modal were tested.
+The player stayed at (-15840.7, -4968.5, 38371.8), yaw −180°. The controller's
+ignore-look flag stayed false, so that flag alone cannot diagnose camera movement.
+
+No visible camera shift between the settled frame and the hover frame. Compared
+three background regions left of the menu, below the equipment and right of the
+map. The lowest mean absolute grayscale difference at sampled high-contrast
+points was at (0, 0) in all three searches over ±12 pixels in each direction.
+A six-pixel horizontal shift of the reference returned (6, 0) in each control.
+This compares endpoints only. The screenshot does not establish pointer capture.
+
+The one closed-menu `task game-test` passed 16/16. Both loads resolved 34 groups
+without errors. First ticks were 42.6 and 31.9 ms. The longest panel steps in
+the two open intervals were 656.2 and 899.0 µs with no queue carry. Session
+reads averaged 6.9 and 7.6 µs, with 10 and 30 over 20 µs. Startup included a
+9.3 ms Archipelago events step. The suite interval included a 215.1 ms queue
+tick, 28 ticks carrying work and a 3.8 ms character save hooks step. These
+intervals include setup and test work. No unload or reload with the menu open.
+Two connections, one bind, no checks or deliveries. Normal Offline exit, code 0.
 
 ### Offline policy and integration boundary
 
