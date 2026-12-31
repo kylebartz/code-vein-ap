@@ -847,10 +847,38 @@ overflow and expiry. The fake indicator checks the private item, text, icon,
 count, degeneration and grind at submission, including refusal. A failed
 assignment or expired indicator must produce no submission.
 
-Acceptance alone cannot establish display, collection safety, name fit or
-correctness at overflow. This isolated trial assumes synchronous game-thread
-creation and handoff. It installs no root and forces no collection. Live
-evidence is pending. The confirmed-send path still uses its existing popup.
+**Steam 1.53.93354, 2026-12-30 (Babylon local time).** Development build
+`8d262fe`, DLL SHA-256
+`199aa20acca4d82101e8911cbbb7635f8597dda0857828368e14d934a5046df8`.
+After one travel from the tutorial to the Underground Entrance Mistle, the
+indicator accepted one submission. Three 3840×2160 captures showed one
+right-hand row below the minimap with the stock Chemical Light icon, full
+“Hookshot — Sent to Alice” and stock “x 1”. Capture starts were about 0,
+1.2 and 2.7 seconds relative to the first. The stack was clear at 10.2
+seconds without intervention. The exact animation duration is unknown.
+
+The session stayed quiet. Position and player readings matched, Chemical
+Light stayed at zero carried and stored, and the gain and save hooks saw
+no calls during the sample. The journal found no changes. Save hashes
+matched through reload. Opening Quit later produced the usual voiced
+phrase and CountedVoiceNum change.
+
+Before submission, 213 frames peaked at 16.7 ms and tick work averaged
+21.8 µs (worst 387.6 µs). Across the preview interval, 2,120 frames peaked
+at 20.1 ms and tick work averaged 19.6 µs (worst 1.9 ms). No queue carry.
+These readings include other work during each interval.
+
+One `task game-test` passed 16/16. First ticks were 42.9 ms cold and 30.6 ms
+on reload, with 31 declaration groups and zero errors each time. During
+the suite, the worst queue tick was 219.4 ms with 25 ticks carrying work
+and one over-budget step (character save hooks, 3.9 ms). The post-reload
+sample showed no repeat or grant. Normal exit returned zero. Both audits
+matched the original deployment and saves after restoration.
+
+This trial assumes synchronous game-thread creation and handoff. It installs
+no root and forces no collection. Delayed reads during overflow, mixed
+bursts and long labels still need live evidence. The confirmed-send path
+still uses its existing popup.
 
 ##### Display item handoff
 

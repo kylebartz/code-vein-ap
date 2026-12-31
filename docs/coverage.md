@@ -148,7 +148,8 @@ passed on Steam across reload. The custom name and Chemical Light texture matche
 on the temporary item, with no observed gain or save change.
 Neither command submits to the HUD.
 The [single label preview](../research/native-ui.md#single-label-preview)
-submits a fixed sample in development only. Live display and expiry are pending.
+showed one fixed send with the stock icon and count on Steam in development.
+It expired without a grant or replay after reload. Mixed overflow remains open.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
 recipients. The [text ownership model](../research/native-ui.md#who-keeps-the-pickup-label)
