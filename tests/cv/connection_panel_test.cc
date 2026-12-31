@@ -5,12 +5,88 @@
 
 #include <cstdint>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include "doctest/doctest.h"
 
 #include "base/error.h"
+#include "base/memory.h"
+#include "cv/fake_game_thread.h"
+#include "support/fake_memory.h"
+#include "ue/fake_engine.h"
+#include "ue/game_thread.h"
+#include "ue/ue.h"
 
 namespace cvap::cv {
+
+// A recorded root whose border or tree is briefly held by the load guard must stay recorded,
+// and be removed once both are usable again (docs/standards/hot-reload.md).
+TEST_CASE("a busy recorded panel keeps its record until it can be removed") {
+  test::FakeMemory memory;
+  test::FakeEngine engine{memory};
+  ue::SetGlobals(engine.Globals());
+  const auto tree = engine.AddObject("WidgetTree_0", engine.ObjectClass());
+  const auto border = engine.AddObject("Border_0", engine.ObjectClass(), tree);
+  const auto other = engine.AddObject("Border_1", engine.ObjectClass(), tree);
+  const auto set_busy = [&](memory::Address object, bool busy) {
+    memory.Write<int32_t>(object + test::FakeEngine::kObjectFlags,
+                          busy ? test::FakeEngine::kRfNeedLoad : 0);
+  };
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    const ue::Object border_object(border);
+    const ue::Object tree_object(tree);
+    const int border_index = ue::ObjectIndex(border_object);
+    const int tree_index = ue::ObjectIndex(tree_object);
+    CHECK(ProbeRecorded(thread, border_index, border_object) == RecordedSlot::kLive);
+    // Another object in the slot, or no object, is a replacement, not a delay.
+    CHECK(ProbeRecorded(thread, ue::ObjectIndex(ue::Object(other)), border_object) ==
+          RecordedSlot::kGone);
+    CHECK(ProbeRecorded(thread, border_index, {}) == RecordedSlot::kGone);
+
+    MountedPanel panel{.border = border_object,
+                       .index = border_index,
+                       .tree = tree_object,
+                       .tree_index = tree_index};
+    std::vector<std::pair<ue::Object, ue::Object>> detached;
+    const auto probe = [thread](int index, ue::Object object) {
+      return ProbeRecorded(thread, index, object);
+    };
+    const auto detach = [&](ue::Object root, ue::Object owner) {
+      detached.emplace_back(root, owner);
+    };
+
+    for (const auto busy : {border, tree}) {
+      set_busy(busy, true);
+      CHECK(ProbeRecorded(thread, ue::ObjectIndex(ue::Object(busy)), ue::Object(busy)) ==
+            RecordedSlot::kBusy);
+      CHECK_FALSE(panel.Retire(probe, detach));
+      CHECK(panel.Pending());
+      CHECK(panel.border == border_object);
+      CHECK(panel.tree_index == tree_index);
+      CHECK(detached.empty());
+      set_busy(busy, false);
+    }
+
+    CHECK(panel.Retire(probe, detach));
+    CHECK_FALSE(panel.Pending());
+    REQUIRE(detached.size() == 1);
+    CHECK(detached[0].first == border_object);
+    CHECK(detached[0].second == tree_object);
+    CHECK(panel.Retire(probe, detach));
+    CHECK_EQ(detached.size(), 1);
+
+    // A replaced border is forgotten without touching whatever now holds the slot.
+    MountedPanel replaced{.border = border_object,
+                          .index = ue::ObjectIndex(ue::Object(other)),
+                          .tree = tree_object,
+                          .tree_index = tree_index};
+    CHECK(replaced.Retire(probe, detach));
+    CHECK_FALSE(replaced.Pending());
+    CHECK_EQ(detached.size(), 1);
+  });
+}
 
 TEST_CASE("only a measured Stats footer inside the observed Steam frame fits") {
   CHECK(PreviewFits(3840, 2160, 2, 680, 84));

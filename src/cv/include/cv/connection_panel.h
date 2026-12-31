@@ -16,6 +16,43 @@
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
+namespace cvap::cv {
+
+// A recorded widget's slot: still holding it and usable, still holding it but held back by the
+// load guard (being loaded or torn down), or holding something else or nothing.
+enum class RecordedSlot : uint8_t { kLive, kBusy, kGone };
+[[nodiscard]] RecordedSlot ProbeRecorded(ue::GameThread game_thread, int index, ue::Object object);
+
+// The panel root we mounted, kept as plain host data so a later load can remove it if shutdown
+// could not. No callback or pointer to mod code lives in the widget.
+struct MountedPanel {
+  ue::Object border;
+  int index = -1;
+  ue::Object tree;
+  int tree_index = -1;
+
+  [[nodiscard]] bool Pending() const { return border != ue::Object{}; }
+
+  // Detaches the root once both slots are live, keeps the record while either is busy, and
+  // forgets it once either slot holds another object. True when nothing is recorded any more.
+  template <typename Probe, typename Detach>
+  [[nodiscard]] bool Retire(Probe probe, Detach detach) {
+    if (!Pending()) return true;
+    const RecordedSlot own = probe(index, border);
+    const RecordedSlot owner = probe(tree_index, tree);
+    if (own == RecordedSlot::kGone || owner == RecordedSlot::kGone) {
+      *this = {};
+      return true;
+    }
+    if (own == RecordedSlot::kBusy || owner == RecordedSlot::kBusy) return false;
+    detach(border, tree);
+    *this = {};
+    return true;
+  }
+};
+
+}  // namespace cvap::cv
+
 #ifdef CVAP_DEV
 namespace cvap::cv {
 

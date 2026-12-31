@@ -1639,10 +1639,14 @@ mutants: one assertion when `SetSettings` ignored automatic Stats, and two when
 
 **Unload.** Every widget hangs from one recorded root `Border` in the menu's own tree.
 Removal runs on the game thread at shutdown, and the next development load removes a
-recorded root left behind. If shutdown cannot reach the game thread (paused or stalled) and
-no further load follows, the widgets survive with the menu. A closed view leaves only a
-check box that flips its mark and takes left clicks inside its 160×84 bounds. An open view
-leaves the inert dimmer taking left clicks over the whole inventory until the menu goes.
+recorded root left behind. If the load guard holds back the root or its tree (its slot
+still holds it), the record stays. Removal is retried every six ticks while no card is
+shown, and before any new mount, which waits for it. A slot that holds another object, or
+nothing, ends the record without touching that object. If shutdown cannot reach the game
+thread (paused or stalled) and no further load follows, the widgets survive with the menu.
+A closed view leaves only a check box that flips its mark and takes left clicks inside its
+160×84 bounds. An open view leaves the inert dimmer taking left clicks over the whole
+inventory until the menu goes.
 Close the view and the inventory before any final unload. This is under the
 `hot-reload until #97` exception on `RemoveConnectionPanel`.
 

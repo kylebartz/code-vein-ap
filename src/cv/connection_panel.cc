@@ -36,21 +36,16 @@
 namespace cvap::cv {
 namespace {
 
-// If shutdown timed out while the game was paused, the next load must remove
-// our passive border before mounting anything. No callback lives in the widget.
-struct MountedPanel {
-  ue::Object border;
-  int index = -1;
-  ue::Object tree;
-  int tree_index = -1;
-};
-
+// Looked up once per load: the idle cleanup check reads it every tick.
 MountedPanel& Mounted() {
-  if (auto* saved = gml::mod::CurrentHost().State<MountedPanel>("cvap.connection-panel.v1")) {
-    return *saved;
-  }
-  static MountedPanel local;
-  return local;
+  static MountedPanel* const kSaved = [] {
+    if (auto* saved = gml::mod::CurrentHost().State<MountedPanel>("cvap.connection-panel.v1")) {
+      return saved;
+    }
+    static MountedPanel local;
+    return &local;
+  }();
+  return *kSaved;
 }
 
 ue::Object LiveBorder(ue::GameThread thread) {
@@ -67,12 +62,30 @@ ue::Object LiveBorder(ue::GameThread thread) {
 
 }  // namespace
 
+// StillAt rejects both a busy object and a replaced one. Only the slot's
+// occupant tells them apart; a busy object's memory is never read here.
+RecordedSlot ProbeRecorded(ue::GameThread game_thread, int index, ue::Object object) {
+  if (!object) return RecordedSlot::kGone;
+  if (ue::StillAt(game_thread, index, object)) return RecordedSlot::kLive;
+  if (index >= 0 && index < ue::detail::ObjectCount() && ue::detail::ObjectAt(index) == object) {
+    return RecordedSlot::kBusy;
+  }
+  return RecordedSlot::kGone;
+}
+
 void RemovePriorConnectionPanel(ue::GameThread game_thread) {
   if (!Ui().group.Ready()) return;
-  if (const auto border = LiveBorder(game_thread)) {
-    Ui().widget.remove_from_parent.Call(game_thread, border);
-  }
-  Mounted() = {};
+  const auto probe = [game_thread](int index, ue::Object object) {
+    return ProbeRecorded(game_thread, index, object);
+  };
+  // Both are live here. A border that isn't ours any more is forgotten, not removed.
+  const auto detach = [game_thread](ue::Object border, ue::Object tree) {
+    if (Ui().widget.Is(border) && ue::ClassName(border) == "Border" && Ui().widget_tree.Is(tree) &&
+        ue::Outer(border) == tree) {
+      Ui().widget.remove_from_parent.Call(game_thread, border);
+    }
+  };
+  static_cast<void>(Mounted().Retire(probe, detach));
 }
 
 #ifdef CVAP_DEV
@@ -123,6 +136,9 @@ struct Panel {
   std::map<std::u16string, ue::FText> captions;
   std::optional<PanelCaption> shown;
   std::optional<SettingsWatch> settings;
+  // A recorded root left behind by a busy removal, retried while nothing is shown.
+  bool removal_queued = false;
+  uint64_t next_removal = 0;
 };
 
 Panel& State() {
@@ -565,8 +581,16 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
   return {};
 }
 
+// Retry an earlier root's removal first. Its record must never be overwritten
+// while that root may still be mounted, an open dimmer included.
+[[nodiscard]] bool PriorPanelRemoved(ue::GameThread thread) {
+  RemovePriorConnectionPanel(thread);
+  return !Mounted().Pending();
+}
+
 [[nodiscard]] Result<void> Mount(ue::GameThread thread, StatsOwner owner, ReadPanelText read,
                                  bool settings) {
+  if (!PriorPanelRemoved(thread)) return Fail("earlier connection panel removal pending");
   const auto tree = owner.tree;
   const auto& ui = Ui();
   const auto canvas = StatsCanvas(thread, tree);
@@ -903,6 +927,8 @@ void ConnectionPanelWatch::Stop() {
     return {};
   }
   if (!panel.watch.Automatic()) return {};
+  // Wait, without retiring automatic Stats, until a busy earlier root is removed.
+  if (!PriorPanelRemoved(thread)) return {};
   const auto owner = Selection(thread);
   if (!owner) return std::unexpected(owner.error());
   if (!panel.watch.ShouldMount(*owner, ue::TickCount())) return {};
@@ -924,6 +950,20 @@ Result<void> ConnectionPanelWatch::RetryCleanup(InventoryCursorState& cursor, ui
   return queued;
 }
 
+// At most one job, spaced six ticks, until the recorded root's slots are usable or replaced.
+[[nodiscard]] static Result<void> QueuePriorRemoval(uint64_t tick) {
+  auto& panel = State();
+  if (panel.removal_queued || tick < panel.next_removal || panel.watch.Stopping()) return {};
+  panel.next_removal = tick + 6;
+  const auto queued = ue::QueueOnGameThread("connection panel removal", [](ue::GameThread thread) {
+    State().removal_queued = false;
+    if (!State().shown) RemovePriorConnectionPanel(thread);
+    return ue::Step::kDone;
+  });
+  panel.removal_queued = queued.has_value();
+  return queued;
+}
+
 void OnConnectionPanelTick(ue::GameThread game_thread) {
   auto& panel = State();
   if (auto* cursor = CursorState();
@@ -932,6 +972,10 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
                [&] { return panel.watch.RetryCleanup(*cursor, ue::TickCount()); });
   }
   const bool shown = panel.shown.has_value();
+  if (!shown && Mounted().Pending()) {
+    entry::Run("queue connection panel removal",
+               [&] { return QueuePriorRemoval(ue::TickCount()); });
+  }
   if (!shown && !panel.watch.Automatic()) return;
   if (!panel.watch.PreviewTick(shown, InField(game_thread), ue::TickCount())) return;
 
