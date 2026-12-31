@@ -18,6 +18,10 @@
 
 namespace cvap::cv {
 
+// Both builds retry removal of an inherited panel. Development builds also
+// inspect the current preview while armed or shown.
+void OnConnectionPanelTick(ue::GameThread game_thread);
+
 // A recorded widget's slot: still holding it and usable, still holding it but held back by the
 // load guard (being loaded or torn down), or holding something else or nothing.
 enum class RecordedSlot : uint8_t { kLive, kBusy, kGone };
@@ -245,8 +249,6 @@ struct SettingsPointer {
 };
 [[nodiscard]] Result<std::optional<SettingsPointer>> ReadSettingsPointer(
     ue::GameThread game_thread);
-// Queue at most one inspection while armed or shown. The menu owns input and Back.
-void OnConnectionPanelTick(ue::GameThread game_thread);
 // From shutdown before the game thread stops. Removes only the panel we mounted.
 void RemoveConnectionPanel();
 

@@ -1638,7 +1638,7 @@ mutants: one assertion when `SetSettings` ignored automatic Stats, and two when
 `SetAutomatic` kept Settings across departure. None of these tests exercises Slate routing.
 
 **Unload.** Every widget hangs from one recorded root `Border` in the menu's own tree.
-Removal runs on the game thread at shutdown, and the next development load removes a
+Removal runs on the game thread at shutdown, and the next load of either build removes a
 recorded root left behind. If the load guard holds back the root or its tree (its slot
 still holds it), the record stays. Removal is retried every six ticks while no card is
 shown, and before any new mount, which waits for it. A slot that holds another object, or

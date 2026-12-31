@@ -140,8 +140,6 @@ struct Panel {
   std::optional<PanelCaption> shown;
   std::optional<SettingsWatch> settings;
   // A recorded root left behind by a busy removal, retried while nothing is shown.
-  bool removal_queued = false;
-  uint64_t next_removal = 0;
 };
 
 Panel& State() {
@@ -953,21 +951,41 @@ Result<void> ConnectionPanelWatch::RetryCleanup(InventoryCursorState& cursor, ui
   return queued;
 }
 
+#endif
+
+namespace {
+
+bool CanRemovePrior() {
+#ifdef CVAP_DEV
+  return !State().shown && !State().watch.Stopping();
+#else
+  return true;
+#endif
+}
+
 // At most one job, spaced six ticks, until the recorded root's slots are usable or replaced.
-[[nodiscard]] static Result<void> QueuePriorRemoval(uint64_t tick) {
-  auto& panel = State();
-  if (panel.removal_queued || tick < panel.next_removal || panel.watch.Stopping()) return {};
-  panel.next_removal = tick + 6;
+[[nodiscard]] Result<void> QueuePriorRemoval(uint64_t tick) {
+  static bool pending = false;
+  static uint64_t next = 0;
+  if (pending || tick < next) return {};
+  next = tick + 6;
   const auto queued = ue::QueueOnGameThread("connection panel removal", [](ue::GameThread thread) {
-    State().removal_queued = false;
-    if (!State().shown) RemovePriorConnectionPanel(thread);
+    pending = false;
+    if (CanRemovePrior()) RemovePriorConnectionPanel(thread);
     return ue::Step::kDone;
   });
-  panel.removal_queued = queued.has_value();
+  pending = queued.has_value();
   return queued;
 }
 
-void OnConnectionPanelTick(ue::GameThread game_thread) {
+}  // namespace
+
+void OnConnectionPanelTick([[maybe_unused]] ue::GameThread game_thread) {
+  if (Mounted().Pending() && CanRemovePrior()) {
+    entry::Run("queue connection panel removal",
+               [&] { return QueuePriorRemoval(ue::TickCount()); });
+  }
+#ifdef CVAP_DEV
   auto& panel = State();
   if (auto* cursor = CursorState();
       cursor != nullptr && cursor->Changed() && !panel.watch.Automatic()) {
@@ -975,10 +993,6 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
                [&] { return panel.watch.RetryCleanup(*cursor, ue::TickCount()); });
   }
   const bool shown = panel.shown.has_value();
-  if (!shown && Mounted().Pending()) {
-    entry::Run("queue connection panel removal",
-               [&] { return QueuePriorRemoval(ue::TickCount()); });
-  }
   if (!shown && !panel.watch.Automatic()) return;
   if (!panel.watch.PreviewTick(shown, InField(game_thread), ue::TickCount())) return;
 
@@ -1005,8 +1019,10 @@ void OnConnectionPanelTick(ue::GameThread game_thread) {
     RestoreInventoryCursor(game_thread);
     Remove(game_thread);
   }
+#endif
 }
 
+#ifdef CVAP_DEV
 // std-exception: hot-reload until #97 -- only a live game thread may restore the menu flag.
 // A final unload during a stall or a busy owner can leave this development-only
 // preference, and the Settings widgets, on the surviving inventory. No handler or

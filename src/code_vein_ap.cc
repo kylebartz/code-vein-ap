@@ -38,9 +38,7 @@ namespace cvap {
 static void OnTick(ue::GameThread game_thread) {
   cv::OnEveryTick(game_thread);
   ap::OnTick(game_thread);
-#ifdef CVAP_DEV
   cv::OnConnectionPanelTick(game_thread);
-#endif
 }
 
 static Result<void> Start(const gml::mod::Host& host) {
