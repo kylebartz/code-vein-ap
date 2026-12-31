@@ -35,6 +35,7 @@
 #include "cv/inventory.h"
 #include "cv/items.h"
 #include "cv/partner.h"
+#include "cv/pickup_texture.h"
 #include "cv/player.h"
 #include "cv/positioning.h"
 #include "cv/progress.h"
@@ -409,6 +410,26 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+// Reads only: no display, grant or reference kept (research/native-ui.md, "A texture package").
+[[nodiscard]] static Result<void> CheckPickupTexture(const Call& call) {
+  const auto status = RunCommand<cv::PickupTextureStatus>(
+      [](ue::GameThread thread) -> Result<cv::PickupTextureStatus> {
+        if (const auto ready = cv::GrantReady(thread); !ready) {
+          return std::unexpected(ready.error());
+        }
+        return cv::CheckPickupTexture(thread);
+      });
+  if (!status) return std::unexpected(status.error());
+  const auto lookup = std::chrono::duration_cast<std::chrono::microseconds>(status->lookup).count();
+  if (!status->found) {
+    call.Reply().Print("pickup texture not found ({} us lookup)\n", lookup);
+    return {};
+  }
+  call.Reply().Print("pickup texture {}x{} checked ({} us lookup)\n", status->width, status->height,
+                     lookup);
+  return {};
+}
+
 // One synchronous step per row so the game can carry other work between
 // submissions. Resolve the current player and HUD anew on each step.
 [[nodiscard]] static Result<void> ShowPreviewRow(std::u16string_view label, int count) {
@@ -749,6 +770,11 @@ static constexpr std::array kCommands = {
             .help = "checks temporary item construction without granting or displaying it",
             .needs_game_thread = true,
             .run = &CheckDisplayItem},
+    Command{.name = "pickup-texture",
+            .arguments = {},
+            .help = "looks up the development pickup texture and checks it without displaying it",
+            .needs_game_thread = true,
+            .run = &CheckPickupTexture},
     Command{.name = "preview-send",
             .arguments = kSendArguments,
             .help = "previews a recipient's item without granting it",

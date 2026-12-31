@@ -270,6 +270,11 @@ tasks:
     dir: '{{.USER_WORKING_DIR}}'
     cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/pickup_icon.py" {{.CLI_ARGS}}'
 
+  pickup-texture:
+    desc: Write the development pickup texture package and its license into local/pickup-texture/ from task pickup-icon's checked stage (tools/pickup_texture.py)
+    dir: '{{.USER_WORKING_DIR}}'
+    cmd: '{{.PYTHON}} "{{.ROOT_DIR}}/tools/pickup_texture.py" {{.CLI_ARGS}}'
+
   radar-map:
     desc: Draw the PopTracker maps from the census's map meshes into a checked bundle in local/poptracker-maps/ for poptracker/package.py --maps (tools/radar_map.py; -- --preview also writes the images)
     dir: '{{.USER_WORKING_DIR}}'
