@@ -288,7 +288,15 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
   state.slot_compatible = *state.room_compatible;
   // A declined room's Connected follows its proposal: only the bound character's room says
   // whether its Coin is a check and whether Oliver needs his Seal.
-  const bool bound = state.client && state.client->Binding().Bound();
+  const auto binding = state.client ? state.client->Binding() : archipelago::SaveBinding{};
+  const bool bound = binding.Bound();
+
+  const bool matches = bound && !RigChecks(state) && state.slot_compatible &&
+                       binding.seed == connected.seed && binding.slot == connected.slot &&
+                       binding.slot_name == connected.slot_name;
+  state.goal_team = matches ? connected.team : -1;
+  state.goal_slot = matches ? connected.slot : -1;
+
   state.room_extra_pickups.reset();
   state.room_oliver_seal.reset();
   if (bound) {
@@ -317,6 +325,8 @@ void OnConnected(Saves& state, const ev::Connected& connected) {
 }
 
 void OnDisconnected(Saves& state) {
+  state.goal_team = -1;
+  state.goal_slot = -1;
   state.room_regen.reset();
   state.room_compatible.reset();
   state.room_extra_pickups.reset();
@@ -325,6 +335,9 @@ void OnDisconnected(Saves& state) {
 }
 
 void ResetDelivery(Saves& state) {
+  state.goal_team = -1;
+  state.goal_slot = -1;
+  state.goal_notice = GoalNotice::kWaiting;
   state.pending_report.reset();
   state.retry_grant_report.reset();
   // The next character on the same connection follows its room.

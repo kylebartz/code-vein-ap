@@ -28,6 +28,7 @@
 #include "base/entry.h"
 #include "base/error.h"
 #include "cv/flow.h"
+#include "cv/grants.h"
 #include "ue/game_thread.h"
 
 namespace cvap::ap::runtime {
@@ -320,6 +321,28 @@ static void RefuseIncompatibleRoom(Saves& state) {
   RequestDisconnect(state, true);
 }
 
+// MultiServer.on_goal_achieved sends this typed PrintJSON on the first accepted win.
+// A local Goal() call or an Oliver reward check alone says nothing about server acceptance.
+static void ObserveGoal(Saves& state, const ev::PrintJSON& message) {
+  if (message.type == "Goal" && state.goal_notice == GoalNotice::kWaiting && state.goal_team >= 0 &&
+      state.goal_slot > 0 && message.team == state.goal_team && message.slot == state.goal_slot &&
+      state.pickup_eligible && !state.connection_suppressed && !state.snapshot_blocked &&
+      !state.departing) {
+    state.goal_notice = GoalNotice::kPending;
+  }
+}
+
+static void ShowGoal(ue::GameThread game_thread, Saves& state) {
+  if (state.goal_notice != GoalNotice::kPending || state.departing || state.snapshot_blocked ||
+      !state.pickup_eligible || !RequireAttachedField(game_thread, *state.slot) ||
+      !cv::GrantReady(game_thread)) {
+    return;
+  }
+  state.goal_notice = GoalNotice::kConsumed;
+  entry::Run("showing the Archipelago goal",
+             [&] { return cv::ShowFieldNotice(game_thread, u"Archipelago goal complete!"); });
+}
+
 static void ReportEvent(Saves& state, const archipelago::Event& event) {
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
     OnConnected(state, *connected);
@@ -327,6 +350,7 @@ static void ReportEvent(Saves& state, const archipelago::Event& event) {
     RefuseIncompatibleRoom(state);
   }
   if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
+  if (const auto* message = std::get_if<ev::PrintJSON>(&event)) ObserveGoal(state, *message);
   if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
   ReportDiagnostic(event, state.event_diagnostic);
   std::visit([](const auto& value) { Report(value); }, event);
@@ -355,6 +379,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
     state.next_event = 0;
   }
   ShowOutbound(game_thread, state);
+  ShowGoal(game_thread, state);
   if (state.events.empty()) return ue::Step::kDone;
 
   const auto& event = state.events[state.next_event++];

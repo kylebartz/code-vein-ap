@@ -82,6 +82,9 @@ struct PickupIdentity {
   std::string save_id;
 };
 
+// Presentation only. The server broadcasts the winning team and slot to the whole room.
+enum class GoalNotice : uint8_t { kWaiting, kPending, kConsumed };
+
 struct Saves {
   // Protects the client and reload state against shutdown during a save hook. A nested
   // save request on the game thread enters recursively and is rejected during preparation.
@@ -108,6 +111,9 @@ struct Saves {
   // evidence: by character and kind of room, across a reload and a busy departure.
   std::map<std::string, bool> local_goals;
   bool* attached_goal = nullptr;
+  int goal_team = -1;
+  int goal_slot = -1;
+  GoalNotice goal_notice = GoalNotice::kWaiting;
   // Evidence taken in provisional_slot before the character's save ID was known.
   GroundSet provisional_pickups = 0;
   // Evidence taken while the slot lookup failed: given to the next adopted slot, dropped by a

@@ -474,13 +474,32 @@ the pickup evidence. Another character
 never reports it. The pickup job then calls the library's `Goal()` once, clears the flag and logs
 `goal reached; reported to the client library`.
 
-`Goal()` returns nothing, so the mod says no more than that. The library writes the `goal` line to
+`Goal()` returns nothing, so the submission log stops there. The library writes the `goal` line to
 the slot's check log and sends `StatusUpdate` (`CLIENT_GOAL`) if connected. It sends both again on
 every connection (game-mod-libs' `archipelago/SPEC.md` at the pinned commit, "Checks belong
 to the slot"). That covers offline, reconnect and a cold restart. An unbound
 character's goal goes in its unbound log, which is merged when it binds. A replayed or later win
 reports again, and the server treats that as idempotent. Log warnings come out through the existing
-diagnostics, and chat can show the log line. There is no popup.
+diagnostics.
+
+**Server confirmation (#116).** In Archipelago 0.6.8, `MultiServer.update_client_status` calls
+`on_goal_achieved` on the first transition to `CLIENT_GOAL`. Its `broadcast_text_all` sends a
+`PrintJSON` of type `Goal` with the winner's team and slot. The pinned session's `OnPrint` retains
+both. The mod accepts that pair only after a compatible generated room handshake matching the bound
+seed, slot and name. A disconnect clears the pair. The room-wide congratulations text, the local
+report, a check confirmation and another slot's victory cannot trigger the notice.
+
+The existing event job waits for a quiet attached field and grant readiness, then attempts one
+centered native **Archipelago goal complete!** notice per attachment. The fixed caption uses no
+packet text. There is no grant, chat, new protocol traffic or replay queue. Detaching discards a
+pending notice. A lost broadcast, including a disconnect after acceptance but before receipt,
+can leave a completed slot without a notice. Replaying the status does not repeat the broadcast.
+The packet carries no seed or connection ID of its own.
+
+Loopback tests use the server packet shape for a live report and a cold replay of an offline win.
+Both lacked the notice before the change. Subsequent check confirmations fence the unrelated and
+duplicate messages in the live-report test. A covered field and a different active save slot
+defer the notice. Steam visibility through Oliver's outro remains to be verified.
 
 **Where it can be lost.** The host's state ends with the game process, as the pickup evidence's
 does. If the game exits while the session is busy or outside the field, before the report, the

@@ -3319,6 +3319,68 @@ int GoalStatus(fake::Server& server) {
   return server.WithRoom([](const fake::Room& room) { return room.goal_status; });
 }
 
+// MultiServer 0.6.8 on_goal_achieved broadcasts the finishing team's slot to everyone.
+fake::json GoalPacket(int team, int slot) {
+  return {{"cmd", "PrintJSON"},
+          {"type", "Goal"},
+          {"team", team},
+          {"slot", slot},
+          {"data", {{{"text", "arbitrary server text"}}}}};
+}
+
+TEST_CASE("the goal notice waits for the server's own team and slot and a clear field") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ConnectOliver(fixture, server, 2);
+  auto missing = GoalPacket(0, 1);
+  missing.erase("team");
+  auto chat = GoalPacket(0, 1);
+  chat["type"] = "Chat";
+  server.Send(fake::json::array({GoalPacket(1, 1), GoalPacket(0, 2), missing, chat}));
+
+  // A subsequent check confirmation fences the preceding messages on the same socket.
+  WinOliver();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return GoalStatus(server) == kGoalStatus &&
+           std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611003"));
+  }));
+  CHECK(game->notices.empty());
+
+  game->grant_ready = false;
+  server.Send(fake::json::array({GoalPacket(0, 1), GoalPacket(0, 1)}));
+  Take("BP_FieldTriggerItem_Add4");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: confirmed check 611000"));
+  }));
+  CHECK(game->notices.empty());
+
+  game->slot = kSlot + 1;
+  game->grant_ready = true;
+  Settle();
+  CHECK(game->notices.empty());
+  game->slot = kSlot;
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return !game->notices.empty();
+  }));
+  CHECK_EQ(game->notices, std::vector<std::string>{"Archipelago goal complete!"});
+  CHECK_EQ(server.Count("StatusUpdate"), 1U);
+
+  // A duplicate after the notice was shown cannot schedule another.
+  server.Send(fake::json::array({GoalPacket(0, 1)}));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  CHECK_EQ(game->notices, std::vector<std::string>{"Archipelago goal complete!"});
+  CHECK_EQ(game->grants, 0);
+}
+
 TEST_CASE("only Oliver's victory reports the goal, whether or not his award was withheld") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -3496,6 +3558,14 @@ TEST_CASE("Oliver won offline reaches the server as the goal after the game exit
     Tick();
     return GoalStatus(server) == kGoalStatus;
   }));
+
+  CHECK(game->notices.empty());
+  server.Send(fake::json::array({GoalPacket(0, 1)}));
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return !game->notices.empty();
+  }));
+  CHECK_EQ(game->notices, std::vector<std::string>{"Archipelago goal complete!"});
 
   // A later, replayed win only repeats the idempotent report.
   WinOliver();
