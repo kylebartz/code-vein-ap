@@ -35,12 +35,15 @@ constexpr uint32_t kCollectedRetryTicks = 30;
 constexpr std::array kHideable{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
 static_assert(kHideable.size() <= cv::kMaxCollectedPlacements);
 
-// One attempt for `wanted`; whether it is still due.
-Result<bool> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet wanted) {
+// What an attempt did: the triggers set as asked, set but due again, or nothing yet.
+enum class Attempt : uint8_t { kDone, kRetry, kDeferred };
+
+// One attempt for `wanted`.
+Result<Attempt> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet wanted) {
   bool stale = false;
   if (wanted != 0) {
     // Hiding waits for a quiet Offline field, as the mod's other effects; showing never waits.
-    if (!cv::RequireOfflineField(game_thread)) return true;
+    if (!cv::RequireOfflineField(game_thread)) return Attempt::kDeferred;
     const Result<int32_t> slot = cv::CharacterSlot(game_thread);
     if (!slot) return std::unexpected(slot.error());
     // Another character's slot: nothing is hidden for it, what was is shown, and the attempt is
@@ -59,7 +62,13 @@ Result<bool> ApplyCollected(ue::GameThread game_thread, Saves& state, GroundSet 
   const Result<cv::CollectedTriggers> result =
       cv::SetCollectedTriggers(game_thread, std::span(placements).first(count));
   if (!result) return std::unexpected(result.error());
-  return stale || *result == cv::CollectedTriggers::kRetry;
+  return stale || *result == cv::CollectedTriggers::kRetry ? Attempt::kRetry : Attempt::kDone;
+}
+
+// A new set, or an attempt that set the triggers: a failure from now on gets its own retry and log.
+void ForgetFailure(Saves& state) {
+  state.collected_failure_retried = false;
+  state.collected_error.clear();
 }
 
 }  // namespace
@@ -92,8 +101,7 @@ void QueueCollectedTriggers(Saves& state) {
         (new_field && (wanted != 0 || cv::CollectedTriggersHeld()))) {
       state.collected_due = true;
       state.collected_wait_ticks = 0;
-      state.collected_failure_retried = false;
-      state.collected_error.clear();
+      ForgetFailure(state);
     }
   } else {
     --state.collected_poll_ticks;
@@ -113,24 +121,26 @@ ue::Step CollectedTriggersOnGameThread(ue::GameThread game_thread) {
   const std::scoped_lock lock(state.mutex);
   state.collected_queued = false;
   entry::Run("hiding collected triggers", [&]() -> Result<void> {
-    state.collected_seen = CollectedElsewhere(state);
-    const Result<bool> due = ApplyCollected(game_thread, state, state.collected_seen);
-    if (due) {
-      state.collected_due = *due;
-      state.collected_failure_retried = false;
-      state.collected_error.clear();
+    // A change this job is the first to see is a new set, as one the tick's poll sees.
+    const GroundSet wanted = CollectedElsewhere(state);
+    if (std::exchange(state.collected_seen, wanted) != wanted) ForgetFailure(state);
+    const Result<Attempt> attempt = ApplyCollected(game_thread, state, wanted);
+    if (attempt) {
+      state.collected_due = *attempt != Attempt::kDone;
+      // A deferral set nothing: a failure before it keeps its retry used and its log.
+      if (*attempt != Attempt::kDeferred) ForgetFailure(state);
     } else {
       // A failure may have left work behind (a trigger kept hidden, one busy): one more attempt
-      // after the wait, then none until a success, a change or a new field.
+      // after the wait, then none until a set attempt, a change or a new field.
       state.collected_due = !std::exchange(state.collected_failure_retried, true);
     }
     state.collected_wait_ticks = state.collected_due ? kCollectedRetryTicks : 0;
-    if (due) return {};
+    if (attempt) return {};
     // Logged once while it repeats.
-    if (std::exchange(state.collected_error, due.error().message) == due.error().message) {
+    if (std::exchange(state.collected_error, attempt.error().message) == attempt.error().message) {
       return {};
     }
-    return std::unexpected(due.error());
+    return std::unexpected(attempt.error());
   });
   return ue::Step::kDone;
 }

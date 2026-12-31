@@ -779,13 +779,15 @@ object or none. A failed show no longer stops the job. The job still hides newly
 placements and returns the first failure. The AP layer then tries once more after the usual
 wait, and resumes its retries if that attempt succeeds. A failure that persists stops after
 that second attempt until the set changes or a new field begins, and the same failure is logged
-only once. Portable tests use a host state that refuses a size change as the host does. They
-cover hiding and showing 27 items, an old record shown or kept hidden after the upgrade, the
-first four records in the old layout, and a failed show recovered by the next load. They also
-cover a busy trigger, listed and unlisted, a replaced or freed slot, and a failed show beside a
-busy trigger and a new placement. The AP tests cover the second attempt and its single log. Not
-run in the game: 27 hides in one job, that job's cost against the performance budget, a busy
-trigger and a refused show.
+only once. A change first seen by a queued attempt counts as a change. An attempt deferred to a
+quiet field keeps the failure state. Portable tests use a host state that refuses a size
+change as the host does. They cover hiding and showing 27 items, an old record shown or kept
+hidden after the upgrade, the first four records in the old layout, and a failed show recovered
+by the next load. They also cover a busy trigger, listed and unlisted, a replaced or freed slot,
+and a failed show beside a busy trigger and a new placement. The AP tests cover the second
+attempt and its single log, a set first seen by a queued retry, and a deferral between two
+failures. Not run in the game: 27 hides in one job, that job's cost against the performance
+budget, a busy trigger and a refused show.
 
 ## Chest contents
 

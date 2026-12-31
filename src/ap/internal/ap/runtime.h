@@ -198,8 +198,9 @@ struct Saves {
   // is collected or held, and when CollectedElsewhere, read every collected_poll_ticks, changes
   // from the set the last attempt saw; a deferred attempt (no quiet field, the level not loaded, a
   // trigger in use, another slot active) waits collected_wait_ticks before the next. A failed
-  // attempt is tried once more after the same wait (collected_failure_retried), then not until a
-  // success, a change or a new field; a failure the same as the last since then isn't logged.
+  // attempt is tried once more after the same wait (collected_failure_retried), then not until an
+  // attempt sets the triggers, the set changes (seen by the poll or the job) or a new field; a
+  // deferral keeps that state, and a failure the same as the last since then isn't logged.
   bool collected_due = false;
   bool collected_failure_retried = false;
   bool collected_queued = false;

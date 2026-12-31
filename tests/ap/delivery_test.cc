@@ -4485,6 +4485,69 @@ TEST_CASE("a failed trigger attempt is tried once more, logged once, and its ret
   CHECK_EQ(failures(), 1);
 }
 
+// The collected triggers' failures the fake injects (aptest::Game::trigger_failure), logged.
+int64_t TriggerFailures() {
+  return LoggedCount("error: hiding collected triggers: injected show failure");
+}
+
+// Ticks until the collected triggers' first injected failure: it comes from the attempt a poll
+// queued in that same tick, so the next poll and the retry's wait both end 31 ticks on.
+void FailCollectedTriggers(fake::Server& server, const std::set<int64_t>& locations) {
+  test::Logged().clear();
+  game->trigger_failure = "injected show failure";
+  CheckRemotely(server, locations);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return TriggerFailures() > 0;
+  }));
+}
+
+TEST_CASE("a set first seen by a queued retry gets its own retry after the old set's") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  FailCollectedTriggers(server, {kAdd4, kUc4});
+  const int first = game->trigger_attempts;
+  for (int tick = 0; tick < 30; ++tick) Tick();
+  REQUIRE_EQ(game->trigger_attempts, first);
+
+  // The retry's tick: its poll sees the old set and queues the retry. Before the retry runs, a
+  // take here drops Add4 from the set (CollectedElsewhere: this character's own kept take).
+  test::OnGameThread(&ap::OnTick);
+  TakeAdd4();
+  test::RunJobs();
+  REQUIRE_EQ(game->trigger_attempts, first + 1);
+  CHECK_EQ(TriggerFailures(), 2);  // a new set's failure is logged
+
+  // The new set's own retry, then none.
+  for (int tick = 0; tick < 150; ++tick) Tick();
+  Settle();
+  CHECK_EQ(game->trigger_attempts, first + 2);
+  CHECK_EQ(TriggerFailures(), 2);
+}
+
+TEST_CASE("a deferral between two same failures keeps the retry used and the failure logged") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const std::atomic<bool> hold = false;
+  ConnectRemote(fixture, server, hold);
+  FailCollectedTriggers(server, {kAdd4});
+  const int first = game->trigger_attempts;
+
+  // Not a quiet field: the retry, and any due after it, waits without touching a trigger.
+  game->session_busy = true;
+  for (int tick = 0; tick < 100; ++tick) Tick();
+  REQUIRE_EQ(game->trigger_attempts, first);
+
+  // Quiet again: the one retry fails the same way, unlogged, and nothing follows.
+  game->session_busy = false;
+  for (int tick = 0; tick < 150; ++tick) Tick();
+  Settle();
+  CHECK_EQ(game->trigger_attempts, first + 1);
+  CHECK_EQ(TriggerFailures(), 1);
+}
+
 TEST_CASE("a disabled Coin and a placement taken here are never hidden") {
   const RuntimeFixture fixture;
   fake::Server server;
