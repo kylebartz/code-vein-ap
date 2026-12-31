@@ -54,7 +54,22 @@ class HostTest(unittest.TestCase):
         code, _, _ = run("--host", f"127.0.0.1:{fake.port}", "preview-send", "100% Bow", "Alice 雪")
         fake.join()
         self.assertEqual(code, 0)
-        self.assertEqual(fake.received, "preview-send 100%25%20Bow Alice%20雪\n".encode())
+        self.assertEqual(fake.received, "preview-send 100%\x1fBow Alice\x1f雪\n".encode())
+
+    def test_maximum_preview_fits_one_host_line(self) -> None:
+        fake = FakeHost(b"ok\n")
+        code, _, _ = run("--host", f"127.0.0.1:{fake.port}", "preview-send", "%" * 256, "É" * 128)
+        fake.join()
+        self.assertEqual(code, 0)
+        self.assertLess(len(fake.received), 1024)
+        self.assertEqual(
+            fake.received, b"preview-send " + b"%" * 256 + b" " + "É".encode() * 128 + b"\n"
+        )
+
+    def test_invalid_preview_never_connects(self) -> None:
+        for name in ("", " ", "É" * 129, "A\x1fB", "A\tB"):
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                run("--host", "127.0.0.1:1", "preview-send", name, "Alice")
 
     def test_error_reply_fails(self) -> None:
         fake = FakeHost(b"error: unknown command; commands: status\n")

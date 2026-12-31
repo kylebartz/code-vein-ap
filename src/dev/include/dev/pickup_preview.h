@@ -15,7 +15,7 @@ namespace cvap::dev {
 // a stock Chemical Light notice. Stop on the first uncertain handoff.
 using PreviewRow = std::function<Result<void>(std::u16string_view label, int count)>;
 
-// The two command words escape spaces and percent signs (tools/host.py).
+// The two command words use ASCII US for spaces (tools/host.py).
 [[nodiscard]] Result<void> PreviewSend(std::string_view item, std::string_view player,
                                        const PreviewRow& submit);
 [[nodiscard]] Result<void> PreviewBurst(int count, const PreviewRow& submit);

@@ -3,6 +3,7 @@
 
 #include "dev/pickup_preview.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <expected>
@@ -18,24 +19,13 @@
 namespace cvap::dev {
 namespace {
 
-// Undo only the escapes produced by tools/host.py. Never interpret an escape
-// in the decoded output a second time.
+// The registry splits words at ASCII spaces. tools/host.py reserves
+// the unit separator for spaces inside either name.
 [[nodiscard]] Result<std::string> Decode(std::string_view word) {
-  std::string name;
-  while (!word.empty()) {
-    if (word.starts_with("%20") || word.starts_with("%25")) {
-      name += word[2] == '0' ? ' ' : '%';
-      word.remove_prefix(3);
-    } else {
-      if (word.front() == '%') return Fail("invalid preview name escape");
-      name += word.front();
-      word.remove_prefix(1);
-    }
-  }
-  // Diagnostic limit only. Never shorten the supplied name.
-  if (name.size() > 256 || name.find_first_not_of(' ') == std::string::npos) {
-    return Fail("preview names need visible text and at most 256 UTF-8 bytes each");
-  }
+  if (word.empty() || word.size() > 256) return Fail("expected 1 to 256 UTF-8 bytes per name");
+  std::string name(word);
+  std::ranges::replace(name, '\x1f', ' ');
+  if (name.find_first_not_of(' ') == std::string::npos) return Fail("blank preview name");
   return name;
 }
 

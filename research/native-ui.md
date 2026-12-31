@@ -831,8 +831,9 @@ the same no-grant comparisons.
 **Development only (#107, #123).** Use the
 [quiet Offline setup](#single-label-preview) for each command. Run
 `task host -- preview-send "Progressive Hookshot" "Alice Smith"` to show
-`Alice Smith's Progressive Hookshot`. The host client escapes percent
-signs and spaces as `%25` and `%20`. Decode once. Each argument is limited
+`Alice Smith's Progressive Hookshot`. The host client replaces spaces
+inside names with ASCII US, a reserved control byte. Both names then fit
+the 1,024-byte line in game-mod-libs hot-reload host Serve. Each argument is limited
 to 256 UTF-8 bytes for this diagnostic. This is not a native row limit.
 
 Use `preview-lengths` for eight one-count sends. The inputs include

@@ -31,17 +31,26 @@ struct Rows {
 
 TEST_CASE("pickup preview decodes the two host words exactly once") {
   Rows rows;
-  REQUIRE(PreviewSend("Progressive%20Hookshot", "Alice%20雪", rows.Sink()));
-  REQUIRE(PreviewSend("100%25%20%2520", "O'Neal", rows.Sink()));
+  REQUIRE(PreviewSend("Progressive\037Hookshot", "Alice\037雪", rows.Sink()));
+  REQUIRE(PreviewSend("100%\037%20", "O'Neal", rows.Sink()));
   CHECK_EQ(rows.labels,
            std::vector<std::u16string>{u"Alice 雪's Progressive Hookshot", u"O'Neal's 100% %20"});
   CHECK_EQ(rows.counts, std::vector<int>{1, 1});
 }
 
+TEST_CASE("pickup preview preserves a maximum pair without trimming") {
+  Rows rows;
+  std::string alias;
+  for (int i = 0; i < 128; ++i) alias += "É";
+  REQUIRE(PreviewSend(std::string(256, '%'), alias, rows.Sink()));
+  REQUIRE_EQ(rows.labels.size(), 1U);
+  CHECK_EQ(rows.labels.front(), std::u16string(128, u'É') + u"'s " + std::u16string(256, u'%'));
+}
+
 TEST_CASE("pickup preview rejects invalid names without a row") {
   Rows rows;
   for (const std::string& bad :
-       {std::string(), std::string("%20"), std::string("%0A"), std::string("a\0b", 3),
+       {std::string(), std::string("\037"), std::string("a\nb"), std::string("a\0b", 3),
         std::string("\xFF"), std::string("a\tb"), std::string("a\u2028b"), std::string(257, 'a')}) {
     CHECK_FALSE(PreviewSend(bad, "Alice", rows.Sink()));
     CHECK_FALSE(PreviewSend("Bow", bad, rows.Sink()));
