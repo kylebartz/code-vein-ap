@@ -1714,8 +1714,8 @@ tutorial to the Underground Entrance Mistle. It did not test the route to Oliver
 
 The button opened a read-only view. These samples cannot establish who saw the original
 down or capture during the click. The trial did not click behind the dimmer, click again
-to close, press Back while dimmed, edit settings or test disconnection. Measure the
-visible control and dimmer intervals separately when testing those paths.
+to close, press Back while dimmed, edit settings or test disconnection. The next trial measured the
+visible control and dimmer separately.
 
 The first local stage check reported a mismatch for `global.ini`. Both deployment checks
 verified all six files before launch. The retrieved `global.ini` also matched the verified
@@ -1723,6 +1723,67 @@ digest. After reload two quiet checks used the old expected connection count. Ch
 two joins and checking the transcript after exit confirmed no checks or deliveries. The game
 exited normally. Both channels verified all 384 original Saved entries and the deployment
 after restoration. This trial preceded the separate collected-trigger retry correction.
+
+### Settings timing on Steam
+
+Steam 1.53.93354, 2026-12-31, development build `41aa6b7`, DLL SHA-256
+`8c3019ba62fb1d84a0ec632a23b0b7c6809d0ab0e9491baaaa8592279e7b0105`, with the
+[required icon package](native-ui.md#required-pak-on-steam).
+
+The first launch ended at the title. Two Enter taps did not advance Press Any Key.
+After the idle movie, Space reached the network choice. The remaining time was too short
+for the measurements. Quit via Offline without Continue. No room join or timing sample.
+Both channels verified restoration of the deployment, ten stock paks and 384 Saved entries.
+
+The second launch used a fresh backup, disposable character and isolated room95.
+Waited through the title movie and used Space on the settled title. One teleport from
+the tutorial to the Underground Entrance Mistle. Each `perf` read reset the counters.
+After settling, took two reads with 12 seconds of no input or other commands between
+them. The first two samples preceded the closed-menu reload. The others followed it.
+
+Times in µs. Tick includes all mod work. Queue peak is the worst queue tick. The last
+column identifies the longest individual job step. A progress step there only bounds
+the panel steps from above.
+
+| State | Ticks | Tick mean | Tick peak | Queue peak | Longest step |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Field, closed | 724 | 27.1 | 427.6 | 399.9 | 125.0 progress |
+| Passive card | 724 | 92.4 | 417.0 | 390.1 | 112.9 panel |
+| Settings enabled | 724 | 114.6 | 461.3 | 434.5 | 127.6 panel |
+| Hover | 723 | 108.2 | 456.5 | 413.9 | 135.8 panel |
+| Dimmed dialog | 724 | 115.2 | 439.3 | 412.4 | 192.7 panel |
+| Control off, Stats still open | 724 | 36.9 | 360.0 | 334.3 | 96.6 progress |
+| After Back and disarm | 724 | 27.6 | 365.3 | 340.1 | 94.6 progress |
+
+No tick exceeded 2 ms in these samples and no work carried over. These are different
+menu states across two loads, without a paired control for every operation. They do
+not measure an individual lookup or the time from click to paint.
+
+*   Opening Stats with the control enabled also had a separate interval with diagnostic
+    reads. The worst tick took 951.1 µs, the queue peaked at 924.9 µs and the longest
+    step was the connection panel at 922.7 µs. The interval including the click had a
+    184.5 µs longest step (panel). Neither interval carried work to the next tick.
+*   One move to (3388, 1932) after confirming the checkbox on 3840 × 2160 Stats.
+    Hover held through the idle interval. One left click opened the read-only dialog.
+    Checked, hovered and visible after settling. The card showed green Online,
+    Vein and 85606265051996587371. `settings-control 0` replied off and two reads
+    found the control absent. The card, dialog and dimmer cleared. Stats remained
+    selected. Stock Back closed the inventory and the cursor disappeared.
+*   `task game-test` exited 0, 16/16. Both loads resolved 36 groups without errors.
+    First ticks took 49.4 and 38.2 ms. Outside the Settings samples, the interval from
+    startup through travel included three ticks over 2 ms, a 55.9 ms tick peak and
+    a longest step of 6.0 ms (Archipelago events). During the suite the queue peaked
+    at 228.4 ms, carried work over on 28 ticks and had one step over budget
+    (character save hooks, 4.5 ms).
+
+No second click, click behind the dialog, edit, capture loss, busy-root removal or
+unload while open. The off command tested normal removal only. The dialog remains
+development-only.
+
+The log recorded one hover before the click and another after the view opened.
+The room saw one join on each load and no checks or deliveries. Normal exit, code 0.
+Both channels verified the 384 original Saved entries, backup, deployment and ten
+stock paks after restoration. No new crash report.
 
 ### Offline policy and integration boundary
 

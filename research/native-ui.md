@@ -1597,11 +1597,46 @@ The trial installed the same pak as the required version, but its DLL supported 
 stock fallback and its standalone license was beside the pak. It did not test the later
 startup requirement or combined notices in `scripts`.
 
-**Open checks.** Exercise the required build on Steam and verify its startup handling.
-A missing pak now stops initialization before registration of the diagnostic commands.
-A confirmed room send with this icon, real gains mixed with sends, travel or reload
-with rows outstanding, cost after collection, the release first tick and other resolutions
-remain unverified. A release still needs its player loader (#139).
+#### Required pak on Steam (#135)
+
+On 2026-12-31 the development build at `1fb4a30` (DLL SHA-256
+`76fd08564a33604828eacc010d055958ecc718919fb30ddb2ae3849a640ff7b3`) ran on Steam
+1.53.93354. The six development files in `scripts` included the combined notices.
+Only `CodeVeinAP-WindowsNoEditor.pak` was added under `Content/Paks`. The notices and
+pak matched the checked mod ZIP. The release DLL itself was not run. Offline, disposable
+slot 1, no config or room, one teleport to the Underground Entrance Mistle.
+
+*   Startup passed the file check. Both loads resolved 36 declaration groups with no
+    errors. `pickup-texture` found the expected 512 × 512 texture. The first two lookups
+    took 1,333 and 21 µs. A third after expiry took 23 µs. After a closed-menu reload,
+    two lookups 5.1 seconds apart took 28 and 22 µs. This does not prove collection.
+*   In the 3840 × 2160 captures, `preview-send "Progressive Hookshot" "Alice Smith"`
+    showed one complete row with the Archipelago icon and ×1. `preview-burst 8` showed
+    the same two pages as the earlier trial (1–4 then 8–5). Both Hookshots, Bow and
+    Titanite Shard used the Archipelago icon. The four Chemical Light controls kept
+    their own icon and counts. A fresh single send after reload matched the first.
+    All three series showed expiry. All five inventory samples had zero Chemical Lights
+    carried and stored. These are display calls without grants or AP traffic.
+*   `task game-test` exited 0, 16/16. First ticks took 41.5 and 32.8 ms. Before the
+    display commands, tick work peaked at 339.8 µs in the settled field and 1.7 ms
+    around the first lookups. The interval containing both display commands and
+    diagnostic reads included one 2.7 ms tick over the 2 ms target, with no work
+    carried over and no job step above 135.2 µs. The suite recorded a 216.8 ms
+    queue tick and a 3.9 ms character save hook step. After settling again, tick work
+    peaked at 388.2 µs and then 509.5 µs around the post-reload lookups.
+
+Normal exit returned 0. The log showed the mount at startup and no texture refusal.
+The 25 captured frames matched the copies pulled after exit. Both channels verified
+the restored deployment, original 384 Saved entries, stock pak set and backups.
+Sorting the desktop manifest by ordinal path resolved an ordering difference.
+
+**Limits.** An isolated filesystem exercise ran the extracted startup check with
+simulated Windows executable paths and build detection. Missing, misplaced and
+directory-only packages stopped initialization before engine lookup. A regular file
+passed regardless of content. Steam with the pak missing remains untested. A confirmed
+room send on this build, real gains mixed with sends, travel or reload with rows
+outstanding, cost after collection, the release first tick and other resolutions
+remain open. A release still needs its player loader (#139).
 
 ### On screen (live, text only)
 
