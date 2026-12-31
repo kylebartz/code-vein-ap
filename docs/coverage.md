@@ -21,7 +21,8 @@ Oliver's completion event is separate from his reward check. This covers offline
 The [expanded catalog](../research/shared-data.md#expanded-underground-generation-124) is
 an offline test input. Its 24 additional ground checks and five additional chests remain
 vanilla in the mod and absent from release seeds. The six generator cases and Checks Only
-callbacks cover 33 or 34 checks, depending on the Coin. Runtime suppression, delivery,
+callbacks cover 33 or 34 checks, depending on the Coin. The [input table](../research/pickups.md#ground-rule-capacity)
+holds 27 ground rules in portable tests. The mod still publishes three. Runtime suppression, delivery,
 remote state and tracker map calibration remain open (#124).
 
 The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local

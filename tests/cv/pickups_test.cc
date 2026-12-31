@@ -1882,7 +1882,86 @@ constexpr cv::GroundRule kRefuseCoin{.level = "St02_Underpass_GameBP",
                                      .award = cv::GroundAward::kRefuse,
                                      .reason = u"unavailable"};
 
+// The 27 ground placements counted in research/checks-rcu.md, with synthetic neighbors.
+// The first rule matches the other trigger's name but belongs to another level.
+void FullGroundRules(cv::GroundRule last) {
+  constexpr std::array<std::string_view, 25> kNames{"A", "B", "C", "D", "E", "F", "G", "H", "I",
+                                                    "J", "K", "L", "M", "N", "O", "P", "Q", "R",
+                                                    "S", "T", "U", "V", "W", "X", "Y"};
+  std::array<cv::GroundRule, 27> rules{};
+  rules.front() = {.level = "St03_Other_GameBP",
+                   .actor = "FieldTrigger_Item_C12",
+                   .award = cv::GroundAward::kRefuse,
+                   .reason = {}};
+  std::ranges::transform(kNames, rules.begin() + 1, [](std::string_view name) {
+    return cv::GroundRule{.level = kReplaceCoin.level,
+                          .actor = name,
+                          .award = cv::GroundAward::kRefuse,
+                          .reason = {}};
+  });
+  rules.back() = last;
+  test::OnGameThread([&](ue::GameThread game_thread) { cv::SetGroundRules(game_thread, rules); });
+}
+
 }  // namespace
+
+TEST_CASE("the last Underground ground rule withholds only its own award") {
+  PickupEngine e;
+  const EvidenceLog log;
+  FullGroundRules(kReplaceCoin);
+  test::SetTick(185);
+
+  // Exercise more distinct matches than the preview name cache can retain.
+  for (const char* actor : {"A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"}) {
+    e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName, e.fake.Name(actor));
+    e.Release(e.trigger);
+  }
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>(11, 3));
+
+  e.memory.Write<int32_t>(e.trigger + FakeEngine::kObjectName,
+                          e.fake.Name("FieldTrigger_Item_C11_12"));
+  e.ReleaseGiving(e.trigger);
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.back(), std::pair<Address, int32_t>{0, 0});
+
+  Tick(186);
+  test::SetTick(187);
+  e.Save(e.hold, u"State");
+  Tick(188);
+  Tick(189);
+  REQUIRE_EQ(Evidence().size(), 1);
+  const auto& pickup = Evidence().front();
+  CHECK_EQ(pickup.actor, "FieldTrigger_Item_C11_12");
+  CHECK(pickup.held);
+  CHECK(pickup.persistent);
+  CHECK_FALSE(pickup.gained);
+
+  e.ReleaseGiving(e.other_trigger);
+  REQUIRE_EQ(Natives().gains.size(), 2);
+  CHECK_EQ(Natives().gains.back(), std::pair<Address, int32_t>{e.article, 1});
+}
+
+TEST_CASE("the last Underground ground rule refuses only until the next shorter list") {
+  PickupEngine e;
+  FullGroundRules(kRefuseCoin);
+
+  test::SetTick(185);
+  e.ReleaseGiving(e.trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3});
+  CHECK(Natives().gains.empty());
+
+  Tick(186);
+  Rules({{.level = kReplaceCoin.level,
+          .actor = "FieldTrigger_Item_C12",
+          .award = cv::GroundAward::kRefuse,
+          .reason = {}}});
+  test::SetTick(187);
+  e.ReleaseGiving(e.trigger);
+  e.ReleaseGiving(e.other_trigger);
+  CHECK_EQ(Natives().inputs, std::vector<uint8_t>{3, 1, 3});
+  REQUIRE_EQ(Natives().gains.size(), 1);
+  CHECK_EQ(Natives().gains.front(), std::pair<Address, int32_t>{e.article, 1});
+}
 
 // The game's popup answers false whether or not it set the text (research/native-ui.md, "Popup
 // message"), so no answer is a reason to try again; in the tests the call fails, which the mod

@@ -216,6 +216,7 @@ OliverEntry OliverEntryOf(Saves& state) {
 }
 
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
+  static_assert(kGround.size() <= cv::kMaxGroundRules);
   std::array<cv::GroundRule, kGround.size()> rules;
   std::ranges::transform(kGround, rules.begin(),
                          [&](Ground placement) { return GroundRuleFor(state, placement); });

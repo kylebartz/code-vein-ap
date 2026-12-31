@@ -224,10 +224,12 @@ their approaches. The Checks Only pack has no new map markers.
 ## Open
 
 *   Before activating #124, expand the mod's five-placement table, eight-bit pending sets,
-    host records, ground and chest rules and remote hide capacity. Test level changes for
-    UC5, trigger identity and save replay across reloads. Verify bundle sizes, both Blood
-    Veils, the unique map and the consumable Regen Extension Factor on actual replacement
-    paths. [Development grants](granting.md) tested examples of these kinds independently.
+    host records, chest rules and remote hide capacity. The [ground rule table](pickups.md#ground-rule-capacity)
+    holds the 27 entries in tests. Publish the active subset only for compatible rooms.
+    Test level changes for UC5, trigger identity and save replay across reloads. Verify bundle
+    sizes, both Blood Veils, the unique map and the consumable Regen Extension Factor on actual
+    replacement paths.
+    [Development grants](granting.md) tested examples of these kinds independently.
 *   Walk the exit-side route and check which placements can hold progression. Resolve the
     [remaining map overlaps](poptracker.md#map-calibration), the Mistle and off-floor
     positions, compare each label and marker in the game and test the full pack at use size.

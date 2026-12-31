@@ -112,7 +112,9 @@ struct FoundName {
   std::string_view text;
   ue::FName name;
 };
-std::array<FoundName, 2 * (kMaxGroundRules + 1)> found_names;  // and the chest's (chests.cc)
+// Keep the preview's ten slots on the input path. The chest shares them. When full, Is
+// still compares uncached names in place (research/pickups.md, "Ground rule capacity").
+std::array<FoundName, 10> found_names;
 
 // CallPickupReleaseIdle's observer times, judged as a hook's (docs/standards/performance.md): a
 // release no rule matches, and one the last rule refuses, its names compared in place as on the
@@ -153,7 +155,8 @@ struct Notice {
   std::u16string_view reason;
   ue::FText text;
 };
-std::array<std::optional<Notice>, kMaxGroundRules> notices;
+// Four shared refusal reasons, independent of placement count (ap/check_recovery.cc).
+std::array<std::optional<Notice>, 4> notices;
 
 void ClearRules() {
   rules.size = 0;

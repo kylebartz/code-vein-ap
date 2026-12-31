@@ -325,6 +325,20 @@ the input the game is given.
 the refusal's popup. The fakes have no way to make that log unreadable and have no field HUD, so
 only the code covers them. The release benchmark runs only in the game's performance suite.
 
+### Ground rule capacity
+
+The [Underground catalog](checks-rcu.md#underground-catalog-124) has 27 ground checks
+including the Coin. The input rule table holds all 27. The preview still publishes only
+three and the release hook scans the published span. The level and actor name cache
+shared with chests retains ten slots. An uncached name still compares in place even
+when the cache is full. The four refusal reasons share their texts across placements.
+
+Portable tests publish 27 rules with the Coin last. With four slots, its rule was lost
+and the game gave its award. With 27 the hook withholds that award, leaves the neighbor
+in another level alone, or cancels a refused release. A shorter list removes the old
+tail. This tests capacity only. Before enabling all placements, measure the longest
+release path with cold and full name caches on Steam. The benchmark still covers three.
+
 ### Steam run
 
 Steam 1.53.93354, Offline, 2026-12-27. The DLL was the cross development build of `7e0c200`

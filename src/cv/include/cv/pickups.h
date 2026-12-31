@@ -64,11 +64,14 @@ struct GroundRule {
   std::u16string_view reason;
 };
 
+// The Underground has 27 ground locations including the optional Coin
+// (research/checks-rcu.md, "Underground catalog"). Only published rules are active.
+inline constexpr std::size_t kMaxGroundRules = 27;
+
 // The rules for the placements the AP layer tracks, on the game thread once a tick before the
 // game's input can reach a pickup; at most kMaxGroundRules. They replace the previous tick's,
 // and a save load, an unload, a new game and a reload clear them, so an unlisted placement or a
 // stale character's is vanilla.
-inline constexpr std::size_t kMaxGroundRules = 4;
 void SetGroundRules(ue::GameThread game_thread, std::span<const GroundRule> rules_now);
 
 struct PickupHooks {
