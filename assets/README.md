@@ -1,8 +1,7 @@
 # Pickup icon
 
 These are the inputs for Archipelago's standard app icon on outbound pickup rows (#135).
-The outbound row still shows the stock Chemical Light icon until a texture change is
-validated in the game. The source files are from
+The source files are from
 [Archipelago 0.6.8](https://github.com/ArchipelagoMW/Archipelago/tree/54803be064fc7e80c4628777ed0b46a9390f255f),
 commit `54803be064fc7e80c4628777ed0b46a9390f255f`.
 
@@ -20,7 +19,7 @@ the permission notice. Website branding has separate terms and is excluded.
 
 Run `task pickup-icon` with Python 3.11 or newer. The original
 [import manifest](archipelago/import.json) lists the two upstream inputs and describes
-one proposed UI texture. The importer pins the manifest and verifies the files
+one UI texture. The importer pins the manifest and verifies the files
 before decoding. Only the text files have CRLF normalized to LF.
 
 The private `local/pickup-icon/` folder holds those three files and
@@ -36,5 +35,8 @@ The importer matched byte for byte. Libpng warned `iCCP: duplicate`. Both profil
 inflate to identical bytes. Preserve the upstream PNG and compare any future import
 against this buffer, including transparent pixels.
 
-This is a source preparation step. The [engine and page checks](../research/native-ui.md#pickup-texture-inputs)
-remain open. No game files, editor, libpng dependency or network access are needed.
+CMake builds `CodeVeinAP-WindowsNoEditor.pak` from the checked inputs. Both `task deploy`
+and the mod ZIP include it under `CodeVein/Content/Paks/` and install the full icon
+license and library notices in `THIRD-PARTY-NOTICES.txt` beside the DLL.
+See [packaging and Steam evidence](../research/native-ui.md#a-texture-package-135).
+No game files, editor, libpng dependency or network access are needed.

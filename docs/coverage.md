@@ -138,7 +138,9 @@ A [confirmed chest send](../research/pickup-ui.md#native-chest-send-on-steam) sh
 `Script's Map Height` ×1 once below the minimap. Script received it once, Vein gained
 nothing and reload showed no repeat. Mixed real grants and sends remain untested.
 The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
-stopped on a crash during the text trial. The custom Archipelago icon remains unverified.
+stopped on a crash during the text trial. The [Archipelago icon](../research/native-ui.md#a-texture-package-135)
+appeared on four send previews over two native pages and on a fresh preview after reload.
+Those samples used a development build before the required-pak startup check.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup
 showed once, `Awake MJ018 for Script`, for the first chest's sent check to another Code Vein
 slot, with no native notice; in a separate step a vanilla Coin kept its own row
@@ -176,7 +178,7 @@ the centered popup before the native handoff.
 The [temporary display article
 trial](../research/native-ui.md#smallest-design-and-gates) with real grants, delayed
 names and a seed switch still need Steam proof (#107, #123). The stock count can
-stay. The Archipelago icon follows the prologue (#135).
+stay. The Archipelago pak ships with the mod and is required at startup (#135).
 
 ## PopTracker
 

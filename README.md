@@ -114,7 +114,7 @@ The mod (`code-vein-ap.dll`) is loader-agnostic: it exports the hot-reload contr
     `scripts/THIRD-PARTY-NOTICES.txt`, and the Archipelago icon's pak in
     `CodeVein/Content/Paks/`, which the mod needs to start.
 3.  Start the game. The host loads the mod, and reloads it whenever the file changes: deploy
-    again and the new build takes effect without restarting the game.
+    again for a DLL update. Restart the game after installing or changing the pak.
 4.  The host logs to `scripts/hot-reload-host.log` (the mod's messages included) and takes
     commands on `127.0.0.1:27050`: one line per connection, answered until it closes. They are
     `status`, `reload`, `load`, `unload` and `log [lines]`: send one with `task host -- status`.
@@ -142,13 +142,13 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 
 | Command (after `task host --`) | Action |
 |---|---|
-| `preview-send "Progressive Hookshot" "Alice Smith"` | Preview one `Alice Smith's Progressive Hookshot` ×1 with the stock Chemical Light icon. Quote each name containing spaces. Maximum 256 UTF-8 bytes per input. |
+| `preview-send "Progressive Hookshot" "Alice Smith"` | Preview one `Alice Smith's Progressive Hookshot` ×1 with the Archipelago icon. Quote each name containing spaces. Maximum 256 UTF-8 bytes per input. |
 | `preview-burst 8` or `preview-burst 12` | Alternate numbered Chemical Light notices and sample sends in the same stack. Includes a repeated send. |
 | `preview-lengths` | Preview eight labels including wide, narrow, Unicode and long names. Allow the stack to drain before another test. |
-| `preview-pickup-label` | In a quiet Offline field, submit one sample “Alice's Hookshot” ×1 with the Chemical Light icon. No award or AP traffic. Never retry an uncertain submission. |
-| `check-pickup-label` | In a quiet Offline field, set and check a temporary item’s name and Chemical Light icon. No grant or notification. |
+| `preview-pickup-label` | In a quiet Offline field, submit one sample “Alice's Hookshot” ×1 with the Archipelago icon. No award or AP traffic. Never retry an uncertain submission. |
+| `check-pickup-label` | In a quiet Offline field, set and check a temporary item’s name and Archipelago icon. No grant or notification. |
 | `check-display-item` | In a quiet Offline field, create one temporary item and check its class and owner. No grant or notification. |
-| `pickup-texture` | In a quiet Offline field, look up the development pickup texture (installed by `task deploy`) once and check its name, class, package and 512 × 512 size. Reports the lookup time, or that it was not found. No display, grant or write. |
+| `pickup-texture` | In a quiet Offline field, look up the Archipelago pickup texture (installed by `task deploy`) once and check its name, class, package and 512 × 512 size. Reports the lookup time, or that it was not found. No display, grant or write. |
 | `preview-pickup <count>` | Submit one Chemical Light notice with count 1–8 to the field HUD without awarding anything. Acceptance alone does not establish that a row appeared. |
 | `give <asset-path> <count>` | Grant the article at the full `CodeVein/Content/…` path from the `asset` column of `local/census/articles.tsv` (`task census`). Weapons and veils arrive at +0. Use count 1 for keys, maps, vestiges, Blood Codes and gifts. |
 | `give-level <asset-path> <count> <level>` | Grant a weapon or Blood Veil at an explicit reinforcement level for testing. |
@@ -169,8 +169,9 @@ For startup, `task frida SCRIPT=boot` selects Offline and invokes Continue. Deta
 the save loads and before reloading the mod. See [the flag-write experiments](research/progress-flags.md)
 for what changes when a flag is written.
 
-Play offline (title screen) while testing. Delete `scripts/` and `winmm.dll` to uninstall. The
-choice of loader for players is still open.
+Play offline (title screen) while testing. To uninstall, remove only the installed mod and loader
+files from `Win64` and `CodeVeinAP-WindowsNoEditor.pak` from `CodeVein/Content/Paks/`.
+The choice of loader for players is still open.
 
 ### Archipelago connection
 

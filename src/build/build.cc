@@ -408,7 +408,7 @@ Result<std::filesystem::path> FindPickupTexturePak() {
              "Content" / "Paks" / "CodeVeinAP-WindowsNoEditor.pak";
   std::error_code error;
   if (!std::filesystem::is_regular_file(pak, error)) {
-    return Fail(std::format("the pickup texture pak is not installed: {}", pak.string()));
+    return Fail("install CodeVeinAP-WindowsNoEditor.pak in CodeVein/Content/Paks and restart");
   }
   return pak;
 }

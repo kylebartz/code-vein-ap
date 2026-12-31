@@ -1477,7 +1477,7 @@ package in a pak of the mod's own, and the shipped loader loads it by name.
     libpng surface (`9f80e79a…`). CUE4Parse ignored bulk offsets, counts, format strings and
     trailing sizes in negative cases, so it cannot stand in for the structural checker.
 
-**Lifetime.** The mod would hold no reference. It calls `GetAsset` before `SpawnObject`, on the
+**Lifetime.** The mod holds no reference. It calls `GetAsset` before `SpawnObject`, on the
 same game-thread stack, where the stock icon is read today. The texture then reaches the
 article's `ItemContext.Icon`, the page queue and the row brush, all reflected references. The
 stock article is loaded and held the same way, so this adds no lifetime assumption the
@@ -1524,7 +1524,7 @@ lack one of the libraries. The pak built this way is
 the same `70a7036a…` as before.
 
 **Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and
-previews (`pickup-preview <label>`, the send, burst and length samples, `pickup-label`) all go
+previews (`preview-pickup-label`, `preview-send`, `preview-burst` and `preview-lengths`) all go
 through `ShowPickupLabel`, which shows the texture. It is required: there is no fallback to
 Chemical Light's icon, and a row without it fails like any other row, logged once where the send
 or command handles its error. In order: the grant target, then Chemical Light's load (both as
@@ -1533,7 +1533,7 @@ runs the development command's checks (identity, then each size getter followed 
 check, 512 × 512) on a fresh lookup for every row, and the mod keeps nothing between rows.
 `PrepareLabel` still reads and checks the stock article's icon through `GetIcon`, so a stock
 source that expired during the lookup stops the row. It refuses a label texture that is not a
-live `Texture2D` before conversion and checks it again with the stock source before conversion,
+live `Texture2D` before conversion and checks it again with the stock source after conversion,
 after the spawn and after the assignment, whose read-back confirms the icon. A texture that
 expires there drops the row with no submission and no retry. The row otherwise stays as it was:
 count 1, the label, the recipient, the order and the stock article untouched. Native gains,
@@ -1557,21 +1557,49 @@ check, no late texture check, the stock check skipped, a null lookup accepted, n
 expiry check and a kept lookup result. The order in `ShowPickupLabel` has no fake of its own. No
 game code ran.
 
-**Open before a release relies on it.**
+#### Steam notification stack with the packaged icon (#135)
 
-1.  Steam evidence, none of it gathered yet: `task game-test` on Steam 1.53.93354, and a live
-    run of `pickup-texture` with and without the pak and after a hot reload (the pak mounts,
-    the checks pass, the replies and logs), with the cold and resident lookup times and the
-    performance results before and after. For label rows: confirmed sends and label previews
-    with the pak (the texture shown), delayed rows and a reload while rows are shown, and the
-    release build's first tick.
-2.  The cost of the first synchronous load on the game thread (performance budget) and of a
-    reload after collection.
-3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. The first
-    on-screen assessment keeps the single mip (decided 2026-12-31) and compares it with a
-    stock icon through motion and tint, before a mip chain or a pre-scaled surface is
-    considered.
-4.  The player loader: nothing in the release ZIP loads the DLL yet (#139).
+On 2026-12-31, Steam 1.53.93354, development build `cca1aa6` (DLL SHA-256
+`5cecba706336692e5fecebd2b3bea501d2aaebd584c85d8ef6a2ec306c80e210`).
+The installed pak and MIT notice matched both entries in the checked release ZIP.
+Offline, disposable slot 1, no AP configuration or room. One teleport to the Underground
+Entrance Mistle. The display tests used the same `ShowPickupLabel` as confirmed sends.
+The Chemical Light controls went through `PreviewPickup`. All were display-only.
+
+*   The first `pickup-texture` found the expected 512 × 512 object in 1,625 µs. Another
+    lookup took 23 µs, as did one after expiry. These times cover `LoadAsset` alone.
+*   The first single send returned success. Its capture finished before submission and a
+    later capture showed no row. It was not resubmitted. Triggering the remaining commands
+    after the first frame put the following displays inside the capture intervals.
+*   In `preview-burst 8`, the first page showed Chemical Light ×1, Alice's Hookshot ×1,
+    Chemical Light ×2 and Bob's Bow ×1. The second showed Alice's Hookshot ×1, Chemical
+    Light ×4, Éva's Titanite Shard ×1 and Chemical Light ×3 (8, 7, 6, 5). All four sends
+    showed the coloured Archipelago icon. The four stock icons were unchanged, including
+    on reused rows. The backdrop was visible around the lobes, with no visible opaque
+    square at 3840 × 2160. The stack cleared naturally.
+*   Closed-menu `task game-test` passed 16/16, exit 0. Both loads resolved 36 groups
+    with zero errors. First ticks were 45.8 and 31.5 ms. Settled tick work peaked at
+    360.5 µs before the lookups and 1.8 ms around them. The interval including both
+    displays peaked at 3.1 ms (one tick over 2 ms, queue 3.0 ms, longest job step
+    131.7 µs). This interval includes diagnostic calls. The suite itself reached a
+    218.6 ms queue tick. Settled again after reload, tick work peaked at 386.1 µs.
+*   After reload two lookups took 30 and 23 µs. They started 102 ms apart, short of the
+    planned five seconds. They do not establish a fresh disk load or collection. A new
+    `preview-send` showed Alice Smith's Progressive Hookshot ×1 with the Archipelago
+    icon and expired. All five Chemical Light samples were 0 carried and 0 stored.
+
+The game log recorded the mount. No fallback or failed submission appeared in the host log.
+Normal exit returned 0. Both independent audits matched after restoration, including 384
+Saved entries, the development deployment, previous crashes and the ten stock paks.
+The trial installed the same pak as the required version, but its DLL supported an optional
+stock fallback and its standalone license was beside the pak. It did not test the later
+startup requirement or combined notices in `scripts`.
+
+**Open checks.** Exercise the required build on Steam and verify its startup handling.
+A missing pak now stops initialization before registration of the diagnostic commands.
+A confirmed room send with this icon, real gains mixed with sends, travel or reload
+with rows outstanding, cost after collection, the release first tick and other resolutions
+remain unverified. A release still needs its player loader (#139).
 
 ### On screen (live, text only)
 

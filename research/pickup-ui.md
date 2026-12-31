@@ -517,7 +517,8 @@ missing alias. An item-link group can stay unnamed indefinitely. Leave it silent
 **Native handoff.** Consume one ready row per poll step in confirmation order. A
 missing name cannot block another complete pair. Validate the single-line UTF-8 label,
 then use the same synchronous path as the [Steam previews](native-ui.md#recipient-first-previews).
-Load the Chemical Light as an icon source, recheck the player, resolve the field
+Check the Chemical Light source, load the [Archipelago texture](native-ui.md#a-texture-package-135),
+recheck the player, resolve the field
 indicator and prepare a fresh item named `Alice's Hookshot`. Submit it once with
 count one through `NotifyItemGet`. Never call a grant. The game owns display,
 overflow order and expiry. A failure is logged once with the location. Do not retry

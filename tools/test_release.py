@@ -96,6 +96,17 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertEqual(release.PAK, "CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak")
         self.assertEqual(release.NOTICES, "CodeVein/Binaries/Win64/scripts/THIRD-PARTY-NOTICES.txt")
 
+    def test_duplicate_mod_member_fails(self):
+        # One hash line per path cannot describe two members with the same path.
+        member = zipfile.ZipInfo(release.PAK, (2026, 1, 1, 0, 0, 0))
+        with (
+            self.assertWarns(UserWarning),
+            zipfile.ZipFile(self.dist / self.names["mod"], "a") as archive,
+        ):
+            archive.writestr(member, TEXTURE[release.PAK])
+        self.reassemble()
+        self.assertFails("members duplicated")
+
     def test_a_missing_download_fails(self):
         for name in [*self.names.values(), "SHA256SUMS", "provenance.json", "NOTES.md"]:
             with self.subTest(name=name):

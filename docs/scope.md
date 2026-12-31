@@ -807,9 +807,10 @@ Later, add boss progress and shop integration to the native menus.
 
 ### Archipelago item icons
 
-After the prologue MVP, replace only the outbound pickup icon with the standard
-Archipelago app icon (`data/icon.png`, #135), including sends to other Code Vein
-players. Keep the game’s icons and quantities for real gains. Each distinct confirmed
+Use the standard Archipelago app icon for outbound pickup rows only
+(`data/icon.png`, #135), including sends to other Code Vein players.
+The mod requires the texture pak at startup. Install the whole ZIP before launching the game.
+Keep the game’s icons and quantities for real gains. Each distinct confirmed
 local send gets its own row even when two items have the same name. A pending check
 has no row.
 

@@ -133,8 +133,8 @@ def check_entries(name, entries, mtime):
     """A ZIP that rebuilds byte for byte: members sorted, each dated the commit's time."""
     found = []
     listed = [info.filename for info in entries]
-    if listed != sorted(listed):
-        found.append(f"{name}: members not in sorted order")
+    if listed != sorted(set(listed)):
+        found.append(f"{name}: members duplicated or not in sorted order")
     # A ZIP keeps the time to two seconds, rounded down.
     date = time.gmtime(max(mtime, 315532800) // 2 * 2)[:6]
     dates = {info.date_time for info in entries} - {date}
