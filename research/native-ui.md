@@ -774,9 +774,10 @@ and destroys it once on exit, including failure after conversion. The item's
 own initialized text receives a reference through the native copy operation.
 
 The fake engine checks operation order, unchanged stock bytes, absence of
-submission and cleanup on stale or failed results. Four cases passed 217
+submission and cleanup on stale or failed results. Four cases passed 332
 assertions. Removing the nontrivial return guard admitted a trivial return
-in the negative control. The final offline verification passed, including
+in the negative control. Reversing name and icon assignment still passed,
+while omitting cleanup failed. Offline verification of the live build passed, including
 all 28 Steam signatures, 142 tool tests and both six-suite sanitizer runs.
 The release stage matched the packaged DLL and lacked the command, its
 help text and success reply.

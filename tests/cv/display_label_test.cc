@@ -7,7 +7,6 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
-#include <string>
 #include <string_view>
 
 #include "doctest/doctest.h"
@@ -36,6 +35,8 @@ constexpr Address kIcon = 152;
 using Text = std::array<uint64_t, 3>;
 constexpr Text kConverted{101, 102, 1};
 constexpr Text kDefault{11, 12, 0};
+enum class Outcome : uint8_t { kRejected, kNoSpawn, kInvalidItem, kAssignmentFailed, kAssigned };
+
 struct LabelTrial;
 LabelTrial* active = nullptr;
 
@@ -44,7 +45,12 @@ struct LabelTrial {
   Address text_table = t.memory.Allocate(32);
   Address object_table = t.memory.Allocate(8);
   Address receiver = 0, convert = 0, result = 0, slot = 0;
-  std::string steps;
+  bool initialized = false;
+  bool converted = false;
+  bool spawned = false;
+  bool copied = false;
+  bool set = false;
+  int cleanups = 0;
   std::string_view missing;
   bool retire = false, drop_copy = false, drop_icon = false, empty = false;
 
@@ -54,7 +60,12 @@ struct LabelTrial {
     t.memory.Write(t.log.result + kName, kDefault);
     t.memory.Write(t.name_field, text_table);
     t.memory.Write(t.icon_field, object_table);
-    t.log.on_spawn = [] { active->steps += 'S'; };
+    t.log.on_spawn = [] {
+      CHECK(active->converted);
+      CHECK_FALSE(active->spawned);
+      CHECK_EQ(active->cleanups, 0);
+      active->spawned = true;
+    };
     AddConversion();
 
     t.memory.Write(text_table, &Init);
@@ -109,7 +120,8 @@ struct LabelTrial {
   static void Init(Address property, Address at) {
     CHECK_EQ(property, active->result);
     active->slot = at;
-    active->steps += 'I';
+    CHECK_FALSE(active->initialized);
+    active->initialized = true;
     std::memcpy(memory::Pointer(at), kDefault.data(), 24);
   }
 
@@ -127,7 +139,10 @@ struct LabelTrial {
     CHECK_EQ(h.num, h.max);
     CHECK(std::u16string_view(h.data, kLabel.size()) == kLabel);
     CHECK_EQ(static_cast<int>(std::span(h.data, kLabel.size() + 1).back()), 0);
-    active->steps += 'C';
+    CHECK(active->initialized);
+    CHECK_FALSE(active->converted);
+    CHECK_EQ(active->cleanups, 0);
+    active->converted = true;
     if (!active->empty) std::memcpy(memory::Pointer(active->slot), kConverted.data(), 24);
     if (active->retire) {
       active->t.memory.Write<int32_t>(active->t.log.texture + FakeEngine::kObjectFlags,
@@ -142,7 +157,10 @@ struct LabelTrial {
     CHECK_EQ(prop, t.name_field);
     CHECK_EQ(std::memcmp(memory::Pointer(from), kConverted.data(), 24), 0);
     CHECK(memory::Read<Text>(to) == kDefault);
-    active->steps += 'N';
+    CHECK(active->spawned);
+    CHECK_EQ(active->cleanups, 0);
+    CHECK_FALSE(active->copied);
+    active->copied = true;
     if (!active->drop_copy) t.memory.Write(to, kConverted);
   }
 
@@ -151,17 +169,21 @@ struct LabelTrial {
     CHECK_EQ(prop, t.icon_field);
     REQUIRE_EQ(to, t.log.result + kIcon);
     CHECK_EQ(texture, t.log.texture);
-    active->steps += 'T';
+    CHECK(active->spawned);
+    CHECK_EQ(active->cleanups, 0);
+    CHECK_FALSE(active->set);
+    active->set = true;
     if (!active->drop_icon) t.memory.Write(to, texture);
   }
 
   static void Destroy(Address prop, Address at) {
     CHECK_EQ(prop, active->result);
     CHECK_EQ(at, active->slot);
-    active->steps += 'D';
+    CHECK(active->initialized);
+    ++active->cleanups;
   }
 
-  void Check(bool expected, std::string_view sequence) const {
+  void Check(Outcome expected) const {
     test::OnGameThread([&](ue::GameThread thread) {
       Trial::Resolve(thread);
       auto groups = cv::Declarations();
@@ -174,8 +196,20 @@ struct LabelTrial {
       const auto checked =
           cv::CheckDisplayLabel(thread, t.Target().instance, t.Target().icon_source, kLabel);
 
-      CHECK_EQ(checked.has_value(), expected);
-      CHECK_EQ(steps, sequence);
+      CHECK_EQ(checked.has_value(), expected == Outcome::kAssigned);
+      CHECK_EQ(initialized, expected != Outcome::kRejected);
+      CHECK_EQ(converted, initialized);
+      CHECK_EQ(cleanups, initialized ? 1 : 0);
+      CHECK_EQ(spawned, initialized && expected != Outcome::kNoSpawn);
+
+      if (expected == Outcome::kAssignmentFailed) {
+        if (drop_copy) CHECK(copied);
+        if (drop_icon) CHECK(set);
+      } else {
+        CHECK_EQ(copied, expected == Outcome::kAssigned);
+        CHECK_EQ(set, expected == Outcome::kAssigned);
+      }
+
       CHECK(t.log.submitted.empty());
       CHECK_EQ(t.log.icon_reads, 1);
       CHECK(memory::Read<decltype(source)>(t.log.source) == source);
@@ -185,7 +219,7 @@ struct LabelTrial {
 
 TEST_CASE("display label prepares text before construction and releases the temporary") {
   LabelTrial x;
-  x.Check(true, "ICSNTD");
+  x.Check(Outcome::kAssigned);
   CHECK(memory::Read<Text>(x.t.log.result + kName) == kConverted);
   CHECK(memory::Read<Address>(x.t.log.result + kIcon) == x.t.log.texture);
 }
@@ -194,7 +228,7 @@ TEST_CASE("display label refuses incomplete operations before conversion") {
   for (const auto* op : {"initialize", "destroy", "copy", "set"}) {
     LabelTrial x;
     x.missing = op;
-    x.Check(false, "");
+    x.Check(Outcome::kRejected);
   }
 }
 
@@ -207,30 +241,30 @@ TEST_CASE("display label rejects a stale converter or unowned output") {
   SUBCASE("trivial destruction") {
     x.t.memory.Write<uint64_t>(x.result + FakeEngine::kPropertyFlags, 0x580ULL | (1ULL << 36));
   }
-  x.Check(false, "");
+  x.Check(Outcome::kRejected);
 }
 
 TEST_CASE("display label cleans up on stale targets or failed assignments") {
   LabelTrial x;
   SUBCASE("icon retired in conversion") {
     x.retire = true;
-    x.Check(false, "ICD");
+    x.Check(Outcome::kNoSpawn);
   }
   SUBCASE("conversion left the initial value") {
     x.empty = true;
-    x.Check(false, "ICD");
+    x.Check(Outcome::kNoSpawn);
   }
   SUBCASE("factory returned stock") {
     x.t.log.result = x.t.log.source;
-    x.Check(false, "ICSD");
+    x.Check(Outcome::kInvalidItem);
   }
   SUBCASE("no text copy") {
     x.drop_copy = true;
-    x.Check(false, "ICSND");
+    x.Check(Outcome::kAssignmentFailed);
   }
   SUBCASE("no texture") {
     x.drop_icon = true;
-    x.Check(false, "ICSNTD");
+    x.Check(Outcome::kAssignmentFailed);
   }
 }
 }  // namespace
