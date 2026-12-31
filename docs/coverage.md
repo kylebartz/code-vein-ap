@@ -144,7 +144,8 @@ and custom text still need Steam proof.
 The [construction check](../research/native-ui.md#checking-construction-alone)
 passed on Steam before and after reload with no observed grant or save change.
 The separate [label check](../research/native-ui.md#label-assignment-check)
-exercises assignment and cleanup against a fake engine. Steam verification is pending.
+passed on Steam across reload. The custom name and Chemical Light texture matched
+on the temporary item, with no observed gain or save change.
 Neither command submits to the HUD.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode

@@ -774,13 +774,47 @@ and destroys it once on exit, including failure after conversion. The item's
 own initialized text receives a reference through the native copy operation.
 
 The fake engine checks operation order, unchanged stock bytes, absence of
-submission and cleanup on stale or failed results. Run the command once at
-a quiet Offline Mistle without a config on a disposable character. Compare
-inventory, storage, progress, save files and HUD before and after. Repeat
-only after a successful closed-field game-test reload. Record both sets of
-timings and restore the backups. Steam verification is pending. Even a
-matching readback leaves rendered text, delayed collection and queue handoff
-unproved.
+submission and cleanup on stale or failed results. Four cases passed 217
+assertions. Removing the nontrivial return guard admitted a trivial return
+in the negative control. The final offline verification passed, including
+all 28 Steam signatures, 142 tool tests and both six-suite sanitizer runs.
+The release stage matched the packaged DLL and lacked the command, its
+help text and success reply.
+
+**Live, Steam 1.53.93354, 2026-12-30 (local game time).** Development build
+`c576f08`, DLL SHA-256
+`e21ce053bfdbd6c873181e97e99753b46a30f340d21c9838a1da4b2c9527a2ac`.
+Use a disposable character, no config, Cloud disabled and Offline selected.
+At the Underground Entrance Mistle, with the field quiet and menus closed,
+run `task host -- check-pickup-label` once, then `task game-test` once.
+After a successful reload, verify the same conditions and run the label
+command once more. Compare player, session, position, inventory, flags,
+save hashes, HUD and performance readings around each command.
+
+Both commands returned `display item label and texture checked`. The host
+log showed the five expected signature targets in both generations, 31
+declaration groups with zero errors and the same process through reload.
+Chemical Light stayed at zero carried and zero stored, with zero observed
+item grants and no save calls in either command interval. HP stayed 845/845.
+The four save and check file hashes matched throughout the field samples.
+The journal recorded no additional writes across either check. The suite
+itself recorded 2,000 same-value writes. The later voiced phrase on opening
+the quit menu followed both checks. No pickup row appeared in the field
+captures. Normal exit returned zero and two independent audits matched all
+384 original Saved entries, deployment, logs and prior crash files.
+
+First ticks took 40.5 and 30.4 ms. The two intervals containing the checks
+had worst frames of 16.7 ms and worst tick work of 1.3 ms each, with no
+carry. These intervals include diagnostic reads and do not isolate command
+cost. The reload suite passed 16/16. During the suite the worst frame took
+220.3 ms and the worst queue tick took 215.6 ms, with 25 ticks carrying
+work and a longest step of 4.0 ms for character save hooks.
+
+This checks assignment and return through cleanup. Live reference counts,
+collection, native queue submission, rendered labels and delayed use remain
+unverified. The next isolated test should submit one private item to the
+stock page, confirm the exact label and count, observe expiry and repeat
+the same no-grant comparisons.
 
 ##### Display item handoff
 
@@ -834,9 +868,8 @@ real text ownership, GC safety, queue admission, delayed paint or expiry.
 Development builds register the declarations for the stock icon check.
 The [construction](#checking-construction-alone) and [label](#label-assignment-check) checks
 can request a temporary item in game. Before connecting it to confirmed sends, prove
-protection through construction and handoff,
-verify the native assignments above and establish that the page retains the
-article through delayed use. Leave submitted notices to the game.
+protection through construction and handoff and establish that the page retains
+the article through delayed use. Leave submitted notices to the game.
 
 ##### Who keeps the pickup label
 
