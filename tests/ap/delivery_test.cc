@@ -2598,10 +2598,11 @@ std::optional<cv::GroundAward> ChestAward() {
   for (std::size_t i = 1; i < game->chest_rules.size(); ++i) {
     CHECK_FALSE(game->chest_rules.at(i));
   }
-  if (!game->chest_rules.front()) return std::nullopt;
-  CHECK_EQ(game->chest_rules.front()->level, "St02_Underpass_GameBP");
-  CHECK_EQ(game->chest_rules.front()->actor, kChestActor);
-  return game->chest_rules.front()->award;
+  const auto rule = game->chest_rules.front();
+  if (!rule) return std::nullopt;
+  CHECK_EQ(rule->level, "St02_Underpass_GameBP");
+  CHECK_EQ(rule->actor, kChestActor);
+  return rule->award;
 }
 
 std::ptrdiff_t SentChecks(int64_t location) {
