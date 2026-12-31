@@ -44,7 +44,8 @@ enum class CollectedTriggers : uint8_t {
 // OverlapAllDynamic; the state and the profile are read back after, and a mismatch is put back at
 // once and fails. A trigger is shown again only if this module hid it, its slot still holds it,
 // it still reads Hidden with NoCollision, and it is still unused; otherwise its record is dropped
-// and the trigger left as it is. A trigger left as it is is no failure; past a failure the rest
+// and the trigger left as it is. A trigger left as it is is no failure; one that doesn't read back
+// as shown keeps its record, for this load or a later one to try again. Past a failure the rest
 // are still handled, and the first is returned. Nothing is listed for a stale character or
 // outside a room: the AP layer passes none.
 [[nodiscard]] Result<CollectedTriggers> SetCollectedTriggers(

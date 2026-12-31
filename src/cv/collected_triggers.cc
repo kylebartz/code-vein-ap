@@ -259,8 +259,9 @@ static Result<ue::Object> LoadedLevel(ue::GameThread game_thread, std::string_vi
 
 namespace {
 
-// Shows each held trigger that isn't listed now, drops the records of those gone, and marks the
-// listed placements still hidden. Goes on past a failure, and returns the first.
+// Shows each held trigger that isn't listed now, drops the records of those gone, shown or left
+// alone, and marks the listed placements still hidden. Goes on past a failure, whose record it
+// keeps, and returns the first.
 Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
                           std::span<bool> hidden) {
   Result<void> result;
@@ -276,8 +277,12 @@ Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedP
       if (IsPlacement(actor, collected[i])) listed = hidden[i] = true;
     }
     if (listed) continue;
+    // Kept past a failed show, so this load or a later one tries it again.
+    if (const Result<void> shown = Show(game_thread, actor); !shown) {
+      if (result) result = shown;
+      continue;
+    }
     record = {};
-    if (const Result<void> shown = Show(game_thread, actor); !shown && result) result = shown;
   }
   return result;
 }

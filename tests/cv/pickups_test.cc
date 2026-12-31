@@ -177,7 +177,8 @@ struct TriggerGame {
   int active = 0;
   int hidden = 0;
   int state_offset = 0;
-  bool keep_profile = false;  // a SetState that leaves the shape as it was
+  bool keep_profile = false;     // a SetState that leaves the shape as it was
+  bool refuse_activate = false;  // an ActivateAndUpdateOverlaps that changes nothing
   test::FakeMemory* memory = nullptr;
 };
 TriggerGame& Triggers() {
@@ -204,7 +205,11 @@ void TriggerProcessEvent(Address object, Address function, void* params) {
     std::memcpy(&state, memory::Pointer(at), 1);
     set(state);
   } else if (name == "ActivateAndUpdateOverlaps") {
-    set(1);
+    if (game.refuse_activate) {
+      game.calls.push_back(name);
+    } else {
+      set(1);
+    }
   } else if (name == "GetCollisionProfileName") {
     name_result(game.profile.at(object));
   } else if (name == "GetWorldAssetPackageFName") {
@@ -1929,6 +1934,34 @@ TEST_CASE("a trigger the four-slot DLL hid is shown by this one after the reload
   CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
   CHECK_FALSE(cv::CollectedTriggersHeld());
   CHECK_EQ(FourSlotRecords().at(2).actor, 0);
+}
+
+TEST_CASE("a show that doesn't read back keeps its record, and a later load shows the trigger") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  UseReloadState();
+  REQUIRE_EQ(SetCollected(std::span(kCoinAndChest).first(1)), cv::CollectedTriggers::kSettled);
+  REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
+
+  // The unload's show fails: the Coin stays Hidden, and its record stays in the host's block.
+  Triggers().refuse_activate = true;
+  test::OnGameThread(cv::ReleaseCollectedTriggers);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+  CHECK(cv::CollectedTriggersHeld());
+  CHECK_EQ(FourSlotRecords().at(0).actor, engine.trigger);
+
+  // The next load starts with only that block, and shows the Coin once the game lets it.
+  const std::map<std::string, std::vector<std::byte>> persisted = ReloadBlocks();
+  UseReloadState();
+  ReloadBlocks() = persisted;
+  Triggers().refuse_activate = false;
+  CHECK(cv::CollectedTriggersHeld());
+  CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK(PickupEngine::Shape(engine.trigger, Triggers().active));
+  CHECK_FALSE(cv::CollectedTriggersHeld());
 }
 
 TEST_CASE("the first four hidden triggers stay where the four-slot DLL reads them") {

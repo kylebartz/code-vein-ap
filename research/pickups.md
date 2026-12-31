@@ -771,9 +771,11 @@ first four records keep the name and layout of the four-slot build
 downgrade, the older DLL still shows the four it knows, and it does not touch the rest. A
 trigger behind one of those is left hidden until its level reloads, or until a newer DLL checks
 it against the game and shows it. Release at unload shows every record, so this only matters
-after a failed release. Portable tests use a host state that refuses a size change as the host
+after a failed release. A show that does not read back keeps its record, so a later load can
+still try again. Portable tests use a host state that refuses a size change as the host
 does. They cover hiding and showing 27 items, an old record shown or kept hidden after the
-upgrade, and the first four records in the old layout. Not run in the game: 27 hides in one
+upgrade, the first four records in the old layout, and a failed show recovered by the next
+load. Not run in the game: 27 hides in one
 job, and that job's cost against the performance budget.
 
 ## Chest contents
