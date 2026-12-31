@@ -55,6 +55,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task verify` | the gate CI runs as is: format check and the linters (not on Windows), the strict and release builds, the tests, and `task sigscan` if the game exe is in `local/game/` (or `GAME_DIR=`). Run it before pushing |
 | `task test` | runs the tests without the game: the tools', and the mod's unit tests with sanitizers (`native` and `native-tsan`; `msvc-test` on Windows; below, "Tests") |
 | `task coverage` | the unit tests' line coverage of `src/` (`native-coverage`, gcovr), in `build/native-coverage/coverage.txt` |
+| `task host -- menu-pointer` | development only. Sample the controller cursor and look flags and the field menu’s mouse settings and hover state once in a quiet Offline field. |
 | `task host -- auto-stats 1` | development only, in a quiet Offline field. Show the verified Archipelago status snapshot below the map when Stats opens at 3840×2160 and 2× UI scale. Use `auto-stats 0` to disable. Field exit and reload also disable it |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
 | `task fmt-check`, `task lint`, `task source-checks` | the format check, the linters (`task lint-cpp`: clang-tidy on the `cross-strict` build and cpplint; `lint-python`: pylint; `lint-shell`: shellcheck; `lint-js`: ESLint; `lint-markdown`: markdownlint) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |

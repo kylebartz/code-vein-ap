@@ -1174,6 +1174,26 @@ a config. Reject names that would change during conversion to native text. The r
 neither attaches nor writes. Only an explicit dev preview reads it for display.
 It cannot establish which character a title row represents.
 
+## Inventory pointer samples
+
+Development only. Run `task host -- menu-pointer` in a quiet Offline field, immediately
+after opening Stats, again after leaving the mouse idle, and after Back. Repeat after reload.
+Record the elapsed time from opening. The command reads once on the game thread. It does
+not acquire focus, inject events or change the input mode.
+
+Steam SDK 1.53.93354. Read `BaseInputController.GetInputController(WorldContext)` on the
+current game instance, then `PlayerController.bShowMouseCursor` and
+`Controller.IsLookInputIgnored`. The former shares a byte with unrelated flags.
+Resolve the named FieldMenu again. If present, report the active, visible, settled top
+menu predicate from the Stats preview, `MenuBase.IsEnableMouseEvent`,
+`IsEnableMouseEventBlocking`, `IsAlwaysShowMouseCursor` and `Widget.IsHovered`.
+An absent menu has no readings. An unresolved or stale receiver fails the command.
+
+These flags describe the stock objects at sample time. Verify the camera separately.
+A hover on the root does not prove a specific child received a press or release.
+The inventory must own the mouse throughout its open interval, including after idle.
+On close, gameplay must regain control. Keep modal clicks away from the stock inventory.
+
 ## Inventory mouse policy
 
 The target for #97 and #99 is a clickable AP strip below the map and its prompt. Measure

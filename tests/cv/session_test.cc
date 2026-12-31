@@ -18,6 +18,7 @@
 
 #include "base/error.h"
 #include "base/memory.h"
+#include "cv/connection_panel.h"
 #include "cv/cv.h"
 #include "cv/fake_game_thread.h"
 #include "cv/flow.h"
@@ -49,8 +50,32 @@ struct Answers {
 };
 Answers answers;
 
+#ifdef CVAP_DEV
+struct MouseAnswers {
+  Address get = 0;
+  Address controller = 0;
+  Address ignore = 0;
+  bool ignored = false;
+  int queries = 0;
+};
+MouseAnswers mouse;
+#endif
+
 // The static queries' parameters: WorldContextObject at 0, the return at 8 (Dumper-7 SDK).
 void SessionEvent(Address /*object*/, Address function, void* params) {
+#ifdef CVAP_DEV
+  // Steam SDK BaseInputController.GetInputController returns at 8, Controller.IsLookInputIgnored
+  // returns its single byte at 0. Keep the short frame out of the session decoder.
+  if (function == mouse.get) {
+    ++mouse.queries;
+    std::memcpy(static_cast<std::byte*>(params) + 8, &mouse.controller, sizeof(mouse.controller));
+    return;
+  }
+  if (function == mouse.ignore) {
+    *static_cast<std::byte*>(params) = std::byte{mouse.ignored};
+    return;
+  }
+#endif
   const std::span bytes(static_cast<std::byte*>(params), 12);
   if (function == answers.is_online) {
     ++answers.mode_reads;
@@ -83,6 +108,10 @@ struct SessionEngine {
   // With `session_manager` false the game has no AppSessionManager: its group can't resolve.
   explicit SessionEngine(bool session_manager = true) {
     answers = {};
+#ifdef CVAP_DEV
+    mouse = {};
+    AddController();
+#endif
     memory.Write<uint8_t>(thunk, 0xC3);
     AddFlow();
     AddOnlineWrapper(session_manager);
@@ -108,6 +137,27 @@ struct SessionEngine {
   }
 
   void SetFlow(int state) { memory.Write(flow_object + 0x28, state); }
+
+#ifdef CVAP_DEV
+  void AddController() {
+    // Packed with unrelated flags in APlayerController (Steam SDK, Engine_classes).
+    const Address base = fake.MakeClass("Controller", fake.ObjectClass(), 0x38);
+    mouse.ignore = fake.AddFunction(base, "IsLookInputIgnored", kNative, 1, 0, thunk);
+    const auto result = fake.AddProperty(mouse.ignore, "ReturnValue", bool_type, 0, 1, kReturnParm);
+    memory.Write<uint8_t>(result + FakeEngine::kBoolFieldMask, 0xff);
+    const Address player = fake.MakeClass("PlayerController", base, 0x40);
+    const auto cursor = fake.AddProperty(player, "bShowMouseCursor", bool_type, 0x38, 1);
+    memory.Write<uint8_t>(cursor + FakeEngine::kBoolFieldMask, 1);
+    const Address input = fake.MakeClass("BaseInputController", player, 0x40);
+    mouse.get = fake.AddFunction(input, "GetInputController", kNativeStatic, 16, 8, thunk);
+    fake.AddProperty(mouse.get, "WorldContext", object_type, 0, 8, kParm);
+    fake.AddProperty(mouse.get, "ReturnValue", object_type, 8, 8, kReturnParm);
+    SetProcessEvent(fake.AddObject("Default__BaseInputController", input, 0,
+                                   FakeEngine::kRfClassDefaultObject));
+    mouse.controller = fake.AddObject("ControllerInstance", input);
+    SetProcessEvent(mouse.controller);
+  }
+#endif
 
   void AddFlow() {
     const Address engine = fake.MakeClass("GameEngine", fake.ObjectClass(), 0x38);
@@ -351,6 +401,39 @@ TEST_CASE("the synthetic refusal can't make unresolved session queries pass") {
   CHECK_FALSE(result);
   CHECK_FALSE(Synthetic(result));
   CHECK_FALSE(FieldReady());
+}
+
+TEST_CASE("menu pointer reads the live cursor bit and independent look gate on each request") {
+  SessionEngine e;
+  test::OnGameThread([&](ue::GameThread thread) {
+    for (const bool ignored : {false, true}) {
+      mouse.ignored = ignored;
+      for (const uint8_t flags : {uint8_t{8}, uint8_t{9}}) {
+        e.memory.Write(mouse.controller + 0x38, flags);
+        const auto state = cv::ReadControllerPointer(thread);
+        REQUIRE(state);
+        CHECK(state->show_cursor == (flags == 9));
+        CHECK(state->ignore_look == ignored);
+      }
+    }
+    CHECK(mouse.queries == 4);
+
+    mouse.controller = e.flow_object;
+    CHECK_FALSE(cv::ReadControllerPointer(thread));
+    mouse.controller = 0;
+    CHECK_FALSE(cv::ReadControllerPointer(thread));
+  });
+}
+
+TEST_CASE("menu pointer refuses unsafe input before consulting the controller") {
+  SessionEngine e;
+  SUBCASE("online") { answers.online = true; }
+  SUBCASE("another player") { answers.other_players = 1; }
+  SUBCASE("title") { e.SetFlow(e.title_name); }
+  test::OnGameThread([](ue::GameThread thread) {
+    CHECK_FALSE(cv::ReadControllerPointer(thread));
+    CHECK(mouse.queries == 0);
+  });
 }
 
 TEST_CASE("the layer's stop turns the synthetic refusal off") {

@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "base/error.h"
@@ -15,6 +16,23 @@
 
 #ifdef CVAP_DEV
 namespace cvap::cv {
+
+// These are independent engine flags. Neither establishes where a mouse event went.
+struct ControllerPointer {
+  bool show_cursor = false;
+  bool ignore_look = false;
+};
+[[nodiscard]] Result<ControllerPointer> ReadControllerPointer(ue::GameThread game_thread);
+
+// An absent menu has no hover or event flags. "settled" also requires top-level ownership.
+struct FieldPointer {
+  bool settled = false;
+  bool enabled = false;
+  bool blocking = false;
+  bool always_show = false;
+  bool hovered = false;
+};
+[[nodiscard]] Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread game_thread);
 
 struct StatsOwner {
   ue::Object tree;

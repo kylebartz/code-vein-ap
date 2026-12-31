@@ -477,6 +477,33 @@ static std::string_view RescueName(cv::RescueSignalState state) {
   return "unknown";
 }
 
+[[nodiscard]] static Result<void> ShowMenuPointer(const Call& call) {
+  struct Sample {
+    cv::ControllerPointer controller;
+    std::optional<cv::FieldPointer> menu;
+  };
+  const auto sample = RunCommand<Sample>([](ue::GameThread thread) -> Result<Sample> {
+    const auto controller = cv::ReadControllerPointer(thread);
+    if (!controller) return std::unexpected(controller.error());
+    const auto menu = cv::ReadFieldPointer(thread);
+    if (!menu) return std::unexpected(menu.error());
+    return Sample{.controller = *controller, .menu = *menu};
+  });
+  if (!sample) return std::unexpected(sample.error());
+
+  call.Reply().Print("controller: show cursor {}, ignore look {}\n", sample->controller.show_cursor,
+                     sample->controller.ignore_look);
+  if (const auto& menu = sample->menu) {
+    call.Reply().Print(
+        "field menu: settled {}, mouse enabled {}, blocking {}, always show {}, "
+        "hovered {}\n",
+        menu->settled, menu->enabled, menu->blocking, menu->always_show, menu->hovered);
+  } else {
+    call.Reply().Text("field menu: absent\n");
+  }
+  return {};
+}
+
 // The real reading and its verdict, then the synthetic override, kept apart.
 struct SessionShown {
   cv::SessionReading reading;
@@ -713,6 +740,11 @@ static constexpr std::array kCommands = {
             .help = "submits one Chemical Light notice without granting the item",
             .needs_game_thread = true,
             .run = &PreviewPickup},
+    Command{.name = "menu-pointer",
+            .arguments = {},
+            .help = "reads cursor, look and field menu mouse flags once in a quiet Offline field",
+            .needs_game_thread = true,
+            .run = &ShowMenuPointer},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity and AP status at open on 4K field Stats",

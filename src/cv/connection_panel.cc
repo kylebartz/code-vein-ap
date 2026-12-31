@@ -119,17 +119,21 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
          !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
 }
 
-[[nodiscard]] Result<StatsOwner> Selection(ue::GameThread thread) {
+[[nodiscard]] Result<ue::Object> FieldMenu(ue::GameThread thread) {
   const auto& ui = Ui();
-  if (!InField(thread)) return StatsOwner{};
   if (const auto offline = RequireOfflineField(thread); !offline) {
     return std::unexpected(offline.error());
   }
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
-  if (!*instance) return StatsOwner{};
+  if (!ue::LiveObject(thread, instance->Address()) || ue::IsTemplate(*instance)) {
+    return Fail("no game instance for field menu");
+  }
   const auto manager = ui.ui_helper.get_ui_manager.Call(thread, *instance);
-  if (!ui.ui_manager.Is(manager)) return StatsOwner{};
+  if (!ue::LiveObject(thread, manager.Address()) || ue::IsTemplate(manager) ||
+      !ui.ui_manager.Is(manager)) {
+    return Fail("field menu manager unavailable");
+  }
 
   Panel& panel = State();
   if (!panel.name) {
@@ -138,6 +142,19 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
     panel.name = *name;
   }
   const auto menu = ui.ui_manager.get_menu.Call(thread, manager, *panel.name);
+  if (menu && (!ue::LiveObject(thread, menu.Address()) || ue::IsTemplate(menu) ||
+               !ui.menu.Is(menu) || ue::ClassName(menu) != kOwner)) {
+    return Fail("unexpected field menu owner");
+  }
+  return menu;
+}
+
+[[nodiscard]] Result<StatsOwner> Selection(ue::GameThread thread) {
+  const auto& ui = Ui();
+  if (!InField(thread)) return StatsOwner{};
+  const auto found = FieldMenu(thread);
+  if (!found) return std::unexpected(found.error());
+  const auto menu = *found;
   if (!OpenStatsMenu(thread, menu)) return StatsOwner{};
   const auto size = ui.layout.get_viewport_size.Call(thread, menu);
   if (size.x != 3840 || size.y != 2160 || ui.layout.get_viewport_scale.Call(thread, menu) != 2) {
@@ -299,6 +316,40 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 }
 
 }  // namespace
+
+Result<ControllerPointer> ReadControllerPointer(ue::GameThread thread) {
+  const auto& ui = Ui();
+  if (const auto ready = ui.pointer_group.Ready(); !ready) return std::unexpected(ready.error());
+  if (const auto safe = RequireOfflineField(thread); !safe) return std::unexpected(safe.error());
+  const auto instance = GameInstance(thread);
+  if (!instance) return std::unexpected(instance.error());
+  if (!ue::LiveObject(thread, instance->Address()) || ue::IsTemplate(*instance)) {
+    return Fail("no live game instance for input");
+  }
+  const auto input = ui.get_input.Call(thread, *instance);
+  if (!ue::LiveObject(thread, input.Address()) || ue::IsTemplate(input) || !ui.input.Is(input) ||
+      !ui.player_controller.Is(input) || !ui.controller.Is(input)) {
+    return Fail("no live input controller");
+  }
+  return ControllerPointer{.show_cursor = ui.show_cursor.Read(input),
+                           .ignore_look = ui.look_ignored.Call(thread, input)};
+}
+
+Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread thread) {
+  const auto& ui = Ui();
+  for (const auto* group : {&ui.group, &ui.panel_group, &ui.mouse_group}) {
+    if (const auto ready = group->Ready(); !ready) return std::unexpected(ready.error());
+  }
+  const auto menu = FieldMenu(thread);
+  if (!menu) return std::unexpected(menu.error());
+  if (!*menu) return std::nullopt;
+  if (!ui.mouse_widget.Is(*menu)) return Fail("field menu is not a widget");
+  return FieldPointer{.settled = OpenStatsMenu(thread, *menu),
+                      .enabled = ui.mouse_enabled.Call(thread, *menu),
+                      .blocking = ui.mouse_blocking.Call(thread, *menu),
+                      .always_show = ui.always_show.Call(thread, *menu),
+                      .hovered = ui.hovered.Call(thread, *menu)};
+}
 
 bool PreviewFits(float width, float height, float scale, float text_width, float text_height) {
   return width == 3840 && height == 2160 && scale == 2 &&
