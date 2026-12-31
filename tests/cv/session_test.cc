@@ -68,7 +68,8 @@ void SessionEvent(Address /*object*/, Address function, void* params) {
   // returns its single byte at 0. Keep the short frame out of the session decoder.
   if (function == mouse.get) {
     ++mouse.queries;
-    std::memcpy(static_cast<std::byte*>(params) + 8, &mouse.controller, sizeof(mouse.controller));
+    const std::span frame(static_cast<std::byte*>(params), 16);
+    std::memcpy(frame.subspan(8).data(), &mouse.controller, sizeof(mouse.controller));
     return;
   }
   if (function == mouse.ignore) {

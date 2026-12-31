@@ -58,6 +58,7 @@ namespace cvap::cv {
 #ifdef CVAP_DEV
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
+[[nodiscard]] ue::Declarations& PointerDeclarations();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& PositioningDeclarations();

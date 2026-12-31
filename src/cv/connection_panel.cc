@@ -91,6 +91,24 @@ constexpr AnchorData kPlacement{.left = -146,
                                 .alignment_x = 1,
                                 .alignment_y = 1};
 
+struct PointerTypes {
+  // Dev-only snapshots, Steam SDK Engine.Controller and Extensions.BaseInputController.
+  // Missing diagnostic members must not disable title rendering or Stats.
+  ue::Declarations group{"controller pointer"};
+  ue::Bind input{group, "BaseInputController"};
+  ue::StaticFunction<ue::Object(ue::Object)> get_input{
+      input, "GetInputController", {"WorldContext"}};
+  ue::Bind controller{group, "Controller"};
+  ue::MemberFunction<bool()> look_ignored{controller, "IsLookInputIgnored", {}};
+  ue::Bind player_controller{group, "PlayerController"};
+  ue::Field<bool> show_cursor{player_controller, "bShowMouseCursor"};
+};
+
+PointerTypes& Pointer() {
+  static auto& types = *new PointerTypes;
+  return types;
+}
+
 struct Panel {
   ConnectionPanelWatch watch;
   ReadPanelText read = nullptr;
@@ -317,9 +335,11 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 
 }  // namespace
 
+ue::Declarations& PointerDeclarations() { return Pointer().group; }
+
 Result<ControllerPointer> ReadControllerPointer(ue::GameThread thread) {
-  const auto& ui = Ui();
-  if (const auto ready = ui.pointer_group.Ready(); !ready) return std::unexpected(ready.error());
+  const auto& ui = Pointer();
+  if (const auto ready = ui.group.Ready(); !ready) return std::unexpected(ready.error());
   if (const auto safe = RequireOfflineField(thread); !safe) return std::unexpected(safe.error());
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());

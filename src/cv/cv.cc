@@ -41,7 +41,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ArenaGateDeclarations(),   &CollectedTriggerDeclarations(),
       &DisplayItemDeclarations(),
 #ifdef CVAP_DEV
-      &Ui().pointer_group,        &Ui().mouse_group,
+      &PointerDeclarations(),     &Ui().mouse_group,
       &Ui().panel_group,          &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),  &PositioningDeclarations(),
 #endif

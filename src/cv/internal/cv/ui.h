@@ -157,17 +157,6 @@ struct UiTypes {
         *this, "GetViewportScale", {"WorldContextObject"}};
   } layout{panel_group};
 
-  // Dev-only snapshots, Steam SDK Engine.Controller and Extensions.BaseInputController.
-  // Missing diagnostic members must not disable title rendering or Stats.
-  ue::Declarations pointer_group{"controller pointer"};
-  ue::Bind input{pointer_group, "BaseInputController"};
-  ue::StaticFunction<ue::Object(ue::Object)> get_input{
-      input, "GetInputController", {"WorldContext"}};
-  ue::Bind controller{pointer_group, "Controller"};
-  ue::MemberFunction<bool()> look_ignored{controller, "IsLookInputIgnored", {}};
-  ue::Bind player_controller{pointer_group, "PlayerController"};
-  ue::Field<bool> show_cursor{player_controller, "bShowMouseCursor"};
-
   ue::Declarations mouse_group{"menu mouse"};
   ue::Bind mouse_menu{mouse_group, "MenuBase"};
   ue::MemberFunction<bool()> mouse_enabled{mouse_menu, "IsEnableMouseEvent", {}};
