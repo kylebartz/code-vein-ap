@@ -717,8 +717,8 @@ Two Code Vein slots from the apworld packaged at `e1935b4` (`apworld/package.py`
 `oliver_seal: true` and `partner: none`. Script (slot 2) has the template's options with
 `extra_pickups` and `oliver_seal` off. Script stays a scripted Code Vein client. Serve with
 `!collect` enabled and `!release` off, as for the generated rooms, on a fresh server each time.
-`ap_generated_room.py` has no room with the Seal on yet. Until it gains one, generate with
-`Generate.py`, using these two player files and the seed, and serve the result as `serve` does.
+`ap_generated_room.py` generates and serves it as room `seal`, checking every placement below
+first ([tools/README.md](../tools/README.md#seal-rehearsal-125)).
 
 | Source | Vanilla award (withheld) | AP item | Recipient |
 |---|---|---|---|
@@ -776,6 +776,46 @@ Each case runs once. When a step fails, record it as failed and stop before the 
 needs it. Don't retry in the same window and don't route around it. `!collect` never opens the
 gate (#121), and no assisted move replaces a walk.
 
+### Steam readiness
+
+**Prepared offline, 2026-12-31; not played.** This is the natural route from a new character to
+Oliver on Steam. It uses no `teleport`, `goto`, Frida or console command. Logs are read only
+after a step, never to steer.
+
+*   **Before play.** Back up and hash every save and keep Steam Cloud off. Put an empty save set
+    in place so the title starts a new game, and stage `archipelago.cfg` with `slot=Vein` and no
+    `checks=` line. Deploy one pinned build and record its DLL SHA-256. Run `rehearse` once on
+    the same apworld, then `serve --room seal` on a fresh server. At the title, park the cursor
+    outside the menu and pick Offline. A hover can select Online. Name the character with
+    virtual-key input.
+*   **Prologue.** It is the Opening up to `e01300`. Items wait there. Oliver becomes the partner
+    after `e01300` (story-order.md), and `partner: none` keeps him. Its length has not been
+    measured.
+*   **Route risks, from earlier windows.** All of these are combat or navigation:
+    *   The pair of Lost before the first chest took a starting-weapon character from 845 HP to
+        0 in two exchanges (#113).
+    *   An unseen Lost near (-24450, -5100) on the west ramp killed a character in seconds (#134).
+    *   An enemy near UC4 killed a character twice (#109, #111).
+    *   Walking straight from Mistle 2 dead-ends among the wrecks.
+    *   Oliver has never been beaten without the #115 assist.
+
+    A death costs only Haze and respawns at the last Mistle. That doesn't break the route, but
+    each source's index then follows the actual pickup order, as the table above allows.
+*   **Feasibility of automation.** Driving this route with automated input is not feasible.
+    Held keys do not replay deterministically, and steering needed a `position` readout, which
+    is a development command. On-foot combat against the Lost failed every time it was
+    automated. A boss win would also need the assist. The menus, the title's Offline choice and
+    naming can be driven from screenshots. The operator side is scripted: Script's two checks,
+    the forward drop for R1 and R2, and `status`. The walking and the fight need a human player
+    at the keyboard.
+*   **Blockers before a player run.** #125's playtest needs native connection controls and a
+    shared acquisition queue (scope.md, "Player-facing prologue demo"). The connection menus
+    are still partial (#97, #99), so R1 stays an operator's network drop and the cfg sets the
+    slot. Only the west approach to the gate has evidence (#121). The Coin must be taken while
+    connected (#111). The first tick is over its budget (#89), but that is not a route blocker.
+    With a pinned build and a human player, the route above can be run as an assisted rehearsal.
+    It is not the invited playtest.
+
 ### Gate gaps
 
 The Seal is off by default. Turning it on here is deliberate, so that #121 gets its route.
@@ -818,3 +858,11 @@ The final `Sync` for each slot matched the expected state above. A second run on
 server gave the same transcript. Each run took 33 s, mostly the script's quiet-period waits.
 This confirms the server side of steps 1–9. Whether the mod produces those packets from a
 player's actions, with the feedback in the game column, is what the route itself must show.
+
+**Repeatable, 2026-12-31.** The script above is now `ap_generated_room.py rehearse`. It plays
+the same steps against a fresh `seal` room and fails unless both slots' final checks and receipts
+equal the expected state above and exactly one `Goal` is broadcast. A replay on reconnect must
+not broadcast a second `Goal`. The apworld was the same `0ffe288f…895ee3` package, since
+`apworld/` is unchanged since `e1935b4`. Two runs on loopback passed with seed name
+`05563119495299411201`. Each took 13 to 14 s and printed the same output apart from its run
+folder. Each server transcript had one goal notice.

@@ -5,6 +5,7 @@ import unittest
 from unittest import mock
 
 import ap_generated_room as rooms
+from ap_generated_room import check_ledgers
 from ap_generated_room import check_rewards
 from ap_generated_room import fits
 from ap_generated_room import player_yaml
@@ -79,7 +80,7 @@ class RewardTest(unittest.TestCase):
             611002: (610000, 1, 0),
             611003: (610000, 1, 0),
         }
-        check_rewards("swaps", _NAMES, placements)
+        check_rewards("swaps", _NAMES, {1: placements})
         for change in (
             {611000: placements[611001], 611001: placements[611000]},
             {611002: (610000, 2, 0)},
@@ -87,7 +88,7 @@ class RewardTest(unittest.TestCase):
             {611004: (610003, 1, 0)},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                check_rewards("swaps", _NAMES, placements | change)
+                check_rewards("swaps", _NAMES, {1: placements | change})
 
     def test_foreign(self):
         placements = {
@@ -96,11 +97,83 @@ class RewardTest(unittest.TestCase):
             611002: (80001, 2, 1),
             611003: (80002, 2, 1),
         }
-        check_rewards("foreign", _NAMES, placements)
+        check_rewards("foreign", _NAMES, {1: placements})
         with self.assertRaises(ValueError):
-            check_rewards("foreign", _NAMES, placements | {611002: (80001, 1, 1)})
+            check_rewards("foreign", _NAMES, {1: placements | {611002: (80001, 1, 1)}})
         with self.assertRaises(ValueError):
-            check_rewards("foreign", {1: "Script", 2: "Vein"}, placements)
+            check_rewards("foreign", {1: "Script", 2: "Vein"}, {1: placements})
+
+
+# Seed 125004's spoiler as research/ap-test-rig.md#room lists it: (item, receiving slot, flags).
+_SEAL = {
+    1: {
+        611000: (610000, 2, 0),  # Add4: Awake MJ018 (Script)
+        611001: (610002, 2, 2),  # UC4: Juggernaut Sledgehammer (Script)
+        611002: (610000, 1, 0),  # first chest: Awake MJ018 (Vein)
+        611003: (610003, 1, 0),  # Oliver: Antique Coin (Vein)
+        611004: (610002, 1, 2),  # Coin: Juggernaut Sledgehammer (Vein)
+    },
+    2: {
+        611000: (610001, 2, 0),  # Heavy Axe (Script)
+        611001: (610001, 1, 0),  # Heavy Axe (Vein)
+        611002: (610004, 1, 1),  # Seal: Oliver Collins (Vein)
+        611003: (610000, 2, 0),  # Awake MJ018 (Script)
+    },
+}
+# The rehearsal's final server state, from the same section: checked locations and receipts
+# (item, location, finding slot) by index.
+_SEAL_LEDGERS = {
+    "Vein": (
+        [611000, 611001, 611002, 611003, 611004],
+        [
+            (610000, 611002, 1),
+            (610002, 611004, 1),
+            (610001, 611001, 2),
+            (610004, 611002, 2),
+            (610003, 611003, 1),
+        ],
+    ),
+    "Script": ([611001, 611002], [(610000, 611000, 1), (610002, 611001, 1)]),
+}
+
+
+class SealTest(unittest.TestCase):
+    """The #125 rehearsal room: Vein's Seal in Script's world."""
+
+    def test_player_files(self):
+        vein = player_yaml("Vein", True, "seal")
+        self.assertIn("  extra_pickups: true\n", vein)
+        self.assertIn("  oliver_seal: true\n", vein)
+        self.assertIn("  partner: none\n", vein)
+        self.assertEqual(player_yaml("Script", False, "seal"), player_yaml("Script", False))
+
+    def test_default_room_is_unchanged(self):
+        self.assertEqual(rooms.ROOMS["a"], (79012, False))
+        self.assertIn("  oliver_seal: false\n", player_yaml("Vein", False))
+        check_rewards("a", _NAMES, _ROOM_A)
+
+    def test_placements(self):
+        self.assertEqual(rooms.ROOMS["seal"], (125004, True))
+        check_rewards("seal", _NAMES, _SEAL)
+        for slot, location, placement in (
+            (2, 611002, (610000, 2, 0)),  # the Seal kept in Script's world
+            (2, 611001, (610001, 2, 0)),  # Script sends Vein nothing ordinary
+            (1, 611004, (610003, 1, 0)),  # the Coin gives its own vanilla award
+        ):
+            changed = {number: dict(checks) for number, checks in _SEAL.items()}
+            changed[slot][location] = placement
+            with self.subTest(slot=slot, location=location), self.assertRaises(ValueError):
+                check_rewards("seal", _NAMES, changed)
+
+    def test_ledgers(self):
+        check_ledgers(_SEAL_LEDGERS)
+        for name, change in (
+            ("Vein", ([611000, 611001, 611002, 611004], _SEAL_LEDGERS["Vein"][1])),
+            ("Vein", (_SEAL_LEDGERS["Vein"][0], _SEAL_LEDGERS["Vein"][1] * 2)),
+            ("Script", ([611001, 611002], [(610000, 611000, 1)])),
+        ):
+            with self.subTest(name=name, change=change), self.assertRaises(ValueError):
+                check_ledgers(_SEAL_LEDGERS | {name: change})
 
 
 class ScenarioTest(unittest.TestCase):

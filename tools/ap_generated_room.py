@@ -21,7 +21,8 @@ _ADD4 = 611000
 # The rooms #79 plays: the generator's seed and Vein's extra_pickups option. Each seed was chosen
 # because its placements fit the scenarios (`fits`); Script keeps the default option. #113's
 # rooms were chosen for Vein's first chest (611002) alone: Awake MJ018 for Vein in `c`, for Script
-# in `d`.
+# in `d`. `seal` is #125's rehearsal: the first seed from 125001 that puts Vein's Seal in Script's
+# world and gives no Vein check its own vanilla award.
 ROOMS = {
     "a": (79012, False),
     "b": (79003, True),
@@ -29,12 +30,33 @@ ROOMS = {
     "d": (113002, False),
     "swaps": (108009, False),
     "foreign": (123002, False),
+    "seal": (125004, True),
 }
-# Vein's four checks in order (Add4, UC4, first chest, Oliver), from #108 and the
-# ChecksFinder spoiler for seed 123002. Compare item and recipient, not just the item pool.
+# Each slot's checks in order from 611000 (Add4, UC4, first chest, Oliver, Coin) as (item,
+# recipient): from #108, the ChecksFinder spoiler for seed 123002 and the spoiler for seed 125004
+# (research/ap-test-rig.md). Compare item and recipient, not just the item pool.
 _REWARDS = {
-    "swaps": ((610001, 1), (610002, 1), (610000, 1), (610000, 1)),
-    "foreign": ((80002, 2), (80002, 2), (80001, 2), (80002, 2)),
+    "swaps": {1: ((610001, 1), (610002, 1), (610000, 1), (610000, 1))},
+    "foreign": {1: ((80002, 2), (80002, 2), (80001, 2), (80002, 2))},
+    "seal": {
+        1: ((610000, 2), (610002, 2), (610000, 1), (610003, 1), (610002, 1)),
+        2: ((610001, 2), (610001, 1), (610004, 1), (610000, 2)),
+    },
+}
+# The seal rehearsal's server state at the end of the route: each slot's checked locations and
+# receipts (item, location, finding slot) by index (research/ap-test-rig.md#loopback-run).
+_SEAL_LEDGERS = {
+    "Vein": (
+        [611000, 611001, 611002, 611003, 611004],
+        [
+            (610000, 611002, 1),
+            (610002, 611004, 1),
+            (610001, 611001, 2),
+            (610004, 611002, 2),
+            (610003, 611003, 1),
+        ],
+    ),
+    "Script": ([611001, 611002], [(610000, 611000, 1), (610002, 611001, 1)]),
 }
 
 
@@ -42,12 +64,19 @@ def check_rewards(room, names, placements):
     """Reject a reward test whose generated placements no longer match its scenario."""
     if room not in _REWARDS:
         return
-    expected = dict(enumerate(_REWARDS[room], start=_ADD4))
-    actual = {location: (item, slot) for location, (item, slot, _) in placements.items()}
-    if names != {1: "Vein", 2: "Script"} or actual != expected:
-        raise ValueError(
-            f"Room {room} needs Vein 1, Script 2 and {expected}, got {names}, {actual}"
-        )
+    if names != {1: "Vein", 2: "Script"}:
+        raise ValueError(f"Room {room} needs Vein 1 and Script 2, got {names}")
+    for slot, rewards in _REWARDS[room].items():
+        expected = dict(enumerate(rewards, start=_ADD4))
+        actual = {location: (item, to) for location, (item, to, _) in placements[slot].items()}
+        if actual != expected:
+            raise ValueError(f"Room {room} needs {expected} in slot {slot}, got {actual}")
+
+
+def check_ledgers(ledgers):
+    """Reject a seal rehearsal whose final checks or receipts differ from the route's."""
+    if ledgers != _SEAL_LEDGERS:
+        raise ValueError(f"Seal rehearsal needs {_SEAL_LEDGERS}, got {ledgers}")
 
 
 def player_yaml(name, extra_pickups, room=None):
@@ -63,6 +92,8 @@ def player_yaml(name, extra_pickups, room=None):
     )
     if room == "swaps":
         options += "  local_items: [Heavy Axe, Juggernaut Sledgehammer, Awake MJ018]\n"
+    if room == "seal" and name == "Vein":
+        options = options.replace("oliver_seal: false", "oliver_seal: true")
     return options
 
 
@@ -160,7 +191,7 @@ def fits(summary):
 
 def _print_room(path, room=None):
     seed_name, names, placements, slot_data = read_room(path)
-    check_rewards(room, names, placements[1])
+    check_rewards(room, names, placements)
     summary = scenario(names, placements)
     print(f"Room: {path}", flush=True)
     print(f"Seed name: {seed_name}")
@@ -170,7 +201,7 @@ def _print_room(path, room=None):
             print(f"  {location} -> item {item} for {names[receiver]}")
     print("Vein's active checks:", summary["active"])
     if room in _REWARDS:
-        print(f"Verified #108 placements for {room}", flush=True)
+        print(f"Verified the expected placements for {room}", flush=True)
         return summary
     print("Add4 (611000): item", summary["add4"])
     print("Script's checks for Vein, by item:", summary["remote"])
@@ -179,7 +210,8 @@ def _print_room(path, room=None):
     return summary
 
 
-def _status(port, name, game):
+def _ledger(port, name, game="Code Vein"):
+    """A slot's `Connected` packet and its whole receipt list from index 0, as a tracker."""
     with ap_test_rig.connect_player(port, name, tags=("AP", "Tracker"), game=game) as (
         client,
         connected,
@@ -190,20 +222,76 @@ def _status(port, name, game):
             received = client.receive("ReceivedItems", timeout=5)
         except TimeoutError:  # the server sends nothing for an empty list
             received = {"index": 0, "items": []}
-        print(name, "slot", connected["slot"])
-        print("checked_locations:", sorted(connected["checked_locations"]))
-        print("missing_locations:", sorted(connected["missing_locations"]))
-        print("slot_data:", connected["slot_data"])
-        for offset, item in enumerate(received["items"]):
-            index = received["index"] + offset
-            print(
-                f"ReceivedItems {index}: item",
-                item["item"],
-                "from location",
-                item["location"],
-                "found by slot",
-                item["player"],
-            )
+    return connected, received["items"]
+
+
+def _status(port, name, game):
+    connected, items = _ledger(port, name, game)
+    print(name, "slot", connected["slot"])
+    print("checked_locations:", sorted(connected["checked_locations"]))
+    print("missing_locations:", sorted(connected["missing_locations"]))
+    print("slot_data:", connected["slot_data"])
+    for index, item in enumerate(items):
+        print(
+            f"ReceivedItems {index}: item",
+            item["item"],
+            "from location",
+            item["location"],
+            "found by slot",
+            item["player"],
+        )
+
+
+def _goals(client):
+    """How many `Goal` broadcasts the client reads before the server has been quiet for 2 s."""
+    goals = 0
+    while True:
+        try:
+            packet = client.receive("PrintJSON", timeout=2)
+        except (RuntimeError, TimeoutError):
+            return goals
+        goals += packet.get("type") == "Goal"
+
+
+def _resend(client, locations, new):
+    """The game's whole check log after a reconnect; the server acknowledges only `new`."""
+    client.send("LocationChecks", locations=locations)
+    received = client.receive("RoomUpdate")["checked_locations"]
+    if received != new:
+        raise RuntimeError(f"resent {locations}: expected {new} acknowledged, got {received}")
+
+
+def _rehearse(port):
+    """The seal room's route with scripted players in its order (research/ap-test-rig.md)."""
+    connect = ap_test_rig.connect_player
+    with connect(port, "Script") as (script, script_connected):
+        with connect(port, "Vein") as (vein, connected):
+            for location in (611002, 611004):  # steps 1 and 2: first chest, Coin
+                ap_test_rig.check(vein, connected, location)
+        print("R1: Vein disconnected; Add4 waits in the game", flush=True)
+        ap_test_rig.check(script, script_connected, 611001)  # step 3: Heavy Axe for Vein
+        with connect(port, "Vein") as (vein, connected):
+            print("R2: Vein reconnected", flush=True)
+            _resend(vein, [611002, 611004, 611000], [611000])
+            ap_test_rig.check(vein, connected, 611001)  # step 4: UC4
+            ap_test_rig.check(script, script_connected, 611002)  # step 6: the Seal
+            ap_test_rig.check(vein, connected, 611003)  # step 7: Oliver, then the goal
+            vein.send("StatusUpdate", status=30)
+            if _goals(vein) != 1:
+                raise RuntimeError("expected one Goal broadcast after Oliver")
+        with connect(port, "Vein") as (vein, _):  # step 9: the cold Continue's replay
+            print("Cold Continue: Vein resends its log and its goal", flush=True)
+            vein.send("LocationChecks", locations=sorted(_SEAL_LEDGERS["Vein"][0]))
+            vein.send("StatusUpdate", status=30)
+            if _goals(vein):
+                raise RuntimeError("the cold Continue's replay broadcast a second Goal")
+    ledgers = {}
+    for name in _PLAYERS:
+        connected, items = _ledger(port, name)
+        receipts = [(item["item"], item["location"], item["player"]) for item in items]
+        ledgers[name] = (sorted(connected["checked_locations"]), receipts)
+    check_ledgers(ledgers)
+    print("Rehearsal matched the route's final state:", ledgers, flush=True)
 
 
 def _collect(port):
@@ -218,7 +306,7 @@ def _collect(port):
             print("".join(part.get("text", "") for part in packet.get("data", [])), flush=True)
 
 
-def _serve(port, room, apworld):
+def _serve(port, room, apworld, rehearse=False):
     seed, extra_pickups = ROOMS[room]
     run = Path(tempfile.mkdtemp(prefix=f"generated-{room}-", dir=_ROOT))
     path = _generate(apworld, seed, extra_pickups, run, room)
@@ -227,7 +315,9 @@ def _serve(port, room, apworld):
     options = ("--collect_mode", "enabled", "--release_mode", "disabled")
     with ap_test_rig.serve_room(port, path, run, options) as (served, process):
         print(f"Endpoint: ws://127.0.0.1:{served}", flush=True)
-        if process.wait():
+        if rehearse:
+            _rehearse(served)
+        elif process.wait():
             raise RuntimeError(f"MultiServer exited with status {process.returncode}")
 
 
@@ -240,6 +330,10 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="generate a room and print its placements")
     serve = commands.add_parser("serve", help="generate a fresh room and serve it; Ctrl-C stops")
+    rehearse = commands.add_parser(
+        "rehearse", help="play #125's route in a fresh seal room with scripted players, then stop"
+    )
+    rehearse.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
     for command in (generate, serve):
         command.add_argument("--room", choices=ROOMS, default="a")
         command.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
@@ -263,6 +357,8 @@ def main():
             _print_room(path, args.room)
         elif args.command == "serve":
             _serve(args.port, args.room, args.apworld)
+        elif args.command == "rehearse":
+            _serve(0, "seal", args.apworld, rehearse=True)
         elif args.command == "check":
             with ap_test_rig.connect_player(args.port, "Script") as (client, connected):
                 ap_test_rig.check(client, connected, args.location)

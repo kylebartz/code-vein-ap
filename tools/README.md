@@ -7,7 +7,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 | Tool | Task | Does |
 |---|---|---|
-| `ap_generated_room.py` | `task ap-generated-room AP_PYTHON=<venv Python> -- generate\|serve\|check\|collect\|status` | generates #79's two-slot rooms from the packaged apworld, serves one and scripts Script ([below](#generated-rooms)) |
+| `ap_generated_room.py` | `task ap-generated-room AP_PYTHON=<venv Python> -- generate\|serve\|rehearse\|check\|collect\|status` | generates #79's two-slot rooms from the packaged apworld, serves one and scripts Script, or rehearses #125's route on loopback ([below](#generated-rooms)) |
 | `ap_test_rig.py` | `task ap-test-rig AP_PYTHON=<venv Python> -- smoke\|serve\|check` | runs a local Archipelago MultiServer and scripts the second slot for M3 delivery ([below](#archipelago-delivery-rig)) |
 | `census/` (C#) | `task census-extract [GAME_DIR=<install or copy>]` (`task census-build` builds it) | reads the paks with CUE4Parse and writes `local/census/`: every placed actor that holds or gives something (ground items, chests, boss areas, Mistles: map, actor, class chain, position, properties), every article (asset, class, English name, properties) and every data table that names an article, as JSON lines; the map screen's meshes (`SM_Radar_AssetLayout_*`) as triangles and the placed doors, ladders and mist walls, for `radar_map.py`; plus `manifest.json` (counts, failures). Decides nothing; below, "The census" |
 | `census.py` | `task census [-- --manual <file> --guide <tsv>]` | from the extract and the community's lists: placements per area and kind, each candidate key's collisions game-wide, and the community's locations matched to the placements per area by vanilla item; writes `local/census/report.md` and TSVs (placements, articles, collisions, mismatches) (`research/locations.md`) |
@@ -153,6 +153,21 @@ before reporting success. A mismatch stops `serve` before it starts MultiServer.
 
 ```sh
 task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- status Script --game ChecksFinder
+```
+
+#### Seal rehearsal (#125)
+
+`seal` (seed 125004) is [the rehearsal's room](../research/ap-test-rig.md#underground-rehearsal-125):
+Vein has `extra_pickups` and `oliver_seal`, Script the template's options. `generate` and `serve`
+check both slots' placements before reporting success, so Vein's Seal is in Script's world and no
+Vein check gives its own vanilla award. For a player run, `serve --room seal`, then Script's
+`check 611001` while Vein is disconnected and `check 611002` while Vein waits outside Oliver's
+arena; compare `status Vein` and `status Script` at the end. `rehearse` plays the same route with
+a scripted Vein in a fresh room, then compares both slots' final checks and receipts and the single
+`Goal` with the route's and stops; it exits 1 on any difference:
+
+```sh
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- rehearse --apworld build/apworld/codevein.apworld
 ```
 
 ## Frida scripts
