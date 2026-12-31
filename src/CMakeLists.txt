@@ -65,4 +65,51 @@ install(
   FILES "${pickup_texture_dir}/CodeVeinAP-WindowsNoEditor.pak"
   DESTINATION CodeVein/Content/Paks
 )
-install(FILES "${pickup_texture_dir}/THIRD-PARTY-NOTICES.txt" DESTINATION ${scripts_dir})
+
+# THIRD-PARTY-NOTICES.txt: the icon's notice that tool wrote, then each library code-vein-ap.dll
+# links, with its license file as fetched (pinned by URL_HASH), so the texts are the ones built.
+# tools/release.py lists the same libraries. Not linked: valijson (game-mod-libs compiles
+# apclientpp with AP_NO_SCHEMA) and the hook libraries (only in the development host). The static
+# MSVC runtime needs no notice.
+include(FetchContent)
+file(READ "${pickup_texture_dir}/THIRD-PARTY-NOTICES.txt" notices)
+string(
+  APPEND notices
+  "\ncode-vein-ap.dll contains the libraries below, each under the license that follows its name.\n"
+)
+foreach(
+  library
+  "game-mod-libs|https://github.com/kylebartz/game-mod-libs|game-mod-libs|LICENSE"
+  "apclientpp|https://github.com/black-sliver/apclientpp|gml_archipelago_apclientpp|LICENSE"
+  "JSON for Modern C++|https://github.com/nlohmann/json|gml_archipelago_json|LICENSE.MIT"
+  "IXWebSocket|https://github.com/machinezone/IXWebSocket|gml_archipelago_ixwebsocket|LICENSE.txt"
+  "Mbed TLS|https://github.com/Mbed-TLS/mbedtls|gml_archipelago_mbedtls|LICENSE"
+  "zlib|https://github.com/madler/zlib|gml_archipelago_zlib|LICENSE"
+)
+  string(REPLACE "|" ";" library "${library}")
+  list(GET library 0 name)
+  list(GET library 1 url)
+  list(GET library 2 content)
+  list(GET library 3 license)
+  FetchContent_GetProperties(${content} SOURCE_DIR source)
+  if(NOT EXISTS "${source}/${license}")
+    message(FATAL_ERROR "No license for ${name} at ${source}/${license}")
+  endif()
+  file(READ "${source}/${license}" text)
+  string(APPEND notices "\n${name} (${url})\n\n${text}")
+  if(content STREQUAL "gml_archipelago_json")
+    # json.hpp holds code of other authors under the same MIT license, each named in it.
+    file(
+      STRINGS "${source}/single_include/nlohmann/json.hpp"
+      holders
+      REGEX "SPDX-FileCopyrightText:"
+      ENCODING UTF-8
+    )
+    list(TRANSFORM holders REPLACE "^.*SPDX-FileCopyrightText: *" "Copyright (c) ")
+    list(REMOVE_DUPLICATES holders)
+    list(JOIN holders "\n" holders)
+    string(APPEND notices "\nIts json.hpp also names, under the same license:\n${holders}\n")
+  endif()
+endforeach()
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" "${notices}")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" DESTINATION ${scripts_dir})
