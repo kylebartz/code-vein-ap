@@ -2902,14 +2902,17 @@ int64_t LoggedCount(std::string_view line) {
 }
 
 #ifdef CVAP_DEV
-// The lines a development build logs for a set-aside, in order, so a live window shows the notice
-// call and the calls that removed the actor.
-constexpr std::string_view kYakumoSetAside =
-    "info: Archipelago: set partner 1 aside (partner: none), with the notice";
-constexpr std::string_view kActorRemoved =
-    "info: Archipelago: removed the set-aside partner's actor";
-constexpr std::string_view kActorLeft =
-    "info: Archipelago: left the partner's actor; the partner or the field changed since the reset";
+// The lines a development build logs for a set-aside: the calls it made, in order, and why a
+// delayed destroy was not called.
+constexpr std::string_view kYakumoReset =
+    "info: Archipelago: called ResetBuddy and the notice popup for partner 1 (partner: none)";
+constexpr std::string_view kDestroyCalled =
+    "info: Archipelago: called BuddyInstanceDestroy for the set-aside partner";
+constexpr std::string_view kActorAbsent =
+    "info: Archipelago: no BuddyInstanceDestroy call; the partner's actor was already absent";
+constexpr std::string_view kPartnerChanged =
+    "info: Archipelago: no BuddyInstanceDestroy call; the partner, player or field changed since "
+    "ResetBuddy";
 #endif
 
 TEST_CASE(
@@ -2924,10 +2927,11 @@ TEST_CASE(
   CHECK_FALSE(game->partner_instance);
   CHECK_EQ(game->partner_notices, 1);
 #ifdef CVAP_DEV
-  const auto set_aside = std::ranges::find(test::Logged(), std::string(kYakumoSetAside));
-  REQUIRE_NE(set_aside, test::Logged().end());
-  CHECK_EQ(std::count(set_aside, test::Logged().end(), std::string(kActorRemoved)), 1);
-  CHECK_EQ(LoggedCount(kActorLeft), 0);
+  const auto reset = std::ranges::find(test::Logged(), std::string(kYakumoReset));
+  REQUIRE_NE(reset, test::Logged().end());
+  CHECK_EQ(std::count(reset, test::Logged().end(), std::string(kDestroyCalled)), 1);
+  CHECK_EQ(LoggedCount(kActorAbsent), 0);
+  CHECK_EQ(LoggedCount(kPartnerChanged), 0);
 #endif
 
   // A partner chosen later in the menu (a SetBuddy call) is set aside the same way.
@@ -3120,6 +3124,10 @@ TEST_CASE("the delayed removal never takes out a partner set after the reset") {
   CHECK_EQ(game->partner_resets, 1);
   CHECK_EQ(game->buddy, kLouis);
   CHECK_EQ(game->partner_instance, ue::Object(0x7200));
+#ifdef CVAP_DEV
+  CHECK_EQ(LoggedCount(kPartnerChanged), 1);
+  CHECK_EQ(LoggedCount(kActorAbsent), 0);
+#endif
 }
 
 TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal") {
@@ -3137,8 +3145,30 @@ TEST_CASE("a SetBuddy call between the reset and the removal cancels the removal
   CHECK_EQ(game->partner_resets, 1);
   CHECK_EQ(game->partner_instance, kPartnerActor);
 #ifdef CVAP_DEV
-  CHECK_EQ(LoggedCount(kActorLeft), 1);
-  CHECK_EQ(LoggedCount(kActorRemoved), 0);
+  CHECK_EQ(LoggedCount(kPartnerChanged), 1);
+  CHECK_EQ(LoggedCount(kActorAbsent), 0);
+  CHECK_EQ(LoggedCount(kDestroyCalled), 0);
+#endif
+}
+
+TEST_CASE("an actor already absent at the delayed removal gets no destroy call") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  EnterWithPartner(fixture, server, PartnerSlotData("none"), kYakumo);
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return game->partner_resets == 1;
+  }));
+  // The game took the actor out after the reset by itself (W4 couldn't rule this out).
+  game->partner_instance = ue::Object();
+  SettlePartner();
+  CHECK_EQ(game->partner_destroys, 0);
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK_EQ(game->buddy, cv::kNoBuddy);
+#ifdef CVAP_DEV
+  CHECK_EQ(LoggedCount(kActorAbsent), 1);
+  CHECK_EQ(LoggedCount(kPartnerChanged), 0);
+  CHECK_EQ(LoggedCount(kDestroyCalled), 0);
 #endif
 }
 

@@ -44,8 +44,9 @@ namespace {
 // "Partner").
 constexpr uint32_t kPartnerRetryTicks = 30;
 
-// Development builds log each step of a set-aside, so a live window can tell the notice call and
-// the call order from the outcome (research/story-order.md, "Partner"). Release builds don't.
+// Development builds log each native call of a set-aside, and why a delayed one was not made, so a
+// live window can tell the calls and their order from the outcome (research/story-order.md,
+// "Partner"). The lines record calls, not their effect. Release builds don't log them.
 template <typename... Args>
 void Trace([[maybe_unused]] gml::mod::FormatString<std::type_identity_t<Args>...> format,
            [[maybe_unused]] const Args&... args) {
@@ -67,14 +68,20 @@ Result<void> FinishRemoval(ue::GameThread game_thread, Saves& state,
   const PartnerRemoval removal = *state.partner_removal;
   state.partner_removal.reset();
   if (!RemovalStillDue(removal, state.partner, now, cv::PartnerChanges())) {
-    Trace(
-        "Archipelago: left the partner's actor; the partner or the field changed since the reset");
+    if (now.player == removal.player && !now.instance) {
+      Trace("Archipelago: no BuddyInstanceDestroy call; the partner's actor was already absent");
+    } else {
+      Trace(
+          "Archipelago: no BuddyInstanceDestroy call; the partner, player or field changed since "
+          "ResetBuddy");
+    }
     state.partner_due = true;  // look again at what is there now
     return {};
   }
-  const Result<void> destroyed = cv::DestroyPartnerInstance(game_thread, removal.player);
-  if (destroyed) Trace("Archipelago: removed the set-aside partner's actor");
-  return destroyed;
+  // BuddyInstanceDestroy returns nothing: the line records the call, not that the actor went.
+  const Result<void> called = cv::DestroyPartnerInstance(game_thread, removal.player);
+  if (called) Trace("Archipelago: called BuddyInstanceDestroy for the set-aside partner");
+  return called;
 }
 
 Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
@@ -97,7 +104,7 @@ Result<void> CheckPartner(ue::GameThread game_thread, Saves& state) {
   }
   const Result<void> shown = cv::ShowPartnerNotice(game_thread, kPartnerNotice);
   if (shown) {
-    Trace("Archipelago: set partner {} aside (partner: none), with the notice",
+    Trace("Archipelago: called ResetBuddy and the notice popup for partner {} (partner: none)",
           static_cast<int>((*reading)->buddy));
   }
   return shown;

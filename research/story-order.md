@@ -491,9 +491,10 @@ points:
 
 *   The field names match at Home Base and in the City.
 *   The notice is shown when a partner is set aside (not observed in W4; the development log's
-    set-aside line now shows the popup call succeeded).
+    popup line now shows the call was made, not that it was seen).
 *   Which calls removed Mia's actor: the reset, then the delayed destroy, or the game after the
-    reset. W4 saw only the outcome; the development log lines above now tell them apart.
+    reset. W4 saw only the outcome; the development log now shows whether the destroy was called
+    or the actor was already absent.
 *   Why the menu offers "Mia: White Ver." on this save, which [Partner choice](#partner-choice)
     doesn't explain.
 *   The set-aside holds after a load, travel, a title return and a revisit. Travel into the
@@ -513,16 +514,19 @@ points:
 
 A hot reload between the reset and the destroy leaves the actor until the next respawn.
 
-**After W4, not yet live** (#118). A development build (`CVAP_DEV`) now logs each step of a
-set-aside, so the next window can answer the two W4 questions from the log, not from screenshots; a
-release build logs nothing new. After the reset and a successful popup call, the mod logs "set
-partner N aside (partner: none), with the notice". After the delayed destroy it logs "removed the
-set-aside partner's actor". When the partner or the field changed before the destroy, it logs "left
-the partner's actor; the partner or the field changed since the reset" and destroys nothing. A
-logged notice line shows only that the popup call succeeded, not that the popup was seen. A delivery
-test covers a title return and Continue of a save that still holds the chosen partner: the partner
-is set aside again, with a second notice, and a saved Oliver stays. The live check is the same with
-a quit after the set-aside and no native save.
+**After W4, not yet live** (#118). A development build (`CVAP_DEV`) now logs each native call of
+a set-aside, so the next window can answer the two W4 questions from the log, not from screenshots;
+a release build logs nothing new. The lines record calls, not their effect. After `ResetBuddy` and a
+popup call that returned no error, the mod logs "called ResetBuddy and the notice popup for partner
+N (partner: none)". When the delayed destroy is due, it logs "called BuddyInstanceDestroy for the
+set-aside partner": the native returns nothing, so the line doesn't show that the actor went. When
+the destroy is not called, it logs why, from the reading at that moment: "the partner's actor was
+already absent" (same player, no actor: the game took it out after the reset) or "the partner,
+player or field changed since ResetBuddy". A popup line shows only that the call was made, not that
+the popup was seen. Delivery tests cover each line, an actor already absent at the delayed destroy
+included, and a title return and Continue of a save that still holds the chosen partner: the
+partner is set aside again, with a second notice, and a saved Oliver stays. The live check is the
+same with a quit after the set-aside and no native save.
 
 ### Partner choice
 
