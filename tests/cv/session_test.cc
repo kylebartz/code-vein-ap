@@ -417,7 +417,7 @@ TEST_CASE("menu pointer reads the live cursor bit and independent look gate on e
         CHECK(state->ignore_look == ignored);
       }
     }
-    CHECK(mouse.queries == 4);
+    CHECK_EQ(mouse.queries, 4);
 
     mouse.controller = e.flow_object;
     CHECK_FALSE(cv::ReadControllerPointer(thread));
@@ -433,7 +433,7 @@ TEST_CASE("menu pointer refuses unsafe input before consulting the controller") 
   SUBCASE("title") { e.SetFlow(e.title_name); }
   test::OnGameThread([](ue::GameThread thread) {
     CHECK_FALSE(cv::ReadControllerPointer(thread));
-    CHECK(mouse.queries == 0);
+    CHECK_EQ(mouse.queries, 0);
   });
 }
 
