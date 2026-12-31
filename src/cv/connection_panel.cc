@@ -48,17 +48,21 @@ MountedPanel& Mounted() {
   return *kSaved;
 }
 
+// The private root is exactly the native Border spawned under this widget tree.
+bool IsPanelRoot(ue::Object border, ue::Object tree) {
+  return border && tree && ue::ClassOf(border) == Ui().border.Type() && Ui().widget_tree.Is(tree) &&
+         ue::Outer(border) == tree;
+}
+
+#ifdef CVAP_DEV
 ue::Object LiveBorder(ue::GameThread thread) {
   const auto& panel = Mounted();
   if (!panel.border) return {};
   const auto border = ue::StillAt(thread, panel.index, panel.border);
   const auto tree = ue::StillAt(thread, panel.tree_index, panel.tree);
-  if (!border || !tree || !Ui().widget.Is(border) || ue::ClassName(border) != "Border" ||
-      !Ui().widget_tree.Is(tree) || ue::Outer(border) != tree) {
-    return {};
-  }
-  return border;
+  return IsPanelRoot(border, tree) ? border : ue::Object{};
 }
+#endif
 
 }  // namespace
 
@@ -74,14 +78,13 @@ RecordedSlot ProbeRecorded(ue::GameThread game_thread, int index, ue::Object obj
 }
 
 void RemovePriorConnectionPanel(ue::GameThread game_thread) {
-  if (!Ui().group.Ready()) return;
+  if (!Ui().group.Ready() || !Ui().border.Type()) return;
   const auto probe = [game_thread](int index, ue::Object object) {
     return ProbeRecorded(game_thread, index, object);
   };
   // Both are live here. A border that isn't ours any more is forgotten, not removed.
   const auto detach = [game_thread](ue::Object border, ue::Object tree) {
-    if (Ui().widget.Is(border) && ue::ClassName(border) == "Border" && Ui().widget_tree.Is(tree) &&
-        ue::Outer(border) == tree) {
+    if (IsPanelRoot(border, tree)) {
       Ui().widget.remove_from_parent.Call(game_thread, border);
     }
   };

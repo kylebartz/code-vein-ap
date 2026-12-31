@@ -153,7 +153,12 @@ struct UiTypes {
         *this, "SpawnObject", {"ObjectClass", "Outer"}};
   } statics{group};
 
-#ifdef CVAP_DEV
+  // A release build can inherit a development panel across hot reload. Only
+  // the class is needed there to identify the exact root before detaching it.
+  static constexpr std::string_view kPanelBorder = "Border";
+#ifndef CVAP_DEV
+  ue::Bind border{group, kPanelBorder};
+#else
   ue::Declarations panel_group{"connection panel"};
   struct Visibility : ue::Bind {
     explicit Visibility(ue::Declarations& g) : Bind(g, "Widget") {}
@@ -200,7 +205,7 @@ struct UiTypes {
   } content{panel_group};
 
   struct Border : ue::Bind {
-    explicit Border(ue::Declarations& g) : Bind(g, "Border") {}
+    explicit Border(ue::Declarations& g) : Bind(g, kPanelBorder) {}
     ue::MemberFunction<void(LinearColor)> set_brush_color{*this, "SetBrushColor", {"InBrushColor"}};
     ue::MemberFunction<void(Margin)> set_padding{*this, "SetPadding", {"InPadding"}};
   } border{panel_group};
