@@ -27,7 +27,8 @@ struct CollectedPlacement {
   std::string_view level;
   std::string_view actor;
 };
-inline constexpr std::size_t kMaxCollectedPlacements = 4;
+// The Underground catalog's ground items (research/checks-rcu.md, "Underground catalog").
+inline constexpr std::size_t kMaxCollectedPlacements = 27;
 
 enum class CollectedTriggers : uint8_t {
   kSettled,  // as asked, or left as the game has it (absent, taken, opened, changed by another)

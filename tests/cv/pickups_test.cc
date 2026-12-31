@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <initializer_list>
 #include <map>
@@ -22,6 +23,8 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "gml/mod.h"
+#include "gml/mod_abi.h"
 
 #include "base/error.h"
 #include "base/memory.h"
@@ -600,6 +603,7 @@ struct PickupEngine {
   static constexpr Address kLevelActors = 0xA0;  // ULevel::Actors
   Address streaming = 0;
   Address trigger_vtable = 0;
+  Address sphere_class = 0;
   std::array<Address, 4> trigger_actors{};
 
   // The triggers' and their holds' calls through TriggerProcessEvent, and the chests' holds, for
@@ -684,14 +688,14 @@ struct PickupEngine {
     function(trigger_class, "ActivateAndUpdateOverlaps", 0, 0xFFFF);
     fake.AddProperty(item_class, "BindingArea", object_type, kBindingArea, 8);
     fake.AddProperty(chest_base_class, "BindingArea", object_type, kBindingArea, 8);
-    const Address sphere = fake.MakeClass("SphereComponent", primitive);
+    sphere_class = fake.MakeClass("SphereComponent", primitive);
     const Address box = fake.MakeClass("BoxComponent", primitive);
 
     // The level: the main world streams it; its actors, each Active with its own area and hold.
     trigger_actors = {trigger, other_trigger, chest, other_chest};
     for (const Address actor : trigger_actors) {
       const bool is_chest = actor == chest || actor == other_chest;
-      const Address area = fake.AddObject("BindingArea", is_chest ? box : sphere, actor);
+      const Address area = fake.AddObject("BindingArea", is_chest ? box : sphere_class, actor);
       memory.Write(area, vtable);
       memory.Write(actor + kBindingArea, area);
       memory.Write<uint8_t>(actor + kTriggerState, 1);
@@ -702,13 +706,7 @@ struct PickupEngine {
       game.holds[actor] = actor_hold;
       game.hold[actor_hold] = false;
     }
-    const Address actors = memory.Allocate(trigger_actors.size() * sizeof(Address));
-    for (std::size_t i = 0; i < trigger_actors.size(); ++i) {
-      memory.Write(actors + (i * 8), trigger_actors.at(i));
-    }
-    memory.Write(level + kLevelActors, actors);
-    memory.Write(level + kLevelActors + 8, static_cast<int32_t>(trigger_actors.size()));
-    memory.Write(level + kLevelActors + 12, static_cast<int32_t>(trigger_actors.size()));
+    SetLevelActors(trigger_actors);
 
     streaming = fake.AddObject("St02_Underpass_GameBP_Streaming", streaming_class);
     memory.Write(streaming, vtable);
@@ -722,6 +720,46 @@ struct PickupEngine {
     const Address viewport = fake.AddObject("GameViewport", viewport_class);
     memory.Write(viewport + 0x28, main);
     memory.Write(engine_object + 0x30, viewport);
+  }
+
+  void SetLevelActors(std::span<const Address> list) {
+    const Address actors = memory.Allocate(list.size() * sizeof(Address));
+    for (std::size_t i = 0; i < list.size(); ++i) memory.Write(actors + (i * 8), list[i]);
+    memory.Write(level + kLevelActors, actors);
+    memory.Write(level + kLevelActors + 8, static_cast<int32_t>(list.size()));
+    memory.Write(level + kLevelActors + 12, static_cast<int32_t>(list.size()));
+  }
+
+  // After UseTriggerEvents: `names.size()` more untaken ground items in the level, each as the
+  // Coin is made, Active with its own BindingArea and hold; the level's actors are the four and
+  // these.
+  std::vector<Address> AddGroundItems(std::span<const std::string> names) {
+    TriggerGame& game = Triggers();
+    std::vector<Address> items;
+    for (const std::string& name : names) {
+      const Address item = fake.AddObject(name, item_class, level);
+      const Address item_hold = fake.AddObject("HoldState", hold_class, item);
+      const Address area = fake.AddObject("BindingArea", sphere_class, item);
+      memory.Write(item, trigger_vtable);
+      memory.Write(item_hold, trigger_vtable);
+      memory.Write(area, trigger_vtable);
+      SetString(item + 0x30, u"State");
+      memory.Write(item + 0x48, article);
+      memory.Write(item + 0x54, int32_t{1});
+      memory.Write(item + 0x41, uint8_t{1});
+      memory.Write(item + 0x28, item_hold);
+      memory.Write(item + kBindingArea, area);
+      memory.Write<uint8_t>(item + kTriggerState, 1);
+      game.area[item] = area;
+      game.profile[area] = game.active;
+      game.holds[item] = item_hold;
+      game.hold[item_hold] = false;
+      items.push_back(item);
+    }
+    std::vector<Address> all(trigger_actors.begin(), trigger_actors.end());
+    all.insert(all.end(), items.begin(), items.end());
+    SetLevelActors(all);
+    return items;
   }
 
   [[nodiscard]] static uint8_t TriggerState(Address actor) {
@@ -1767,6 +1805,145 @@ TEST_CASE("a hidden trigger used, changed or gone is left as it is") {
     CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
   }
   CHECK(TriggerCalls().empty());
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+// The hot-reload host's state, as game-mod-libs' host keeps it (hot-reload/host/host.cc,
+// HostState): one zero-filled block per name, made at its first ask, and none (null) for a later
+// ask of the same name with another size. Its blocks outlive every load of the DLL.
+std::map<std::string, std::vector<std::byte>>& ReloadBlocks() {
+  static std::map<std::string, std::vector<std::byte>> blocks;
+  return blocks;
+}
+void* ReloadBlock(void* /*ctx*/, const char* name, std::size_t size) {
+  const auto [block, made] = ReloadBlocks().try_emplace(name, size);
+  return block->second.size() == size ? block->second.data() : nullptr;
+}
+// After the fixture's UseFakeHost: the fake host with that state, empty.
+void UseReloadState() {
+  ReloadBlocks().clear();
+  gml_mod_host raw = gml::mod::CurrentHost().Raw();
+  raw.state = &ReloadBlock;
+  gml::mod::CurrentHost() = gml::mod::Host(raw);
+}
+
+// A record as the four-slot DLL (62338c4 and before) kept it in its block
+// "cvap.collected-triggers.hidden.v1": the trigger's object slot, then its address.
+struct FourSlotRecord {
+  int32_t slot = -1;
+  Address actor = 0;
+};
+using FourSlotBlock = std::array<FourSlotRecord, 4>;
+constexpr const char* kFourSlotName = "cvap.collected-triggers.hidden.v1";
+
+std::vector<std::byte>& FourSlotBytes() {
+  auto& block = ReloadBlocks().try_emplace(kFourSlotName, sizeof(FourSlotBlock)).first->second;
+  REQUIRE_EQ(block.size(), sizeof(FourSlotBlock));
+  return block;
+}
+FourSlotBlock FourSlotRecords() {
+  FourSlotBlock records;
+  std::memcpy(records.data(), FourSlotBytes().data(), sizeof(records));
+  return records;
+}
+void SetFourSlotRecords(const FourSlotBlock& records) {
+  std::memcpy(FourSlotBytes().data(), records.data(), sizeof(records));
+}
+
+// Every ground item of the Underground catalog: the Coin, its neighbor and 25 more.
+struct ManyGroundItems {
+  std::vector<std::string> names;
+  std::vector<Address> items;
+  std::vector<cv::CollectedPlacement> placements;
+
+  explicit ManyGroundItems(PickupEngine& engine) {
+    for (int i = 0; i < 25; ++i) names.push_back(std::format("FieldTrigger_Item_Many_{}", i));
+    items = {engine.trigger, engine.other_trigger};
+    const std::vector<Address> more = engine.AddGroundItems(names);
+    items.insert(items.end(), more.begin(), more.end());
+    placements = {{.level = "St02_Underpass_GameBP", .actor = "FieldTrigger_Item_C11_12"},
+                  {.level = "St02_Underpass_GameBP", .actor = "FieldTrigger_Item_C12"}};
+    for (const std::string& name : names) {
+      placements.push_back({.level = "St02_Underpass_GameBP", .actor = name});
+    }
+  }
+};
+
+TEST_CASE("all 27 collected ground items are hidden, and shown again across a reload") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  UseReloadState();
+  const ManyGroundItems many(engine);
+  REQUIRE_EQ(many.placements.size(), 27);
+
+  CHECK_EQ(SetCollected(many.placements), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>(27, "SetState"));
+  for (const Address item : many.items) CHECK_EQ(PickupEngine::TriggerState(item), 0);
+  CHECK_EQ(SetCollected(many.placements), cv::CollectedTriggers::kSettled);
+  CHECK(TriggerCalls().empty());
+
+  // The records are the host's: what this load hid, a later load shows.
+  CHECK(cv::CollectedTriggersHeld());
+  CHECK_EQ(SetCollected(std::span(many.placements).first(1)), cv::CollectedTriggers::kSettled);
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>(26, "ActivateAndUpdateOverlaps"));
+  for (const Address item : std::span(many.items).subspan(1)) {
+    CHECK_EQ(PickupEngine::TriggerState(item), 1);
+    CHECK(PickupEngine::Shape(item, Triggers().active));
+  }
+  test::OnGameThread(cv::ReleaseCollectedTriggers);
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+TEST_CASE("a trigger the four-slot DLL hid is shown by this one after the reload") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  UseReloadState();
+  // As the earlier DLL left the Coin: Hidden, NoCollision, recorded in its block.
+  engine.memory.Write<uint8_t>(engine.trigger + PickupEngine::kTriggerState, 0);
+  Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().hidden;
+  FourSlotBlock records{};
+  records.at(2) = {.slot = ue::ObjectIndex(ue::Object(engine.trigger)), .actor = engine.trigger};
+  SetFourSlotRecords(records);
+
+  REQUIRE(cv::CollectedTriggersHeld());
+  SUBCASE("still listed: kept hidden, not hidden twice") {
+    CHECK_EQ(SetCollected(std::span(kCoinAndChest).first(1)), cv::CollectedTriggers::kSettled);
+    CHECK(TriggerCalls().empty());
+    CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
+  }
+  SUBCASE("no longer listed") { CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled); }
+  CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+  CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+  CHECK_FALSE(cv::CollectedTriggersHeld());
+  CHECK_EQ(FourSlotRecords().at(2).actor, 0);
+}
+
+TEST_CASE("the first four hidden triggers stay where the four-slot DLL reads them") {
+  PickupEngine engine;
+  engine.UseTriggerEvents();
+  UseReloadState();
+  const ManyGroundItems many(engine);
+  const auto five = std::span(many.placements).first(5);
+
+  REQUIRE_EQ(SetCollected(five), cv::CollectedTriggers::kSettled);
+  // A downgrade's DLL shows these four as its own; the fifth it leaves as the game has it.
+  std::vector<Address> recorded;
+  for (const FourSlotRecord& record : FourSlotRecords()) {
+    CHECK_EQ(record.slot, ue::ObjectIndex(ue::Object(record.actor)));
+    recorded.push_back(record.actor);
+  }
+  std::ranges::sort(recorded);
+  std::vector<Address> first_four(many.items.begin(), many.items.begin() + 4);
+  std::ranges::sort(first_four);
+  CHECK_EQ(recorded, first_four);
+
+  test::OnGameThread(cv::ReleaseCollectedTriggers);
+  for (const Address item : std::span(many.items).first(5)) {
+    CHECK_EQ(PickupEngine::TriggerState(item), 1);
+  }
+  for (const FourSlotRecord& record : FourSlotRecords()) CHECK_EQ(record.actor, 0);
   CHECK_FALSE(cv::CollectedTriggersHeld());
 }
 

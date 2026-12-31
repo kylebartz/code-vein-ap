@@ -759,6 +759,23 @@ them again after the reload. Not shown in the game: the hide at a cold field loa
 hidden, and whether a prompt shows in the 1 s between the shows at unload and the hides after the
 reload.
 
+**Capacity for the Underground catalog (#124).** The module takes 27 placements, all of the
+[catalog's](checks-rcu.md#underground-catalog-124) ground items. It also keeps 27 hidden
+records. The AP layer still lists only the three published placements, so the catalog stays
+inactive. The host refuses a state name that is asked again with another size
+(game-mod-libs' `HostState`). Growing the four-slot block under its name would therefore lose
+an earlier DLL's records across a reload, and their triggers would stay hidden. Instead, the
+first four records keep the name and layout of the four-slot build
+(`cvap.collected-triggers.hidden.v1`) and fill first. The other 23 are in
+`cvap.collected-triggers.hidden.more.v1`. An upgrade reads the old records directly. After a
+downgrade, the older DLL still shows the four it knows, and it does not touch the rest. A
+trigger behind one of those is left hidden until its level reloads, or until a newer DLL checks
+it against the game and shows it. Release at unload shows every record, so this only matters
+after a failed release. Portable tests use a host state that refuses a size change as the host
+does. They cover hiding and showing 27 items, an old record shown or kept hidden after the
+upgrade, and the first four records in the old layout. Not run in the game: 27 hides in one
+job, and that job's cost against the performance budget.
+
 ## Chest contents
 
 [Chests](chests.md) are a separate location kind. A chest can run the field-item interaction

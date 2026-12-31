@@ -10,6 +10,7 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -88,18 +89,31 @@ struct HiddenTrigger {
   int32_t slot = -1;
   memory::Address actor = 0;
 };
+
+// The records in two blocks: the first four under the name and layout of the four-slot DLL
+// (62338c4 and before), filled first, and the rest in a block of their own. The host refuses a
+// name asked with another size, so one grown block would lose an earlier DLL's records across the
+// reload and leave its triggers hidden; this way each DLL, newer or older, finds the four it
+// knows, and a later one the rest. An older DLL leaves the rest as they are.
+constexpr std::size_t kFourSlotRecords = 4;
+template <std::size_t Count>
 struct HiddenTriggers {
-  std::array<HiddenTrigger, kMaxCollectedPlacements> entries;
+  std::array<HiddenTrigger, Count> entries;
 };
 
-HiddenTriggers& Held() {
-  if (auto* held =
-          gml::mod::CurrentHost().State<HiddenTriggers>("cvap.collected-triggers.hidden.v1");
-      held != nullptr) {
-    return *held;
+template <std::size_t Count>
+std::span<HiddenTrigger> Block(const char* name) {
+  if (auto* held = gml::mod::CurrentHost().State<HiddenTriggers<Count>>(name); held != nullptr) {
+    return held->entries;
   }
-  static HiddenTriggers local;  // no host state (the tests' host): this load only
-  return local;
+  static HiddenTriggers<Count> local;  // no host state (the tests' host): this load only
+  return local.entries;
+}
+
+std::array<std::span<HiddenTrigger>, 2> Held() {
+  return {
+      Block<kFourSlotRecords>("cvap.collected-triggers.hidden.v1"),
+      Block<kMaxCollectedPlacements - kFourSlotRecords>("cvap.collected-triggers.hidden.more.v1")};
 }
 
 bool IsPlacement(ue::Object actor, const CollectedPlacement& placement) {
@@ -177,8 +191,12 @@ Result<void> Hide(ue::GameThread game_thread, ue::Object actor) {
     return {};
   }
   HiddenTrigger* free = nullptr;
-  for (HiddenTrigger& record : Held().entries) {
-    if (record.actor == 0) free = &record;
+  for (const std::span<HiddenTrigger> block : Held()) {
+    const auto empty = std::ranges::find(block, memory::Address{0}, &HiddenTrigger::actor);
+    if (empty != block.end()) {
+      free = &*empty;
+      break;
+    }
   }
   if (free == nullptr) return Fail("no record left for another hidden trigger");
 
@@ -246,7 +264,7 @@ namespace {
 Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
                           std::span<bool> hidden) {
   Result<void> result;
-  for (HiddenTrigger& record : Held().entries) {
+  for (HiddenTrigger& record : Held() | std::views::join) {
     if (record.actor == 0) continue;
     const ue::Object actor = ue::StillAt(game_thread, record.slot, ue::Object(record.actor));
     if (!actor || !Types().trigger.Is(actor)) {
@@ -334,7 +352,7 @@ Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread game_thread,
 }
 
 bool CollectedTriggersHeld() {
-  return std::ranges::any_of(Held().entries,
+  return std::ranges::any_of(Held() | std::views::join,
                              [](const HiddenTrigger& record) { return record.actor != 0; });
 }
 
