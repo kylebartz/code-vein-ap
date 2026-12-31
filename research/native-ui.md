@@ -1349,6 +1349,75 @@ function export decoded with `tools/story_audit_kismet.py`'s `Decoder`, none fai
 No supported PNG upload path was identified. The historical canvas study
 left brush ownership unresolved. See the [asset decision](#smallest-design-and-gates).
 
+#### A game-owned Texture2D (#135)
+
+**Static only, Steam 1.53.93354, 2026-12-31.** These findings come from `llvm-objdump` of the
+executable and from string and rip-relative reference scans, checked against the SDK dump.
+Nothing ran in the game. The `.xtls` section is a table of `jmp` stubs into `.code`.
+Some `.code` bodies are obfuscated after their `ret`. The RVAs below are stub or body
+starts. None of them is a signature yet.
+
+*   **Page type.** The article's `ItemContext.Icon` property is a `Texture2D`, and
+    `Image:SetBrushFromTexture` takes one. A `Texture2DDynamic` from
+    `UTexture2DDynamic::Create` is a sibling class with no `PlatformData`. The
+    `Blueprint_GetSizeX` thunk reads `PlatformData` without any type check, so the page
+    needs a real `UTexture2D`.
+*   **Platform data.** `Texture2D.Blueprint_GetSizeX` (exec `0x240caf0`) calls the stub
+    `0x2227bc0`, whose body at `0xfee94f0` reads `PlatformData` at `UTexture2D + 0xF8`
+    and `SizeX` at offset 0. `Blueprint_GetSizeY` (`0xfee98b0`) reads `SizeY` at offset 4.
+    That puts `PlatformData` in the SDK's `Pad_F2` gap.
+*   **UpdateResource.** The body of `UTexture2DDynamic::Create` is at `0xfef1730`, found from
+    its warning `Invalid parameters specified for UTexture2DDynamic::Create()`. It calls
+    `GetTransientPackage` (stub `0xe73810`) and `NewObject<UTexture2DDynamic>` (stub
+    `0x22207e0`, which calls `StaticConstructObject_Internal`, stub `0xed1150`) with
+    `RF_Transient` (`0x40`). It inlines `Init`, which writes the size and format at
+    `0xC8`–`0xD8`, then calls vtable slot `+0x230`. In 4.18 that is
+    `UTexture::UpdateResource`. That `UTexture2D` keeps the same slot is a deduction that
+    has not been checked against its vtable.
+*   **CreateTransient.** The 4.18 warning text of `UTexture2D::CreateTransient`,
+    `Invalid parameters specified for UTexture2D::Create()`, is at `0x36f9410` among the
+    `Texture2D.cpp` strings. No direct rip-relative or absolute reference to it was found
+    in `.xtls`, `.code` or `.xdata`. Neither the 237 callers of `GetTransientPackage` nor
+    the three callers near the `Texture2D.cpp` bodies show its shape. The function may be
+    unreferenced and stripped, or its reference may be obfuscated. This is the first blocker.
+*   **Bulk data.** Checks are compiled in, and `BulkData.cpp` asserts identify the mip
+    data's functions. `FUntypedBulkData::Realloc` (body `0x9a52a50`, line 544) requires
+    `LockStatus` 2 at `+0x40`. It stores the element count at `+0xC`, gets the element
+    size from vtable `+0x8`, reallocates the data pointer at `+0x20` with the alignment
+    at `+0x1C` through `FMemory::Realloc` (stub `0xbecaa0`), and sets the flag at `+0x28`.
+    Lock is near `0x9a4d9f0` (line 485, read-write sets status 2, read-only 1). A function
+    that checks `Unlocked` at line 135, near `0x9989220`, and frees through `FMemory::Free`
+    (stub `0xbdf9b0`) is probably the destructor. Its constructor, vtable,
+    `FTexturePlatformData` and `FTexture2DMipMap` were not found.
+*   **Settings.** `SRGB`, `NeverStream`, `CompressionSettings`, `Filter`, `LODGroup`,
+    `AddressX` and `AddressY` are reflected (`Texture` `0x48`–`0x6A`, `Texture2D`
+    `0xF0`–`0xF1`). They can be set through declared fields before the resource is
+    created.
+
+**Smallest engine path, unproven.** Find `CreateTransient`, or build what it builds: a
+`Texture2D` from `NewObject`, `FTexturePlatformData` with one `FTexture2DMipMap`, and
+`PF_B8G8R8A8` bulk data in engine memory. Use the engine allocator and engine constructors,
+so the engine's own destruction frees everything and nothing the DLL owns outlives it.
+Copy the [staged surface](../assets/README.md) under Lock, then Unlock. Set
+`NeverStream`, `TEXTUREGROUP_UI`, `TC_EditorIcon`, no sRGB change and clamp addressing
+before `UpdateResource`. Keep the texture alive with a root while the mod is loaded. On
+shutdown, remove the root. Rows hold the texture through reflected references (article
+context, brush), so collection reclaims it after the last row expires. Create one texture
+per load and reuse it for every send. If any step is missing, keep the Chemical Light icon.
+
+**Blockers before any live trial.** Each of these must be met.
+
+1.  `CreateTransient`'s body, or the constructors and layouts of `FTexturePlatformData`,
+    `FTexture2DMipMap` and `FByteBulkData` (vtable, flags, lock), as unique signatures.
+2.  `UpdateResource`'s slot in `UTexture2D`'s own vtable, and what the 4.18
+    `FTexture2DResource` path reads from the mip (`BULKDATA_SingleUse`, discard on upload).
+3.  Root and unroot natives (`AddToRoot` and `RemoveFromRoot` are not reflected), or
+    another reference that holds the texture from creation through handoff. The article's
+    [creation protection](#direct-item-assignment) is open for the same reason.
+4.  A live check of pixel fidelity at 48 × 48 (alpha, no sRGB shift, no mips), of release
+    after the last row with no leak across 20 sends, of hot reload with a row on screen, and
+    of travel.
+
 ### On screen (live, text only)
 
 These historical text fixtures used a separate feed. They establish no behavior
@@ -1422,4 +1491,5 @@ These general messages and decisions are separate from the
     page untested. Check a real confirmed send interleaved with pickups, including
     overflow, natural expiry and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
-    identified in the inspected build. Investigate the texture after the prologue (#135).
+    identified in the inspected build. See the
+    [static path and its blockers](#a-game-owned-texture2d-135) (#135).

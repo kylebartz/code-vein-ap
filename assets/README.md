@@ -1,7 +1,8 @@
 # Pickup icon
 
-The outbound row uses Archipelago's standard app icon for every receiving game.
-The source files are from
+These are the inputs for Archipelago's standard app icon on outbound pickup rows (#135).
+The outbound row still shows the stock Chemical Light icon until a texture change is
+validated in the game. The source files are from
 [Archipelago 0.6.8](https://github.com/ArchipelagoMW/Archipelago/tree/54803be064fc7e80c4628777ed0b46a9390f255f),
 commit `54803be064fc7e80c4628777ed0b46a9390f255f`.
 
