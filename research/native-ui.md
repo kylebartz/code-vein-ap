@@ -1597,7 +1597,7 @@ The trial installed the same pak as the required version, but its DLL supported 
 stock fallback and its standalone license was beside the pak. It did not test the later
 startup requirement or combined notices in `scripts`.
 
-#### Required pak on Steam (#135)
+#### Required pak on Steam
 
 On 2026-12-31 the development build at `1fb4a30` (DLL SHA-256
 `76fd08564a33604828eacc010d055958ecc718919fb30ddb2ae3849a640ff7b3`) ran on Steam
