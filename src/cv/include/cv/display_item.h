@@ -44,6 +44,10 @@ struct DisplayItemTarget {
 // After field readiness, test construction alone. No reference escapes the call.
 [[nodiscard]] Result<void> CheckDisplayItem(ue::GameThread thread, ue::Object instance);
 
+// Converts the label before spawning one private article. Never submits it.
+[[nodiscard]] Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance,
+                                             ue::Object source, std::u16string_view label);
+
 // Resolved on the first development tick.
 [[nodiscard]] ue::Declarations& DisplayItemDeclarations();
 

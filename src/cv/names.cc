@@ -9,6 +9,7 @@
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/label.h"
 
 namespace cvap::cv {
 
@@ -46,6 +47,10 @@ Result<ue::FName> StringToName(ue::GameThread game_thread, std::u16string_view t
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
   return types.strings.string_to_name.Call(game_thread, text);
 }
+
+#ifdef CVAP_DEV
+ue::LabelConversion TextConversion() { return ue::LabelConversion(Types().texts.string_to_text); }
+#endif
 
 Result<ue::FText> StringToText(ue::GameThread game_thread, std::u16string_view text) {
   const NameTypes& types = Types();

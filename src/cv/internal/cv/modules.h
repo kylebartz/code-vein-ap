@@ -21,6 +21,7 @@
 #endif
 #include "cv/flow.h"
 #include "ue/declare.h"
+#include "ue/label.h"
 
 namespace cvap::cv {
 
@@ -53,6 +54,8 @@ namespace cvap::cv {
 // popup always reports false (research/native-ui.md, "Popup message").
 [[nodiscard]] Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text);
 #ifdef CVAP_DEV
+// names.cc: shared declaration for a scoped text return.
+[[nodiscard]] ue::LabelConversion TextConversion();
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();

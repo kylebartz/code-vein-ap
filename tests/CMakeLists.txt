@@ -42,7 +42,11 @@ cvap_test(
 if(CODE_VEIN_AP_DEV)
   target_sources(
     test_cv
-    PRIVATE cv/approach_test.cc cv/display_item_test.cc cv/pointer_receiver_test.cc
+    PRIVATE
+      cv/approach_test.cc
+      cv/display_item_test.cc
+      cv/display_label_test.cc
+      cv/pointer_receiver_test.cc
   )
 endif()
 if(TARGET cvap::dev)

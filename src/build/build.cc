@@ -259,6 +259,24 @@ const Build* Detect() {
 }
 
 #ifdef CVAP_DEV
+// Steam 1.53.93354. The SDK vtables and the corresponding property methods
+// are cross-checked at each use (research/native-ui.md, "Label assignment check").
+Address FindLabelMethod(Address table, std::string_view operation) {
+  if (Detect() != &kBuilds.front()) return 0;
+  const Address base = MainModuleHeaders().base;
+  const auto slot = [&](Address offset, Address expected) -> Address {
+    const auto entry = memory::TryRead<Address>(table + offset);
+    return entry && *entry == base + expected ? *entry : 0;
+  };
+  if (table == base + 0x30e26c0 && operation == "set") return slot(0x328, 0xea10b0);
+  if (table != base + 0x3108cf0) return 0;
+  if (operation == "initialize") return slot(0x2d8, 0xec4750);
+  if (operation == "destroy") return slot(0x2d0, 0xeb7890);
+  // CopySingleValue tail calls the text property's nontrivial copy method.
+  if (operation == "copy" && slot(0x298, 0xeb5d70) != 0) return slot(0x2a8, 0xe96960);
+  return 0;
+}
+
 std::optional<Address> ExpectedAddress(std::string_view name) {
   const Build* build = Detect();
   if (build == nullptr) return std::nullopt;

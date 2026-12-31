@@ -284,11 +284,15 @@ Result<void> CallAwardGuardIdle(ue::GameThread game_thread, int calls) {
 }
 
 #ifdef CVAP_DEV
-Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
+struct PreviewItem {
+  ue::Object player;
+  ue::Object source;
+};
+
+[[nodiscard]] static Result<PreviewItem> PreviewSource(ue::GameThread thread) {
   // Chemical Light in the Steam article census (research/native-ui.md, Temporary item evidence).
   constexpr std::string_view kLight =
       "CodeVein/Content/Items/Category/GameSystem/DA_Item_GameSystem_Milestone_1";
-  if (count < 1 || count > kMaxPreviewCount) return Fail("invalid preview count");
 
   const auto before = GrantTarget(thread);
   if (!before) return std::unexpected(before.error());
@@ -296,15 +300,36 @@ Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
   if (!article) return std::unexpected(article.error());
   if (article->kind != ArticleKind::kItem) return Fail("expected an ordinary item for the preview");
 
-  const auto icon = DisplayItemIcon(thread, article->object);
-  if (!icon) return std::unexpected(icon.error());
+  return PreviewItem{.player = *before, .source = article->object};
+}
 
+[[nodiscard]] static Result<void> CheckPreviewPlayer(ue::GameThread thread, ue::Object player) {
   const auto target = GrantTarget(thread);
   if (!target) return std::unexpected(target.error());
-  if (*target != *before) return Fail("the player changed during the asset load");
-  const auto indicator = PickupIndicator(thread, *target);
+  if (*target != player) return Fail("the player changed during the asset load");
+  return {};
+}
+
+Result<void> CheckPickupLabel(ue::GameThread thread) {
+  const auto item = PreviewSource(thread);
+  if (!item) return std::unexpected(item.error());
+  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
+  const auto instance = GameInstance(thread);
+  if (!instance) return std::unexpected(instance.error());
+  return CheckDisplayLabel(thread, *instance, item->source, u"Hookshot — Sent to Alice");
+}
+
+Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {
+  if (count < 1 || count > kMaxPreviewCount) return Fail("invalid preview count");
+  const auto item = PreviewSource(thread);
+  if (!item) return std::unexpected(item.error());
+  const auto icon = DisplayItemIcon(thread, item->source);
+  if (!icon) return std::unexpected(icon.error());
+
+  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
+  const auto indicator = PickupIndicator(thread, item->player);
   if (!indicator) return std::unexpected(indicator.error());
-  return Types().indicator_interface.Show(thread, *indicator, article->object, count);
+  return Types().indicator_interface.Show(thread, *indicator, item->source, count);
 }
 #endif
 

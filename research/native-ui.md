@@ -737,6 +737,46 @@ This confirms the returned class and outer in these two calls. No collection
 was forced. Protection across another engine call, live label assignment,
 handoff to the page and delayed display remain unverified.
 
+##### Label assignment check
+
+**Development command, Steam 1.53.93354 (#107).** `check-pickup-label` checks the
+stock Chemical Light icon against GetIcon. It converts “Hookshot — Sent to Alice”
+before creating the temporary item, then checks the source, texture, fresh class
+and outer again. Only the private item receives the name and icon. The command
+reads back the two text pointers, flags and texture address. It skips trailing
+text padding. No further ProcessEvent runs on the private item, and the command
+does not grant it or submit it to the pickup page.
+
+The Steam SDK and executable give these byte offsets and RVAs. The development
+resolver checks the detected build, reflected property table and its entries.
+It calls through the checked entries. A different build or target fails closed.
+
+| Property table RVA | Offset | Entry RVA | Operation |
+|---|---|---|---|
+| UTextProperty 0x3108cf0 | 0x2d8 | 0xec4750 | Initialize via 0x9f8d830 |
+| UTextProperty 0x3108cf0 | 0x2d0 | 0xeb7890 | Destroy via 0x9f771e0 |
+| UTextProperty 0x3108cf0 | 0x2a8 | 0xe96960 | Copy one value |
+| UTextProperty 0x3108cf0 | 0x298 | 0xeb5d70 | Nontrivial copy via 0x9f74650 |
+| UObjectProperty 0x30e26c0 | 0x328 | 0xea10b0 | Assign object pointer |
+
+On Win64 RCX holds the property, RDX the destination. Copy takes its source
+address in R8 and passes a count of one in R9 to the nontrivial operation.
+The icon setter takes the texture itself in R8. The lifetime operations use
+ArrayDim and ElementSize. The Steam KismetTextLibrary `Conv_StringToText`
+frame has a borrowed 16-byte string at zero and one owned 24-byte text at
+16. The caller initializes that return before the thunk exchanges references
+and destroys it once on exit, including failure after conversion. The item's
+own initialized text receives a reference through the native copy operation.
+
+The fake engine checks operation order, unchanged stock bytes, absence of
+submission and cleanup on stale or failed results. Run the command once at
+a quiet Offline Mistle without a config on a disposable character. Compare
+inventory, storage, progress, save files and HUD before and after. Repeat
+only after a successful closed-field game-test reload. Record both sets of
+timings and restore the backups. Steam verification is pending. Even a
+matching readback leaves rendered text, delayed collection and queue handoff
+unproved.
+
 ##### Display item handoff
 
 **Offline development fixture only (#107, #123).** Run the native
@@ -787,8 +827,8 @@ branches with supplied getters and expiry events. It does not measure fit.
 The fake owns the objects and stores labels separately. It cannot demonstrate
 real text ownership, GC safety, queue admission, delayed paint or expiry.
 Development builds register the declarations for the stock icon check.
-Only the [construction check](#checking-construction-alone) can request a
-temporary item in game. Before connecting it to confirmed sends, prove
+The [construction](#checking-construction-alone) and [label](#label-assignment-check) checks
+can request a temporary item in game. Before connecting it to confirmed sends, prove
 protection through construction and handoff,
 verify the native assignments above and establish that the page retains the
 article through delayed use. Leave submitted notices to the game.

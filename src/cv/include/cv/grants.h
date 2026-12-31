@@ -33,6 +33,9 @@ inline constexpr int32_t kMaxExtensionLevel = 7;
 // Label eight notices by count to check the stock page order (research/pickup-ui.md, #126).
 inline constexpr int32_t kMaxPreviewCount = 8;
 
+// Checks the fixed example label on a private article. Never notifies the HUD.
+[[nodiscard]] Result<void> CheckPickupLabel(ue::GameThread thread);
+
 // One Chemical Light notice, with no inventory change. Acceptance does not prove display.
 [[nodiscard]] Result<void> PreviewPickup(ue::GameThread thread, int32_t count);
 #endif

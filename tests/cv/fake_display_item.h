@@ -37,6 +37,7 @@ struct Calls {
   Address assigned = 0;
   int spawned = 0;
   int icon_reads = 0;
+  void (*on_spawn)() = nullptr;
   bool accept = true;
   std::vector<Address> submitted;
 };
@@ -58,6 +59,7 @@ inline void ProcessEvent(Address receiver, Address function, void* params) {
 
   if (function == calls->spawn) {
     ++calls->spawned;
+    if (calls->on_spawn) calls->on_spawn();
     CHECK(object == calls->item);
     Address outer = 0;
     std::memcpy(&outer, bytes.subspan(8).data(), sizeof(outer));

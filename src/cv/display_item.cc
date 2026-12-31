@@ -7,10 +7,12 @@
 #include <string_view>
 
 #include "base/error.h"
+#include "cv/modules.h"
 #include "cv/pickup_notice.h"
 #include "cv/ui.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/label.h"
 #include "ue/ue.h"
 
 namespace cvap::cv {
@@ -105,6 +107,33 @@ Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
     return Fail("display item icon disagrees with GetIcon");
   }
   return icon;
+}
+
+Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance, ue::Object source,
+                               std::u16string_view label) {
+  thread.Check();
+  const auto& types = Types();
+  const auto icon = DisplayItemIcon(thread, source);
+  if (!icon) return std::unexpected(icon.error());
+
+  // Convert before construction. Only native property operations touch the
+  // private result, with no further ProcessEvent (research/native-ui.md).
+  const auto current = [&] {
+    return Live(thread, instance, types.instance) && Live(thread, source, types.item) &&
+           Live(thread, *icon, types.texture) &&
+           types.context.icon.Read(types.article_context.Read(source)) == *icon;
+  };
+  const auto create = [&]() -> Result<ue::Object> {
+    if (!current()) return Fail("display source expired during conversion");
+    const auto fresh = SpawnItem(thread, instance);
+    if (!current() || fresh == source || !MatchesItem(thread, fresh, instance)) {
+      return InvalidSpawn();
+    }
+    return fresh;
+  };
+  return ue::AssignLabel(
+      thread, {TextConversion(), types.article_context, types.context.name, types.context.icon},
+      label, *icon, create);
 }
 
 Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,

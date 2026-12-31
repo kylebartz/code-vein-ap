@@ -389,6 +389,13 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> CheckPickupLabel(const Call& call) {
+  const auto checked = RunCommand<void>(&cv::CheckPickupLabel);
+  if (!checked) return checked;
+  call.Reply().Text("display item label and texture checked\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> CheckDisplayItem(const Call& call) {
   const auto checked = RunCommand<void>([](ue::GameThread thread) -> Result<void> {
     if (const auto ready = cv::GrantReady(thread); !ready) return ready;
@@ -629,6 +636,11 @@ static constexpr std::array kCommands = {
             .help = "enables or disables automatic Stats snapshots until field exit or reload",
             .needs_game_thread = true,
             .run = &AutoStats},
+    Command{.name = "check-pickup-label",
+            .arguments = {},
+            .help = "checks a temporary item name and Chemical Light icon without displaying it",
+            .needs_game_thread = true,
+            .run = &CheckPickupLabel},
     Command{.name = "check-display-item",
             .arguments = {},
             .help = "checks temporary item construction without granting or displaying it",

@@ -1,0 +1,237 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "doctest/doctest.h"
+
+#include "base/memory.h"
+#include "cv/cv.h"
+#include "cv/display_item.h"
+#include "cv/fake_display_item.h"
+#include "cv/fake_game_thread.h"
+#include "ue/declare.h"
+#include "ue/fake_engine.h"
+#include "ue/game_thread.h"
+#include "ue/label.h"
+#include "ue/ue.h"
+
+namespace cvap {
+namespace {
+using memory::Address;
+using test::FakeEngine;
+using test::display::Trial;
+
+// Steam 1.53.93354 SDK, research/native-ui.md "Direct item assignment".
+constexpr std::u16string_view kLabel = u"Hookshot — Sent to Alice";
+constexpr Address kName = 104;
+constexpr Address kIcon = 152;
+using Text = std::array<uint64_t, 3>;
+constexpr Text kConverted{101, 102, 1};
+constexpr Text kDefault{11, 12, 0};
+struct LabelTrial;
+LabelTrial* active = nullptr;
+
+struct LabelTrial {
+  Trial t;
+  Address text_table = t.memory.Allocate(32);
+  Address object_table = t.memory.Allocate(8);
+  Address receiver = 0, convert = 0, result = 0, slot = 0;
+  std::string steps;
+  std::string_view missing;
+  bool retire = false, drop_copy = false, drop_icon = false, empty = false;
+
+  LabelTrial() {
+    active = this;
+    t.log.result = t.engine.AddObject("Private", t.log.item, t.log.outer);
+    t.memory.Write(t.log.result + kName, kDefault);
+    t.memory.Write(t.name_field, text_table);
+    t.memory.Write(t.icon_field, object_table);
+    t.log.on_spawn = [] { active->steps += 'S'; };
+    AddConversion();
+
+    t.memory.Write(text_table, &Init);
+    t.memory.Write(text_table + 8, &Destroy);
+    t.memory.Write(text_table + 16, &Copy);
+    t.memory.Write(object_table, &Set);
+    ue::SetLabelMethodFinder(&Find);
+  }
+  ~LabelTrial() {
+    ue::SetLabelMethodFinder(nullptr);
+    active = nullptr;
+  }
+  LabelTrial(const LabelTrial&) = delete;
+  LabelTrial& operator=(const LabelTrial&) = delete;
+  LabelTrial(LabelTrial&&) = delete;
+  LabelTrial& operator=(LabelTrial&&) = delete;
+
+  void AddConversion() {
+    const auto strings = t.Class("KismetStringLibrary");
+    t.engine.AddObject("Default__KismetStringLibrary", strings, 0,
+                       FakeEngine::kRfClassDefaultObject);
+    const auto names = t.engine.AddFunction(strings, "Conv_StringToName", 0x2400, 24, 16, t.thunk);
+    const auto str = t.engine.PropertyClass("StrProperty");
+    t.engine.AddProperty(names, "inString", str, 0, 16, 0x80);
+    t.engine.AddProperty(names, "ReturnValue", t.engine.PropertyClass("NameProperty"), 16, 8,
+                         0x580);
+
+    const auto texts = t.Class("KismetTextLibrary");
+    receiver = t.engine.AddObject("Default__KismetTextLibrary", texts, 0,
+                                  FakeEngine::kRfClassDefaultObject);
+    auto table = t.memory.Allocate(0x200);
+    t.memory.Write(receiver, table);
+    t.memory.Write(table + 0x1f8, &Convert);
+    convert = t.engine.AddFunction(texts, "Conv_StringToText", 0x2400, 40, 16, t.thunk);
+    t.engine.AddProperty(convert, "inString", str, 0, 16, 0x80);
+    result = t.engine.AddProperty(convert, "ReturnValue", t.engine.PropertyClass("TextProperty"),
+                                  16, 24, 0x580);
+    t.memory.Write(result, text_table);
+  }
+
+  static Address Find(Address table, std::string_view op) {
+    if (op == active->missing) return 0;
+    if (table == active->text_table) {
+      if (op == "initialize") return memory::Read<Address>(table);
+      if (op == "destroy") return memory::Read<Address>(table + 8);
+      if (op == "copy") return memory::Read<Address>(table + 16);
+    }
+    if (table == active->object_table && op == "set") return memory::Read<Address>(table);
+    return 0;
+  }
+
+  static void Init(Address property, Address at) {
+    CHECK_EQ(property, active->result);
+    active->slot = at;
+    active->steps += 'I';
+    std::memcpy(memory::Pointer(at), kDefault.data(), 24);
+  }
+
+  static void Convert(Address self, Address fn, void* params) {
+    CHECK_EQ(self, active->receiver);
+    CHECK_EQ(fn, active->convert);
+    REQUIRE_EQ(active->slot, memory::AddressOf(params) + 16);
+    CHECK_EQ(std::memcmp(memory::Pointer(active->slot), kDefault.data(), 24), 0);
+    struct Header {
+      const char16_t* data;
+      int32_t num, max;
+    } h{};
+    std::memcpy(&h, params, sizeof(h));
+    REQUIRE_EQ(h.num, static_cast<int32_t>(kLabel.size() + 1));
+    CHECK_EQ(h.num, h.max);
+    CHECK(std::u16string_view(h.data, kLabel.size()) == kLabel);
+    CHECK_EQ(static_cast<int>(std::span(h.data, kLabel.size() + 1).back()), 0);
+    active->steps += 'C';
+    if (!active->empty) std::memcpy(memory::Pointer(active->slot), kConverted.data(), 24);
+    if (active->retire) {
+      active->t.memory.Write<int32_t>(active->t.log.texture + FakeEngine::kObjectFlags,
+                                      FakeEngine::kRfNeedLoad);
+    }
+  }
+
+  static void Copy(Address prop, Address to, Address from) {
+    auto& t = active->t;
+    REQUIRE_EQ(from, active->slot);
+    REQUIRE_EQ(to, t.log.result + kName);
+    CHECK_EQ(prop, t.name_field);
+    CHECK_EQ(std::memcmp(memory::Pointer(from), kConverted.data(), 24), 0);
+    CHECK(memory::Read<Text>(to) == kDefault);
+    active->steps += 'N';
+    if (!active->drop_copy) t.memory.Write(to, kConverted);
+  }
+
+  static void Set(Address prop, Address to, Address texture) {
+    auto& t = active->t;
+    CHECK_EQ(prop, t.icon_field);
+    REQUIRE_EQ(to, t.log.result + kIcon);
+    CHECK_EQ(texture, t.log.texture);
+    active->steps += 'T';
+    if (!active->drop_icon) t.memory.Write(to, texture);
+  }
+
+  static void Destroy(Address prop, Address at) {
+    CHECK_EQ(prop, active->result);
+    CHECK_EQ(at, active->slot);
+    active->steps += 'D';
+  }
+
+  void Check(bool expected, std::string_view sequence) const {
+    test::OnGameThread([&](ue::GameThread thread) {
+      Trial::Resolve(thread);
+      auto groups = cv::Declarations();
+      const auto names = std::ranges::find_if(groups, [](auto* g) { return g->Name() == "names"; });
+      REQUIRE(names != groups.end());
+      std::array declarations{*names};
+      REQUIRE(ue::Resolve(thread, declarations).errors.empty());
+
+      auto source = memory::Read<std::array<std::byte, 248>>(t.log.source);
+      const auto checked =
+          cv::CheckDisplayLabel(thread, t.Target().instance, t.Target().icon_source, kLabel);
+
+      CHECK_EQ(checked.has_value(), expected);
+      CHECK_EQ(steps, sequence);
+      CHECK(t.log.submitted.empty());
+      CHECK_EQ(t.log.icon_reads, 1);
+      CHECK(memory::Read<decltype(source)>(t.log.source) == source);
+    });
+  }
+};
+
+TEST_CASE("display label prepares text before construction and releases the temporary") {
+  LabelTrial x;
+  x.Check(true, "ICSNTD");
+  CHECK(memory::Read<Text>(x.t.log.result + kName) == kConverted);
+  CHECK(memory::Read<Address>(x.t.log.result + kIcon) == x.t.log.texture);
+}
+
+TEST_CASE("display label refuses incomplete operations before conversion") {
+  for (const auto* op : {"initialize", "destroy", "copy", "set"}) {
+    LabelTrial x;
+    x.missing = op;
+    x.Check(false, "");
+  }
+}
+
+TEST_CASE("display label rejects a stale converter or unowned output") {
+  LabelTrial x;
+  SUBCASE("retiring conversion receiver") {
+    x.t.memory.Write<int32_t>(x.receiver + FakeEngine::kObjectFlags,
+                              FakeEngine::kRfClassDefaultObject | FakeEngine::kRfNeedLoad);
+  }
+  SUBCASE("trivial destruction") {
+    x.t.memory.Write<uint64_t>(x.result + FakeEngine::kPropertyFlags, 0x580ULL | (1ULL << 36));
+  }
+  x.Check(false, "");
+}
+
+TEST_CASE("display label cleans up on stale targets or failed assignments") {
+  LabelTrial x;
+  SUBCASE("icon retired in conversion") {
+    x.retire = true;
+    x.Check(false, "ICD");
+  }
+  SUBCASE("conversion left the initial value") {
+    x.empty = true;
+    x.Check(false, "ICD");
+  }
+  SUBCASE("factory returned stock") {
+    x.t.log.result = x.t.log.source;
+    x.Check(false, "ICSD");
+  }
+  SUBCASE("no text copy") {
+    x.drop_copy = true;
+    x.Check(false, "ICSND");
+  }
+  SUBCASE("no texture") {
+    x.drop_icon = true;
+    x.Check(false, "ICSNTD");
+  }
+}
+}  // namespace
+}  // namespace cvap

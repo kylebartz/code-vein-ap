@@ -37,6 +37,10 @@ struct Build {
 [[nodiscard]] Result<bool> CharacterSaveActive();
 
 #ifdef CVAP_DEV
+// Looks up an operation only on the audited Steam property tables.
+// Zero means that this build, table or slot is unsupported.
+[[nodiscard]] memory::Address FindLabelMethod(memory::Address table, std::string_view operation);
+
 // The address independently recorded by CVAP_EXPECT in signatures.inc for this build and
 // signature name. The live tests compare it with the address that the runtime found.
 [[nodiscard]] std::optional<memory::Address> ExpectedAddress(std::string_view name);
