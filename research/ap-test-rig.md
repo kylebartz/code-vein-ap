@@ -861,8 +861,13 @@ player's actions, with the feedback in the game column, is what the route itself
 
 **Repeatable, 2026-12-31.** The script above is now `ap_generated_room.py rehearse`. It plays
 the same steps against a fresh `seal` room and fails unless both slots' final checks and receipts
-equal the expected state above and exactly one `Goal` is broadcast. A replay on reconnect must
-not broadcast a second `Goal`. The apworld was the same `0ffe288f…895ee3` package, since
+match the expected state above starting at receipt index zero. Exactly one `Goal` must match
+Vein's connected team and slot. A replay on reconnect must not broadcast a second one.
+A rejected command fails the rehearsal even during that quiet period. Tests caught a rejected
+replay, index seven in place of zero, a different team and a different slot. A fresh loopback
+run passed after these checks were added.
+
+The apworld was the same `0ffe288f…895ee3` package, since
 `apworld/` is unchanged since `e1935b4`. Two runs on loopback passed with seed name
 `05563119495299411201`. Each took 13 to 14 s and printed the same output apart from its run
 folder. Each server transcript had one goal notice.
