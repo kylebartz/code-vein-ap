@@ -11,11 +11,13 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "gml/mod.h"
 
 #include "base/memory.h"
 #include "cv/connection_panel.h"
 #include "cv/fake_game_thread.h"
 #include "cv/modules.h"
+#include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
@@ -238,29 +240,33 @@ TEST_CASE("inventory cursor shutdown with a surviving menu and no next load") {
   SUBCASE("game thread runs the final cleanup") {}
   SUBCASE("the last callback finds the menu loading") { available = false; }
 
+  test::UseFakeHost();
+  auto* saved = gml::mod::CurrentHost().State<cv::InventoryCursorState>("cvap.inventory-cursor.v1");
+  REQUIRE(saved != nullptr);
+  *saved = {};
   test::OnGameThread([&](ue::GameThread thread) {
     Cursor::Resolve(thread);
-    cv::InventoryCursorState state;
     cv::ConnectionPanelWatch watch;
     watch.SetAutomatic(true);
     t.log.listener = t.menu;
-    REQUIRE(watch.FollowInventory(thread, state, t.Menu()) == true);
+    REQUIRE(watch.FollowInventory(thread, *saved, t.Menu()) == true);
     REQUIRE(t.Flag());
-
-    watch.RequestStop();
-    watch.Stop();
-    if (!available) {
-      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
-    }
-    // Same final game-thread operation as RemoveConnectionPanel. No more ticks
-    // from this DLL and no new DLL to read the host record (bounded exception #97).
-    const auto result = state.Update(thread, {});
-    CHECK_EQ(result.has_value(), available);
-    CHECK_EQ(state.Changed(), !available);
-    t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
-    CHECK_EQ(t.Flag(), !available);
-    CHECK(test::Jobs().empty());
   });
+
+  if (!available) {
+    t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+  }
+  test::SetTick(1);
+  cv::RemoveConnectionPanel();
+  test::SetTick(0);
+
+  // No tick or new DLL after shutdown. A busy owner retains the preference
+  // and the plain host record, with no handler attached (bounded exception #97).
+  t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
+  CHECK_EQ(saved->Changed(), !available);
+  CHECK_EQ(t.Flag(), !available);
+  CHECK(test::Jobs().empty());
+  *saved = {};
 }
 
 TEST_CASE("automatic inventory waits for a busy menu before transferring cursor ownership") {

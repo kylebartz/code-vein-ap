@@ -6,7 +6,6 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
-#include <string_view>
 
 #include "base/error.h"
 #include "cv/connection_panel.h"
@@ -18,10 +17,6 @@
 
 namespace cvap::cv {
 namespace {
-
-// Steam 1.53.93354: BP_FieldMenuUIComponent.Open requests this class with ShowCursor true
-// (research/connection-ui.md, "Stock mouse evidence").
-constexpr std::string_view kFieldMenu = "WDT_FieldMenu_C";
 
 // Made on first use and never destroyed (ue/declare.h). Steam SDK Extensions.MenuBase and
 // BaseInputController, Engine.KismetSystemLibrary.

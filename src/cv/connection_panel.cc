@@ -77,7 +77,6 @@ namespace {
 // (research/connection-ui.md, "Field menu panel"). Target only the active top-level
 // field menu. Keep its native selection, action routing and Close prompt untouched.
 constexpr std::u16string_view kMenu = u"FieldMenu";
-constexpr std::string_view kOwner = "WDT_FieldMenu_C";
 constexpr std::string_view kStyle = "FieldName";
 constexpr std::size_t kSearchLimit = 256;
 // The cooked 1920x1080 canvas reserves through y=912 for Switch Display.
@@ -147,7 +146,7 @@ void Remove(ue::GameThread thread) {
 
 bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
   const auto& type = Ui().menu;
-  return type.Is(menu) && ue::ClassName(menu) == kOwner && type.is_active.Call(thread, menu) &&
+  return type.Is(menu) && ue::ClassName(menu) == kFieldMenu && type.is_active.Call(thread, menu) &&
          type.is_open.Call(thread, menu) && type.is_visible.Call(thread, menu) &&
          type.is_top.Call(thread, menu) && !type.is_closing.Call(thread, menu) &&
          !type.is_opening.Call(thread, menu) && !type.is_returning.Call(thread, menu);
@@ -181,7 +180,7 @@ Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
   }
   const auto menu = ui.ui_manager.get_menu.Call(thread, manager, *panel.name);
   if (menu && (!ue::LiveObject(thread, menu.Address()) || ue::IsTemplate(menu) ||
-               !ui.menu.Is(menu) || ue::ClassName(menu) != kOwner)) {
+               !ui.menu.Is(menu) || ue::ClassName(menu) != kFieldMenu)) {
     if (purpose == MenuRead::kPreview) return ue::Object{};
     return Fail("unexpected field menu owner");
   }

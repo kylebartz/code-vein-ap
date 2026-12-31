@@ -9,12 +9,18 @@
 #ifndef SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_
 #define SRC_CV_INTERNAL_CV_INVENTORY_CURSOR_H_
 
+#include <string_view>
+
 #include "base/error.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
 namespace cvap::cv {
+
+// Steam 1.53.93354: BP_FieldMenuUIComponent.Open requests this class with ShowCursor true
+// (research/connection-ui.md, "Stock mouse evidence").
+inline constexpr std::string_view kFieldMenu = "WDT_FieldMenu_C";
 
 [[nodiscard]] ue::Declarations& InventoryCursorDeclarations();
 

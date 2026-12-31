@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gml/mod.h"
@@ -33,8 +34,13 @@ int Hook(void* /*ctx*/, void* target, void* detour, void** original) {
 }
 int Unhook(void* /*ctx*/, void* /*target*/) { return 1; }
 
-// The host's other functions: the tests keep no reload state.
-void* State(void* /*ctx*/, const char* /*name*/, std::size_t /*size*/) { return nullptr; }
+// Only the development cursor test needs a host-owned block. The game caches the
+// first result across ticks, so its address must remain stable across fixtures.
+void* State(void* /*ctx*/, const char* name, std::size_t size) {
+  if (std::string_view(name) != "cvap.inventory-cursor.v1") return nullptr;
+  static std::vector<std::byte> storage(size);
+  return size == storage.size() ? storage.data() : nullptr;
+}
 
 // Installed before main runs, so every test starts with it.
 const bool kInstalled = [] {
