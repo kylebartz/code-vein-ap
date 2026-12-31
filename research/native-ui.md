@@ -1517,7 +1517,9 @@ lookup.
 `CodeVein/Content/Paks/`, the notices beside the DLL in `CodeVein/Binaries/Win64/scripts/`. The
 notices open with the icon's MIT notice, then the license of each library `code-vein-ap.dll` links
 (game-mod-libs, apclientpp, JSON for Modern C++, IXWebSocket, Mbed TLS, zlib), read at configure
-time from their fetched, hash-pinned sources. The release ZIP holds those three files, and
+time from their fetched, hash-pinned sources. CMake writes LF on both platforms. Replacing
+LF with CRLF reproduced all eight notice failures from the Windows package job at
+`8828030`. The release ZIP holds those three files, and
 `tools/release.py check` refuses one without the pak or the notices, with a pak that differs from
 a rebuild from the checkout, or with notices that don't open with the checkout's icon notice or
 lack one of the libraries. It also checks the complete notices file against a reviewed digest.

@@ -111,5 +111,14 @@ foreach(
     string(APPEND notices "\nIts json.hpp also names, under the same license:\n${holders}\n")
   endif()
 endforeach()
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" "${notices}")
+# The release check compares the entire file byte for byte on Linux and Windows.
+# file(CONFIGURE) terminates the substituted line itself.
+string(REGEX REPLACE "\n$" "" notices "${notices}")
+file(
+  CONFIGURE
+  OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt"
+  CONTENT "@notices@"
+  @ONLY
+  NEWLINE_STYLE LF
+)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" DESTINATION ${scripts_dir})
