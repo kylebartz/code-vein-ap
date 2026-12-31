@@ -272,11 +272,31 @@ struct LabelSlot {
 
 constexpr Address kTextTable = 0x3108cf0;
 constexpr std::array kLabelSlots = {
-    LabelSlot{"initialize", kTextTable, 0x2d8, 0xec4750, kSignatures.text_initialize},
-    LabelSlot{"destroy", kTextTable, 0x2d0, 0xeb7890, kSignatures.text_destroy},
-    LabelSlot{"copy", kTextTable, 0x2a8, 0xe96960, kSignatures.property_copy},
-    LabelSlot{"assign", kTextTable, 0x298, 0xeb5d70, kSignatures.text_copy},
-    LabelSlot{"set", 0x30e26c0, 0x328, 0xea10b0, kSignatures.object_set},
+    LabelSlot{.operation = "initialize",
+              .table = kTextTable,
+              .offset = 0x2d8,
+              .entry = 0xec4750,
+              .body = kSignatures.text_initialize},
+    LabelSlot{.operation = "destroy",
+              .table = kTextTable,
+              .offset = 0x2d0,
+              .entry = 0xeb7890,
+              .body = kSignatures.text_destroy},
+    LabelSlot{.operation = "copy",
+              .table = kTextTable,
+              .offset = 0x2a8,
+              .entry = 0xe96960,
+              .body = kSignatures.property_copy},
+    LabelSlot{.operation = "assign",
+              .table = kTextTable,
+              .offset = 0x298,
+              .entry = 0xeb5d70,
+              .body = kSignatures.text_copy},
+    LabelSlot{.operation = "set",
+              .table = 0x30e26c0,
+              .offset = 0x328,
+              .entry = 0xea10b0,
+              .body = kSignatures.object_set},
 };
 
 // Populated on the loader thread before installing the command. No writes after startup.
