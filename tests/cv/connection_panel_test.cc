@@ -65,7 +65,7 @@ TEST_CASE("a busy recorded panel keeps its record until it can be removed") {
       CHECK(panel.Pending());
       const auto status = panel.CheckRemoved();
       CHECK_FALSE(status);
-      if (!status) CHECK(status.error().message == "Settings panel removal pending");
+      if (!status) CHECK_EQ(status.error().message, "Settings panel removal pending");
       CHECK(panel.border == border_object);
       CHECK(panel.tree_index == tree_index);
       CHECK(detached.empty());

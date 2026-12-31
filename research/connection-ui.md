@@ -1643,7 +1643,8 @@ recorded root left behind. If the load guard holds back the root or its tree (it
 still holds it), the record stays. Removal is retried every six ticks while no card is
 shown, and before any new mount, which waits for it. While a retired root is still
 recorded, disabling the control or asking for its pointer state reports
-`Settings panel removal pending`. Wait for an absent reading before testing stock input. A slot that holds another object, or
+`Settings panel removal pending`. Wait for an absent reading before testing stock input.
+A slot that holds another object, or
 nothing, ends the record without touching that object. If shutdown cannot reach the game
 thread (paused or stalled) and no further load follows, the widgets survive with the menu.
 A closed view leaves only a check box that flips its mark and takes left clicks inside its
