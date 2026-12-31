@@ -43,6 +43,7 @@ struct InventoryOwner {
   ue::Object menu;
   ue::FName name;
   int menu_index = -1;
+  [[nodiscard]] bool Busy(ue::GameThread thread) const;
   [[nodiscard]] Result<void> ChangeCursor(ue::GameThread thread, bool enabled) const;
   bool operator==(const InventoryOwner&) const = default;
 };
@@ -51,6 +52,10 @@ struct InventoryOwner {
 // (empty on close) and revalidates the menu before restoring a previous owner.
 class InventoryCursorState {
  public:
+  [[nodiscard]] bool Busy(ue::GameThread thread) const;
+  [[nodiscard]] bool Changed() const { return changed_; }
+  [[nodiscard]] Result<void> Update(ue::GameThread thread, InventoryOwner next);
+
   template <typename Read, typename Write>
   [[nodiscard]] Result<void> Update(InventoryOwner next, Read read, Write write) {
     if (next == held_) return {};
@@ -90,6 +95,9 @@ class ConnectionPanelWatch {
   // Hidden inspections only. One attempt per settled selection, then wait for
   // two absent samples before considering a new selection.
   [[nodiscard]] bool ShouldMount(StatsOwner owner, uint64_t tick);
+  // If the original menu was busy on disable, retry cleanup even with no card or
+  // active watcher. Both objects outlive their queued jobs.
+  [[nodiscard]] Result<void> RetryCleanup(InventoryCursorState& cursor, uint64_t tick);
   [[nodiscard]] bool PreviewTick(bool shown, bool in_field, uint64_t tick);
   [[nodiscard]] bool Tick(bool in_field, uint64_t tick);
   enum class Work : uint8_t { kInspect, kRemove, kSkip };
@@ -108,6 +116,8 @@ class ConnectionPanelWatch {
   bool pending_ = false;
   bool leaving_ = false;
   bool stopped_ = false;
+  bool cleanup_queued_ = false;
+  uint64_t next_cleanup_ = 0;
   bool in_field_ = false;
   uint64_t next_ = 0;
 };

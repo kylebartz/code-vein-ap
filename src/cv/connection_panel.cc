@@ -140,9 +140,7 @@ InventoryCursorState* CursorState() {
     if (next.menu) return Fail("inventory cursor reload storage unavailable");
     return {};
   }
-  return saved->Update(
-      next, [thread](InventoryOwner owner) { return InventoryCursor(thread, owner.menu); },
-      [thread](InventoryOwner owner, bool enabled) { return owner.ChangeCursor(thread, enabled); });
+  return saved->Update(thread, next);
 }
 
 // The native UI manager owns the cursor count and the input mode. Only its
@@ -385,6 +383,12 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 
 }  // namespace
 
+Result<void> InventoryCursorState::Update(ue::GameThread thread, InventoryOwner next) {
+  return Update(
+      next, [thread](InventoryOwner owner) { return InventoryCursor(thread, owner.menu); },
+      [thread](InventoryOwner owner, bool enabled) { return owner.ChangeCursor(thread, enabled); });
+}
+
 void RestoreInventoryCursor(ue::GameThread game_thread) {
   entry::Run("restore inventory cursor", [&] { return UpdateCursor(game_thread, {}); });
 }
@@ -567,8 +571,28 @@ void ConnectionPanelWatch::Stop() {
   return Mount(thread, *owner, panel.read);
 }
 
+Result<void> ConnectionPanelWatch::RetryCleanup(InventoryCursorState& cursor, uint64_t tick) {
+  if (automatic_ || !cursor.Changed() || cleanup_queued_ || tick < next_cleanup_) return {};
+  next_cleanup_ = tick + 6;
+  const auto queued =
+      ue::QueueOnGameThread("inventory cursor", [this, &cursor](ue::GameThread thread) {
+        cleanup_queued_ = false;
+        if (!automatic_ && !cursor.Busy(thread)) {
+          entry::Run("restore inventory cursor", [&] { return cursor.Update(thread, {}); });
+        }
+        return ue::Step::kDone;
+      });
+  cleanup_queued_ = queued.has_value();
+  return queued;
+}
+
 void OnConnectionPanelTick(ue::GameThread game_thread) {
   auto& panel = State();
+  if (auto* cursor = CursorState();
+      cursor != nullptr && cursor->Changed() && !panel.watch.Automatic()) {
+    entry::Run("queue inventory cursor cleanup",
+               [&] { return panel.watch.RetryCleanup(*cursor, ue::TickCount()); });
+  }
   const bool shown = panel.shown.has_value();
   if (!shown && !panel.watch.Automatic()) return;
   if (!panel.watch.PreviewTick(shown, InField(game_thread), ue::TickCount())) return;

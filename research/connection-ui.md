@@ -1453,7 +1453,8 @@ name and compare field and getter before and after the call. Reject disagreement
 Record an override only for a previously false flag. Retain the menu slot,
 address and name as plain host data before the write, including if readback fails.
 The flag follows the menu across a widget tree rebuild. A busy slot stays pending
-for cleanup. Never write through a different slot occupant. Back, ownership loss,
+for cleanup. The game thread retries independently of the card and opt-in, with
+at most one job outstanding. Never write through a different slot occupant. Back, ownership loss,
 departure, disable and shutdown end the request. If the game thread stops through
 the shutdown timeout, a subsequent development load can finish cleanup. Without
 another load a surviving menu may keep its cursor until it is destroyed. The

@@ -199,6 +199,28 @@ TEST_CASE("cursor restoration waits for the original menu even without a widget 
       CHECK_FALSE(t.Flag());
       CHECK_EQ(t.log.sets.size(), 2);
     }
+    SUBCASE("disabling while busy is retried without a card or a reload") {
+      cv::ConnectionPanelWatch watch;
+      watch.SetAutomatic(true);
+      REQUIRE(watch.RetryCleanup(state, 1));
+      REQUIRE(test::Jobs().empty());
+      watch.SetAutomatic(false);
+      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+      REQUIRE_FALSE(state.Update(thread, {}));
+      REQUIRE(watch.RetryCleanup(state, 2));
+      test::RunJobs();
+      REQUIRE(t.Flag());
+      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
+      REQUIRE(watch.RetryCleanup(state, 8));
+      REQUIRE(watch.RetryCleanup(state, 14));
+      REQUIRE_EQ(test::Jobs().size(), 1);
+      test::RunJobs();
+      CHECK_FALSE(t.Flag());
+      CHECK_FALSE(state.Changed());
+      CHECK_EQ(t.log.sets.size(), 2);
+      REQUIRE(watch.RetryCleanup(state, 14));
+      CHECK(test::Jobs().empty());
+    }
     SUBCASE("a different menu now occupies the slot") {
       const auto array = t.engine.Globals().guobjectarray;
       const auto items = memory::Read<Address>(array + FakeEngine::kObjObjects);

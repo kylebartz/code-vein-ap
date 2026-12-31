@@ -107,14 +107,23 @@ CursorTypes& Types() {
 
 }  // namespace
 
+bool InventoryCursorState::Busy(ue::GameThread thread) const {
+  return changed_ && held_.Busy(thread);
+}
+
+bool InventoryOwner::Busy(ue::GameThread thread) const {
+  return !ue::StillAt(thread, menu_index, menu) &&
+         (menu_index < 0 || menu_index >= ue::detail::ObjectCount() ||
+          ue::detail::ObjectAt(menu_index) == menu);
+}
+
 Result<void> InventoryOwner::ChangeCursor(ue::GameThread thread, bool enabled) const {
   // StillAt excludes both busy and dead objects. Only a different occupant
   // proves this slot no longer needs cleanup. Never read a busy menu's name.
-  const auto live = ue::StillAt(thread, menu_index, menu);
-  if (!live && (menu_index < 0 || menu_index >= ue::detail::ObjectCount() ||
-                ue::detail::ObjectAt(menu_index) == menu)) {
+  if (Busy(thread)) {
     return Fail("inventory cursor owner temporarily unavailable");
   }
+  const auto live = ue::StillAt(thread, menu_index, menu);
   if (!live || ue::NameOf(live) != name) {
     if (enabled) return Fail("inventory owner changed before enabling the cursor");
     return {};
