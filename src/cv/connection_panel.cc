@@ -821,10 +821,12 @@ Result<std::optional<SettingsPointer>> ReadSettingsPointer(ue::GameThread game_t
   if (const auto ready = SettingsReady(); !ready) return std::unexpected(ready.error());
   const auto& panel = State();
   if (!panel.shown) {
-    if (const auto removed = Mounted().CheckRemoved(); !removed)
+    if (const auto removed = Mounted().CheckRemoved(); !removed) {
       return std::unexpected(removed.error());
+    }
+    return std::nullopt;
   }
-  if (!panel.settings || !panel.shown) return std::nullopt;
+  if (!panel.settings) return std::nullopt;
   const auto widgets = ReadSettings(game_thread);
   if (!widgets) return std::unexpected(widgets.error());
   return SettingsPointer{.sample = Sample(game_thread, *widgets),
