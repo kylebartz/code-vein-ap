@@ -597,7 +597,7 @@ cross-seed test, keeping evidence taken while the slot was unknown apart from a 
 new character gets only its own), and the slot data reader moved to non-throwing calls. The
 ground key match moved into `ap/generated.cc` unchanged. The DLL above predates them.
 
-**Limit: an unresolved Coin lives only in the host.** Its evidence is host state, kept per
+**Before #111, an unresolved Coin lived only in the host.** Its evidence is host state, kept per
 character and kind of room across a hot reload, a disconnect and other characters, but not across
 a process exit. The vanilla Coin is taken at the pickup, so a Coin taken while its room's setting
 is unknown (offline with no connection this session, or slot data the mod can't read) and not
@@ -762,8 +762,9 @@ another order, Vein's own receipts take their indices in that order.
 | 8 | Continue to Home Base, then Quit Game | Keep the room running | Unchanged | — |
 | 9 | Cold start, Offline Continue, travel back to the Underground | — | Replay 0–4; no new checks, receipts or `Goal` | Nothing given; taken pickups absent and chests open; no second completion notice; a returning partner set aside with its notice (#118, after `e02100`) |
 
-Take the Coin only while connected. A Coin taken before this session's room has connected waits
-only in the host and is lost at exit ([Generated rooms](#generated-rooms)). After play, compare
+Take the Coin while connected. If the room's extra pickup setting is unknown, #111 refuses
+the pickup. Wait for the setting and try again. The [host-only loss](#generated-rooms)
+predates that guard. After play, compare
 the server, tracker and inventory once. The expected final server state matches the loopback
 run below. Vein has checked all five, with receipts 0 Awake (611002, slot 1), 1 Sledgehammer
 (611004, 1), 2 Heavy Axe (611001, 2), 3 Seal (611002, 2) and 4 Antique Coin (611003, 1). Script

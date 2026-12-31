@@ -45,7 +45,8 @@ std::optional<int64_t> PickupLocation(const Saves& state, Ground placement) {
 
 LegacyPickups& PickupForBinding(Saves& state, std::string_view save_id) {
   // Each kind of room has its own evidence, so a pickup taken for one is never reported to the
-  // other after the config changes. Version 2 holds a GroundSet where version 1 held one bool.
+  // other after the config changes. Version 2 shares a one-byte LegacyPickups mask with
+  // older builds. Version 1 held one bool.
   const std::string_view kind = RigChecks(state) ? "rig" : "generated";
   const auto name = std::format("cvap.{}-pickup.binding.v2.{}", kind,
                                 archipelago::CheckLog::UnboundFileName(save_id));

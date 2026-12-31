@@ -12,6 +12,7 @@
 #include <string>
 
 #include "base/error.h"
+#include "ue/containers.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
@@ -36,18 +37,18 @@ struct FieldPointer {
 };
 [[nodiscard]] Result<std::optional<FieldPointer>> ReadFieldPointer(ue::GameThread game_thread);
 
-// The pair of live slots identifies one stock inventory and its own widget tree.
-// Only the game thread may use these handles. No input callback survives a reload.
+// The flag belongs to the menu, even when it rebuilds its tree. Recheck the slot
+// and name before restoring it. Only the game thread may use these handles.
 struct InventoryOwner {
   ue::Object menu;
-  ue::Object tree;
+  ue::FName name;
   int menu_index = -1;
-  int tree_index = -1;
+  [[nodiscard]] Result<void> ChangeCursor(ue::GameThread thread, bool enabled) const;
   bool operator==(const InventoryOwner&) const = default;
 };
 
 // Saved as plain host state. The caller supplies only the current eligible top menu
-// (empty on close) and revalidates both slots before restoring a previous owner.
+// (empty on close) and revalidates the menu before restoring a previous owner.
 class InventoryCursorState {
  public:
   template <typename Read, typename Write>

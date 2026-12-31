@@ -1421,6 +1421,18 @@ read here.
     path in `MenuBase` and `MenuPieceBase` gates on `bEnableMouseEvent` or the
     blocking menu, and check camera input under GameAndUI in the game.
 
+#### Stock readings on Steam 1.53.93354
+
+At `262d87a`, the controller reported the cursor hidden in the field, the inventory
+absent, and look input allowed. The first automatic sample after Escape was missed
+because the harness compared Windows line endings literally. Two later reads
+found a settled field menu, mouse enabled, blocking and always-show off, and the
+cursor hidden. After a closed-menu reload the early sample succeeded. The cursor
+was visible when Escape returned and hidden 17 and 19 seconds later with the
+same menu flags. No pointer motion or clicks. The game-test run passed 16/16.
+First ticks took 43.0 and 32.1 ms. These samples show the transition, without
+measuring the exact hide delay or establishing where motion would go.
+
 ### Automatic inventory cursor
 
 `auto-stats 1` in the development build follows the stock inventory before testing
@@ -1438,9 +1450,10 @@ It can return silently without changing anything. Require the actual field on
 `MenuBase`, one native bool with no shadow on the concrete class. Use its own
 name and compare field and getter before and after the call. Reject disagreement.
 
-Record an override only for a previously false flag. Retain the menu and tree
-slots as plain host data before the write, including if readback fails. Recheck
-both before restoring, never through a replacement. Back, ownership loss,
+Record an override only for a previously false flag. Retain the menu slot,
+address and name as plain host data before the write, including if readback fails.
+The flag follows the menu across a widget tree rebuild. A busy slot stays pending
+for cleanup. Never write through a different slot occupant. Back, ownership loss,
 departure, disable and shutdown end the request. If the game thread stops through
 the shutdown timeout, a subsequent development load can finish cleanup. Without
 another load a surviving menu may keep its cursor until it is destroyed. The

@@ -13,6 +13,7 @@
 #include "doctest/doctest.h"
 
 #include "base/memory.h"
+#include "cv/connection_panel.h"
 #include "cv/fake_game_thread.h"
 #include "cv/modules.h"
 #include "support/fake_memory.h"
@@ -55,19 +56,20 @@ struct Calls {
 Calls* calls = nullptr;
 
 void ProcessEvent(Address receiver, Address function, void* params) {
-  const std::span bytes(static_cast<std::byte*>(params), 24);
   if (function == calls->getter) {
     ++calls->getter_calls;
     const bool value = memory::Read<uint8_t>(receiver + kFlag) != 0;
-    bytes[0] = std::byte{static_cast<uint8_t>(value != calls->getter_lies)};
+    *static_cast<std::byte*>(params) = std::byte{static_cast<uint8_t>(value != calls->getter_lies)};
     return;
   }
   if (function == calls->top) {
+    const std::span bytes(static_cast<std::byte*>(params), 16);
     ++calls->top_calls;
     std::memcpy(bytes.subspan(8).data(), &calls->listener, sizeof(Address));
     return;
   }
   REQUIRE(function == calls->set);
+  const std::span bytes(static_cast<std::byte*>(params), 24);
   Calls::Set set{};
   std::memcpy(&set.object, bytes.data(), sizeof(Address));
   std::memcpy(&set.name, bytes.subspan(8).data(), sizeof(ue::FName));
@@ -168,6 +170,45 @@ struct Cursor {
   void SetFlag(bool value) { memory.Write<uint8_t>(menu + kFlag, value ? 1 : 0); }
   [[nodiscard]] ue::Object Menu() const { return ue::Object(menu); }
 };
+
+TEST_CASE("cursor restoration waits for the original menu even without a widget tree") {
+  Cursor t;
+  t.log.listener = t.menu;
+  test::OnGameThread([&](ue::GameThread thread) {
+    Cursor::Resolve(thread);
+    cv::InventoryCursorState state;
+    const cv::InventoryOwner owner{
+        .menu = t.Menu(), .name = ue::NameOf(t.Menu()), .menu_index = ue::ObjectIndex(t.Menu())};
+    const auto read = [thread](cv::InventoryOwner current) {
+      return cv::InventoryCursor(thread, current.menu);
+    };
+    const auto write = [thread](cv::InventoryOwner current, bool value) {
+      return current.ChangeCursor(thread, value);
+    };
+    REQUIRE(state.Update(owner, read, write));
+    REQUIRE(t.Flag());
+    t.log.listener = 0;
+
+    SUBCASE("the same slot is temporarily busy") {
+      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+      CHECK_FALSE(state.Update({}, read, write));
+      CHECK_EQ(t.log.sets.size(), 1);
+      t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
+      auto reloaded = state;
+      REQUIRE(reloaded.Update({}, read, write));
+      CHECK_FALSE(t.Flag());
+      CHECK_EQ(t.log.sets.size(), 2);
+    }
+    SUBCASE("a different menu now occupies the slot") {
+      const auto array = t.engine.Globals().guobjectarray;
+      const auto items = memory::Read<Address>(array + FakeEngine::kObjObjects);
+      t.memory.Write(items + (static_cast<Address>(owner.menu_index) * FakeEngine::kObjItemSize),
+                     t.other);
+      REQUIRE(state.Update({}, read, write));
+      CHECK_EQ(t.log.sets.size(), 1);
+    }
+  });
+}
 
 TEST_CASE("inventory input is owned only while the field menu is the top listener") {
   Cursor t;

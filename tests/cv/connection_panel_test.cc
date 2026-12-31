@@ -134,8 +134,8 @@ TEST_CASE("inventory cursor changes only one current owner and restores only its
   // The stock field menu auto-hides. Other MenuBase instances can already keep the cursor
   // (research/connection-ui.md, Stock cursor ownership).
   InventoryCursorState state;
-  const InventoryOwner first{.menu = ue::Object{1}, .tree = ue::Object{2}};
-  const InventoryOwner second{.menu = ue::Object{1}, .tree = ue::Object{3}};
+  const InventoryOwner first{.menu = ue::Object{1}, .name = {.index = 2}};
+  const InventoryOwner second{.menu = ue::Object{1}, .name = {.index = 3}};
   int reads = 0;
   int changes = 0;
   const auto read = [&](InventoryOwner owner) -> Result<bool> {
@@ -163,8 +163,8 @@ TEST_CASE("inventory cursor changes only one current owner and restores only its
 
 TEST_CASE("inventory cursor retains failed cleanup across reload and blocks a replacement") {
   InventoryCursorState state;
-  const InventoryOwner first{.menu = ue::Object{1}, .tree = ue::Object{2}};
-  const InventoryOwner next{.menu = ue::Object{3}, .tree = ue::Object{4}};
+  const InventoryOwner first{.menu = ue::Object{1}, .name = {.index = 2}};
+  const InventoryOwner next{.menu = ue::Object{3}, .name = {.index = 4}};
   int attempts = 0;
   const auto read = [](InventoryOwner) -> Result<bool> { return false; };
   const auto write = [&](InventoryOwner owner, bool enabled) -> Result<void> {

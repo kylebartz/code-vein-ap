@@ -134,20 +134,6 @@ InventoryCursorState* CursorState() {
   return kSaved;
 }
 
-[[nodiscard]] Result<void> ChangeCursor(ue::GameThread thread, InventoryOwner owner, bool enabled) {
-  const auto& ui = Ui();
-  if (const auto ready = ui.group.Ready(); !ready) return ready;
-  const auto menu = ue::StillAt(thread, owner.menu_index, owner.menu);
-  const auto tree = ue::StillAt(thread, owner.tree_index, owner.tree);
-  if (!menu || !tree || !ui.user_widget.Is(menu) || ue::IsTemplate(menu) ||
-      ue::ClassName(menu) != kOwner || !ui.widget_tree.Is(tree) ||
-      ui.user_widget.widget_tree.Read(menu) != tree) {
-    if (enabled) return Fail("inventory owner changed before enabling the cursor");
-    return {};  // The original tree is gone. Never restore through its replacement.
-  }
-  return SetInventoryCursor(thread, menu, enabled);
-}
-
 [[nodiscard]] Result<void> UpdateCursor(ue::GameThread thread, InventoryOwner next) {
   auto* saved = CursorState();
   if (saved == nullptr) {
@@ -156,9 +142,7 @@ InventoryCursorState* CursorState() {
   }
   return saved->Update(
       next, [thread](InventoryOwner owner) { return InventoryCursor(thread, owner.menu); },
-      [thread](InventoryOwner owner, bool enabled) {
-        return ChangeCursor(thread, owner, enabled);
-      });
+      [thread](InventoryOwner owner, bool enabled) { return owner.ChangeCursor(thread, enabled); });
 }
 
 // The native UI manager owns the cursor count and the input mode. Only its
@@ -168,15 +152,8 @@ InventoryCursorState* CursorState() {
   const auto top = OwnsInventoryInput(thread, menu);
   if (!top) return std::unexpected(top.error());
   if (!*top) return UpdateCursor(thread, {});
-  const auto tree = Ui().user_widget.widget_tree.Read(menu);
-  if (!ue::LiveObject(thread, tree.Address()) || !Ui().widget_tree.Is(tree) ||
-      ue::IsTemplate(tree)) {
-    return Fail("no live inventory tree for the cursor");
-  }
-  return UpdateCursor(thread, {.menu = menu,
-                               .tree = tree,
-                               .menu_index = ue::ObjectIndex(menu),
-                               .tree_index = ue::ObjectIndex(tree)});
+  return UpdateCursor(
+      thread, {.menu = menu, .name = ue::NameOf(menu), .menu_index = ue::ObjectIndex(menu)});
 }
 
 void Remove(ue::GameThread thread) {

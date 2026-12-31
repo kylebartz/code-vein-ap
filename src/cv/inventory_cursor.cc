@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "base/error.h"
+#include "cv/connection_panel.h"
 #include "cv/instance.h"
 #include "ue/containers.h"
 #include "ue/declare.h"
@@ -105,6 +106,21 @@ CursorTypes& Types() {
 }
 
 }  // namespace
+
+Result<void> InventoryOwner::ChangeCursor(ue::GameThread thread, bool enabled) const {
+  // StillAt excludes both busy and dead objects. Only a different occupant
+  // proves this slot no longer needs cleanup. Never read a busy menu's name.
+  const auto live = ue::StillAt(thread, menu_index, menu);
+  if (!live && (menu_index < 0 || menu_index >= ue::detail::ObjectCount() ||
+                ue::detail::ObjectAt(menu_index) == menu)) {
+    return Fail("inventory cursor owner temporarily unavailable");
+  }
+  if (!live || ue::NameOf(live) != name) {
+    if (enabled) return Fail("inventory owner changed before enabling the cursor");
+    return {};
+  }
+  return SetInventoryCursor(thread, menu, enabled);
+}
 
 ue::Declarations& InventoryCursorDeclarations() { return Types().group; }
 
