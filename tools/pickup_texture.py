@@ -10,12 +10,13 @@ checks against libpng (assets/README.md).
 import argparse
 import hashlib
 from pathlib import Path
-import shutil
 import struct
 
 _ROOT = Path(__file__).resolve().parents[1]
 # T_Archipelago.bgra, decoded by libpng 1.6.59 (assets/README.md).
 SURFACE_SHA256 = "9f80e79ac3099b1ab5016b83576bab0d702f23da833e646a4a18e09157782702"
+# The upstream MIT notice that ships with it, as task pickup-icon stages it (assets/README.md).
+LICENSE_SHA256 = "f66c14cec56600dec0a63c5dc14d9fe3dc4efbcdfbf34b100b6fcf1f1e3ded00"
 SIZE = 512
 PACKAGE = "/Game/CodeVeinAP/T_Archipelago"
 OBJECT = "T_Archipelago"
@@ -269,12 +270,15 @@ def build(stage, output):
     bgra = (stage / "T_Archipelago.bgra").read_bytes()
     if hashlib.sha256(bgra).hexdigest() != SURFACE_SHA256:
         raise ValueError("staged surface is not the checked T_Archipelago.bgra")
+    notice = (stage / "LICENSE").read_bytes()
+    if hashlib.sha256(notice).hexdigest() != LICENSE_SHA256:
+        raise ValueError("staged LICENSE is not the checked upstream notice")
     uasset, uexp = package(bgra)
     folder = PACKAGE.removeprefix("/Game/")
     contents = pak([(f"{folder}.uasset", uasset), (f"{folder}.uexp", uexp)])
     output.mkdir(parents=True, exist_ok=True)
     (output / PAK).write_bytes(contents)
-    shutil.copyfile(stage / "LICENSE", output / "LICENSE")
+    (output / "LICENSE").write_bytes(notice)
     return output / PAK
 
 
@@ -283,7 +287,10 @@ def main():
     parser.add_argument("--stage", type=Path, default=_ROOT / "local" / "pickup-icon")
     parser.add_argument("--output", type=Path, default=_ROOT / "local" / "pickup-texture")
     args = parser.parse_args()
-    path = build(args.stage, args.output)
+    try:
+        path = build(args.stage, args.output)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     print(f"Wrote {path} ({PACKAGE}.{OBJECT})")
 
 

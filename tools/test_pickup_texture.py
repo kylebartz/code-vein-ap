@@ -5,12 +5,15 @@ single-mip PF_B8G8R8A8 UI textures use it, their name hashes, and the libpng sur
 (research/native-ui.md, "A texture package"; assets/README.md).
 """
 
+import contextlib
 import hashlib
 import io
+import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 import pickup_texture
 from story_audit_kismet import Package
@@ -18,6 +21,7 @@ from story_audit_pak import Pak
 from story_audit_pak import read_string
 
 _TAG = b"\xc1\x83\x2a\x9e"
+_ASSETS = Path(__file__).resolve().parents[1] / "assets" / "archipelago"
 
 
 def _surface():
@@ -82,6 +86,10 @@ def pixels(uexp, size):
 class PickupTextureTest(unittest.TestCase):
     def setUp(self):
         self.surface = _surface()
+        # The notice as the pinned manifest names it, independent of the writer's constant.
+        self.notice = (_ASSETS / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
+        manifest = json.loads((_ASSETS / "import.json").read_bytes())
+        self.assertEqual(hashlib.sha256(self.notice).hexdigest(), manifest["sha256"]["LICENSE"])
         self.uasset, self.uexp = pickup_texture.package(self.surface)
 
     def test_name_hashes_match_cooked_name_tables(self):
@@ -160,15 +168,74 @@ class PickupTextureTest(unittest.TestCase):
         index = data[archive.index_offset : archive.index_offset + index_size]
         self.assertEqual(data[-20:], hashlib.sha1(index).digest())
 
-    def test_build_needs_the_checked_surface_and_ships_the_license(self):
+    def stage(self, folder, notice):
+        stage = Path(folder) / "stage"
+        stage.mkdir()
+        if notice is not None:
+            (stage / "LICENSE").write_bytes(notice)
+        (stage / "T_Archipelago.bgra").write_bytes(self.surface)
+        return stage
+
+    def build(self, stage, output):
+        # The stand-in surface takes the checked surface's place; the notice stays pinned.
+        digest = hashlib.sha256(self.surface).hexdigest()
+        with mock.patch.object(pickup_texture, "SURFACE_SHA256", digest):
+            return pickup_texture.build(stage, output)
+
+    def test_build_needs_the_checked_surface(self):
         with tempfile.TemporaryDirectory() as folder:
-            stage, output = Path(folder) / "stage", Path(folder) / "out"
-            stage.mkdir()
-            (stage / "LICENSE").write_text("MIT\n")
-            (stage / "T_Archipelago.bgra").write_bytes(self.surface)
-            with self.assertRaises(ValueError):
+            stage, output = self.stage(folder, self.notice), Path(folder) / "out"
+            with self.assertRaisesRegex(ValueError, "surface"):
                 pickup_texture.build(stage, output)
             self.assertFalse(output.exists())
+
+    def test_build_refuses_a_missing_or_altered_notice_before_writing(self):
+        for notice in (None, b"MIT\n", self.notice.replace(b"Permission", b"permission")):
+            with (
+                self.subTest(notice=notice and notice[:16]),
+                tempfile.TemporaryDirectory() as folder,
+            ):
+                stage, output = self.stage(folder, notice), Path(folder) / "out"
+                with self.assertRaises(FileNotFoundError if notice is None else ValueError):
+                    self.build(stage, output)
+                self.assertFalse(output.exists())
+
+    def test_build_ships_the_pak_and_the_notice_byte_for_byte(self):
+        with tempfile.TemporaryDirectory() as folder:
+            stage, output = self.stage(folder, self.notice), Path(folder) / "out"
+            path = self.build(stage, output)
+            self.assertEqual(path, output / pickup_texture.PAK)
+            self.assertEqual(
+                sorted(entry.name for entry in output.iterdir()),
+                sorted([pickup_texture.PAK, "LICENSE"]),
+            )
+            self.assertEqual((output / "LICENSE").read_bytes(), self.notice)
+            archive = Pak(io.BytesIO(path.read_bytes()))
+            asset = "CodeVein/Content/CodeVeinAP/T_Archipelago"
+            uasset = archive.read(archive.entries[f"{asset}.uasset"])
+            uexp = archive.read(archive.entries[f"{asset}.uexp"])
+            self.assertIsNone(texture_problem(uasset, uexp))
+
+    def test_command_line_reports_a_bad_stage_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as folder:
+            argv = [
+                "pickup_texture",
+                "--stage",
+                str(Path(folder) / "missing"),
+                "--output",
+                str(Path(folder) / "out"),
+            ]
+            stderr = io.StringIO()
+            with (
+                mock.patch("sys.argv", argv),
+                contextlib.redirect_stderr(stderr),
+                self.assertRaises(SystemExit) as exit_,
+            ):
+                pickup_texture.main()
+            self.assertEqual(exit_.exception.code, 2)
+            self.assertIn("error: ", stderr.getvalue())
+            self.assertIn("missing", stderr.getvalue())
+            self.assertFalse((Path(folder) / "out").exists())
 
 
 if __name__ == "__main__":

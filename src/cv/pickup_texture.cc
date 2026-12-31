@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <string>
 #include <string_view>
 
 #include "base/error.h"
@@ -27,6 +28,7 @@ constexpr int32_t kSize = 512;
 
 // Steam 1.53.93354 SDK, Texture2D.Blueprint_GetSizeX and GetSizeY. Their native reads
 // PlatformData's size and returns 0 without it (research/native-ui.md, "A game-owned Texture2D").
+// Package is CoreUObject's UPackage, the class of every loaded package (UE 4.18).
 struct TextureTypes {
   ue::Declarations group{"pickup texture"};
 
@@ -35,6 +37,7 @@ struct TextureTypes {
     ue::MemberFunction<int32_t()> width{*this, "Blueprint_GetSizeX", {}};
     ue::MemberFunction<int32_t()> height{*this, "Blueprint_GetSizeY", {}};
   } texture{group};
+  ue::Bind package{group, "Package"};
 };
 
 TextureTypes& Types() {
@@ -53,7 +56,8 @@ bool LiveTexture(ue::GameThread thread, ue::Object object) {
   if (!LiveTexture(thread, texture)) return Fail("the pickup texture is not a live Texture2D");
   if (ue::ObjectName(texture) != kObject) return Fail("unexpected pickup texture name");
   const ue::Object package = ue::Outer(texture);
-  if (!ue::LiveObject(thread, package.Address()) || ue::ClassName(package) != "Package" ||
+  const auto package_class = ue::Class(Types().package.Type().Address());
+  if (!ue::LiveObject(thread, package.Address()) || ue::ClassOf(package) != package_class ||
       ue::ObjectName(package) != kPackage || ue::Outer(package)) {
     return Fail("the pickup texture is not in its own package");
   }
@@ -80,9 +84,12 @@ Result<PickupTextureStatus> CheckPickupTexture(ue::GameThread thread, const Asse
   }
 
   status.found = true;
+  // A getter runs game code, so each one is followed by the liveness check before the next use.
+  constexpr std::string_view kExpired = "the pickup texture expired during the check";
   status.width = types.texture.width.Call(thread, *texture);
+  if (!LiveTexture(thread, *texture)) return Fail(std::string(kExpired));
   status.height = types.texture.height.Call(thread, *texture);
-  if (!LiveTexture(thread, *texture)) return Fail("the pickup texture expired during the check");
+  if (!LiveTexture(thread, *texture)) return Fail(std::string(kExpired));
   if (status.width != kSize || status.height != kSize) {
     return Fail(std::format("the pickup texture is {}x{}, expected {}x{}", status.width,
                             status.height, kSize, kSize));

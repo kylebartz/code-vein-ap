@@ -1457,10 +1457,13 @@ package in a pak of the mod's own, and the shipped loader loads it by name.
     game input. From the checked surface it writes
     `/Game/CodeVeinAP/T_Archipelago.T_Archipelago` (512 × 512, `NeverStream`, clamp,
     `TC_EditorIcon`, UI group, sRGB default) into `local/pickup-texture/`, as a stored v4 pak
-    with entry and index SHA-1s and the MIT license beside it. Two runs produced identical
-    bytes. Its tests use the repository's own pak and package readers and a structural
-    checker of their own. The checker accepted all 105 stock textures and the written
-    package. It rejected a moved payload, a wrong count, wrong flags, a wrong format string,
+    with entry and index SHA-1s and the MIT license beside it. Before it writes anything it
+    checks the staged surface and the staged notice against their pinned SHA-256s, then writes
+    the checked notice bytes. A missing or altered notice, a missing stage or an unwritable
+    output is reported as a command-line error, with no output written for a bad input. Two
+    runs produced identical bytes. Its tests use the repository's own pak and package readers
+    and a structural checker of their own. The checker accepted all 105 stock textures and the
+    written package. It rejected a moved payload, a wrong count, wrong flags, a wrong format string,
     a wrong trailing size and a broken tail tag. Moving the payload by four bytes in the
     writer turned the tests red.
 *   **Independent reader.** CUE4Parse 1.2.2.202612 with the census's lock and `GAME_CodeVein`
@@ -1479,21 +1482,24 @@ game. The next send loads it again. Nothing remains to undo on unload or hot rel
 missing pak or a wrong class keeps the Chemical Light icon, and the mod should remember the
 absence for the load instead of retrying on every send.
 
-**Development command (#135).** `pickup-texture` runs after the grant readiness gate (an
-Offline host field, a live player past the prologue, no menu, dialog or cutscene). It calls
-`LoadAsset` once for `CodeVein/Content/CodeVeinAP/T_Archipelago` through the shipped
-`GetAsset` declaration and times only that call. It requires a live, non-template object of
-exactly `Texture2D` named `T_Archipelago`, whose outer is the top-level package
-`/Game/CodeVeinAP/T_Archipelago`. Only then does it read `Blueprint_GetSizeX` and
-`Blueprint_GetSizeY`, which return 0 without platform data. It checks liveness again after
-those reads and requires 512 × 512. It reports plain data and keeps no reference. A null
-lookup reports "not found". Nothing displays, grants, writes or retries, and no send uses the
-texture. In `test_cv --test-case='pickup texture*'` the fake engine accepts the written texture.
-It rejects another name, a subclass, a class default object, an object still loading, another
-or nested package, a non-package outer, a wrong size, zero size and expiry during the size
-reads. Removing any one of nine guards (template, exact class, name, package name, nested
-package, recheck, size, identity before the size reads, absence) turned the tests red. No game
-code ran.
+**Development command (#135).** `pickup-texture` runs after the grant readiness gate (an Offline
+host field, a live player past the prologue, no menu, dialog or cutscene). It calls `LoadAsset` once
+for `CodeVein/Content/CodeVeinAP/T_Archipelago` through the shipped `GetAsset` declaration and times
+only that call. It requires a live, non-template object of exactly `Texture2D` named
+`T_Archipelago`, whose outer is the top-level package `/Game/CodeVeinAP/T_Archipelago` and of the
+resolved `Package` class. Only then does it read `Blueprint_GetSizeX` and `Blueprint_GetSizeY`,
+which return 0 without platform data. It checks liveness again after each read, so an object that
+expired in the width getter is never passed to the height getter, and it requires 512 × 512.
+`LoadArticle` and `LoadAsset` share one `GetAsset` call; `LoadArticle`'s classification is
+unchanged. It reports plain data and keeps no reference. A null lookup reports "not found". Nothing
+displays, grants, writes or retries, and no send uses the texture. In
+`test_cv --test-case='pickup texture*'` the fake engine accepts the written texture. It rejects
+another name, a subclass, a class default object, an object still loading, another or nested
+package, a non-package outer (nested or top-level), a wrong size, zero size and expiry during either
+size read. The expected lookup path is written out in the test, not taken from the mod's constant.
+Removing any one of nine guards (template, exact class, name, package name, nested package, recheck,
+size, identity before the size reads, absence) turned the tests red, and so did the earlier single
+recheck after both reads, a removed package class check and a changed lookup path. No game code ran.
 
 To try it later in a live window, run `task pickup-icon` and `task pickup-texture`. Copy
 `local/pickup-texture/CodeVeinAP-WindowsNoEditor.pak` and its `LICENSE` by hand into a
@@ -1503,7 +1509,10 @@ lookup. Remove both files afterwards. `task deploy` does not install them.
 
 **Open before any send uses it.**
 
-1.  A live run of `pickup-texture`: the pak mounts and the checks pass.
+1.  Steam evidence, none of it gathered yet: `task game-test` on Steam 1.53.93354, and a live
+    run of `pickup-texture` with and without the pak and after a hot reload (the pak mounts,
+    the checks pass, the replies and logs), with the cold and resident lookup times and the
+    performance results before and after.
 2.  The cost of the first synchronous load on the game thread (performance budget) and of a
     reload after collection.
 3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. The first

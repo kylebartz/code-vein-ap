@@ -187,20 +187,27 @@ template <typename Component>
       .stored = EquipmentCount(type.storage_entry, type.storage.Read(*component), article, level)};
 }
 
-}  // namespace
-
-ue::Declarations& InventoryDeclarations() { return Types().group; }
-
-Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) {
+// The object at a CodeVein/Content/ asset path through AssetRegistryHelpers.GetAsset, or null.
+[[nodiscard]] Result<ue::Object> GetAsset(ue::GameThread game_thread, std::string_view asset) {
   const InventoryTypes& types = Types();
   if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
   const auto path = ArticleObjectPath(asset);
   if (!path) return std::unexpected(path.error());
   const auto name = StringToName(game_thread, *path);
   if (!name) return std::unexpected(name.error());
+  return types.assets.get_asset.Call(game_thread, AssetData{.object_path = *name});
+}
 
-  const ue::Object article =
-      types.assets.get_asset.Call(game_thread, AssetData{.object_path = *name});
+}  // namespace
+
+ue::Declarations& InventoryDeclarations() { return Types().group; }
+
+Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) {
+  const InventoryTypes& types = Types();
+  const auto loaded = GetAsset(game_thread, asset);
+  if (!loaded) return std::unexpected(loaded.error());
+
+  const ue::Object article = *loaded;
   if (types.weapon.Is(article)) return Article{.object = article, .kind = ArticleKind::kWeapon};
   if (types.veil.Is(article)) return Article{.object = article, .kind = ArticleKind::kVeil};
   if (types.blood_code.Is(article)) {
@@ -218,13 +225,7 @@ Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) 
 
 #ifdef CVAP_DEV
 Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset) {
-  const InventoryTypes& types = Types();
-  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
-  const auto path = ArticleObjectPath(asset);
-  if (!path) return std::unexpected(path.error());
-  const auto name = StringToName(game_thread, *path);
-  if (!name) return std::unexpected(name.error());
-  return types.assets.get_asset.Call(game_thread, AssetData{.object_path = *name});
+  return GetAsset(game_thread, asset);
 }
 
 #endif

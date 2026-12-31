@@ -4,6 +4,7 @@
 #include "cv/pickup_texture.h"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -33,8 +34,10 @@ constexpr uint32_t kNative = 0x400;
 // UObject::ProcessEvent's vtable slot in the fake (as in fake_display_item.h).
 constexpr Address kProcessEvent = 0x1F8;
 
-// What tools/pickup_texture.py writes (research/native-ui.md, "A texture package").
+// What tools/pickup_texture.py writes (research/native-ui.md, "A texture package"), and the
+// asset path its pak mounts it at (../../../CodeVein/Content/ + CodeVeinAP/T_Archipelago).
 constexpr std::string_view kPackage = "/Game/CodeVeinAP/T_Archipelago";
+constexpr std::string_view kAsset = "CodeVein/Content/CodeVeinAP/T_Archipelago";
 
 struct Fixture;
 Fixture* active = nullptr;
@@ -56,7 +59,7 @@ struct Fixture {
   std::vector<std::string> lookups;
   std::vector<Address> size_reads;
   bool fail_lookup = false;
-  bool expire_on_read = false;
+  Address expire_after = 0;  // the getter after which the texture is no longer loaded
 
   Fixture() {
     active = this;
@@ -87,7 +90,7 @@ struct Fixture {
     active->size_reads.push_back(receiver);
     const int32_t value = function == active->width_fn ? active->width : active->height;
     std::memcpy(params, &value, sizeof(value));
-    if (active->expire_on_read) {
+    if (function == active->expire_after) {
       active->memory.Write<int32_t>(receiver + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
     }
   }
@@ -106,48 +109,54 @@ struct Fixture {
 TEST_CASE("pickup texture check accepts only the package's own 512 square Texture2D") {
   Fixture f;
   std::string error;
-  bool reads_size = true;
+  std::size_t reads = 2;
   SUBCASE("the written texture") { error = ""; }
   SUBCASE("another object name") {
     f.returned = f.Texture("T_Other", f.texture_class, f.package);
     error = "unexpected pickup texture name";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("a derived class") {
     const Address derived = f.engine.MakeClass("LightMapTexture2D", f.texture_class, 0x110);
     f.returned = f.Texture("T_Archipelago", derived, f.package);
     error = "the pickup texture is not a live Texture2D";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("a class default object") {
     f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags,
                             FakeEngine::kRfClassDefaultObject);
     error = "the pickup texture is not a live Texture2D";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("an object still loading") {
     f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
     error = "the pickup texture is not a live Texture2D";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("a package of another name") {
     const Address other = f.engine.AddObject("/Game/UserInterface/Icons", f.engine.PackageClass());
     f.returned = f.Texture("T_Archipelago", f.texture_class, other);
     error = "the pickup texture is not in its own package";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("an outer that is not a package") {
     const Address owner = f.Texture(kPackage, f.texture_class, f.package);
     f.returned = f.Texture("T_Archipelago", f.texture_class, owner);
     error = "the pickup texture is not in its own package";
-    reads_size = false;
+    reads = 0;
+  }
+  SUBCASE("a top-level outer of another class") {
+    const Address owner = f.engine.AddObject(kPackage, f.engine.ObjectClass());
+    f.returned = f.Texture("T_Archipelago", f.texture_class, owner);
+    error = "the pickup texture is not in its own package";
+    reads = 0;
   }
   SUBCASE("a nested package") {
     const Address outer = f.engine.AddObject("Outer", f.engine.PackageClass());
     const Address nested = f.engine.AddObject(kPackage, f.engine.PackageClass(), outer);
     f.returned = f.Texture("T_Archipelago", f.texture_class, nested);
     error = "the pickup texture is not in its own package";
-    reads_size = false;
+    reads = 0;
   }
   SUBCASE("another size") {
     f.height = 256;
@@ -158,8 +167,13 @@ TEST_CASE("pickup texture check accepts only the package's own 512 square Textur
     f.height = 0;
     error = "the pickup texture is 0x0, expected 512x512";
   }
-  SUBCASE("expired while its size was read") {
-    f.expire_on_read = true;
+  SUBCASE("expired while its width was read") {
+    f.expire_after = f.width_fn;
+    error = "the pickup texture expired during the check";
+    reads = 1;
+  }
+  SUBCASE("expired while its height was read") {
+    f.expire_after = f.height_fn;
     error = "the pickup texture expired during the check";
   }
 
@@ -167,7 +181,7 @@ TEST_CASE("pickup texture check accepts only the package's own 512 square Textur
   test::OnGameThread([&](ue::GameThread thread) {
     const auto status = f.Check(thread);
 
-    CHECK_EQ(f.lookups, std::vector<std::string>{std::string(cv::kPickupTextureAsset)});
+    CHECK_EQ(f.lookups, std::vector<std::string>{std::string(kAsset)});
     if (error.empty()) {
       REQUIRE(status);
       CHECK(status->found);
@@ -178,12 +192,8 @@ TEST_CASE("pickup texture check accepts only the package's own 512 square Textur
       REQUIRE_FALSE(status);
       CHECK_EQ(status.error().message, error);
     }
-    if (reads_size) {
-      CHECK_EQ(f.size_reads, std::vector<Address>{f.returned, f.returned});
-    } else {
-      CHECK(f.size_reads.empty());
-    }
-    if (!f.expire_on_read) {
+    CHECK_EQ(f.size_reads, std::vector<Address>(reads, f.returned));
+    if (f.expire_after == 0) {
       CHECK(memory::Read<std::array<uint8_t, 0x110>>(f.texture) == before);
     }
   });
