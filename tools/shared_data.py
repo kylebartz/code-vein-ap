@@ -21,6 +21,7 @@ _ITEM_FIELDS = dict(
 )
 # Item kinds; a seal is mod state (docs/scope.md, "What is randomized"), with no article.
 _ITEM_KINDS = ("material", "weapon", "valuable", "seal")
+_UNDERGROUND_KINDS = ("consumable", "map", "veil")
 _LOCATION_FIELDS = dict(
     id=int,
     key=str,
@@ -91,14 +92,14 @@ def _count(count, label):
     )
 
 
-def _items(catalog):
+def _items(catalog, kinds):
     vanilla = {row["vanilla_item"] for row in catalog["locations"]}
     for row in catalog["items"]:
         label = row["key"]
         _count(row["count"], label)
         _require(not row["unique"] or row["count"] == 1, f"{label}: unique grant count must be 1")
         _require(row["group"] in catalog["groups"], f"{label}: unknown group")
-        _require(row["kind"] in _ITEM_KINDS, f"{label}: unknown item kind")
+        _require(row["kind"] in kinds, f"{label}: unknown item kind")
         if row["kind"] == "seal":
             _require(row["article"] is None and row["unique"], f"{label}: a seal is unique state")
         else:
@@ -153,7 +154,7 @@ def _locations(catalog):
     )
 
 
-def _validate(catalog):
+def _validate(catalog, kinds=_ITEM_KINDS):
     _fields(
         catalog,
         dict(
@@ -189,7 +190,7 @@ def _validate(catalog):
         for row in catalog[table]:
             code = row["id"]
             _require(code in allowed, f"{table} ID range: {code}")
-    _items(catalog)
+    _items(catalog, kinds)
     _locations(catalog)
 
 
@@ -226,7 +227,8 @@ def _tracker(catalog):
     }
 
 
-def _header(catalog):
+def _header(catalog, kinds):
+    item_kinds = ", ".join("k" + kind.title() for kind in kinds)
     items = "\n".join(
         f"""    Item{{{row["id"]}, ItemKind::k{row["kind"].title()},
          "{row["article"] or ""}",
@@ -267,7 +269,7 @@ inline constexpr std::array<std::string_view, {len(catalog["features"])}> kFeatu
 }}}};
 
 // A seal is mod state: the save's receipts say whether it has one (data/README.md).
-enum class ItemKind {{ kMaterial, kWeapon, kValuable, kSeal }};
+enum class ItemKind {{ {item_kinds} }};
 
 struct Item {{
   std::int32_t id;
@@ -306,11 +308,44 @@ static_assert(std::ranges::adjacent_find(kLocations, {{}}, &Location::id) == kLo
 """
 
 
-def _generate(source, output):
+def _expand_underground(catalog, source):
+    """Add #124 placements without duplicating the preview or changing an existing identity."""
+    extension = json.loads(
+        (source / "underground.json").read_text(encoding="utf-8"), object_pairs_hook=_object
+    )
+    _fields(
+        extension,
+        dict(base_data_version=int, data_version=int, groups=dict, items=list, locations=list),
+        "underground",
+    )
+    _require(extension["base_data_version"] == catalog["data_version"], "wrong base version")
+    _require(extension["data_version"] > catalog["data_version"], "data_version must increase")
+    _require(not (extension["groups"].keys() & catalog["groups"].keys()), "duplicate group")
+    catalog["data_version"] = extension["data_version"]
+    catalog["groups"].update(extension["groups"])
+    for table in _ID_RANGES:
+        catalog[table].extend(extension[table])
+
+
+def _generate(source, output, underground):
     catalog = json.loads(
         (source / "catalog.json").read_text(encoding="utf-8"), object_pairs_hook=_object
     )
     _validate(catalog)
+    kinds = _ITEM_KINDS
+    if underground:
+        _expand_underground(catalog, source)
+        kinds += _UNDERGROUND_KINDS
+        _validate(catalog, kinds)
+        # The world adds exactly one receipt per active location, even for bundles.
+        counts = {item["id"]: item["count"] for item in catalog["items"]}
+        for row in catalog["locations"]:
+            key = row["key"]
+            _require(
+                row["vanilla_count"] == counts[row["vanilla_item"]],
+                f"{key}: vanilla count does not match grant",
+            )
+
     for table in _ID_RANGES:
         catalog[table].sort(key=lambda row: row["id"])
     catalog["regions"].sort(key=lambda row: row["key"])
@@ -319,7 +354,7 @@ def _generate(source, output):
 
     world = {**catalog, "location_groups": _location_groups(catalog)}
     artifacts = {
-        "shared_data.h": _header(catalog),
+        "shared_data.h": _header(catalog, kinds),
         "world.json": json.dumps(world, indent=2, sort_keys=True) + "\n",
         "tracker.json": json.dumps(_tracker(catalog), indent=2, sort_keys=True) + "\n",
     }
@@ -332,10 +367,16 @@ def main():
     """Generate all three projections or fail with a validation diagnostic."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=_ROOT / "data")
-    parser.add_argument("--output", type=Path, default=_ROOT / "build" / "shared-data")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--underground",
+        action="store_true",
+        help="project all 34 positions for offline checks only (default output build/underground)",
+    )
     args = parser.parse_args()
     try:
-        _generate(args.data, args.output)
+        folder = "underground" if args.underground else "shared-data"
+        _generate(args.data, args.output or _ROOT / "build" / folder, args.underground)
     except (ValueError, OSError) as error:
         print(f"Shared data: {error}", file=sys.stderr)
         return 1

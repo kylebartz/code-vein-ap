@@ -82,3 +82,33 @@ Each new test was seen failing once, with a focused mutation, then restored and 
 The world mutants were copies of `apworld/codevein` built into their own archives in the
 isolated Archipelago 0.6.8 checkout and tested with the repository's world tests; no room was
 generated.
+
+## Expanded Underground generation (#124)
+
+The [offline catalog](../data/README.md#offline-underground-catalog-124) produced 25 item
+definitions including the Seal and 34 distinct checks. `tools/test_shared_data.py` compares
+the placements against the [Steam journal](checks-rcu.md#underground-catalog-124) and the
+preview identities against the unchanged base. A C++23 compile of the generated header checked
+the counts, exit map, veil and Chemical Light bundle. Default generation produced byte-identical
+preview tables for all three consumers.
+
+On 2026-12-30, Archipelago 0.6.8 (54803be) generated the following rooms in a private
+headless checkout with the opt-in archive installed under `custom_worlds/`. Use one YAML
+per slot, ordered by filename, with `partner: none`. Compare each generated slot's location
+IDs, feature flags and receipts by recipient against the active catalog, including amounts of
+each distinct item. All six rooms matched. Each gated slot received one Seal and four Awake
+copies. No Seal was at its own Oliver or either of its own exit-side checks.
+
+| Generator seed | Slot 1 options | Slot 2 options | Active checks by slot |
+|---|---|---|---|
+| 124000 | neither | — | 33 |
+| 124001 | Seal | — | 33 |
+| 124002 | extra | — | 34 |
+| 124003 | extra and Seal | — | 34 |
+| 124004 | Seal | extra | 33, 34 |
+| 124005 | extra and Seal | Seal | 34, 33 |
+
+The Checks Only ZIP passed the Lua callback tests with both settings toggled independently.
+These cover hidden, reachable, blocked and cleared states, Seal delivery, reconnection to
+a fully cleared snapshot and unknown access with a preview room. No live room or PopTracker
+window was used. The map and runtime still need [integration](checks-rcu.md#open).

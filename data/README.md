@@ -136,3 +136,30 @@ settings can share a seed name: keep each generated fixture in its own folder.
 no `partner` key and keeps the game's partner behaviour, as `vanilla` does. Any other value
 leaves the partner unchanged, and the mod logs that it could not read the setting. The
 tracker ignores the key.
+
+## Offline Underground catalog (#124)
+
+**Generation tests only.** The mod and normal packages still use data version 2.
+Never deploy the test world to players or reuse its seed with a preview save.
+From the repository root, keep the test outputs together under `build/underground/`.
+
+```sh
+task shared-data -- --underground
+python3 -E -s apworld/package.py --underground
+python3 -E -s poptracker/package.py --public \
+  --projection build/underground/tracker.json --output build/underground/checks.zip
+```
+
+`underground.json` extends the reviewed preview with 29 locations (611005–611033)
+and 20 items (610005–610024). The new item kinds are `consumable`, `map` and `veil`.
+The base version must match. Additions share the preview's ID, key, article and name
+namespaces and cannot replace groups. The merged schema 2 tables carry data version 3.
+The Coin is still optional, giving 33 active checks without it or 34 with it.
+One check adds one receipt, even when the receipt grants a bundle. Each vanilla count
+must match its item's grant count. Five placements use Awake MJ018. Enabling Oliver's
+Seal replaces one copy and also restricts placement on two exit-side pickups pending
+[route verification](../research/checks-rcu.md#underground-catalog-124).
+
+The opt-in tracker uses Checks Only. Existing landmarks keep their labels. For a new
+check, the text after ` - ` in its catalog name identifies the place. Pending map
+calibration, the packager refuses the map variant rather than inventing coordinates.

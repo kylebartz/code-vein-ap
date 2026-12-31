@@ -165,7 +165,7 @@ def read_maps(path, data):
     return manifest, files
 
 
-def location_rows(data, landmarks):
+def location_rows(data, landmarks, public):
     """Checks Only's locations: each check's row (check_<key>) hosted in its one section."""
     # An item with a feature is in the seed only while it is on: the label says so.
     items = {}
@@ -174,7 +174,18 @@ def location_rows(data, landmarks):
         items[str(row["id"])] = row["name"] + (f" when {setting} is on" if setting else "")
     for row in data["locations"]:
         key = row["key"]
-        title, x, y = landmarks[key]
+        if key in landmarks:
+            title, x, y = landmarks[key]
+            markers = [{"map": "underground", "x": x, "y": y}]
+        elif public and data["data_version"] == 3:
+            # #124 extends Checks Only first. Never guess a position on an uncalibrated map.
+            _, _, where = row["name"].partition(" - ")
+            if not where:
+                raise ValueError(f"no landmark in location name for {key}")
+            title = where[0].upper() + where[1:]
+            markers = []
+        else:
+            raise ValueError(f"no calibrated landmark for {key}")
         if "missable" in row["flags"]:
             title += " (missable)"
         row["title"] = title
@@ -186,7 +197,7 @@ def location_rows(data, landmarks):
         yield {
             "name": title,
             "short_name": key,
-            "map_locations": [{"map": "underground", "x": x, "y": y}],
+            "map_locations": markers,
             "visibility_rules": [f"$IsVisible|{key}"],
             "sections": [
                 {
@@ -263,7 +274,7 @@ def build(output, projection=None, maps=None, public=False, version=None, mtime=
                 indent=1,
             ).encode(),
         }
-    locations = list(location_rows(data, landmarks))
+    locations = list(location_rows(data, landmarks, public))
     items = [
         item(row["key"], row["name"], "requirement", "consumable", max_quantity=-1)
         for row in access_items(data)

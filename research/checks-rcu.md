@@ -199,7 +199,38 @@ The Manual files its three starting slots and the Louis Blood Code gift in the s
 Those entries are the character's starting equipment and a Home Base interaction. They
 are outside the RCU placement and post-boss script check set.
 
+## Underground catalog (#124)
+
+**Offline evidence, 2026-12-30.** The [test catalog](../data/README.md#offline-underground-catalog-124)
+covers the 27 ground keys and six chests above, plus Oliver. All 34 matched the Steam
+1.53.93354 census by level and actor or boss symbol. Article paths and counts matched
+`ItemArticle`, the one `SpawnItemInfos` row or the one host `BossAreaRewards` row.
+Queenslayer Thorn uses the package suffix `LongCoat8` and object suffix `Longcoat8`.
+Mistles, Bloodspring and the scripted Core stay separate. The five preview locations keep
+their IDs. The new descriptions of identical drops are provisional landmark labels.
+
+UC7 lies [past the arena](bosses.md) and UC5 is on the City Center link map. The assisted
+journal does not prove either reachable before Oliver. As a precaution the offline generator
+requires the Seal at both when gated, so it cannot place that player's Seal there.
+This models a placement restriction only. Verify the route and story prerequisites before
+adopting these rules in the player world.
+
+Using the [map calibration](poptracker.md#map-calibration) meshes and both existing shifts
+with the 34 keys reproduced three overlapping pairs at 30 pixels. Add2 overlaps C8, C13
+overlaps the second chest and C16 overlaps C4. UC5 projects below the map. Add1 and C10
+each have two floors in projection. A single nearest point in the flat image cannot resolve
+their approaches. The Checks Only pack has no new map markers.
+
 ## Open
+
+*   Before activating #124, expand the mod's five-placement table, eight-bit pending sets,
+    host records, ground and chest rules and remote hide capacity. Test level changes for
+    UC5, trigger identity and save replay across reloads. Verify bundle sizes, both Blood
+    Veils, the unique map and the consumable Regen Extension Factor on actual replacement
+    paths. [Development grants](granting.md) tested examples of these kinds independently.
+*   Walk the exit-side route and check which placements can hold progression. Resolve the
+    [remaining map overlaps](poptracker.md#map-calibration), the Mistle and off-floor
+    positions, compare each label and marker in the game and test the full pack at use size.
 
 *   Trace the file encoding and exercise a safe suppression and mark-taken path in the save
     and M4 work (#17, #20). The RCU trace stops at the game's hold-record lookup.

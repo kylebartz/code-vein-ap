@@ -18,6 +18,12 @@ Awake pickups, the first chest and Oliver, with an optional fifth check for the 
 Oliver's completion event is separate from his reward check. This covers offline generation
 (#77). In-game delivery and played-seed verification are tracked in #76 and #79.
 
+The [expanded catalog](../research/shared-data.md#expanded-underground-generation-124) is
+an offline test input. Its 24 additional ground checks and five additional chests remain
+vanilla in the mod and absent from release seeds. The six generator cases and Checks Only
+callbacks cover 33 or 34 checks, depending on the Coin. Runtime suppression, delivery,
+remote state and tracker map calibration remain open (#124).
+
 The [reward swap rooms](../research/ap-test-rig.md#reward-swaps-108) check both the local
 recipient and a ChecksFinder recipient on the server. On Steam, Add4 gave one Heavy Axe
 and the first chest one Awake MJ018 with matching native notices in the local room. In

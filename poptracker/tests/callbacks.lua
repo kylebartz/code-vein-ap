@@ -1,5 +1,5 @@
 -- Runs init.lua from the files extracted from a packaged ZIP, with PopTracker's callback
--- surface mocked. Usage: lua callbacks.lua <extracted pack> <variant> <shipped|gated|unknown>
+-- surface mocked. Usage: lua callbacks.lua <extracted pack> <variant> <shipped|gated|unknown|underground>
 local pack, variant, scenario = assert(arg[1]), assert(arg[2]), assert(arg[3])
 package.path = pack .. "/scripts/?.lua;" .. package.path
 
@@ -223,6 +223,60 @@ local function slotData(extraPickups, oliverSeal)
 		goal = "oliver",
 		features = { extra_pickups = extraPickups, oliver_seal = oliverSeal == true },
 	}
+end
+
+if scenario == "underground" then
+	-- #124 offline placement restriction. The exit sides and arena depend on Oliver's Seal
+	-- when enabled. Neither sending nor receiving an ordinary item clears that restriction.
+	assert(variant == "checks" and #order == 34)
+	local gated = { oliver = true, city_passage = true, city_tunnel = true }
+	for _, extraPickups in ipairs({ false, true }) do
+		for _, needsSeal in ipairs({ false, true }) do
+			local slot = slotData(extraPickups, needsSeal)
+			slot.data_version = 3
+			Archipelago.CheckedLocations = {}
+			Archipelago.MissingLocations = {}
+			for id = 611000, 611033 do
+				if id ~= 611004 or extraPickups then
+					table.insert(Archipelago.MissingLocations, id)
+				end
+			end
+			callbacks.clear(slot)
+			callbacks.item(0, 610019)
+			for _, key in ipairs(order) do
+				local active = key ~= "locker_coin" or extraPickups
+				assert(visible(key) == active and not cleared(key), key)
+				local blocked = needsSeal and gated[key]
+				if active then
+					local expected = blocked and AccessibilityLevel.None or AccessibilityLevel.Normal
+					assert(access(key) == expected, key)
+				end
+				expectRow(key, not active and "inactive" or blocked and "blocked" or "open")
+			end
+			callbacks.location(611026)
+			expectRow("city_passage", "cleared")
+			callbacks.item(1, 610004)
+			changed("seal_oliver_collins")
+			for key in pairs(gated) do
+				assert(access(key) == AccessibilityLevel.Normal, key)
+			end
+			for _, id in ipairs(Archipelago.MissingLocations) do
+				callbacks.location(id)
+			end
+			local count = extraPickups and 34 or 33
+			expectStatus("Room · " .. count .. "/" .. count .. " cleared · 0 reachable")
+			Archipelago.CheckedLocations = Archipelago.MissingLocations
+			Archipelago.MissingLocations = {}
+			callbacks.clear(slot)
+			expectStatus("Room · " .. count .. "/" .. count .. " cleared · 0 reachable")
+		end
+	end
+	callbacks.clear(slotData(true, false))
+	for _, key in ipairs(order) do
+		expectRow(key, "unknown")
+	end
+	print("underground checks callbacks passed")
+	return
 end
 
 if scenario == "gated" then

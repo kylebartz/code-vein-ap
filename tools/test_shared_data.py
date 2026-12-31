@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -186,3 +187,144 @@ class SharedDataTest(unittest.TestCase):
             {path.name: path.read_bytes() for path in (self.work / "out").iterdir()},
             {path.name: path.read_bytes() for path in (self.work / "reordered").iterdir()},
         )
+
+
+class UndergroundTest(unittest.TestCase):
+    """Offline #124 projection against the independent Steam #9 journal."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.work = Path(directory.name)
+        self.source = self.work / "data"
+        self.source.mkdir()
+        self.preview = json.loads((_ROOT / "data/catalog.json").read_text(encoding="utf-8"))
+        self.extension = json.loads((_ROOT / "data/underground.json").read_text(encoding="utf-8"))
+
+    def generate(self):
+        for name, data in (("catalog", self.preview), ("underground", self.extension)):
+            (self.source / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+        return subprocess.run(
+            [
+                sys.executable,
+                "-E",
+                "-s",
+                str(_ROOT / "tools/shared_data.py"),
+                "--data",
+                str(self.source),
+                "--underground",
+                "--output",
+                str(self.work / "out"),
+            ],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+    def read(self, filename):
+        return json.loads((self.work / "out" / filename).read_text(encoding="utf-8"))
+
+    def rejects(self, diagnostic):
+        result = self.generate()
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn(diagnostic, result.stderr)
+        self.assertFalse((self.work / "out").exists())
+
+    def test_previous_revision_and_group_names_are_required(self):
+        self.extension["base_data_version"] = 1
+        self.rejects("base version")
+        self.extension["base_data_version"] = 2
+        self.extension["data_version"] = 2
+        self.rejects("increase")
+        self.extension["data_version"] = 3
+        self.extension["groups"]["weapons"] = "Different"
+        self.rejects("duplicate group")
+
+    def test_preview_actor_cannot_be_reused(self):
+        self.extension["locations"][0]["game_key"] = "St02_Underpass_GameBP.BP_ItemBox2_1139"
+        self.rejects("duplicate game_key")
+
+    def test_one_receipt_must_give_the_whole_bundle(self):
+        self.extension["items"][0]["count"] = 1  # Regen Inducer x5
+        self.rejects("count does not match")
+
+    def test_all_placements_match_journal_and_header(self):
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        world = self.read("world.json")
+        self.assertEqual(world["data_version"], 3)
+        self.assertEqual(world["goal_location"], 611003)
+        for section in ("locations", "items"):
+            self.assertEqual(world[section][:5], self.preview[section])
+
+        placements = {row["game_key"]: row for row in world["locations"]}
+        self.assertEqual(len(placements), 34)
+        self.assertEqual(placements.pop("Boss_St02")["vanilla_item"], 610002)
+        items = {row["id"]: row for row in world["items"]}
+        header = (self.work / "out/shared_data.h").read_text(encoding="utf-8")
+        journal = (_ROOT / "research/checks-rcu.md").read_text(encoding="utf-8")
+        for line in journal.splitlines():
+            if not line.startswith("| `") or " | Fresh " not in line:
+                continue
+            actor, kind, reward, article, _, _ = line.strip("| ").split(" | ")
+            actor = actor.strip("`")
+            level = "St02_St05" if actor == "FieldTrigger_Item_UC5" else "St02_Underpass"
+            game_key = f"{level}_GameBP.{actor}"
+            row = placements.pop(game_key)
+            item = items[row["vanilla_item"]]
+            name, count = reward.rsplit(" ×", 1)
+            self.assertEqual(row["kind"], kind)
+            self.assertEqual(item["name"], name if count == "1" else f"{name} x{count}")
+            self.assertEqual(item["count"], int(count))
+            self.assertEqual(item["article"].split("/")[-1].lower(), article.strip("`").lower())
+            self.assertIn(f'Location{{{row["id"]}, "{game_key}"', header)
+            self.assertIn(f'"{item["article"]}"', header)
+        self.assertFalse(placements)
+
+    def test_projection_counts_and_exit_rules(self):
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        world = self.read("world.json")
+        tracker = self.read("tracker.json")
+        self.assertEqual(tracker["data_version"], 3)
+        self.assertTrue(all("vanilla_item" not in row for row in tracker["locations"]))
+        self.assertEqual(
+            world["location_groups"]["Ruined City Underground"], list(range(611000, 611034))
+        )
+        self.assertEqual(world["location_groups"]["Boss Rewards"], [611003])
+        self.assertEqual(
+            {r["id"] for r in world["locations"] if r["vanilla_item"] == 610000},
+            {611000, 611001, 611005, 611006, 611007},
+        )
+        for data in (world, tracker):
+            rows = data["locations"]
+            self.assertEqual([r["id"] for r in rows if r["feature"]], [611004])
+            self.assertEqual([r["id"] for r in rows if r["kind"] == "boss"], [611003])
+            self.assertEqual(sum(r["kind"] == "ground" for r in rows), 27)
+            self.assertEqual(sum(r["kind"] == "chest" for r in rows), 6)
+            self.assertEqual(
+                {r["id"]: r["requires"] for r in rows if r["requires"]},
+                {611003: {"610004": 1}, 611026: {"610004": 1}, 611028: {"610004": 1}},
+            )
+
+    def test_underground_archive_carries_expanded_world_only_when_requested(self):
+        for flags, version, count in (([], 2, 5), (["--underground"], 3, 34)):
+            with self.subTest(flags=flags):
+                target = self.work / f"sample{version}.apworld"
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-E",
+                        "-s",
+                        str(_ROOT / "apworld/package.py"),
+                        "--output",
+                        str(target),
+                        *flags,
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                with zipfile.ZipFile(target) as archive:
+                    world = json.loads(archive.read("codevein/world.json"))
+                self.assertEqual(world["data_version"], version)
+                self.assertEqual(len(world["locations"]), count)

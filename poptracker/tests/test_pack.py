@@ -43,7 +43,7 @@ def read(directory, path):
     return json.loads((directory / path).read_text(encoding="utf-8"))
 
 
-def write_bindings(directory):
+def write_bindings(directory, *, checks_only=False):
     """Give the Lua harness the packaged items and each location's bindings, as TSV."""
     items = read(directory, "data/items.json")
     lines = []
@@ -55,19 +55,24 @@ def write_bindings(directory):
         encoding="utf-8",
     )
     lines = []
-    on_map = {row["short_name"]: row for row in read(directory, "data/map_locations.json")}
+    on_map = {}
+    if not checks_only:
+        on_map = {row["short_name"]: row for row in read(directory, "data/map_locations.json")}
     for location in read(directory, "data/locations.json"):
         (section,) = location["sections"]
         (visibility,) = location["visibility_rules"]
         (access,) = section["access_rules"]
-        # The map variant's location: the same check and rules, in a plain section.
-        marker = on_map[location["short_name"]]
-        (plain,) = marker["sections"]
-        assert marker["visibility_rules"] == [visibility] and plain["access_rules"] == [access]
-        assert "hosted_item" not in plain and plain.get("item_count", 1) == 1
+        target = ""
+        if not checks_only:
+            # The map variant's location: the same check and rules, in a plain section.
+            marker = on_map[location["short_name"]]
+            (plain,) = marker["sections"]
+            assert marker["visibility_rules"] == [visibility] and plain["access_rules"] == [access]
+            assert "hosted_item" not in plain and plain.get("item_count", 1) == 1
+            target = f"{marker['name']}/{plain['name']}"
         lines.append(
             f"{location['short_name']}\t{section['hosted_item']}\t{visibility}\t{access}"
-            f"\t{marker['name']}/{plain['name']}\n"
+            f"\t{target}\n"
         )
     (directory / "test-bindings.tsv").write_text("".join(lines), encoding="utf-8")
 
@@ -241,6 +246,32 @@ class PublicPackTest(unittest.TestCase):
             "checks/layout.json",
         ):
             self.assertEqual(read(self.public, name), read(self.full, name))
+
+    def test_underground_checks_only(self):
+        subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tools/shared_data.py"),
+                "--underground",
+                "--output",
+                str(self.scratch),
+            ],
+            check=True,
+        )
+        data = read(self.scratch, "tracker.json")
+        with self.assertRaises(subprocess.CalledProcessError):
+            package(self.scratch, "uncalibrated", data)
+        directory = package(self.scratch, "underground", data, options=self.options)
+        rows = read(directory, "data/locations.json")
+        self.assertEqual(len(rows), 34)
+        self.assertEqual(len({row["name"] for row in rows}), 34)
+        self.assertEqual(rows[26]["name"], "City Center passage")
+        self.assertTrue(all(not row["map_locations"] for row in rows[5:]))
+        write_bindings(directory, checks_only=True)
+        subprocess.run(
+            [LUA, str(PACK / "tests/callbacks.lua"), str(directory), "checks", "underground"],
+            check=True,
+        )
 
     def test_same_bytes_each_build(self):
         again = self.scratch / "again.zip"

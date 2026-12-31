@@ -39,20 +39,20 @@ def sources():
     return sorted((f"codevein/{path.relative_to(WORLD).as_posix()}", path) for path in files)
 
 
-def world_json():
+def world_json(underground=False):
     """The shared catalog's world table (tools/shared_data.py), as bytes."""
     with tempfile.TemporaryDirectory() as directory:
-        subprocess.run(
-            [sys.executable, str(ROOT / "tools/shared_data.py"), "--output", directory],
-            check=True,
-        )
+        command = [sys.executable, str(ROOT / "tools/shared_data.py"), "--output", directory]
+        if underground:
+            command.append("--underground")
+        subprocess.run(command, check=True)
         return (Path(directory) / "world.json").read_bytes()
 
 
-def members():
+def members(underground=False):
     """Every member of the archive as {name: bytes}, sorted by name."""
     contents = {name: path.read_bytes() for name, path in sources()}
-    contents["codevein/world.json"] = world_json()
+    contents["codevein/world.json"] = world_json(underground)
     contents["codevein/archipelago.json"] = json.dumps(MANIFEST).encode()
     return dict(sorted(contents.items()))
 
@@ -71,7 +71,12 @@ def write_zip(output, contents, mtime):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT / "build/apworld/codevein.apworld")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--underground",
+        action="store_true",
+        help="private #124 generation tests only, incompatible with the current mod",
+    )
     parser.add_argument(
         "--mtime",
         type=int,
@@ -79,8 +84,14 @@ def main():
         help="the members' date in seconds since 1970 (the commit's time for a release)",
     )
     args = parser.parse_args()
-    write_zip(args.output, members(), args.mtime)
-    print(args.output)
+    folder = "underground" if args.underground else "apworld"
+    output = args.output or ROOT / "build" / folder / "codevein.apworld"
+    if args.underground:
+        print(
+            "Offline generation test only. The current mod cannot use this world.", file=sys.stderr
+        )
+    write_zip(output, members(args.underground), args.mtime)
+    print(output)
 
 
 if __name__ == "__main__":
