@@ -16,7 +16,6 @@
 #include "ue/ue.h"
 
 namespace cvap::cv {
-namespace {
 
 // Steam 1.53.93354, research/native-ui.md, "Temporary item evidence".
 struct DisplayTypes {
@@ -40,6 +39,8 @@ struct DisplayTypes {
   ue::DirectField<ue::StructRef<ItemContext>> article_context{item, "ArticleContext", context};
   ue::MemberFunction<ue::Object()> icon{item, "GetIcon", {}};
 };
+
+namespace {
 
 DisplayTypes& Types() {
   static auto& types = *new DisplayTypes;

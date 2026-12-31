@@ -960,8 +960,8 @@ matched the original deployment and saves after restoration.
 
 This trial assumes synchronous game-thread creation and handoff. It installs
 no root and forces no collection. For later mixed bursts and long labels see the
-[recipient-first previews](#recipient-first-previews). The confirmed-send path
-still uses its existing popup.
+[recipient-first previews](#recipient-first-previews). At the time of that trial, confirmed
+sends still used the centered popup. See the [current path](pickup-ui.md#outbound-notice-123).
 
 ##### Display item handoff
 
@@ -1237,7 +1237,7 @@ to build that change locally from their own install. No pak was built or approve
     page, child count, row classes and resources before admission. A menu,
     dialog or unsafe field holds new work. No new timing policy for rows already
     admitted. Keep [confirmation and lookup](pickup-ui.md#outbound-notice-123)
-    unchanged. Replace only the temporary popup presentation if cleared.
+    unchanged. The preview and confirmed send now share the stock indicator call.
 *   Check the declaring class, receiver ancestry and parameter types, offsets,
     directions and sizes per call. The offline Node receiver test and the
     owner-qualified SDK audit passed again, including both sibling rejections.

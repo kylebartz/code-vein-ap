@@ -160,8 +160,8 @@ The 62-character name stayed intact but became small at 4K.
 The [offline fixture](../research/native-ui.md#display-item-handoff) passed eight
 Archipelago labels to the fake indicator, preserving duplicate sends and Unicode
 recipients. The [text ownership model](../research/native-ui.md#who-keeps-the-pickup-label)
-kept each label through simulated article release and row reuse. The live mod still
-uses the centered popup.
+kept each label through simulated article release and row reuse. The earlier Steam runs used
+the centered popup before the native handoff.
 The [temporary display article
 trial](../research/native-ui.md#smallest-design-and-gates) with real grants, delayed
 names and a seed switch still need Steam proof (#107, #123). The stock count can
