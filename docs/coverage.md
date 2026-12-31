@@ -125,7 +125,9 @@ The [mixed burst check](../research/pickup-ui.md#mixed-page-regression) expects 
 surviving page to keep all submitted rows across detach.
 The [Steam previews](../research/native-ui.md#recipient-first-previews)
 showed mixed stock and custom rows draining naturally with the Chemical Light icon.
-A real confirmed send still needs to exercise this path.
+A [confirmed chest send](../research/pickup-ui.md#native-chest-send-on-steam) showed
+`Script's Map Height` ×1 once below the minimap. Script received it once, Vein gained
+nothing and reload showed no repeat. Mixed real grants and sends remain untested.
 The separate [stock renderer study](../research/native-ui.md#stock-renderer-trials-a-and-b)
 stopped on a crash during the text trial. The custom Archipelago icon remains unverified.
 An offline pickup can miss its notice if reconnect precedes the next empty poll. The earlier popup

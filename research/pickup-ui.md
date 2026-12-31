@@ -49,7 +49,8 @@ For each source test local rewards, confirmed foreign sends and incoming deliver
 the interaction. Check that any blocking menu clears before the next grant. Record the
 vanilla feedback alongside the randomized result so a second notice is easy to spot.
 The [Steam previews](native-ui.md#recipient-first-previews) exercise the row layout and
-queue. They leave production routing and the later menu interactions unverified.
+queue. The [chest send](#native-chest-send-on-steam) exercised production routing.
+The later menu interactions remain unverified.
 
 ### Placement and delivery counts
 
@@ -573,11 +574,48 @@ still reported and UC4 confirmed by replay. The test covers bound and unbound
 characters, with and without a cold restart. A further test connected and dropped
 without game ticks, took UC4 offline and let the server collect it before reconnect.
 The stale handshake announced the Bow before the poll guard. The same confirmation
-now stays silent. Both guards postdate the Steam run
-below and have portable coverage only. The historical independent
+now stays silent. Both guards postdate the December 29 Steam run
+and have portable coverage only for those races. The historical independent
 [display study](native-ui.md#stock-renderer-trials-a-and-b) ran separately on
 stock Steam. The game crashed during the neutral text trial before any recorded
 mount. The approved icon and width tests never ran.
+
+#### Native chest send on Steam
+
+On December 30, 2026 (Babylon local time), Steam 1.53.93354 ran strict build
+`992683c` (DLL SHA-256 `4ce70e20057e2588e79fd842ebeba75ac3d86747ddb754c357ca840894e3d34b`).
+Offline, disposable character T, AP 0.6.8 seed `59010807195084800806`, Vein slot 1.
+The room started empty. After one teleport and the guarded approach, a single E
+opened `BP_ItemBox2_1139`. The host logged the withheld Heavy Axe at 19:00:08.160,
+sent 611002 at .180 and confirmed at .193.
+
+Of 51 samples, frame 26 had no row, 27 started the animation, 29–43 showed
+`Script's Map Height` with the Chemical Light icon and ×1 below the minimap, and 44
+was clear. No centered send popup appeared. After expiry, one game-test reload
+reconnected and reported 611002 again. No repeat appeared in the 50 reload samples.
+After exit the server showed one send, one Script receipt (80001 from 611002),
+only 611002 checked for Vein and no Vein receipts. Heavy Axe and Chemical Light
+stayed at 0/0 and `WAF_Hammer_B` stayed false through reload. The sampled save
+files matched throughout. Normal exit returned 0. Two independent audits matched
+the original deployment and all 384 Saved entries after restoration.
+
+Both loads resolved 31 groups without errors. First ticks were 43.0 and 33.5 ms.
+`task game-test` passed 16/16. Queue measurements include development commands.
+
+*   The initial Archipelago events step peaked at 10.4 ms. Before opening, the
+    worst queue tick was 49.7 ms and the longest step 96.9 µs.
+*   During opening, two chest input calls averaged 1.7 µs (peak 3.1 µs), the
+    award guard took 200 ns and one ground input observation took 195.9 µs
+    (over 10 µs). The worst queue tick was 50.0 ms. The 3.5 ms pickup check
+    exceeded the 2 ms carry budget. This measures the whole step including
+    check work and cannot isolate the notification.
+*   The suite peaked at 217.5 ms per queue tick with 28 ticks carrying work
+    and a 3.9 ms character save hook step. After settling, the worst queue
+    tick was 377 µs and the longest step 99.1 µs.
+
+This trial covered a single foreign chest send. The mixed previews used synthetic
+submissions. Real interleaved grants, remote collection races on this build, delayed
+names and other check sources still need separate evidence.
 
 #### Confirmed send on Steam (2026-12-29)
 
@@ -918,6 +956,6 @@ aside with the run's save. The tunnel, lock and desktop were released.
 *   Presentation of the boss reward (#114), shops, Gift learning and mastery (#131) and vestige
     restorations, and of true deliveries and randomized local rewards on screen
     ([#127's list](#acquisition-feedback-127)). For the
-    [outbound notice](#outbound-notice-123), verify the right-hand row, delayed
+    [outbound notice](#outbound-notice-123), verify interleaving with real grants, delayed
     names, cold restart and a seed switch on Steam (#107, #123).
 *   Whether the null `NotifyItemGet` at a withheld ground award shows anything (#111).
