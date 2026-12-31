@@ -91,9 +91,11 @@ the placements against the [Steam journal](checks-rcu.md#underground-catalog-124
 preview identities against the unchanged base. A C++23 compile of the generated header checked
 the counts, exit map, veil and Chemical Light bundle. The [expanded header](../data/README.md#expanded-c-tables)
 now has its own namespace and a game key index. `tests/underground_data_test.cc` checks it in
-the native and cross builds beside the preview header. Every placement is found by its own
-key, Boss_St02 is Oliver and UC5 gives the map. A key outside the catalog is not found. A
-generator that skipped the key comparison failed it. Default generation produced byte-identical
+the native and cross builds beside the preview header. The lookup finds all 34 game keys
+with the IDs `data/catalog.json` and `data/underground.json` give, and the index orders exactly
+those rows. Boss_St02 is Oliver and UC5 gives the map. A key outside the catalog is not found.
+The check failed against a generator that skipped the key comparison, and against one that
+swapped two rows' keys. Default generation produced byte-identical
 preview tables for all three consumers. The shared item classifier changed the Python
 source in both archives. Installed separately in Archipelago 0.6.8, each passed 50
 framework tests. The preview kept its item classifications. In the expanded pool the

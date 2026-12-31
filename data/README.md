@@ -177,7 +177,9 @@ Its namespace, `cvap::underground_data`, and include guard differ from the clien
 translation unit can include both. It declares the same constants, enums and row types as
 `cvap::shared_data`, with data version 3, the three new item kinds, 25 items and 34 locations.
 `kLocationsByGameKey` lists `kLocations` indices in game key order. `FindLocation(game_key)`
-binary-searches it and returns null for a key outside the catalog. Generate the header in CMake
+binary-searches it and returns null for a key outside the catalog. Each mode deletes the other
+mode's header from its output folder if this generator wrote it. A folder from before the
+rename loses its expanded `shared_data.h`, and other files stay. Generate the header in CMake
 with `cvap_generate_shared_data(<directory> UNDERGROUND)` and include it as
 `<folder>/underground_data.h`. Only `tests/underground_data_test.cc` includes it. Use it only in
 development builds, for a runtime preflight or index. Nothing may grant, report or suppress a
