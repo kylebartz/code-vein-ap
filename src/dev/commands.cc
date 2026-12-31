@@ -455,6 +455,15 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> PreviewSettings(const Call& call) {
+  const bool enabled = call.Arguments().Integer(0) == 1;
+  const auto set = RunCommand<void>(
+      [enabled](ue::GameThread thread) { return cv::PreviewSettings(thread, enabled); });
+  if (!set) return set;
+  call.Reply().Print("read-only Settings preview {}\n", enabled ? "on" : "off");
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewStats(const Call& call) {
   const auto shown = RunCommand<void>(&cv::PreviewConnectionPanel);
   if (!shown) return shown;
@@ -713,6 +722,11 @@ static constexpr std::array kCommands = {
             .help = "submits one Chemical Light notice without granting the item",
             .needs_game_thread = true,
             .run = &PreviewPickup},
+    Command{.name = "preview-settings",
+            .arguments = kToggleArguments,
+            .help = "shows or removes the read-only Settings mouse trial on 4K field Stats",
+            .needs_game_thread = true,
+            .run = &PreviewSettings},
     Command{.name = "preview-stats",
             .arguments = {},
             .help = "previews verified identity and AP status at open on 4K field Stats",

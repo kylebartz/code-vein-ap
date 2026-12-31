@@ -21,7 +21,12 @@ namespace cvap::cv {
 
 #ifdef CVAP_DEV
 // ESlateVisibility in Steam 1.53.93354's UMG declarations (research/connection-ui.md).
-enum class SlateVisibility : uint8_t { kHidden = 2, kHitTestInvisible = 3 };
+enum class SlateVisibility : uint8_t {
+  kVisible = 0,
+  kHidden = 2,
+  kHitTestInvisible = 3,
+  kSelfHitTestInvisible = 4
+};
 // UMG and Slate classes and parameters from the Steam 1.53.93354 SDK.
 // LinearColor is CoreUObject's four consecutive float channels, Margin is SlateCore's
 // left, top, right, bottom (research/connection-ui.md, "Field menu panel").
@@ -44,6 +49,8 @@ template <>
 struct cvap::ue::GameEnum<cvap::cv::SlateVisibility> {
   static constexpr auto kName = "ESlateVisibility";
   static constexpr std::array kValues{
+      ue::EnumValueName{cv::SlateVisibility::kVisible, "Visible"},
+      ue::EnumValueName{cv::SlateVisibility::kSelfHitTestInvisible, "SelfHitTestInvisible"},
       ue::EnumValueName{cv::SlateVisibility::kHidden, "Hidden"},
       ue::EnumValueName{cv::SlateVisibility::kHitTestInvisible, "HitTestInvisible"}};
 };
@@ -183,6 +190,44 @@ struct UiTypes {
     ue::MemberFunction<void(LinearColor)> set_brush_color{*this, "SetBrushColor", {"InBrushColor"}};
     ue::MemberFunction<void(Margin)> set_padding{*this, "SetPadding", {"InPadding"}};
   } border{panel_group};
+
+  // Steam 1.53.93354, UMG and Engine SDK (research/connection-ui.md,
+  // "Read-only Settings probe"). Keep the passive preview independent.
+  ue::Declarations settings_group{"Settings probe"};
+  struct SettingsWidget : ue::Bind {
+    explicit SettingsWidget(ue::Declarations& g) : Bind(g, "Widget") {}
+    ue::Field<ue::Object> slot{*this, "Slot"};
+    ue::MemberFunction<bool()> hovered{*this, "IsHovered", {}};
+    ue::MemberFunction<bool()> captured{*this, "HasMouseCapture", {}};
+    ue::MemberFunction<bool()> focused{*this, "HasAnyUserFocus", {}};
+  } settings_widget{settings_group};
+
+  struct SettingsSlot : ue::Bind {
+    explicit SettingsSlot(ue::Declarations& g) : Bind(g, "CanvasPanelSlot") {}
+    ue::MemberFunction<void(int32_t)> set_order{*this, "SetZOrder", {"InZOrder"}};
+    ue::MemberFunction<int32_t()> order{*this, "GetZOrder", {}};
+  } settings_slot{settings_group};
+
+  struct CheckBox : ue::Bind {
+    explicit CheckBox(ue::Declarations& g) : Bind(g, "CheckBox") {}
+    ue::Field<bool> focusable{*this, "IsFocusable"};
+    ue::MemberFunction<bool()> pressed{*this, "IsPressed", {}};
+    ue::MemberFunction<bool()> checked{*this, "IsChecked", {}};
+  } checkbox{settings_group};
+
+  struct Button : ue::Bind {
+    explicit Button(ue::Declarations& g) : Bind(g, "Button") {}
+    ue::Field<bool> focusable{*this, "IsFocusable"};
+    ue::MemberFunction<void(LinearColor)> set_background{
+        *this, "SetBackgroundColor", {"InBackgroundColor"}};
+  } button{settings_group};
+
+  struct System : ue::Bind {
+    explicit System(ue::Declarations& g) : Bind(g, "KismetSystemLibrary") {}
+    ue::StaticFunction<void(ue::Object, ue::FName, bool)> set_bool{
+        *this, "SetBoolPropertyByName", {"Object", "PropertyName", "Value"}};
+  } system{settings_group};
+
 #endif
 };
 

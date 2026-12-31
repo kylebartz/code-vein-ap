@@ -879,7 +879,7 @@ exact Border class and matching outer before removal. The release has no preview
 command, preview declaration group, inspection or caption reader. Opening the field
 menu alone does nothing by default in either build.
 
-By default only the dev command `preview-stats` requests a mount. The Steam 1.53.93354 SDK
+The dev command `preview-stats` requests one passive mount. The Steam 1.53.93354 SDK
 declares `MenuBase:GetSelectedMenuPiece` with one MenuPieceBase pointer return at
 offset zero, eight bytes. The keyboard trial sampled this getter. The cooked
 `SelectFocusSlot` calls SetSelectedMenuPiece with FieldMenu02_Status at byte 144.
@@ -1255,6 +1255,59 @@ press or prove that no other widget saw the gesture. Check the actual click
 mode and focus, right-button routing, capture loss, mouse release outside,
 stock selection and cleanup in isolation before considering it for display.
 No connection action should follow from a polled state change.
+
+### Read-only Settings probe
+
+**Development only, #97.** From settled Stats on a verified Offline character at
+3840×2160 and 2× UI scale, `preview-settings 1` requests one native checkbox and a
+read-only dialog. Automatic Stats must be off. The status, full slot and full seed
+come from the same snapshot as [Stats preview](#stats-preview). Toggling this view
+cannot submit anything. It has no editors, credentials or links to multiplayer
+settings. `preview-settings 0` removes this probe alone.
+
+The Steam 1.53.93354 UMG SDK declares Widget.Slot, CanvasPanelSlot.GetZOrder
+and SetZOrder, CheckBox.IsPressed and IsChecked, Widget.HasMouseCapture,
+IsHovered and HasAnyUserFocus. ESlateVisibility values Visible (0) and
+SelfHitTestInvisible (4) let the private root and canvas admit hits to their
+children. Only the checkbox and the open dimmer take hits. Before mounting,
+use the Engine SDK's KismetSystemLibrary.SetBoolPropertyByName on each newly
+spawned private Button and CheckBox with its resolved IsFocusable field name,
+then verify the field reads false. The Button uses SetBackgroundColor and
+has no action. The checkbox uses the inventory's FieldName font. No widget
+points back into the DLL.
+
+On the [observed design canvas](#stats-preview), put a transparent Border and
+its own 1920×1080 canvas above the highest existing slot. Measure the padded
+504×84 card and 160×84 Settings control separately, with a 16-unit gap in the
+old footer. The full-screen dimmer covers the card. The centered 680×260
+read-only panel, including its hint to click Settings again, sits above the
+dimmer. Settings stays on top at the same position. Require all three desired
+sizes to fit while hidden. Dismiss on loss of the Stats selection, owner,
+character lifetime, viewport or Offline state. Recheck the verified identity
+before changing the dialog. Retire the whole subtree by the recorded Border
+on failure, disable, shutdown or cleanup after a timed-out unload.
+
+**Disposable Steam trial.** Record untouched Stats first. After mounting,
+require the visible Settings label inside [3228,3548) × [1848,2016) pixels,
+the complete identity and a clear Switch Display prompt. Hover over the label
+and require the control hover log. Hold the primary button for about 400 ms
+and release on the label. Verify the inventory dims, selection stays put and
+the dialog fits [1240,2600) × [820,1340). Hover over its center without
+clicking. Require the dimmer hover log, then return to the control and check
+its second hover log. Repeat the same hold and release to hide the dialog.
+Disable the probe with Stats open. Verify removal, stock Back and a quiet
+closed-menu game-test reload. Compare the untouched frame, menu selection,
+focus, performance, room ledger and save state. Stop on any discrepancy.
+Keep clicks off the inventory behind the dimmer.
+
+**Limits.** Offline tests cover the fit and sampled gesture rules. A change
+requires a sampled pressed, hovered, captured checkbox followed by a hovered
+toggle with both press and capture clear. Reject focus on either private control,
+a conflicting hover or an unseen toggle. Sampling can miss short presses,
+an intervening loss of capture, or two toggles between reads. Even a successful
+trial cannot prove exclusive input, right-click or wheel isolation, release
+through capture loss or safe removal with a button held. Keep these samples
+out of the [request adapter](#settings-requests-from-the-inventory).
 
 ### Offline policy and integration boundary
 

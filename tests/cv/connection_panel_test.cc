@@ -176,4 +176,82 @@ TEST_CASE("automatic Stats rearming cannot inherit pending work or partial settl
   CHECK_FALSE(watch.ShouldMount(owner, 14));
 }
 
+TEST_CASE("Settings opens and closes only after a captured hold and a matching toggle") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  CHECK(watch.Observe({}) == Change::kNone);
+  const SettingsSample press{.pressed = true, .captured = true, .hovered = true};
+  CHECK(watch.Observe(press) == Change::kNone);
+  CHECK(watch.Observe(press) == Change::kNone);
+
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+  CHECK(watch.Observe({.checked = true}) == Change::kNone);
+  auto close = press;
+  close.checked = true;
+  CHECK(watch.Observe(close) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true}) == Change::kHide);
+  CHECK(watch.Observe({}) == Change::kNone);
+}
+
+TEST_CASE("Settings refuses ambiguous native samples or keyboard focus") {
+  using Change = SettingsWatch::Change;
+  for (const auto sample :
+       {SettingsSample{.pressed = true, .hovered = true}, SettingsSample{.captured = true},
+        SettingsSample{.hovered = true, .checked = true}, SettingsSample{.focused = true}}) {
+    SettingsWatch watch;
+    CHECK(watch.Observe(sample) == Change::kRetire);
+  }
+
+  for (const auto sample :
+       {SettingsSample{.checked = true},
+        SettingsSample{.pressed = true, .captured = true, .hovered = true, .checked = true},
+        SettingsSample{.pressed = true, .captured = true},
+        SettingsSample{.pressed = true, .hovered = true},
+        SettingsSample{.hovered = true, .checked = true, .focused = true}}) {
+    SettingsWatch watch;
+    REQUIRE(watch.Observe({.pressed = true, .captured = true, .hovered = true}) == Change::kNone);
+    CHECK(watch.Observe(sample) == Change::kRetire);
+  }
+}
+
+TEST_CASE("Settings lost capture cannot leave a pending press for a later toggle") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  REQUIRE(watch.Observe({.pressed = true, .captured = true, .hovered = true}) == Change::kNone);
+  CHECK(watch.Observe({}) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kRetire);
+}
+
+TEST_CASE("Settings reports native hit targets once per view and rejects conflicting hover") {
+  SettingsWatch watch;
+  using Change = SettingsWatch::Change;
+  CHECK(watch.Observe({.hovered = true}) == Change::kToggleHover);
+  CHECK(watch.Observe({.hovered = true}) == Change::kNone);
+  CHECK(watch.Observe({.pressed = true, .captured = true, .hovered = true}) == Change::kNone);
+  REQUIRE(watch.Observe({.hovered = true, .checked = true}) == Change::kShow);
+
+  CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kDimmerHover);
+  CHECK(watch.Observe({.checked = true, .dimmer_hovered = true}) == Change::kNone);
+  CHECK(watch.Observe({.hovered = true, .checked = true}) == Change::kToggleHover);
+  CHECK(watch.Observe({.hovered = true, .checked = true, .dimmer_hovered = true}) ==
+        Change::kRetire);
+
+  SettingsWatch hidden;
+  CHECK(hidden.Observe({.dimmer_hovered = true}) == Change::kRetire);
+}
+
+TEST_CASE("Settings accounts for both footer pieces and the whole dimmed dialog") {
+  CHECK(SettingsFit(504, 84, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(505, 84, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 85, 160, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 161, 84, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 85, 680, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 84, 681, 260));
+  CHECK_FALSE(SettingsFit(504, 84, 160, 84, 680, 261));
+  CHECK_FALSE(SettingsFit(40, 8, 140, 72, 560, 240));
+  CHECK_FALSE(SettingsFit(480, 70, 0, 72, 560, 240));
+  CHECK_FALSE(SettingsFit(480, 70, 140, 72, 40, 8));
+  CHECK_FALSE(SettingsFit(480, 70, 140, std::numeric_limits<float>::quiet_NaN(), 560, 240));
+}
+
 }  // namespace cvap::cv
