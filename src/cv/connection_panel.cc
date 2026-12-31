@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <limits>
 #include <map>
 #include <optional>
@@ -185,24 +186,26 @@ LinearColor Background(PanelTint tint) {
   return {};
 }
 
-ue::Object Spawn(ue::GameThread thread, ue::Object tree, const ue::Bind& type) {
+[[nodiscard]] Result<ue::Object> Spawn(ue::GameThread thread, ue::Object tree,
+                                       const ue::Bind& type) {
   const auto widget =
       Ui().statics.spawn_object.Call(thread, ue::Class(type.Type().Address()), tree);
+  if (!widget) return Fail(std::format("could not create panel {}", type.Name()));
   if (!ue::LiveObject(thread, widget.Address()) || ue::ClassOf(widget) != type.Type() ||
       ue::IsTemplate(widget) || ue::Outer(widget) != tree) {
-    return {};
+    return Fail(std::format("invalid panel {} from SpawnObject", type.Name()));
   }
   return widget;
 }
 
-ue::Object StyledText(ue::GameThread thread, ue::Object tree, ue::Object style,
-                      const ue::FText& text) {
+[[nodiscard]] Result<ue::Object> StyledText(ue::GameThread thread, ue::Object tree,
+                                            ue::Object style, const ue::FText& text) {
   const auto& ui = Ui();
   const auto block = Spawn(thread, tree, ui.text_block);
-  if (!block) return {};
-  ui.text_block.set_font.Call(thread, block, ui.text_block.font.Read(style));
-  ui.text_block.set_color.Call(thread, block, ui.text_block.color.Read(style));
-  ui.text_block.set_text.Call(thread, block, text);
+  if (!block) return block;
+  ui.text_block.set_font.Call(thread, *block, ui.text_block.font.Read(style));
+  ui.text_block.set_color.Call(thread, *block, ui.text_block.color.Read(style));
+  ui.text_block.set_text.Call(thread, *block, text);
   return block;
 }
 
@@ -210,13 +213,14 @@ ue::Object StyledText(ue::GameThread thread, ue::Object tree, ue::Object style,
                                           const ue::FText& text, PanelTint tint) {
   const auto& ui = Ui();
   const auto border = Spawn(thread, tree, ui.border);
+  if (!border) return border;
   const auto block = StyledText(thread, tree, style, text);
-  if (!border || !block) return Fail("could not create the connection panel widgets");
+  if (!block) return block;
 
-  ui.visibility.set_visibility.Call(thread, border, SlateVisibility::kHidden);
-  ui.border.set_brush_color.Call(thread, border, Background(tint));
-  ui.border.set_padding.Call(thread, border, kPadding);
-  if (!ui.content.add_child.Call(thread, border, block)) {
+  ui.visibility.set_visibility.Call(thread, *border, SlateVisibility::kHidden);
+  ui.border.set_brush_color.Call(thread, *border, Background(tint));
+  ui.border.set_padding.Call(thread, *border, kPadding);
+  if (!ui.content.add_child.Call(thread, *border, *block)) {
     return Fail("could not assemble the connection panel");
   }
   return border;
@@ -322,9 +326,9 @@ template <typename Type>
 [[nodiscard]] Result<ue::Object> MouseOnly(ue::GameThread thread, ue::Object tree,
                                            const Type& type) {
   const auto widget = Spawn(thread, tree, type);
-  if (!widget) return Fail("could not create a private Settings control");
-  Ui().system.set_bool.Call(thread, widget, ue::NameOf(type.focusable.Found()), false);
-  if (type.focusable.Read(widget)) return Fail("Settings control still focusable");
+  if (!widget) return widget;
+  Ui().system.set_bool.Call(thread, *widget, ue::NameOf(type.focusable.Found()), false);
+  if (type.focusable.Read(*widget)) return Fail("Settings control still focusable");
   return widget;
 }
 
@@ -353,10 +357,11 @@ struct SettingsWidgets {
   const auto toggle = MouseOnly(thread, tree, ui.checkbox);
   if (!toggle) return std::unexpected(toggle.error());
   const auto block = StyledText(thread, tree, style, *label);
-  if (!block || !ui.content.add_child.Call(thread, *toggle, block)) {
+  if (!block) return std::unexpected(block.error());
+  if (!ui.content.add_child.Call(thread, *toggle, *block)) {
     return Fail("Settings label missing");
   }
-  ui.visibility.set_visibility.Call(thread, block, SlateVisibility::kHitTestInvisible);
+  ui.visibility.set_visibility.Call(thread, *block, SlateVisibility::kHitTestInvisible);
   ui.visibility.set_visibility.Call(thread, *toggle, SlateVisibility::kVisible);
   ui.visibility.set_visibility.Call(thread, strip, SlateVisibility::kHitTestInvisible);
   ui.visibility.set_visibility.Call(thread, *dimmer, SlateVisibility::kHidden);
@@ -381,24 +386,25 @@ struct SettingsWidgets {
   const auto order = FrontOrder(thread, canvas);
   if (!order) return std::unexpected(order.error());
   const auto root = Spawn(thread, owner.tree, ui.border);
+  if (!root) return std::unexpected(root.error());
   const auto layer = Spawn(thread, owner.tree, ui.canvas);
-  if (!root || !layer) return Fail("could not create Settings layer");
-  ui.visibility.set_visibility.Call(thread, root, SlateVisibility::kHidden);
-  ui.visibility.set_visibility.Call(thread, layer, SlateVisibility::kSelfHitTestInvisible);
-  ui.border.set_padding.Call(thread, root, {});
-  ui.border.set_brush_color.Call(thread, root, {});
-  if (!ui.content.add_child.Call(thread, root, layer)) return Fail("Settings layer missing");
+  if (!layer) return std::unexpected(layer.error());
+  ui.visibility.set_visibility.Call(thread, *root, SlateVisibility::kHidden);
+  ui.visibility.set_visibility.Call(thread, *layer, SlateVisibility::kSelfHitTestInvisible);
+  ui.border.set_padding.Call(thread, *root, {});
+  ui.border.set_brush_color.Call(thread, *root, {});
+  if (!ui.content.add_child.Call(thread, *root, *layer)) return Fail("Settings layer missing");
 
   const auto widgets = MakeSettings(thread, owner.tree, style, strip, shown);
   if (!widgets) return std::unexpected(widgets.error());
-  const auto built = AssembleSettings(thread, layer, *widgets);
+  const auto built = AssembleSettings(thread, *layer, *widgets);
   if (!built) return built;
 
   if (State().watch.Stopping()) return Fail("preview stopping");
-  Remember(thread, root, owner.tree);
-  const auto placed = Place(thread, canvas, root, kScreen, *order);
+  Remember(thread, *root, owner.tree);
+  const auto placed = Place(thread, canvas, *root, kScreen, *order);
   if (!placed) return placed;
-  ui.visibility.force_layout_prepass.Call(thread, root);
+  ui.visibility.force_layout_prepass.Call(thread, *root);
   const auto card = ui.visibility.get_desired_size.Call(thread, strip);
   const auto control = ui.visibility.get_desired_size.Call(thread, widgets->toggle);
   const auto body = ui.visibility.get_desired_size.Call(thread, widgets->dialog);
