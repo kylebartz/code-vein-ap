@@ -1394,7 +1394,8 @@ starts. None of them is a signature yet.
     `0xF0`–`0xF1`). They can be set through declared fields before the resource is
     created.
 
-**Smallest engine path, unproven.** Find `CreateTransient`, or build what it builds: a
+**Superseded** by [a texture package](#a-texture-package-135), which needs no new engine
+call. **Smallest engine path, unproven.** Find `CreateTransient`, or build what it builds: a
 `Texture2D` from `NewObject`, `FTexturePlatformData` with one `FTexture2DMipMap`, and
 `PF_B8G8R8A8` bulk data in engine memory. Use the engine allocator and engine constructors,
 so the engine's own destruction frees everything and nothing the DLL owns outlives it.
@@ -1417,6 +1418,78 @@ per load and reuse it for every send. If any step is missing, keep the Chemical 
 4.  A live check of pixel fidelity at 48 × 48 (alpha, no sRGB shift, no mips), of release
     after the last row with no leak across 20 sends, of hot reload with a row on screen, and
     of travel.
+
+#### A texture package (#135)
+
+**Static and offline only, Steam 1.53.93354, 2026-12-31.** This route replaces the manual
+assembly above. It needs no new engine call. An original writer builds a cooked texture-only
+package in a pak of the mod's own, and the shipped loader loads it by name.
+
+*   **Loading.** The send path already loads its stock article through the reflected
+    `AssetRegistryHelpers.GetAsset` with an `FAssetData` holding only `ObjectPath`
+    (`cv/inventory.cc`, `LoadArticle`), and that path has been seen working live. Its native
+    (stub `0x488be0`, body `0x5e18690`) matches 4.18's `FAssetData::GetAsset`: `None`
+    returns null. Otherwise it calls `StaticFindObject(UObject, nullptr, path)` and then
+    `StaticLoadObject(UObject, nullptr, path, nullptr, LOAD_None, nullptr, true)`. The asset
+    registry is not consulted, so a package outside the cooked registry can still load.
+*   **Mounting.** The pak layer carries stock 4.18's strings: `*.pak`, `%sPaks/`, `_P.pak`,
+    `signedpak`, and the index CRC and hash-mismatch errors. The game's ten paks are
+    unencrypted v4 with no `.sig` files. A pak with its own name in `Content/Paks/` should
+    therefore mount at startup beside them. This has not been checked in the game.
+*   **Format.** All 105 stock one-mip `PF_B8G8R8A8` / `TC_EditorIcon` / UI textures share one
+    layout:
+    *   unversioned (`FileVersionUE4` 0, no custom versions) with `PKG_FilterEditorOnly`;
+    *   three imports (`Texture2D`, `/Script/Engine`, `Default__Texture2D`) and one export
+        with two preload dependencies;
+    *   tagged properties;
+    *   strip flags (1, 0) twice and `bCooked`;
+    *   the format name and a skip offset to the end of the platform data;
+    *   one inline mip with bulk flags `0x48` (`SingleUse`, `ForceInlinePayload`) at an
+        absolute offset;
+    *   a `None` terminator.
+
+    Name tables store `Strihash_DEPRECATED` over ANSI bytes and `StrCrc32` over four-byte
+    characters, both truncated to 16 bits. Both matched all 31 names of
+    `T_Radar_HiliteFocused`. Most stock UI textures, item icons included, have one mip.
+    Item icons are 100 × 100 BC7, and the row draws its icon in a 48 × 48 `SizeBox`
+    through a brush that `SetItemInfo` builds itself.
+*   **Writer.** `tools/pickup_texture.py` is original code written from the format, with no
+    game input. From the checked surface it writes
+    `/Game/CodeVeinAP/T_Archipelago.T_Archipelago` (512 × 512, `NeverStream`, clamp,
+    `TC_EditorIcon`, UI group, sRGB default) into `local/pickup-texture/`, as a stored v4 pak
+    with entry and index SHA-1s and the MIT license beside it. Two runs produced identical
+    bytes. Its tests use the repository's own pak and package readers and a structural
+    checker of their own. The checker accepted all 105 stock textures and the written
+    package. It rejected a moved payload, a wrong count, wrong flags, a wrong format string,
+    a wrong trailing size and a broken tail tag. Moving the payload by four bytes in the
+    writer turned the tests red.
+*   **Independent reader.** CUE4Parse 1.2.2.202612 with the census's lock and `GAME_CodeVein`
+    read the pak, alone and beside every stock pak, as a `UTexture2D`. Its mip 0 equaled the
+    libpng surface (`9f80e79a…`). CUE4Parse ignored bulk offsets, counts, format strings and
+    trailing sizes in negative cases, so it cannot stand in for the structural checker.
+
+**Lifetime.** The mod would hold no reference. It calls `GetAsset` before `SpawnObject`, on the
+same game-thread stack, where the stock icon is read today. The texture then reaches the
+article's `ItemContext.Icon`, the page queue and the row brush, all reflected references. The
+stock article is loaded and held the same way, so this adds no lifetime assumption the
+shipped path does not already make: no collection between the load and the first reachable
+store ([creation protection](#direct-item-assignment) is still open). Once the last row
+releases it, collection may unload the package; `RF_Standalone` does not keep it alive in the
+game. The next send loads it again. Nothing remains to undo on unload or hot reload. A
+missing pak or a wrong class keeps the Chemical Light icon, and the mod should remember the
+absence for the load instead of retrying on every send.
+
+**Open before the dev command.**
+
+1.  A live check that the pak mounts and `GetAsset` returns the texture. It must be a live,
+    non-template `Texture2D` whose outer is `/Game/CodeVeinAP/T_Archipelago`.
+2.  The cost of the first synchronous load on the game thread (performance budget) and of a
+    reload after collection.
+3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. Choose
+    between a mip chain, a pre-scaled surface (stock icons are 100²) and the single mip,
+    then compare the result on screen with a stock icon through motion and tint.
+4.  Installation: copying the pak and license into `Content/Paks/` for development (`task
+    deploy`), and their place in releases.
 
 ### On screen (live, text only)
 
@@ -1491,5 +1564,5 @@ These general messages and decisions are separate from the
     page untested. Check a real confirmed send interleaved with pickups, including
     overflow, natural expiry and hot reload (#107, #123).
 *   The source of the Archipelago icon's `Texture2D`: no simple supported upload path was
-    identified in the inspected build. See the
-    [static path and its blockers](#a-game-owned-texture2d-135) (#135).
+    identified in the inspected build. The [texture package](#a-texture-package-135) route
+    loads one through the shipped `GetAsset` path; its open items are listed there (#135).
