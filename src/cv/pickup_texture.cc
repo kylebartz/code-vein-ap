@@ -3,15 +3,21 @@
 
 #include "cv/pickup_texture.h"
 
+#ifdef CVAP_DEV
 #include <chrono>
+#endif
 #include <cstdint>
 #include <expected>
 #include <format>
 #include <string>
 #include <string_view>
 
+#include "gml/mod.h"
+
 #include "base/error.h"
+#ifdef CVAP_DEV
 #include "base/timing.h"
+#endif
 #include "cv/modules.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
@@ -25,6 +31,7 @@ namespace {
 constexpr std::string_view kPackage = "/Game/CodeVeinAP/T_Archipelago";
 constexpr std::string_view kObject = "T_Archipelago";
 constexpr int32_t kSize = 512;
+constexpr std::string_view kExpired = "the pickup texture expired during the check";
 
 // Steam 1.53.93354 SDK, Texture2D.Blueprint_GetSizeX and GetSizeY. Their native reads
 // PlatformData's size and returns 0 without it (research/native-ui.md, "A game-owned Texture2D").
@@ -64,14 +71,77 @@ bool LiveTexture(ue::GameThread thread, ue::Object object) {
   return {};
 }
 
+struct Size {
+  int32_t width = 0;
+  int32_t height = 0;
+  bool expired = false;
+};
+
+// A getter runs game code, so each one is followed by the liveness check before the next use.
+Size ReadSize(ue::GameThread thread, ue::Object texture) {
+  const auto& types = Types();
+  Size size{.width = types.texture.width.Call(thread, texture)};
+  if (!LiveTexture(thread, texture)) return {.width = size.width, .expired = true};
+  size.height = types.texture.height.Call(thread, texture);
+  size.expired = !LiveTexture(thread, texture);
+  return size;
+}
+
+[[nodiscard]] Result<void> CheckSize(Size size) {
+  if (size.width != kSize || size.height != kSize) {
+    return Fail(std::format("the pickup texture is {}x{}, expected {}x{}", size.width, size.height,
+                            kSize, kSize));
+  }
+  return {};
+}
+
+// Falls back to the stock icon: for good unless only this row's texture expired. The fallback is
+// handled here, so this is where it is logged, once for the memory's life.
+ue::Object Fallback(PickupTextureMemory& memory, std::string_view reason, bool lasting) {
+  if (lasting) memory.unavailable = true;
+  if (!memory.reported) {
+    memory.reported = true;
+    gml::mod::CurrentHost().Info("pickup texture: {}; label rows use Chemical Light's icon",
+                                 reason);
+  }
+  return {};
+}
+
 }  // namespace
 
 ue::Declarations& PickupTextureDeclarations() { return Types().group; }
 
+ue::Object SelectPickupTexture(ue::GameThread thread, PickupTextureMemory& memory,
+                               const AssetLookup& lookup) {
+  thread.Check();
+  if (memory.unavailable) return {};
+  if (const auto ready = Types().group.Ready(); !ready) {
+    return Fallback(memory, ready.error().message, true);
+  }
+
+  const auto texture = lookup(thread, kPickupTextureAsset);
+  if (!texture) return Fallback(memory, texture.error().message, true);
+  if (!*texture) return Fallback(memory, "not found", true);
+  if (const auto checked = CheckIdentity(thread, *texture); !checked) {
+    return Fallback(memory, checked.error().message, true);
+  }
+  const Size size = ReadSize(thread, *texture);
+  if (size.expired) return Fallback(memory, kExpired, false);
+  if (const auto checked = CheckSize(size); !checked) {
+    return Fallback(memory, checked.error().message, true);
+  }
+  return *texture;
+}
+
+ue::Object SelectPickupTexture(ue::GameThread thread) {
+  static PickupTextureMemory memory;
+  return SelectPickupTexture(thread, memory, &LoadAsset);
+}
+
+#ifdef CVAP_DEV
 Result<PickupTextureStatus> CheckPickupTexture(ue::GameThread thread, const AssetLookup& lookup) {
   thread.Check();
-  const auto& types = Types();
-  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  if (const auto ready = Types().group.Ready(); !ready) return std::unexpected(ready.error());
 
   const auto started = timing::Clock::now();
   const auto texture = lookup(thread, kPickupTextureAsset);
@@ -83,22 +153,18 @@ Result<PickupTextureStatus> CheckPickupTexture(ue::GameThread thread, const Asse
     return std::unexpected(checked.error());
   }
 
+  const Size size = ReadSize(thread, *texture);
+  if (size.expired) return Fail(std::string(kExpired));
+  if (const auto checked = CheckSize(size); !checked) return std::unexpected(checked.error());
   status.found = true;
-  // A getter runs game code, so each one is followed by the liveness check before the next use.
-  constexpr std::string_view kExpired = "the pickup texture expired during the check";
-  status.width = types.texture.width.Call(thread, *texture);
-  if (!LiveTexture(thread, *texture)) return Fail(std::string(kExpired));
-  status.height = types.texture.height.Call(thread, *texture);
-  if (!LiveTexture(thread, *texture)) return Fail(std::string(kExpired));
-  if (status.width != kSize || status.height != kSize) {
-    return Fail(std::format("the pickup texture is {}x{}, expected {}x{}", status.width,
-                            status.height, kSize, kSize));
-  }
+  status.width = size.width;
+  status.height = size.height;
   return status;
 }
 
 Result<PickupTextureStatus> CheckPickupTexture(ue::GameThread thread) {
   return CheckPickupTexture(thread, &LoadAsset);
 }
+#endif
 
 }  // namespace cvap::cv

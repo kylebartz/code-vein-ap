@@ -18,9 +18,9 @@
 #include "cv/flow.h"
 #ifdef CVAP_DEV
 #include "cv/inventory_cursor.h"
-#include "cv/pickup_texture.h"
 #endif
 #include "cv/modules.h"
+#include "cv/pickup_texture.h"
 #include "cv/save.h"
 #include "cv/ui.h"
 #include "ue/declare.h"
@@ -57,6 +57,7 @@ std::span<ue::Declarations* const> Declarations() {
       &ArenaGateDeclarations(),
       &CollectedTriggerDeclarations(),
       &DisplayItemDeclarations(),
+      &PickupTextureDeclarations(),
 #ifdef CVAP_DEV
       &InventoryCursorDeclarations(),
       &PointerDeclarations(),
@@ -65,7 +66,6 @@ std::span<ue::Declarations* const> Declarations() {
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &PositioningDeclarations(),
-      &PickupTextureDeclarations(),
 #endif
   };
   return kGroups;

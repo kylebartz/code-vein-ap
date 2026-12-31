@@ -223,12 +223,10 @@ Result<Article> LoadArticle(ue::GameThread game_thread, std::string_view asset) 
   return Article{.object = article, .kind = ArticleKind::kItem};
 }
 
-#ifdef CVAP_DEV
 Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset) {
   return GetAsset(game_thread, asset);
 }
 
-#endif
 Result<InventoryCount> CountArticle(ue::GameThread game_thread, ue::Object player, Article article,
                                     std::optional<int32_t> level) {
   const InventoryTypes& types = Types();

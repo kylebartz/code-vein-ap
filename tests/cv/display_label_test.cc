@@ -53,6 +53,9 @@ struct LabelTrial {
   int cleanups = 0;
   std::string_view missing;
   bool retire = false, drop_copy = false, drop_icon = false, empty = false;
+  // The Archipelago texture the row shows instead of the stock icon; 0 for the stock icon.
+  Address custom = 0;
+  Address retire_in_conversion = 0, retire_in_set = 0;
 
   LabelTrial() {
     active = this;
@@ -144,10 +147,18 @@ struct LabelTrial {
     CHECK_EQ(active->cleanups, 0);
     active->converted = true;
     if (!active->empty) std::memcpy(memory::Pointer(active->slot), kConverted.data(), 24);
-    if (active->retire) {
-      active->t.memory.Write<int32_t>(active->t.log.texture + FakeEngine::kObjectFlags,
-                                      FakeEngine::kRfNeedLoad);
-    }
+    if (active->retire) Expire(active->t.log.texture);
+    if (active->retire_in_conversion != 0) Expire(active->retire_in_conversion);
+  }
+
+  static void Expire(Address object) {
+    active->t.memory.Write<int32_t>(object + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+  }
+
+  [[nodiscard]] Address Shown() const { return custom != 0 ? custom : t.log.texture; }
+
+  void UseCustom() {
+    custom = t.engine.AddObject("T_Archipelago", ue::ClassOf(ue::Object(t.log.texture)).Address());
   }
 
   static void Copy(Address prop, Address to, Address from) {
@@ -168,12 +179,13 @@ struct LabelTrial {
     auto& t = active->t;
     CHECK_EQ(prop, t.icon_field);
     REQUIRE_EQ(to, t.log.result + kIcon);
-    CHECK_EQ(texture, t.log.texture);
+    CHECK_EQ(texture, active->Shown());
     CHECK(active->spawned);
     CHECK_EQ(active->cleanups, 0);
     CHECK_FALSE(active->set);
     active->set = true;
     if (!active->drop_icon) t.memory.Write(to, texture);
+    if (active->retire_in_set != 0) Expire(active->retire_in_set);
   }
 
   static void Destroy(Address prop, Address at) {
@@ -196,7 +208,7 @@ struct LabelTrial {
     REQUIRE_EQ(item, active->t.log.result);
     CHECK_NE(item, active->t.log.source);
     CHECK(memory::Read<Text>(item + kName) == kConverted);
-    CHECK_EQ(memory::Read<Address>(item + kIcon), active->t.log.texture);
+    CHECK_EQ(memory::Read<Address>(item + kIcon), active->Shown());
   }
 
   void Preview(bool submitted, bool accepted) {
@@ -204,7 +216,7 @@ struct LabelTrial {
     test::OnGameThread([&](ue::GameThread thread) {
       Resolve(thread);
       const auto stock = memory::Read<std::array<std::byte, 248>>(t.log.source);
-      const auto shown = cv::ShowDisplayLabel(thread, t.Target(), kLabel);
+      const auto shown = cv::ShowDisplayLabel(thread, t.Target(), kLabel, ue::Object(custom));
 
       CHECK_EQ(shown.has_value(), accepted);
       CHECK_EQ(t.log.submitted.size(), submitted ? 1U : 0U);
@@ -219,8 +231,8 @@ struct LabelTrial {
       Resolve(thread);
 
       auto source = memory::Read<std::array<std::byte, 248>>(t.log.source);
-      const auto checked =
-          cv::CheckDisplayLabel(thread, t.Target().instance, t.Target().icon_source, kLabel);
+      const auto checked = cv::CheckDisplayLabel(
+          thread, t.Target().instance, t.Target().icon_source, kLabel, ue::Object(custom));
 
       CHECK_EQ(checked.has_value(), expected == Outcome::kAssigned);
       CHECK_EQ(initialized, expected != Outcome::kRejected);
@@ -315,6 +327,62 @@ TEST_CASE("display label cleans up on stale targets or failed assignments") {
     x.drop_icon = true;
     x.Check(Outcome::kAssignmentFailed);
   }
+}
+
+TEST_CASE("display label shows the Archipelago texture once and leaves the stock article") {
+  LabelTrial x;
+  x.UseCustom();
+  SUBCASE("submitted") { x.Preview(true, true); }
+  SUBCASE("checked") {
+    x.Check(Outcome::kAssigned);
+    CHECK(memory::Read<Address>(x.t.log.result + kIcon) == x.custom);
+    CHECK(memory::Read<Address>(x.t.log.source + 0x98) == x.t.log.texture);
+  }
+}
+
+TEST_CASE("display label refuses a label texture that is not a live Texture2D before conversion") {
+  LabelTrial x;
+  SUBCASE("another class") { x.custom = x.t.log.hud; }
+  SUBCASE("still loading") {
+    x.UseCustom();
+    LabelTrial::Expire(x.custom);
+  }
+  x.Check(Outcome::kRejected);
+}
+
+TEST_CASE("display label drops the row when the Archipelago texture expires late") {
+  LabelTrial x;
+  x.UseCustom();
+  SUBCASE("during conversion") {
+    x.retire_in_conversion = x.custom;
+    x.Check(Outcome::kNoSpawn);
+  }
+  SUBCASE("during spawn") {
+    x.t.log.on_spawn = [] {
+      active->spawned = true;
+      LabelTrial::Expire(active->custom);
+    };
+    x.Preview(false, false);
+  }
+  SUBCASE("during assignment") {
+    x.retire_in_set = x.custom;
+    x.Preview(false, false);
+  }
+}
+
+TEST_CASE("display label stops when the stock source expired during the texture lookup") {
+  LabelTrial x;
+  x.UseCustom();
+  LabelTrial::Expire(x.t.log.source);
+  test::OnGameThread([&](ue::GameThread thread) {
+    LabelTrial::Resolve(thread);
+    const auto shown = cv::ShowDisplayLabel(thread, x.t.Target(), kLabel, ue::Object(x.custom));
+
+    REQUIRE_FALSE(shown);
+    CHECK_EQ(x.t.log.spawned, 0);
+    CHECK_FALSE(x.initialized);
+    CHECK(x.t.log.submitted.empty());
+  });
 }
 }  // namespace
 }  // namespace cvap

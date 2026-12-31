@@ -16,6 +16,7 @@
 #include "base/error.h"
 #include "base/memory.h"
 #include "cv/fake_game_thread.h"
+#include "support/fake_host.h"
 #include "support/fake_memory.h"
 #include "ue/declare.h"
 #include "ue/fake_engine.h"
@@ -95,14 +96,27 @@ struct Fixture {
     }
   }
 
-  [[nodiscard]] Result<cv::PickupTextureStatus> Check(ue::GameThread thread) {
+  static void Resolve(ue::GameThread thread) {
     std::array groups{&cv::PickupTextureDeclarations()};
     REQUIRE(ue::Resolve(thread, groups).errors.empty());
-    return cv::CheckPickupTexture(thread, [this](ue::GameThread, std::string_view asset) {
+  }
+
+  [[nodiscard]] cv::AssetLookup Lookup() {
+    return [this](ue::GameThread, std::string_view asset) {
       lookups.emplace_back(asset);
       if (fail_lookup) return Result<ue::Object>(Fail("simulated lookup failure"));
       return Result<ue::Object>(ue::Object(returned));
-    });
+    };
+  }
+
+  [[nodiscard]] Result<cv::PickupTextureStatus> Check(ue::GameThread thread) {
+    Resolve(thread);
+    return cv::CheckPickupTexture(thread, Lookup());
+  }
+
+  [[nodiscard]] Address Select(ue::GameThread thread, cv::PickupTextureMemory& selection) {
+    Resolve(thread);
+    return cv::SelectPickupTexture(thread, selection, Lookup()).Address();
   }
 };
 
@@ -228,5 +242,86 @@ TEST_CASE("pickup texture check passes a failed lookup on once") {
   });
 }
 
+TEST_CASE("pickup texture selection returns the checked texture and looks it up for every row") {
+  Fixture f;
+  test::UseFakeHost();
+  cv::PickupTextureMemory memory;
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    CHECK_EQ(f.Select(thread, memory), f.texture);
+    CHECK_EQ(f.Select(thread, memory), f.texture);
+
+    CHECK_EQ(f.lookups, std::vector<std::string>(2, std::string(kAsset)));
+    CHECK_EQ(f.size_reads.size(), 4);
+    CHECK_FALSE(memory.unavailable);
+    CHECK(test::Logged().empty());
+  });
+}
+
+TEST_CASE("pickup texture selection remembers a lasting fallback and reports it once") {
+  Fixture f;
+  test::UseFakeHost();
+  cv::PickupTextureMemory memory;
+  std::string reason;
+  SUBCASE("no package") {
+    f.returned = 0;
+    reason = "not found";
+  }
+  SUBCASE("a failed lookup") {
+    f.fail_lookup = true;
+    reason = "simulated lookup failure";
+  }
+  SUBCASE("another object") {
+    f.returned = f.Texture("T_Other", f.texture_class, f.package);
+    reason = "unexpected pickup texture name";
+  }
+  SUBCASE("another size") {
+    f.width = 0;
+    reason = "the pickup texture is 0x512, expected 512x512";
+  }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    CHECK_EQ(f.Select(thread, memory), 0);
+    CHECK_EQ(f.Select(thread, memory), 0);
+
+    CHECK_EQ(f.lookups.size(), 1);
+    CHECK(memory.unavailable);
+    CHECK_EQ(test::Logged(), std::vector<std::string>{"info: pickup texture: " + reason +
+                                                      "; label rows use Chemical Light's icon"});
+  });
+}
+
+TEST_CASE("pickup texture selection falls back for one row when the texture expires in a getter") {
+  Fixture f;
+  test::UseFakeHost();
+  cv::PickupTextureMemory memory;
+  std::size_t reads = 0;
+  SUBCASE("width") {
+    f.expire_after = f.width_fn;
+    reads = 1;
+  }
+  SUBCASE("height") {
+    f.expire_after = f.height_fn;
+    reads = 2;
+  }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    CHECK_EQ(f.Select(thread, memory), 0);
+    CHECK_EQ(f.size_reads.size(), reads);
+    CHECK_FALSE(memory.unavailable);
+
+    // The next row looks the texture up again, and a second expiry is not reported again.
+    f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
+    CHECK_EQ(f.Select(thread, memory), 0);
+    f.expire_after = 0;
+    f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
+    CHECK_EQ(f.Select(thread, memory), f.texture);
+
+    CHECK_EQ(f.lookups.size(), 3);
+    CHECK_EQ(test::Logged(),
+             std::vector<std::string>{"info: pickup texture: the pickup texture expired during "
+                                      "the check; label rows use Chemical Light's icon"});
+  });
+}
 }  // namespace
 }  // namespace cvap
