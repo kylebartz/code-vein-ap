@@ -400,7 +400,8 @@ static ue::Step WarnOnline(ue::GameThread game_thread) {
   if (!NeedsOnlineWarning(state)) return ue::Step::kDone;
 
   entry::Run("warning about Online mode", [&]() -> Result<void> {
-    // A new character created Online has no binding. Loading it again cannot repair that.
+    // A prepared Offline save already has an identity even if the field now reads Online.
+    const bool needs_new_game = state.new_game && !state.first_snapshot_id;
     constexpr std::u16string_view kNewGame =
         u"Archipelago: Online mode. Quit to the title, choose Offline and start a new game.";
     static_assert(kNewGame.size() <= runtime::kOnlineMode.size());
@@ -415,7 +416,7 @@ static ue::Step WarnOnline(ue::GameThread game_thread) {
     state.online_warning_done = true;
     if (!offline) return std::unexpected(offline.error());
     if (*offline) return {};
-    return cv::ShowFieldNotice(game_thread, state.new_game ? kNewGame : runtime::kOnlineMode);
+    return cv::ShowFieldNotice(game_thread, needs_new_game ? kNewGame : runtime::kOnlineMode);
   });
   return ue::Step::kDone;
 }

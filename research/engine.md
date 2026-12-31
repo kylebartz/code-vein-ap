@@ -1288,8 +1288,9 @@ gives the configuration `ap::Start` already read, and without a config the label
 (portable; the no-config label wasn't run again). Seen in the game on 2026-12-29 (below).
 
 **Configured Online warning** (#117, portable only, 2026-12-30). A load that reads Online
-queues the same reason for the native field popup before any pickup is needed. A new character
-instead gets `Archipelago: Online mode. Quit to the title, choose Offline and start a new game.`
+queues the same reason for the native field popup before any pickup is needed.
+A new character without a prepared binding instead gets
+`Archipelago: Online mode. Quit to the title, choose Offline and start a new game.`
 The warning waits for a live player in a settled host field with a HUD indicator and no fade,
 sequence, menu or dialog. It can appear in the prologue. This presentation check never authorizes
 a grant. The game thread rechecks the mode on each attempt, waiting 30 ticks between retries
@@ -1299,7 +1300,9 @@ first save triggers another attachment attempt. A new load or DLL reload starts 
 
 The fake in `tests/ap/delivery_test.cc` checks immediate, deferred, departed, changed-mode,
 unreadable and no-config cases. `tests/ap/runtime_test.cc` checks the new-game warning and
-empty carrier. `tests/cv/session_test.cc` checks that a missing instance makes no mode query.
+empty carrier. A prepared Offline character keeps the regular advice even if the field first
+reads Online (the test caught the wrong restart advice).
+`tests/cv/session_test.cc` checks that a missing instance makes no mode query.
 The warning tests failed without publication, and the instance test failed when absence was
 classified as Online. No live Online trial. A popup can be replaced or missed and cannot
 prevent an Online boss win. Keep all Steam trials Offline.

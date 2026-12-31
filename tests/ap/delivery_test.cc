@@ -2512,6 +2512,33 @@ TEST_CASE("Online warning waits for a visible field and checks the load again be
   CHECK_EQ(game->grants, 0);
 }
 
+TEST_CASE("Online warning preserves a new character whose Offline save was already prepared") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  server.Stop();
+  REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+
+  test::OnGameThread([](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::NewGame{}});
+    const auto first = ap::BeforeSave(token, {.slot = -1, .async = true});
+    REQUIRE(first);
+    REQUIRE(first->attempt != 0);
+    game->published_save_attempt = first->attempt;
+
+    const auto prepared = game->table;
+    game->offline = false;
+    game->field = true;
+    cv::Emit(token, {.data = cv::NewGameSaved{}});
+    for (int tick = 0; tick < 5; ++tick) Tick();
+    REQUIRE_EQ(game->notices.size(), 1);
+    CHECK_EQ(game->notices.front(),
+             "Archipelago: no checks in Online mode, bosses included. Quit to the title and "
+             "choose Offline.");
+    CHECK_EQ(game->table, prepared);
+    CHECK_FALSE(ap::CharacterReady(token));
+  });
+}
+
 TEST_CASE("a save played Online without a config is told nothing") {
   const RuntimeFixture fixture;
   const auto saves = fixture.root / "SaveGames";
