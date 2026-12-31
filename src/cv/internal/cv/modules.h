@@ -55,12 +55,12 @@ namespace cvap::cv {
 [[nodiscard]] Result<void> ShowFieldPopup(ue::GameThread game_thread, const ue::FText& text);
 // names.cc: shared declaration for a scoped text return.
 [[nodiscard]] ue::LabelConversion TextConversion();
-#ifdef CVAP_DEV
-// flow.cc: turns `session-refuse` off (cv::Stop).
-void ForgetSyntheticRefusal();
 // inventory.cc: the object at a CodeVein/Content/ asset path through LoadArticle's GetAsset call,
 // unclassified, or null. Valid for the current game-thread operation only.
 [[nodiscard]] Result<ue::Object> LoadAsset(ue::GameThread game_thread, std::string_view asset);
+#ifdef CVAP_DEV
+// flow.cc: turns `session-refuse` off (cv::Stop).
+void ForgetSyntheticRefusal();
 // Revert the previous development load's inventory request if its menu is still live.
 void RestoreInventoryCursor(ue::GameThread game_thread);
 [[nodiscard]] ue::Declarations& PointerDeclarations();

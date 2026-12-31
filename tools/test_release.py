@@ -23,11 +23,18 @@ def run(*command):
     )
 
 
-def write_mod(path, dll):
-    """A mod ZIP as cmake/package.cmake writes it, holding a made-up DLL."""
+TEXTURE = release.texture()
+
+
+def write_mod(path, dll, files=None):
+    """A mod ZIP as cmake/package.cmake writes it: a made-up DLL, the checkout's pak and notices.
+
+    `files` replaces the pak and notices when given.
+    """
+    members = {release.DLL: dll, **(TEXTURE if files is None else files)}
     with zipfile.ZipFile(path, "w") as archive:
-        info = zipfile.ZipInfo(release.DLL, (2026, 1, 1, 0, 0, 0))
-        archive.writestr(info, dll)
+        for name in sorted(members):
+            archive.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), members[name])
 
 
 def pack(path, version=VERSION, options=()):
@@ -64,6 +71,7 @@ class ReleaseCheckTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dist.parent)
         shutil.copytree(self.good, self.dist)
         self.names = release.names(VERSION)
+        self.dll = b"MZ code-vein-ap " + VERSION.encode() + b" loaded"
 
     def check(self):
         return release.check(self.dist, VERSION, COMMIT, MTIME)
@@ -79,8 +87,10 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_a_complete_set_passes(self):
         self.assertEqual(self.check(), [])
         sums = (self.dist / "SHA256SUMS").read_text(encoding="utf-8")
-        for name in [*self.names.values(), release.DLL]:
+        for name in [*self.names.values(), release.DLL, release.PAK, release.NOTICES]:
             self.assertIn(f"  {name}\n", sums)
+        self.assertEqual(release.PAK, "CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak")
+        self.assertEqual(release.NOTICES, "CodeVein/Binaries/Win64/scripts/THIRD-PARTY-NOTICES.txt")
 
     def test_a_missing_download_fails(self):
         for name in [*self.names.values(), "SHA256SUMS", "provenance.json", "NOTES.md"]:
@@ -146,13 +156,31 @@ class ReleaseCheckTest(unittest.TestCase):
         self.reassemble()
         self.assertFails("codevein/world.json differs")
 
+    def test_a_mod_without_the_pak_or_notices_fails(self):
+        for member in (release.PAK, release.NOTICES):
+            with self.subTest(member=member):
+                files = {name: data for name, data in TEXTURE.items() if name != member}
+                write_mod(self.dist / self.names["mod"], self.dll, files)
+                self.reassemble()
+                self.assertFails(f"not {sorted([release.DLL, release.PAK, release.NOTICES])}")
+
+    def test_a_mod_with_another_pak_or_notices_fails(self):
+        for member in (release.PAK, release.NOTICES):
+            with self.subTest(member=member):
+                files = dict(TEXTURE)
+                files[member] = files[member][:-1] + b"?"
+                write_mod(self.dist / self.names["mod"], self.dll, files)
+                self.reassemble()
+                self.assertFails(f"{member} isn't the checkout's")
+
     def test_an_undated_member_fails(self):
-        write_mod(self.dist / self.names["mod"], b"")
         with zipfile.ZipFile(self.dist / self.names["mod"], "w") as archive:
             archive.writestr(
                 zipfile.ZipInfo(release.DLL, (2025, 5, 5, 0, 0, 0)),
                 b"code-vein-ap " + VERSION.encode() + b" loaded",
             )
+            for name in sorted(TEXTURE):
+                archive.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), TEXTURE[name])
         self.reassemble()
         self.assertFails("not the commit's")
 

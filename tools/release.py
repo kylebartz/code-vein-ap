@@ -20,9 +20,14 @@ import tempfile
 import time
 import zipfile
 
+import pickup_texture
+
 ROOT = Path(__file__).resolve().parent.parent
 
 DLL = "CodeVein/Binaries/Win64/scripts/code-vein-ap.dll"
+# The pickup texture pak the mod requires, and the notices beside the DLL (src/CMakeLists.txt).
+PAK = f"CodeVein/Content/Paks/{pickup_texture.PAK}"
+NOTICES = f"CodeVein/Binaries/Win64/scripts/{pickup_texture.NOTICES}"
 APWORLD = "codevein.apworld"
 NOTES = """\
 **Preview: nothing is playable yet.** Built from {commit} by the Release workflow; the three
@@ -129,11 +134,23 @@ def check_entries(name, entries, mtime):
     return found
 
 
+def texture():
+    """The checkout's pak and notices, written now by tools/pickup_texture.py from its assets."""
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory)
+        pak = pickup_texture.build_from_assets(ROOT / "assets/archipelago", output)
+        return {PAK: pak.read_bytes(), NOTICES: (output / pickup_texture.NOTICES).read_bytes()}
+
+
 def check_mod(name, contents, version):
-    if set(contents) != {DLL}:
-        return [f"{name}: holds {sorted(contents)}, not {DLL} alone"]
+    if set(contents) != {DLL, PAK, NOTICES}:
+        return [f"{name}: holds {sorted(contents)}, not {sorted([DLL, PAK, NOTICES])}"]
     dll = contents[DLL]
-    found = []
+    found = [
+        f"{name}: {member} isn't the checkout's"
+        for member, data in texture().items()
+        if contents[member] != data
+    ]
     if f"code-vein-ap {version} loaded".encode() not in dll:
         found.append(f"{name}: the DLL doesn't report version {version}")
     if b"code-vein-ap development commands:" in dll:

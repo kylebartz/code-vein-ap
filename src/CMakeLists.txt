@@ -39,3 +39,30 @@ if(CODE_VEIN_AP_DEV)
         PORT 27050
   )
 endif()
+
+# The Archipelago icon's texture pak, which the mod requires to start, and the notices that go
+# with it (research/native-ui.md, "Label rows"), written at configure time from assets/archipelago
+# as the shared data is, and again whenever those inputs change.
+find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+set(pickup_texture_dir "${CMAKE_CURRENT_BINARY_DIR}/pickup-texture")
+set(
+  pickup_texture_inputs
+  "${PROJECT_SOURCE_DIR}/tools/pickup_texture.py"
+  "${PROJECT_SOURCE_DIR}/tools/pickup_icon.py"
+  "${PROJECT_SOURCE_DIR}/assets/archipelago/icon.png"
+  "${PROJECT_SOURCE_DIR}/assets/archipelago/import.json"
+  "${PROJECT_SOURCE_DIR}/assets/archipelago/LICENSE"
+)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${pickup_texture_inputs})
+execute_process(
+  COMMAND
+    "${Python3_EXECUTABLE}" -E -s "${PROJECT_SOURCE_DIR}/tools/pickup_texture.py" --assets
+    "${PROJECT_SOURCE_DIR}/assets/archipelago" --output "${pickup_texture_dir}"
+  OUTPUT_QUIET
+  COMMAND_ERROR_IS_FATAL ANY
+)
+install(
+  FILES "${pickup_texture_dir}/CodeVeinAP-WindowsNoEditor.pak"
+  DESTINATION CodeVein/Content/Paks
+)
+install(FILES "${pickup_texture_dir}/THIRD-PARTY-NOTICES.txt" DESTINATION ${scripts_dir})

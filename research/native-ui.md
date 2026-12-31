@@ -1484,9 +1484,8 @@ stock article is loaded and held the same way, so this adds no lifetime assumpti
 shipped path does not already make: no collection between the load and the first reachable
 store ([creation protection](#direct-item-assignment) is still open). Once the last row
 releases it, collection may unload the package; `RF_Standalone` does not keep it alive in the
-game. The next send loads it again. Nothing remains to undo on unload or hot reload. A
-missing pak or a wrong class keeps the Chemical Light icon, and the mod should remember the
-absence for the load instead of retrying on every send.
+game. The next send loads it again. Nothing remains to undo on unload or hot reload. Label
+rows require the texture (below).
 
 **Development command (#135).** `pickup-texture` runs after the grant readiness gate (an Offline
 host field, a live player past the prologue, no menu, dialog or cutscene). It calls `LoadAsset` once
@@ -1498,7 +1497,7 @@ which return 0 without platform data. It checks liveness again after each read, 
 expired in the width getter is never passed to the height getter, and it requires 512 × 512.
 `LoadArticle` and `LoadAsset` share one `GetAsset` call; `LoadArticle`'s classification is
 unchanged. It reports plain data and keeps no reference. A null lookup reports "not found". Nothing
-displays, grants, writes or retries, and no send uses the texture. In
+displays, grants, writes or retries. In
 `test_cv --test-case='pickup texture*'` the fake engine accepts the written texture. It rejects
 another name, a subclass, a class default object, an object still loading, another or nested
 package, a non-package outer (nested or top-level), a wrong size, zero size and expiry during either
@@ -1508,26 +1507,67 @@ size, identity before the size reads, absence) turned the tests red, and so did 
 recheck after both reads, a removed package class check, a changed lookup path and a failed
 lookup reported as "not found". No game code ran.
 
-To try it later in a live window, run `task pickup-icon` and `task pickup-texture`. Copy
-`local/pickup-texture/CodeVeinAP-WindowsNoEditor.pak` and its `LICENSE` by hand into a
-disposable copy's `CodeVein/Content/Paks/`, then start the game. In a quiet Offline field run
+To try it in a live window, `task deploy` into a disposable copy installs the pak in
+`CodeVein/Content/Paks/`, then start the game. In a quiet Offline field run
 `task host -- pickup-texture` twice: the first run times the load, the second a resident
-lookup. Remove both files afterwards. `task deploy` does not install them.
+lookup.
 
-**Open before any send uses it.**
+**Packaging (#135).** The build writes the pak and `THIRD-PARTY-NOTICES.txt` at configure time
+(`tools/pickup_texture.py --assets`) and installs them into the stage: the pak in
+`CodeVein/Content/Paks/`, the notices beside the DLL in `CodeVein/Binaries/Win64/scripts/`. The
+release ZIP holds those three files and `tools/release.py check` refuses one without the pak or
+the notices, or with either differing from a rebuild from the checkout. The pak built this way is
+the same `70a7036a…` as before.
+
+**Label rows (#135, offline only, 2026-12-31).** Confirmed sends and the label samples and
+previews (`pickup-preview <label>`, the send, burst and length samples, `pickup-label`) all go
+through `ShowPickupLabel`, which shows the texture. It is required: there is no fallback to
+Chemical Light's icon, and a row without it fails like any other row, logged once where the send
+or command handles its error. In order: the grant target, then Chemical Light's load (both as
+before), then `PickupTexture`, then the player check that covers both loads. `PickupTexture`
+runs the development command's checks (identity, then each size getter followed by a liveness
+check, 512 × 512) on a fresh lookup for every row, and the mod keeps nothing between rows.
+`PrepareLabel` still reads and checks the stock article's icon through `GetIcon`, so a stock
+source that expired during the lookup stops the row. It refuses a label texture that is not a
+live `Texture2D` before conversion and checks it again with the stock source before conversion,
+after the spawn and after the assignment, whose read-back confirms the icon. A texture that
+expires there drops the row with no submission and no retry. The row otherwise stays as it was:
+count 1, the label, the recipient, the order and the stock article untouched. Native gains,
+award notices and the stock count preview `PreviewPickup` neither look the texture up nor change.
+The declaration group (`Texture2D`, its two getters and `Package`) resolves on the first tick in
+release builds too. The mod does not start without the pak:
+`build::FindPickupTexturePak` looks for `CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak`
+beside the Steam exe's folders, and `Start` returns its error before anything else, logged once
+as the init failure, with no title label. It proves the file, not that the game mounted it; the
+game mounts paks only at its own start, so the per-row lookup remains the proof. Development
+builds need it too; `task deploy` installs it.
+
+In `test_cv --test-case='pickup texture*,display label*'` the fake engine shows the texture
+through one submission of count 1 with the stock article's bytes unchanged. It refuses another
+class and an object still loading before conversion, drops the row on expiry during conversion,
+spawn or assignment, and stops when the stock source expired. `PickupTexture` returns the texture
+on two lookups and fails each row it cannot check (not installed, a failed lookup, another
+object, another size, expiry in a getter), looking it up again for the next. Each of these
+changes alone turned a test red: the stock icon shown in place of the texture, no label texture
+check, no late texture check, the stock check skipped, a null lookup accepted, no size check, no
+expiry check and a kept lookup result. The order in `ShowPickupLabel` has no fake of its own. No
+game code ran.
+
+**Open before a release relies on it.**
 
 1.  Steam evidence, none of it gathered yet: `task game-test` on Steam 1.53.93354, and a live
     run of `pickup-texture` with and without the pak and after a hot reload (the pak mounts,
     the checks pass, the replies and logs), with the cold and resident lookup times and the
-    performance results before and after.
+    performance results before and after. For label rows: confirmed sends and label previews
+    with the pak (the texture shown), delayed rows and a reload while rows are shown, and the
+    release build's first tick.
 2.  The cost of the first synchronous load on the game thread (performance budget) and of a
     reload after collection.
 3.  The display: a 512² single mip minified about 5–10× into 48 × 48 may alias. The first
     on-screen assessment keeps the single mip (decided 2026-12-31) and compares it with a
     stock icon through motion and tint, before a mip chain or a pre-scaled surface is
     considered.
-4.  Installation: copying the pak and license into `Content/Paks/` for development (`task
-    deploy`), and their place in releases.
+4.  The player loader: nothing in the release ZIP loads the DLL yet (#139).
 
 ### On screen (live, text only)
 

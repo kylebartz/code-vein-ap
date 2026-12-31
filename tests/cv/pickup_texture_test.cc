@@ -95,14 +95,29 @@ struct Fixture {
     }
   }
 
-  [[nodiscard]] Result<cv::PickupTextureStatus> Check(ue::GameThread thread) {
+  static void Resolve(ue::GameThread thread) {
     std::array groups{&cv::PickupTextureDeclarations()};
     REQUIRE(ue::Resolve(thread, groups).errors.empty());
-    return cv::CheckPickupTexture(thread, [this](ue::GameThread, std::string_view asset) {
+  }
+
+  [[nodiscard]] cv::AssetLookup Lookup() {
+    return [this](ue::GameThread, std::string_view asset) {
       lookups.emplace_back(asset);
       if (fail_lookup) return Result<ue::Object>(Fail("simulated lookup failure"));
       return Result<ue::Object>(ue::Object(returned));
-    });
+    };
+  }
+
+  [[nodiscard]] Result<cv::PickupTextureStatus> Check(ue::GameThread thread) {
+    Resolve(thread);
+    return cv::CheckPickupTexture(thread, Lookup());
+  }
+
+  [[nodiscard]] Address Found(ue::GameThread thread) {
+    Resolve(thread);
+    const auto found = cv::PickupTexture(thread, Lookup());
+    REQUIRE(found);
+    return found->Address();
   }
 };
 
@@ -228,5 +243,52 @@ TEST_CASE("pickup texture check passes a failed lookup on once") {
   });
 }
 
+TEST_CASE("pickup texture returns the checked texture and looks it up for every row") {
+  Fixture f;
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    CHECK_EQ(f.Found(thread), f.texture);
+    CHECK_EQ(f.Found(thread), f.texture);
+
+    CHECK_EQ(f.lookups, std::vector<std::string>(2, std::string(kAsset)));
+    CHECK_EQ(f.size_reads.size(), 4);
+  });
+}
+
+TEST_CASE("pickup texture fails each row it cannot check, looking it up again each time") {
+  Fixture f;
+  std::string error;
+  SUBCASE("no package") {
+    f.returned = 0;
+    error = "the pickup texture is not installed";
+  }
+  SUBCASE("a failed lookup") {
+    f.fail_lookup = true;
+    error = "simulated lookup failure";
+  }
+  SUBCASE("another object") {
+    f.returned = f.Texture("T_Other", f.texture_class, f.package);
+    error = "unexpected pickup texture name";
+  }
+  SUBCASE("another size") {
+    f.width = 0;
+    error = "the pickup texture is 0x512, expected 512x512";
+  }
+  SUBCASE("expired in a getter") {
+    f.expire_after = f.height_fn;
+    error = "the pickup texture expired during the check";
+  }
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    for (int row = 0; row < 2; ++row) {
+      Fixture::Resolve(thread);
+      const auto found = cv::PickupTexture(thread, f.Lookup());
+      REQUIRE_FALSE(found);
+      CHECK_EQ(found.error().message, error);
+      f.memory.Write<int32_t>(f.texture + FakeEngine::kObjectFlags, 0);
+    }
+    CHECK_EQ(f.lookups.size(), 2);
+  });
+}
 }  // namespace
 }  // namespace cvap

@@ -25,6 +25,8 @@ _TAG = b"\xc1\x83\x2a\x9e"
 _ASSETS = Path(__file__).resolve().parents[1] / "assets" / "archipelago"
 # The pak's name in the install steps (research/native-ui.md, "A texture package").
 _PAK = "CodeVeinAP-WindowsNoEditor.pak"
+# Shipped beside the DLL in scripts/ (src/CMakeLists.txt).
+_NOTICES = "THIRD-PARTY-NOTICES.txt"
 
 
 def _surface():
@@ -208,9 +210,12 @@ class PickupTextureTest(unittest.TestCase):
             self.assertEqual(path, output / _PAK)
             self.assertEqual(
                 sorted(entry.name for entry in output.iterdir()),
-                sorted([_PAK, "LICENSE"]),
+                sorted([_PAK, _NOTICES]),
             )
-            self.assertEqual((output / "LICENSE").read_bytes(), self.notice)
+            notices = (output / _NOTICES).read_bytes()
+            self.assertTrue(notices.startswith(b"Third-party notices for Code Vein Archipelago"))
+            self.assertIn(b"CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak", notices)
+            self.assertTrue(notices.endswith(b"MIT License:\n\n" + self.notice))
             archive = Pak(io.BytesIO(path.read_bytes()))
             asset = "CodeVein/Content/CodeVeinAP/T_Archipelago"
             uasset = archive.read(archive.entries[f"{asset}.uasset"])
@@ -218,6 +223,16 @@ class PickupTextureTest(unittest.TestCase):
             self.assertIsNone(texture_problem(uasset, uexp))
             mip = hashlib.sha256(pixels(uexp, 512 * 512 * 4)).hexdigest()
             self.assertEqual(mip, self.manifest["sha256"]["T_Archipelago.bgra"])
+
+    def test_build_from_assets_matches_a_build_from_task_pickup_icons_stage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            staged = pickup_texture.build(self.stage(folder, self.notice), Path(folder) / "a")
+            direct = pickup_texture.build_from_assets(_ASSETS, Path(folder) / "b")
+            self.assertEqual(direct.read_bytes(), staged.read_bytes())
+            self.assertEqual(
+                (Path(folder) / "b" / _NOTICES).read_bytes(),
+                (Path(folder) / "a" / _NOTICES).read_bytes(),
+            )
 
     def test_command_line_reports_a_bad_stage_without_a_traceback(self):
         with tempfile.TemporaryDirectory() as folder:
