@@ -310,13 +310,29 @@ struct PreviewItem {
   return {};
 }
 
+constexpr std::u16string_view kPreviewLabel = u"Hookshot — Sent to Alice";
+
 Result<void> CheckPickupLabel(ue::GameThread thread) {
   const auto item = PreviewSource(thread);
   if (!item) return std::unexpected(item.error());
   if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
   const auto instance = GameInstance(thread);
   if (!instance) return std::unexpected(instance.error());
-  return CheckDisplayLabel(thread, *instance, item->source, u"Hookshot — Sent to Alice");
+  return CheckDisplayLabel(thread, *instance, item->source, kPreviewLabel);
+}
+
+Result<void> PreviewPickupLabel(ue::GameThread thread) {
+  const auto item = PreviewSource(thread);
+  if (!item) return std::unexpected(item.error());
+  if (const auto checked = CheckPreviewPlayer(thread, item->player); !checked) return checked;
+  const auto instance = GameInstance(thread);
+  if (!instance) return std::unexpected(instance.error());
+  const auto indicator = PickupIndicator(thread, item->player);
+  if (!indicator) return std::unexpected(indicator.error());
+
+  return PreviewDisplayLabel(
+      thread, {.instance = *instance, .indicator = *indicator, .icon_source = item->source},
+      kPreviewLabel);
 }
 
 Result<void> PreviewPickup(ue::GameThread thread, int32_t count) {

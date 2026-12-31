@@ -48,6 +48,11 @@ struct DisplayItemTarget {
 [[nodiscard]] Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance,
                                              ue::Object source, std::u16string_view label);
 
+// One synchronous development preview after the caller checks the quiet field
+// and resolves its HUD. No inventory change, retry or notice ownership.
+[[nodiscard]] Result<void> PreviewDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
+                                               std::u16string_view label);
+
 // Resolved on the first development tick.
 [[nodiscard]] ue::Declarations& DisplayItemDeclarations();
 

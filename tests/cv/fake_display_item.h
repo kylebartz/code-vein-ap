@@ -38,6 +38,7 @@ struct Calls {
   int spawned = 0;
   int icon_reads = 0;
   void (*on_spawn)() = nullptr;
+  void (*on_notify)(Address) = nullptr;
   bool accept = true;
   std::vector<Address> submitted;
 };
@@ -77,6 +78,7 @@ inline void ProcessEvent(Address receiver, Address function, void* params) {
   CHECK_EQ(count, 1);
   CHECK(bytes[12] == std::byte{0});
   CHECK_EQ(grind, 0);
+  if (calls->on_notify) calls->on_notify(object);
   calls->submitted.push_back(object);
   bytes[20] = std::byte{calls->accept};
 }

@@ -109,8 +109,11 @@ Result<ue::Object> DisplayItemIcon(ue::GameThread thread, ue::Object article) {
   return icon;
 }
 
-Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance, ue::Object source,
-                               std::u16string_view label) {
+// Keep construction, assignment and any handoff on this game-thread stack.
+// The experiment leaves the page in charge of any accepted item. It does
+// not install a root or claim protection across collection (research/native-ui.md).
+[[nodiscard]] static Result<ue::Object> PrepareLabel(ue::GameThread thread, ue::Object instance,
+                                                     ue::Object source, std::u16string_view label) {
   thread.Check();
   const auto& types = Types();
   const auto icon = DisplayItemIcon(thread, source);
@@ -123,17 +126,40 @@ Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance, ue::O
            Live(thread, *icon, types.texture) &&
            types.context.icon.Read(types.article_context.Read(source)) == *icon;
   };
+  ue::Object fresh;
   const auto create = [&]() -> Result<ue::Object> {
     if (!current()) return Fail("display source expired during conversion");
-    const auto fresh = SpawnItem(thread, instance);
+    fresh = SpawnItem(thread, instance);
     if (!current() || fresh == source || !MatchesItem(thread, fresh, instance)) {
       return InvalidSpawn();
     }
     return fresh;
   };
-  return ue::AssignLabel(
+  const auto prepared = ue::AssignLabel(
       thread, {TextConversion(), types.article_context, types.context.name, types.context.icon},
       label, *icon, create);
+  if (!prepared) return std::unexpected(prepared.error());
+  if (!current() || !MatchesItem(thread, fresh, instance)) return InvalidSpawn();
+  return fresh;
+}
+
+Result<void> CheckDisplayLabel(ue::GameThread thread, ue::Object instance, ue::Object source,
+                               std::u16string_view label) {
+  return PrepareLabel(thread, instance, source, label).transform([](ue::Object) {});
+}
+
+Result<void> PreviewDisplayLabel(ue::GameThread thread, DisplayItemTarget target,
+                                 std::u16string_view label) {
+  thread.Check();
+  const auto& types = Types();
+  if (const auto ready = types.group.Ready(); !ready) return std::unexpected(ready.error());
+  const auto current = [&] { return Live(thread, target.indicator, types.indicator); };
+  if (!current()) return Fail("no live pickup indicator");
+
+  const auto fresh = PrepareLabel(thread, target.instance, target.icon_source, label);
+  if (!fresh) return std::unexpected(fresh.error());
+  if (!current()) return Fail("pickup indicator expired during label preparation");
+  return types.notice.Show(thread, target.indicator, *fresh, 1);
 }
 
 Result<void> SubmitDisplayItem(ue::GameThread thread, DisplayItemScope& scope,

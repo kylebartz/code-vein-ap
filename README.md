@@ -137,6 +137,7 @@ player in a settled field and refuse open menus, dialogs and cutscenes.
 
 | Command (after `task host --`) | Action |
 |---|---|
+| `preview-pickup-label` | In a quiet Offline field, submit one sample “Hookshot — Sent to Alice” ×1 with the Chemical Light icon. No award or AP traffic. Never retry an uncertain submission. |
 | `check-pickup-label` | In a quiet Offline field, set and check a temporary item’s name and Chemical Light icon. No grant or notification. |
 | `check-display-item` | In a quiet Offline field, create one temporary item and check its class and owner. No grant or notification. |
 | `preview-pickup <count>` | Submit one Chemical Light notice with count 1–8 to the field HUD without awarding anything. Acceptance alone does not establish that a row appeared. |

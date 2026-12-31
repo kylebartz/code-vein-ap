@@ -183,14 +183,40 @@ struct LabelTrial {
     ++active->cleanups;
   }
 
+  static void Resolve(ue::GameThread thread) {
+    Trial::Resolve(thread);
+    auto groups = cv::Declarations();
+    const auto names = std::ranges::find_if(groups, [](auto* g) { return g->Name() == "names"; });
+    REQUIRE(names != groups.end());
+    std::array declarations{*names};
+    REQUIRE(ue::Resolve(thread, declarations).errors.empty());
+  }
+
+  static void ObserveNotice(Address item) {
+    REQUIRE_EQ(item, active->t.log.result);
+    CHECK_NE(item, active->t.log.source);
+    CHECK(memory::Read<Text>(item + kName) == kConverted);
+    CHECK_EQ(memory::Read<Address>(item + kIcon), active->t.log.texture);
+  }
+
+  void Preview(bool submitted, bool accepted) {
+    t.log.on_notify = &ObserveNotice;
+    test::OnGameThread([&](ue::GameThread thread) {
+      Resolve(thread);
+      const auto stock = memory::Read<std::array<std::byte, 248>>(t.log.source);
+      const auto shown = cv::PreviewDisplayLabel(thread, t.Target(), kLabel);
+
+      CHECK_EQ(shown.has_value(), accepted);
+      CHECK_EQ(t.log.submitted.size(), submitted ? 1U : 0U);
+      CHECK_EQ(t.log.spawned, 1);
+      CHECK_EQ(cleanups, 1);
+      CHECK(memory::Read<std::array<std::byte, 248>>(t.log.source) == stock);
+    });
+  }
+
   void Check(Outcome expected) const {
     test::OnGameThread([&](ue::GameThread thread) {
-      Trial::Resolve(thread);
-      auto groups = cv::Declarations();
-      const auto names = std::ranges::find_if(groups, [](auto* g) { return g->Name() == "names"; });
-      REQUIRE(names != groups.end());
-      std::array declarations{*names};
-      REQUIRE(ue::Resolve(thread, declarations).errors.empty());
+      Resolve(thread);
 
       auto source = memory::Read<std::array<std::byte, 248>>(t.log.source);
       const auto checked =
@@ -216,6 +242,29 @@ struct LabelTrial {
     });
   }
 };
+
+TEST_CASE("display label preview submits one private article even on refusal") {
+  LabelTrial x;
+  SUBCASE("accepted") { x.Preview(true, true); }
+  SUBCASE("declined once") {
+    x.t.log.accept = false;
+    x.Preview(true, false);
+  }
+}
+
+TEST_CASE("display label preview skips a failed assignment and a lost indicator") {
+  LabelTrial x;
+  SUBCASE("lost icon copy") { x.drop_icon = true; }
+  SUBCASE("lost name copy") { x.drop_copy = true; }
+  SUBCASE("HUD retired during spawn") {
+    x.t.log.on_spawn = [] {
+      active->spawned = true;
+      active->t.memory.Write<int32_t>(active->t.log.hud + FakeEngine::kObjectFlags,
+                                      FakeEngine::kRfNeedLoad);
+    };
+  }
+  x.Preview(false, false);
+}
 
 TEST_CASE("display label prepares text before construction and releases the temporary") {
   LabelTrial x;

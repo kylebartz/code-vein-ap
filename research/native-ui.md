@@ -826,6 +826,32 @@ unverified. The next isolated test should submit one private item to the
 stock page, confirm the exact label and count, observe expiry and repeat
 the same no-grant comparisons.
 
+##### Single label preview
+
+**Development command (#107).** At an idle Mistle with a disposable Offline
+character and no config, wait for a clear field HUD. Record the session,
+position, player, inventory and storage for Chemical Light, flags, save
+hashes and perf. Run `task host -- preview-pickup-label` once. Capture the
+right-hand stack during display and after natural expiry. Expect one
+“Hookshot — Sent to Alice” with the Chemical Light icon and count one.
+Compare all controls and run one closed-field game-test reload after expiry.
+Check for replay and a quiet session. Never retry an uncertain submission.
+
+The command uses the stock preview's player checks, then the verified
+[private assignment](#label-assignment-check) on the game thread. It checks
+the item's class, outer, stock source and texture after conversion and
+construction. The field indicator must still be live at handoff. The next
+engine event after creation is the same `NotifyItemGet` as a gain. No pointer
+is retained by the mod. A refusal ends the attempt. The game owns display,
+overflow and expiry. The fake indicator checks the private item, text, icon,
+count, degeneration and grind at submission, including refusal. A failed
+assignment or expired indicator must produce no submission.
+
+Acceptance alone cannot establish display, collection safety, name fit or
+correctness at overflow. This isolated trial assumes synchronous game-thread
+creation and handoff. It installs no root and forces no collection. Live
+evidence is pending. The confirmed-send path still uses its existing popup.
+
 ##### Display item handoff
 
 **Offline development fixture only (#107, #123).** Run the native

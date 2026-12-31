@@ -408,6 +408,13 @@ static constexpr std::size_t kNearestLimit = 10;
   return {};
 }
 
+[[nodiscard]] static Result<void> PreviewPickupLabel(const Call& call) {
+  const auto sent = RunCommand<void>(&cv::PreviewPickupLabel);
+  if (!sent) return sent;
+  call.Reply().Text("indicator accepted the sample pickup label\n");
+  return {};
+}
+
 [[nodiscard]] static Result<void> PreviewPickup(const Call& call) {
   const int count = call.Arguments().Integer(0);
   const auto sent =
@@ -646,6 +653,11 @@ static constexpr std::array kCommands = {
             .help = "checks temporary item construction without granting or displaying it",
             .needs_game_thread = true,
             .run = &CheckDisplayItem},
+    Command{.name = "preview-pickup-label",
+            .arguments = {},
+            .help = "submits one sample send to the pickup HUD without granting an item",
+            .needs_game_thread = true,
+            .run = &PreviewPickupLabel},
     Command{.name = "preview-pickup",
             .arguments = kPreviewArguments,
             .help = "submits one Chemical Light notice without granting the item",

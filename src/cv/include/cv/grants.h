@@ -36,6 +36,9 @@ inline constexpr int32_t kMaxPreviewCount = 8;
 // Checks the fixed example label on a private article. Never notifies the HUD.
 [[nodiscard]] Result<void> CheckPickupLabel(ue::GameThread thread);
 
+// Submit the same fixed label to the field HUD once without awarding the item.
+[[nodiscard]] Result<void> PreviewPickupLabel(ue::GameThread thread);
+
 // One Chemical Light notice, with no inventory change. Acceptance does not prove display.
 [[nodiscard]] Result<void> PreviewPickup(ue::GameThread thread, int32_t count);
 #endif
