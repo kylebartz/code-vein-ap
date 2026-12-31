@@ -1805,10 +1805,6 @@ TEST_CASE("a hidden trigger used, changed or gone is left as it is") {
     Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().active;
     CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
   }
-  SUBCASE("going with its level: BeginDestroyed") {
-    engine.memory.Write<int32_t>(engine.trigger + FakeEngine::kObjectFlags, 0x8000);
-    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
-  }
   CHECK(TriggerCalls().empty());
   CHECK_FALSE(cv::CollectedTriggersHeld());
 }
@@ -1962,6 +1958,81 @@ TEST_CASE("a show that doesn't read back keeps its record, and a later load show
   CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
   CHECK(PickupEngine::Shape(engine.trigger, Triggers().active));
   CHECK_FALSE(cv::CollectedTriggersHeld());
+}
+
+int HeldRecords() {
+  return static_cast<int>(std::ranges::count_if(
+      FourSlotRecords(), [](const FourSlotRecord& record) { return record.actor != 0; }));
+}
+
+// Still in its slot, but loading (NeedLoad) or being destroyed (BeginDestroyed): the load guard
+// keeps it from being read.
+constexpr std::array kBusyFlags{FakeEngine::kRfNeedLoad, int32_t{0x8000}};
+
+TEST_CASE("a busy hidden trigger keeps its record and is shown once it can be read") {
+  for (const int32_t busy : kBusyFlags) {
+    CAPTURE(busy);
+    PickupEngine engine;
+    engine.UseTriggerEvents();
+    UseReloadState();
+    REQUIRE_EQ(SetCollected(std::span(kCoinAndChest).first(1)), cv::CollectedTriggers::kSettled);
+    REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
+    const Address flags = engine.trigger + FakeEngine::kObjectFlags;
+    engine.memory.Write<int32_t>(flags, busy);
+
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kRetry);
+    test::OnGameThread(cv::ReleaseCollectedTriggers);  // the unload keeps it for the next load
+    CHECK(TriggerCalls().empty());
+    CHECK_EQ(HeldRecords(), 1);
+
+    engine.memory.Write<int32_t>(flags, 0);
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK_EQ(TriggerCalls(), std::vector<std::string>{"ActivateAndUpdateOverlaps"});
+    CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 1);
+    CHECK_FALSE(cv::CollectedTriggersHeld());
+  }
+}
+
+TEST_CASE("a busy hidden trigger still listed is neither hidden again nor recorded twice") {
+  for (const int32_t busy : kBusyFlags) {
+    CAPTURE(busy);
+    PickupEngine engine;
+    engine.UseTriggerEvents();
+    UseReloadState();
+    const auto coin = std::span(kCoinAndChest).first(1);
+    REQUIRE_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
+    REQUIRE_EQ(TriggerCalls(), std::vector<std::string>{"SetState"});
+    const Address flags = engine.trigger + FakeEngine::kObjectFlags;
+    engine.memory.Write<int32_t>(flags, busy);
+
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kRetry);
+    engine.memory.Write<int32_t>(flags, 0);
+    CHECK_EQ(SetCollected(coin), cv::CollectedTriggers::kSettled);
+    CHECK(TriggerCalls().empty());
+    CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+    CHECK_EQ(HeldRecords(), 1);
+  }
+}
+
+TEST_CASE("a hidden trigger whose slot holds another object, or none, is dropped untouched") {
+  for (const bool replaced : {true, false}) {
+    CAPTURE(replaced);
+    PickupEngine engine;
+    engine.UseTriggerEvents();
+    UseReloadState();
+    // Its record names another object's slot, or one past the end of the array.
+    const int slot = replaced ? ue::ObjectIndex(ue::Object(engine.other_trigger)) : 1'000'000;
+    FourSlotBlock records{};
+    records.at(0) = {.slot = slot, .actor = engine.trigger};
+    SetFourSlotRecords(records);
+    engine.memory.Write<uint8_t>(engine.trigger + PickupEngine::kTriggerState, 0);
+    Triggers().profile[Triggers().area.at(engine.trigger)] = Triggers().hidden;
+
+    CHECK_EQ(SetCollected({}), cv::CollectedTriggers::kSettled);
+    CHECK(TriggerCalls().empty());
+    CHECK_EQ(PickupEngine::TriggerState(engine.trigger), 0);
+    CHECK_FALSE(cv::CollectedTriggersHeld());
+  }
 }
 
 TEST_CASE("the first four hidden triggers stay where the four-slot DLL reads them") {

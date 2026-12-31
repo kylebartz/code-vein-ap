@@ -259,15 +259,28 @@ static Result<ue::Object> LoadedLevel(ue::GameThread game_thread, std::string_vi
 
 namespace {
 
+// Whether the record's slot still holds its object, which StillAt may still refuse as busy (as
+// cv/inventory_cursor.cc's owner).
+bool InSlot(const HiddenTrigger& record) {
+  return record.slot >= 0 && record.slot < ue::detail::ObjectCount() &&
+         ue::detail::ObjectAt(record.slot) == ue::Object(record.actor);
+}
+
 // Shows each held trigger that isn't listed now, drops the records of those gone, shown or left
-// alone, and marks the listed placements still hidden. Goes on past a failure, whose record it
-// keeps, and returns the first.
+// alone, and marks the listed placements still hidden. Keeps a busy trigger's record, and sets
+// `retry`. Goes on past a failure, whose record it keeps, and returns the first.
 Result<void> ShowUnlisted(ue::GameThread game_thread, std::span<const CollectedPlacement> collected,
-                          std::span<bool> hidden) {
+                          std::span<bool> hidden, bool& retry) {
   Result<void> result;
   for (HiddenTrigger& record : Held() | std::views::join) {
     if (record.actor == 0) continue;
     const ue::Object actor = ue::StillAt(game_thread, record.slot, ue::Object(record.actor));
+    if (!actor && InSlot(record)) {
+      // Busy (loading or being destroyed): never read, kept until its slot holds it readable or no
+      // longer. The level walk skips it too (ue::FindLevelActor), so it isn't hidden twice.
+      retry = true;
+      continue;
+    }
     if (!actor || !Types().trigger.Is(actor)) {
       record = {};  // gone with its level, whose next load is as the game made it
       continue;
@@ -333,12 +346,12 @@ Result<CollectedTriggers> SetCollectedTriggers(ue::GameThread game_thread,
   if (collected.size() > kMaxCollectedPlacements) return Fail("too many collected placements");
 
   std::array<bool, kMaxCollectedPlacements> hidden{};
-  if (const Result<void> shown = ShowUnlisted(game_thread, collected, hidden); !shown) {
+  bool retry = false;
+  if (const Result<void> shown = ShowUnlisted(game_thread, collected, hidden, retry); !shown) {
     return std::unexpected(shown.error());
   }
 
   // One level lookup and one walk per level the unhidden placements name.
-  bool retry = false;
   Result<void> result;
   std::array<bool, kMaxCollectedPlacements> walked = hidden;
   for (std::size_t i = 0; i < collected.size(); ++i) {
@@ -365,7 +378,8 @@ void ReleaseCollectedTriggers(ue::GameThread game_thread) {
   game_thread.Check();
   if (!Types().group.Ready() || !ArenaGateDeclarations().Ready()) return;  // nothing was hidden
   std::array<bool, kMaxCollectedPlacements> unused{};
-  if (const Result<void> shown = ShowUnlisted(game_thread, {}, unused); !shown) {
+  bool busy = false;  // kept for the next load
+  if (const Result<void> shown = ShowUnlisted(game_thread, {}, unused, busy); !shown) {
     gml::mod::CurrentHost().Error("collected triggers: {}", shown.error().message);
   }
 }

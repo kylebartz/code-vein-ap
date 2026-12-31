@@ -45,8 +45,9 @@ enum class CollectedTriggers : uint8_t {
 // once and fails. A trigger is shown again only if this module hid it, its slot still holds it,
 // it still reads Hidden with NoCollision, and it is still unused; otherwise its record is dropped
 // and the trigger left as it is. A trigger left as it is is no failure; one that doesn't read back
-// as shown keeps its record, for this load or a later one to try again. Past a failure the rest
-// are still handled, and the first is returned. Nothing is listed for a stale character or
+// as shown keeps its record, for this load or a later one to try again, and so does one still in
+// its slot but loading or being destroyed, which is never read and asks for a retry. Past a failure
+// the rest are still handled, and the first is returned. Nothing is listed for a stale character or
 // outside a room: the AP layer passes none.
 [[nodiscard]] Result<CollectedTriggers> SetCollectedTriggers(
     ue::GameThread game_thread, std::span<const CollectedPlacement> collected);
@@ -56,7 +57,8 @@ enum class CollectedTriggers : uint8_t {
 [[nodiscard]] bool CollectedTriggersHeld();
 
 // On the game thread, before the mod unloads: shows again every trigger this module hid, as
-// SetCollectedTriggers does for an unlisted one. Logs a failure, as nothing after it can.
+// SetCollectedTriggers does for an unlisted one; a busy one stays recorded for the next load. Logs
+// a failure, as nothing after it can.
 void ReleaseCollectedTriggers(ue::GameThread game_thread);
 
 }  // namespace cvap::cv

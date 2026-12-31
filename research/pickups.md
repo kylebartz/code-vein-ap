@@ -772,11 +772,14 @@ downgrade, the older DLL still shows the four it knows, and it does not touch th
 trigger behind one of those is left hidden until its level reloads, or until a newer DLL checks
 it against the game and shows it. Release at unload shows every record, so this only matters
 after a failed release. A show that does not read back keeps its record, so a later load can
-still try again. Portable tests use a host state that refuses a size change as the host
-does. They cover hiding and showing 27 items, an old record shown or kept hidden after the
-upgrade, the first four records in the old layout, and a failed show recovered by the next
-load. Not run in the game: 27 hides in one
-job, and that job's cost against the performance budget.
+still try again. A trigger that is still in its slot but busy, loading or being destroyed, is
+not read. It keeps its record and the job is retried. The level walk skips it too, so it
+cannot be hidden or recorded twice. A record is dropped only when its slot holds another
+object or none. Portable tests use a host state that refuses a size change as the host does.
+They cover hiding and showing 27 items, an old record shown or kept hidden after the upgrade,
+the first four records in the old layout, and a failed show recovered by the next load. They
+also cover a busy trigger, listed and unlisted, and a replaced or freed slot. Not run in the
+game: 27 hides in one job, that job's cost against the performance budget, and a busy trigger.
 
 ## Chest contents
 
