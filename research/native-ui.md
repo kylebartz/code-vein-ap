@@ -803,10 +803,19 @@ the quit menu followed both checks. No pickup row appeared in the field
 captures. Normal exit returned zero and two independent audits matched all
 384 original Saved entries, deployment, logs and prior crash files.
 
-First ticks took 40.5 and 30.4 ms. The two intervals containing the checks
-had worst frames of 16.7 ms and worst tick work of 1.3 ms each, with no
-carry. These intervals include diagnostic reads and do not isolate command
-cost. The reload suite passed 16/16. During the suite the worst frame took
+First ticks took 40.5 and 30.4 ms. Each baseline ends at the last perf
+reading before the check. All four intervals had zero carry. The intervals
+include diagnostic reads and differ in length, so they do not isolate
+command cost.
+
+| Load | Interval | Ticks | Worst frame | Mean tick work | Worst tick work |
+|---|---|---|---|---|---|
+| Cold | Quiet baseline | 213 | 16.7 ms | 23.8 µs | 725.4 µs |
+| Cold | Includes label check | 1,149 | 16.7 ms | 20.3 µs | 1.3 ms |
+| Reload | Quiet baseline | 360 | 16.7 ms | 19.3 µs | 348.8 µs |
+| Reload | Includes label check | 866 | 16.7 ms | 20.9 µs | 1.3 ms |
+
+The reload suite passed 16/16. During the suite the worst frame took
 220.3 ms and the worst queue tick took 215.6 ms, with 25 ticks carrying
 work and a longest step of 4.0 ms for character save hooks.
 
