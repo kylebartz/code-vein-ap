@@ -95,6 +95,10 @@ class ConnectionPanelWatch {
   // Hidden inspections only. One attempt per settled selection, then wait for
   // two absent samples before considering a new selection.
   [[nodiscard]] bool ShouldMount(StatsOwner owner, uint64_t tick);
+  // False while waiting for a busy owner or when another listener has input.
+  // A deferred restore blocks acquiring any replacement until the next inspection.
+  [[nodiscard]] Result<bool> FollowInventory(ue::GameThread thread, InventoryCursorState& cursor,
+                                             ue::Object menu) const;
   // If the original menu was busy on disable, retry cleanup even with no card or
   // active watcher. Both objects outlive their queued jobs.
   [[nodiscard]] Result<void> RetryCleanup(InventoryCursorState& cursor, uint64_t tick);

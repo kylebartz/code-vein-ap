@@ -134,24 +134,9 @@ InventoryCursorState* CursorState() {
   return kSaved;
 }
 
-[[nodiscard]] Result<void> UpdateCursor(ue::GameThread thread, InventoryOwner next) {
-  auto* saved = CursorState();
-  if (saved == nullptr) {
-    if (next.menu) return Fail("inventory cursor reload storage unavailable");
-    return {};
-  }
-  return saved->Update(thread, next);
-}
-
-// The native UI manager owns the cursor count and the input mode. Only its
-// current listener may request an exemption from auto-hide (Stock cursor ownership).
-[[nodiscard]] Result<void> FollowInventory(ue::GameThread thread, ue::Object menu) {
-  if (!menu || State().watch.Stopping()) return UpdateCursor(thread, {});
-  const auto top = OwnsInventoryInput(thread, menu);
-  if (!top) return std::unexpected(top.error());
-  if (!*top) return UpdateCursor(thread, {});
-  return UpdateCursor(
-      thread, {.menu = menu, .name = ue::NameOf(menu), .menu_index = ue::ObjectIndex(menu)});
+[[nodiscard]] Result<void> ClearCursor(ue::GameThread thread) {
+  if (auto* saved = CursorState(); saved != nullptr) return saved->Update(thread, {});
+  return {};
 }
 
 void Remove(ue::GameThread thread) {
@@ -218,8 +203,11 @@ enum class MenuRead : uint8_t { kPreview, kDiagnostic };
   // Follow the whole inventory before checking the tab or the caption's viewport.
   // A one-shot preview and the read-only command never opt into this behavior.
   if (State().watch.Automatic()) {
-    const auto cursor = FollowInventory(thread, open ? menu : ue::Object{});
+    auto* saved = CursorState();
+    if (saved == nullptr) return Fail("inventory cursor reload storage unavailable");
+    const auto cursor = State().watch.FollowInventory(thread, *saved, open ? menu : ue::Object{});
     if (!cursor) return std::unexpected(cursor.error());
+    if (!*cursor) return StatsOwner{};
   }
   if (!open) return StatsOwner{};
   const auto size = ui.layout.get_viewport_size.Call(thread, menu);
@@ -389,8 +377,27 @@ Result<void> InventoryCursorState::Update(ue::GameThread thread, InventoryOwner 
       [thread](InventoryOwner owner, bool enabled) { return owner.ChangeCursor(thread, enabled); });
 }
 
+// The native manager owns the cursor count, timeouts and input mode. Only its
+// current menu listener may request an exemption from auto-hide.
+Result<bool> ConnectionPanelWatch::FollowInventory(ue::GameThread thread,
+                                                   InventoryCursorState& cursor,
+                                                   ue::Object menu) const {
+  if (!automatic_ || Stopping() || cursor.Busy(thread)) return false;
+  InventoryOwner next;
+  if (menu) {
+    const auto top = OwnsInventoryInput(thread, menu);
+    if (!top) return std::unexpected(top.error());
+    if (*top) {
+      next = {.menu = menu, .name = ue::NameOf(menu), .menu_index = ue::ObjectIndex(menu)};
+    }
+  }
+  const auto changed = cursor.Update(thread, next);
+  if (!changed) return std::unexpected(changed.error());
+  return next.menu != ue::Object{};
+}
+
 void RestoreInventoryCursor(ue::GameThread game_thread) {
-  entry::Run("restore inventory cursor", [&] { return UpdateCursor(game_thread, {}); });
+  entry::Run("restore inventory cursor", [&] { return ClearCursor(game_thread); });
 }
 
 ue::Declarations& PointerDeclarations() { return Pointer().group; }
@@ -459,7 +466,7 @@ Result<void> SetAutomaticStats(ue::GameThread game_thread, bool enabled) {
       panel.watch.SetAutomatic(false);
       if (panel.shown) Remove(game_thread);
     }
-    return UpdateCursor(game_thread, {});
+    return ClearCursor(game_thread);
   }
   if (const auto ready = PreviewAvailable(); !ready) return ready;
   if (const auto ready = InventoryCursorDeclarations().Ready(); !ready) return ready;

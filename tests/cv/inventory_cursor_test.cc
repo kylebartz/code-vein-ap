@@ -232,6 +232,38 @@ TEST_CASE("cursor restoration waits for the original menu even without a widget 
   });
 }
 
+TEST_CASE("automatic inventory waits for a busy menu before transferring cursor ownership") {
+  Cursor t;
+  const auto replacement = t.Object("WDT_FieldMenu_C_1", t.field_menu_class);
+  test::OnGameThread([&](ue::GameThread thread) {
+    Cursor::Resolve(thread);
+    cv::InventoryCursorState state;
+    cv::ConnectionPanelWatch watch;
+    watch.SetAutomatic(true);
+    t.log.listener = t.menu;
+    REQUIRE(watch.FollowInventory(thread, state, t.Menu()) == true);
+    REQUIRE(t.Flag());
+
+    t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, FakeEngine::kRfNeedLoad);
+    CHECK(watch.FollowInventory(thread, state, {}) == false);
+    t.log.listener = replacement;
+    CHECK(watch.FollowInventory(thread, state, ue::Object(replacement)) == false);
+    REQUIRE(watch.Automatic());
+    REQUIRE_EQ(t.log.sets.size(), 1);
+
+    t.memory.Write<int32_t>(t.menu + FakeEngine::kObjectFlags, 0);
+    REQUIRE(watch.FollowInventory(thread, state, ue::Object(replacement)) == true);
+    REQUIRE_EQ(t.log.sets.size(), 3);
+    CHECK_EQ(t.log.sets[1].object, t.menu);
+    CHECK_FALSE(t.log.sets[1].value);
+    CHECK_EQ(t.log.sets[2].object, replacement);
+    CHECK(t.log.sets[2].value);
+    t.log.listener = t.other;
+    CHECK(watch.FollowInventory(thread, state, ue::Object(replacement)) == false);
+    CHECK_FALSE(state.Changed());
+  });
+}
+
 TEST_CASE("inventory input is owned only while the field menu is the top listener") {
   Cursor t;
   test::OnGameThread([&](ue::GameThread thread) {
