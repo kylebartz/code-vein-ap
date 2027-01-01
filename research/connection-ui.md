@@ -1932,45 +1932,48 @@ reports another owner on a stock press and during a stock drag. Before the fix t
 retired but the policy stayed live (4 assertions red). Now the policy retires too, and the
 stock release stays stock.
 
-The session drives the [private editors](#text-entry-and-ownership) as the policy's effects
-ask, at edges only. The caller's `MakeEditor` makes and mounts them once per opening of the
-credentials, mounting only a successful `Create`. Editing is allowed only while the view's
-`edit_credentials` holds and reading is available; reading lost after the make only leaves
-them read-only. Every `clear_drafts` (Back, a Disconnect, a reset by status, the handoff)
-and retirement clears them. A busy box keeps the editor, reported on each edge, and
-`CanDetach` false until a later edge or `Stop` clears it. The drafts are taken once, only on
-a matched Connect or Reconnect release, never for a Disconnect or a drag-off. The configured
-endpoint stands in only when the opening has no editor, or its editor handed over two empty
-drafts. A password typed without a server is an edit, and the request API refuses it. An
-editor that fails on its own (a lost mask or a stale box when editing is allowed) marks its
-drafts lost: that request and every later one end in the fixed rejection, never the configured
-endpoint, until a later opening makes editors, and a busy box blocks that. A failed take
-also marks the drafts lost. The ticket ends in the fixed rejection with pointer effects
-kept. A failed attempt to create replacement boxes preserves that rejection. Loopback tests
-caught a second Reconnect using the configured endpoint after loss of the password mask or
-reader followed by failed replacement. Both attempts now fail until fresh editors exist.
-Live editors count as a present server. The adapter wipes, with volatile stores, every copy
-it doesn't hand to the request API. Its UTF-8 conversion (`ue::ToUtf8`) grows its string, so
-freed partial copies can stay in the heap, as the copies inside that API and the library do.
-Loopback tests drive the real session and editor on `test::FakeNatives` against the loopback
-server. They cover typed drafts reaching the Connect command and no log, the configured
-password without edits, a lone password refused, a drag-off reading nothing, Back and a
-Disconnect detaching without reading and reopening making fresh boxes, reading lost after the
-make, a drop with unknown retry that keeps the error making them read-only, a failed `Allow`
-on the Reconnect press (lost mask; stale and busy box, tried twice; busy through Back and a
-reopening) sending nothing, unreadable natives spawning no box, a busy box through `Stop`, and
-another owner's edge. Eleven mutants each turned them red:
-ignoring the drafts (7 assertions), falling back when only the server is empty (2), ignoring
-`clear_drafts` (10), making editors on every edge (3), keeping them through retirement (8),
-detaching with an editor left (1), allowing editing regardless of reading (2), skipping the
-lost check (2), not marking a failed `Allow` lost (2), taking a retired editor's place with
-the configured endpoint (2) and never clearing the mark (2).
+The session drives the [private editors](#text-entry-and-ownership) as the policy's effects ask, at
+edges only. The caller's `MakeEditor` makes and mounts them once per opening of the credentials,
+mounting only a successful `Create`. Editing is allowed only while the view's `edit_credentials`
+holds and reading is available; reading lost after the make only leaves them read-only. Every
+`clear_drafts` (Back, a Disconnect, a reset by status, the handoff) and retirement clears them. A
+busy box keeps the editor, reported on each edge, and `CanDetach` false until a later edge or `Stop`
+clears it. The drafts are taken once, only on a matched Connect or Reconnect release, never for a
+Disconnect or a drag-off. The session uses the configured endpoint in two cases. The caller deliberately
+omits the editor factory, or a working editor returns two empty fields. The request API
+rejects a password submitted without a server.
+
+If creating, enabling or reading the editors fails, Connect and Reconnect return a fixed
+rejection and preserve the pointer reply. Only a later opening with fresh editors clears
+the failure. A busy box delays that recovery. Loopback tests caught a fallback to saved
+credentials after mask or reader loss followed by failed replacement. Review found the same
+fallback on the first opening. The new test reproduced it with a missing password box,
+a missing mask and an unavailable reader. Each case now rejects two attempts without another
+connection. A successful reopening with empty fields uses the configured endpoint again.
+
+Live editors count as a present server. The adapter wipes, with volatile stores, every copy it
+doesn't hand to the request API. Its UTF-8 conversion (`ue::ToUtf8`) grows its string, so freed
+partial copies can stay in the heap, as the copies inside that API and the library do. Loopback
+tests drive the real session and editor on `test::FakeNatives` against the loopback server. They
+cover typed drafts reaching the Connect command and no log, the configured password without edits, a
+lone password refused, a drag-off reading nothing, Back and a Disconnect detaching without reading
+and reopening making fresh boxes, reading lost after the make, a drop with unknown retry that keeps
+the error making them read-only, a failed `Allow` on the Reconnect press (lost mask; stale and busy
+box, tried twice; busy through Back and a reopening) sending nothing, a failed first make (password
+box, mask, unreadable natives) refusing two attempts until a successful opening, no factory using
+the configured endpoint, a busy box through `Stop`, and another owner's edge. Eleven mutants each
+turned them red: ignoring the drafts (7 assertions), falling back when only the server is empty (2),
+ignoring `clear_drafts` (10), making editors on every edge (3), keeping them through retirement (8),
+detaching with an editor left (1), allowing editing regardless of reading (2), skipping the lost
+check (2), not marking a failed `Allow` lost (2), taking a retired editor's place with the
+configured endpoint (2) and never clearing the mark (2).
 
 **Not wired in the game.** No native event source feeds the receiver. The [hover-gated
 checkbox](#settings-control) samples levels, so it cannot establish origin, isolation before
 stock dispatch, or release after focus loss. The development dialog therefore only opens and
-closes, and it reads "Actions disabled". `Create` fails while reading is unsupported, so the
-session would make no editor and use the configured endpoint. Connect, Reconnect and
+closes, and it reads "Actions disabled". `Create` fails while reading is unsupported, so a
+dialog given the game's factory would refuse Connect and Reconnect. One that keeps the
+configured endpoint must pass no factory. Connect, Reconnect and
 Disconnect wait for a receiver that sees native down and up before stock dispatch (#97). Text
 entry for server and password, retry evidence from the library and the status dot and word
 remain open (#99).
@@ -2069,12 +2072,15 @@ this checkout.
     view or retirement. If `OnReleased` precedes `OnClicked`, clearing the press at release
     would reject a valid click. Keeping it across unrelated events could accept a stale one.
     The ordering and a way to associate both events with one gesture remain unverified.
-*   **Binding and teardown (open).** Look for an engine-supported way to bind and remove
-    delegates. Each callback must identify both the control and the event. A receiver needs
-    a traced reference through teardown. A weak delegate and an outer alone do not establish
-    that lifetime. `ue::StillAt` checks a slot and object address, not the weak serial.
-    Prove serial validation, game-thread removal outside an in-flight broadcast and safe
-    retirement on reload before wiring actions. No delegate arrays or hooks were added.
+*   **Binding and teardown (open).** The Steam SDK exposes no reflected function to add or
+    remove a multicast button delegate. The single-cast input action helpers do not identify
+    a completed click on a specific control. A weak delegate and an outer alone cannot keep a
+    receiver alive. `ue::StillAt` checks a slot and object address without the weak serial.
+*   **Button handlers (unverified).** Observing the three native button handlers could avoid
+    managing delegates. First establish how to distinguish a release followed by a click in
+    the same input dispatch from capture loss followed by an unrelated click. Event order
+    alone leaves this ambiguous. Also verify input origin, object lifetime through teardown
+    and the game's calling conventions. No hooks or delegate arrays were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview

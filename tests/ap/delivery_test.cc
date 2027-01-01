@@ -1716,7 +1716,30 @@ TEST_CASE("Settings hands its editors' drafts over once, on a matched Connect or
   });
 }
 
-TEST_CASE("Settings without a draft reader shows no editors and uses the saved endpoint") {
+TEST_CASE("Settings without an editor factory uses the saved endpoint") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    // No factory is the deliberate configured-only dialog: no boxes, no drafts to lose.
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2});
+    const SettingsMouse mouse{.session = &session, .token = token};
+    REQUIRE(mouse.Click(kSettings).drafts);
+    REQUIRE(mouse.Click(kServer).request);
+    REQUIRE(session.View().reconnect);
+    REQUIRE(mouse.Click(kReconnect).request);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Connections() == 2 && Connected(server);
+    }));
+    CHECK_EQ(server.Commands("Connect").back().at("password"), "config-secret");
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings whose editor factory fails never uses the saved endpoint in its place") {
   const RuntimeFixture fixture;
   fake::Server server;
   const auto carrier = EnterSettingsRoom(fixture, server);
@@ -1724,16 +1747,41 @@ TEST_CASE("Settings without a draft reader shows no editors and uses the saved e
   test::OnGameThread([&](ue::GameThread token) {
     using enum ap::MenuTarget;
     SettingsEditors editors;
-    editors.natives.readable = false;
+    SUBCASE("the password box is not created") { editors.natives.fail_create = 1; }
+    SUBCASE("the password box loses its mask") { editors.natives.drop_mask = true; }
+    SUBCASE("the natives cannot read") { editors.natives.readable = false; }
     ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
                                 editors.Make());
     const SettingsMouse mouse{.session = &session, .token = token};
     static_cast<void>(mouse.Down(kSettings));
     CHECK_FALSE(mouse.Up(kSettings).drafts);
     REQUIRE(mouse.Click(kServer).request);
-    // One attempt per opening, and no box spawned.
+    // One attempt per opening, and no box mounted.
     CHECK_EQ(editors.made, 1);
-    CHECK(editors.natives.boxes.empty());
+    CHECK_FALSE(std::ranges::any_of(editors.natives.boxes,
+                                    [](const auto& box) { return box.second.placed; }));
+
+    // Two attempts, both refused; the rejection's reset makes one more failed attempt.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+      REQUIRE(session.View().reconnect);
+      static_cast<void>(
+          session.Down(token, cv::PointerButton::kPrimary, mouse.Hit(kReconnect), mouse.retry));
+      const auto up =
+          session.Up(token, cv::PointerButton::kPrimary, mouse.Hit(kReconnect), true, mouse.retry);
+      CHECK_FALSE(up.request);
+      CHECK(up.pointer.consumed);
+      CHECK(up.pointer.action == cv::PointerAction::kRelease);
+      CHECK_EQ(session.View().error, "Request rejected");
+    }
+    for (int tick = 0; tick < 10; ++tick) Tick();
+    CHECK_EQ(server.Connections(), 1);
+
+    // A fresh opening whose editors are made restores the empty-draft fallback.
+    editors.natives.fail_create.reset();
+    editors.natives.drop_mask = false;
+    editors.natives.readable = true;
+    REQUIRE(mouse.Click(kBack).request);
+    REQUIRE(mouse.Click(kSettings).request);
     REQUIRE(mouse.Click(kReconnect).request);
     REQUIRE(fake::WaitUntil([&] {
       Tick();

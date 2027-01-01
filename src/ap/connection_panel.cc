@@ -196,8 +196,8 @@ bool SettingsSession::Present() const {
 }
 
 // Only Connect and Reconnect carry drafts. A Disconnect never reads them; the policy's
-// clear_drafts clears them. The configured endpoint stands in only when this opening has
-// no editor and none failed, or its editor handed over two empty drafts.
+// clear_drafts clears them. The configured endpoint stands in only without a factory, or
+// when this opening's editor handed over two empty drafts.
 Result<void> SettingsSession::Read(ue::GameThread thread, MenuTarget target, MenuEdits& edits) {
   if (target != MenuTarget::kConnect && target != MenuTarget::kReconnect) return {};
   // A retired editor fails its Take, so its drafts never turn into the configured ones.
@@ -230,7 +230,8 @@ Result<void> SettingsSession::Drop(ue::GameThread thread) {
 // Applies the policy's draft effects after an edge: clears the editors when it asks or the
 // session retired, then makes them once per opening of the credentials and allows editing
 // only while the view does. An editor whose clear failed stays until a later clear succeeds.
-// One that fails on its own marks its drafts lost until the next opening makes editors.
+// A failed make, or one that fails on its own, marks the drafts lost until a later opening
+// makes editors.
 Result<void> SettingsSession::Drafts(ue::GameThread thread, bool clear) {
   Result<void> result;
   if (clear || retired_) made_ = false;
@@ -240,7 +241,12 @@ Result<void> SettingsSession::Drafts(ue::GameThread thread, bool clear) {
   if (editable && !editor_ && !made_ && make_) {
     made_ = true;
     auto made = make_(thread);
-    if (!made) return std::unexpected(made.error());
+    // Any failed make, whatever its cause, loses this opening's drafts: only an absent
+    // factory means the configured endpoint on purpose.
+    if (!made) {
+      lost_ = true;
+      return std::unexpected(made.error());
+    }
     editor_.emplace(std::move(*made));
     lost_ = false;
   }

@@ -71,15 +71,17 @@ struct SettingsReply {
 // The session drives the private editors as the policy's effects ask: it makes them when
 // the credentials become editable, allows editing only while they are, clears them on
 // every clear_drafts and on retirement, and takes their drafts only on a matched Connect
-// or Reconnect release. Without drafts (no editor, or both empty) that request uses the
-// configured endpoint, but never after an editor failed, until the next opening makes
-// editors: that request ends in the fixed rejection. Nothing here logs or shows the endpoint or
-// password, and the adapter wipes its own copies after the handoff. Not wired to native input yet
-// (research/connection-ui.md, "Settings adapter on matched edges").
+// or Reconnect release. Without a factory, or with two empty drafts from a made editor, that
+// request uses the configured endpoint. After any failed make or an editor failure it ends in
+// the fixed rejection instead, until a later opening makes editors. Nothing here logs or shows the
+// endpoint or password, and the adapter wipes its own copies after the handoff. Not wired to native
+// input yet (research/connection-ui.md, "Settings adapter on matched edges").
 class SettingsSession {
  public:
   // Makes and mounts fresh editors for one opening of the credentials, mounting them only
-  // from a successful cv::SettingsEditor::Create. Called at most once per opening.
+  // from a successful cv::SettingsEditor::Create. Called at most once per opening. Leave it
+  // empty for a dialog that only ever uses the configured endpoint: a factory that fails,
+  // for any reason (reading unsupported included), refuses it.
   using MakeEditor = std::function<Result<cv::SettingsEditor>(ue::GameThread)>;
   SettingsSession(ue::GameThread thread, cv::PointerOwner owner, MakeEditor make = {});
 
@@ -112,8 +114,8 @@ class SettingsSession {
   std::optional<cv::SettingsEditor> editor_;
   // Set once the current opening made (or failed to make) its editors.
   bool made_ = false;
-  // Set when an editor failed on its own: its drafts are gone, so no request may use the
-  // configured endpoint in their place until the next opening makes editors.
+  // Set when making editors failed or an editor failed on its own: their drafts are gone, so
+  // no request may use the configured endpoint in their place until an opening makes editors.
   bool lost_ = false;
   bool configured_;
   cv::PointerReceiver mouse_;
