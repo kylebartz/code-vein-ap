@@ -2087,8 +2087,10 @@ six ticks while the player waits or reviews an offer. Input takes priority. The
 panel measures the offer before revealing Yes and checks its fit again on input.
 Loopback tests using the delivery rig and a generated-room fixture exercise the
 caption callback. They cover cancellation, retry, and a replacement proposal
-arriving during a press. The same words on screen can represent a new proposal
-and require a fresh press. A failed carrier write or readback after commitment
+arriving during a press. If a lost connection hides Yes before release or during
+release, discard the rest of the gesture and keep the dialog waiting. The same
+words on screen can represent a new proposal and require a fresh press.
+A failed carrier write or readback after commitment
 can leave the client bound. The dialog then withholds Connect unless it can
 verify the same unbound character. The tests simulate button events. Rendering,
 glyph coverage, clipping and native input still need a Steam trial.

@@ -281,6 +281,9 @@ struct ActionInput {
   uint64_t batch = 0;
 };
 
+struct ButtonBatch;
+struct ButtonEvent;
+
 // The message is a fixed status or result. Never include drafts or credentials.
 struct ActionView {
   bool connect = false;
@@ -303,6 +306,10 @@ struct ActionView {
 
   // Only one of Connect and Reconnect can occupy the primary button's position.
   [[nodiscard]] bool Shows(SettingsAction target) const;
+  // Each delivery can replace this view. Stop before an old gesture reaches new choices.
+  [[nodiscard]] Result<void> Dispatch(
+      const ButtonBatch& batch,
+      const std::function<Result<void>(SettingsAction, ButtonEvent)>& send) const;
   bool operator==(const ActionView&) const = default;
 };
 

@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -291,6 +292,27 @@ Result<void> RestoreMenuMouse(ue::GameThread game_thread, MenuMouseGate& gate) {
   return gate.Open([game_thread](const InventoryOwner& owner, bool enabled) {
     return WriteMouse(game_thread, owner, enabled);
   });
+}
+
+Result<void> ActionView::Dispatch(
+    const ButtonBatch& batch,
+    const std::function<Result<void>(SettingsAction, ButtonEvent)>& send) const {
+  if (batch.overflow || batch.count > batch.events.size()) return Fail("Settings input lost");
+  for (std::size_t i = 0; i < batch.count; ++i) {
+    const auto edge = batch.events.at(i);
+    if (edge.control == 0 || edge.control > kButtons.size()) return Fail("unknown Settings button");
+    const auto target = kButtons.at(edge.control - 1).target;
+    // An idle refresh can hide Yes while it is held. Its trailing up belongs
+    // to the previous offer and must not dismiss the waiting dialog.
+    if (!Shows(target)) {
+      if (edge.edge == ButtonEdge::kPressed) return Fail("Settings action expired");
+      return {};
+    }
+    const auto sent = send(target, edge);
+    // Release itself can refresh the view before Slate's Clicked callback.
+    if (!sent || edge.edge == ButtonEdge::kClicked || !Shows(target)) return sent;
+  }
+  return {};
 }
 
 bool ActionView::Valid() const {
@@ -893,14 +915,11 @@ ActionEvent ToActionEvent(ButtonEdge edge) {
 }
 
 [[nodiscard]] Result<void> SendAction(ue::GameThread thread, ActionWidgets& widgets,
-                                      ButtonEvent edge, uint64_t batch) {
-  if (edge.control == 0 || edge.control > kButtons.size()) return Fail("unknown Settings button");
+                                      SettingsAction target, ButtonEvent edge, uint64_t batch) {
   const auto index = edge.control - 1;
-  const auto target = kButtons.at(index).target;
   const auto button = widgets.buttons.at(index).widget;
   auto& panel = State();
-  if (!widgets.view.Shows(target) ||
-      Ui().action_widget.visible.Call(thread, button) != SlateVisibility::kVisible ||
+  if (Ui().action_widget.visible.Call(thread, button) != SlateVisibility::kVisible ||
       !panel.shown || panel.watch.Stopping()) {
     return Fail("Settings action expired");
   }
@@ -946,13 +965,9 @@ ActionEvent ToActionEvent(ButtonEdge edge) {
     if (*view == widgets.view) return {};
     return DisplayActions(thread, widgets, std::move(*view));
   }
-  for (std::size_t i = 0; i < batch.count; ++i) {
-    const auto edge = batch.events.at(i);
-    const auto sent = SendAction(thread, widgets, edge, batch.id);
-    // Never apply another queued click to choices revealed by the first.
-    if (!sent || edge.edge == ButtonEdge::kClicked) return sent;
-  }
-  return {};
+  return widgets.view.Dispatch(batch, [&](SettingsAction target, ButtonEvent edge) {
+    return SendAction(thread, widgets, target, edge, batch.id);
+  });
 }
 
 [[nodiscard]] Result<void> InspectSettings(ue::GameThread thread) {

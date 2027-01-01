@@ -17,6 +17,8 @@
 #include "ap/fake_runtime.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
+#include "base/error.h"
+#include "cv/button_events.h"
 #include "cv/connection_panel.h"
 #include "cv/fake_game_thread.h"
 #include "cv/pointer_receiver.h"
@@ -315,6 +317,44 @@ TEST_CASE("Stats asks for consent on the verified unbound character") {
         CHECK_FALSE(ap::CurrentBindOwner(thread));
         REQUIRE(send(kHide));
         CHECK(fake::WaitUntil([&] { return server.OpenConnections() == 0; }));
+      }
+      SUBCASE("a stale Yes release and click leave the waiting dialog usable") {
+        auto view = send(kPressed, kYes);
+        REQUIRE(view);
+        REQUIRE(view->confirm_bind);
+        server.Stop();
+        REQUIRE(fake::WaitUntil([&] {
+          Tick();
+          return !ap::PendingBindOffer(thread);
+        }));
+        SUBCASE("release refreshes the offer") {}
+        SUBCASE("idle refresh already hid Yes") {
+          view = send(kRefresh);
+          REQUIRE(view);
+          REQUIRE(view->cancel_bind);
+        }
+        const cv::ButtonBatch batch{.owner = 1,
+                                    .id = 1,
+                                    .events = {{{.control = 4, .edge = cv::ButtonEdge::kReleased},
+                                                {.control = 4, .edge = cv::ButtonEdge::kClicked}}},
+                                    .count = 2};
+        const auto delivered = view->Dispatch(
+            batch, [&](cv::SettingsAction target, cv::ButtonEvent edge) -> Result<void> {
+              CHECK_EQ(target, kYes);
+              CHECK_EQ(edge.edge, cv::ButtonEdge::kReleased);
+              const auto next = send(kReleased, target);
+              REQUIRE(next);
+              *view = *next;
+              return {};
+            });
+        REQUIRE(delivered);
+        CHECK(view->cancel_bind);
+        CHECK_EQ(game->table, *record);
+        server.Start();
+        wait();
+        REQUIRE(send(kClicked, kYes));
+        CHECK_EQ(game->table, *record);
+        CHECK_EQ(click(kYes).message, u"Character bound");
       }
       SUBCASE("a replacement handshake with identical text still needs a fresh Yes") {
         const auto original = ap::PendingBindOffer(thread);

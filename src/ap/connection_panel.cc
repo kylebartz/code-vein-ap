@@ -494,7 +494,7 @@ ButtonEvent EdgeOf(cv::ActionEvent event) {
 // opening is needed to present the asynchronous result and enable new actions.
 class ConfiguredActions {
  public:
-  Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
+  [[nodiscard]] Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
     using enum cv::ActionEvent;
     if (input.event == kShow) {
       if (session_) return Fail("Settings already open");
@@ -578,7 +578,7 @@ class BindingActions {
  public:
   explicit BindingActions(BindOwner character) : character_(std::move(character)) {}
 
-  Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
+  [[nodiscard]] Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
     using enum cv::ActionEvent;
     if (input.event == kShow) {
       if (owner_ || input.owner.generation == 0 || CurrentBindOwner(thread) != character_) {
@@ -625,7 +625,7 @@ class BindingActions {
     return view_ = {.message = u"Connecting. No to cancel.", .cancel_bind = true, .offer = {}};
   }
 
-  Result<cv::ActionView> Refresh(ue::GameThread thread) {
+  [[nodiscard]] Result<cv::ActionView> Refresh(ue::GameThread thread) {
     if (!shown_) return Fail("no pending binding request");
     switch (Inspect(*shown_)) {
       case Progress::kUnchanged:
@@ -648,7 +648,7 @@ class BindingActions {
     return view_ = {.message = u"Connecting. No to cancel.", .cancel_bind = true, .offer = {}};
   }
 
-  Result<cv::ActionView> Answer(ue::GameThread thread, bool yes) {
+  [[nodiscard]] Result<cv::ActionView> Answer(ue::GameThread thread, bool yes) {
     if (!shown_) return Fail("no binding view");
     if (yes) {
       const auto confirmed = prompt_.Confirm(thread, *shown_);
