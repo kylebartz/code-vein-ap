@@ -80,7 +80,7 @@ static_assert([] {
 template <data::LocationKind Kind>
 constexpr auto PlacementsOf() {
   constexpr auto kSize = std::ranges::count(data::kLocations, Kind, &data::Location::kind);
-  std::array<Ground, kSize> placements{};
+  std::array<Ground, static_cast<std::size_t>(kSize)> placements{};
   std::size_t count = 0;
   for (std::size_t index = 0; index < data::kLocations.size(); ++index) {
     if (data::kLocations.at(index).kind == Kind) placements.at(count++) = kPlacementOf.at(index);
