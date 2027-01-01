@@ -1806,10 +1806,15 @@ TEST_CASE("Settings hands its editors' drafts over once, on a matched Connect or
       REQUIRE_EQ(editors.made, 2);
       CHECK(editors.Editable(2));
       // A drop with unknown retry keeps the error and the view, but not its editing.
+      const auto identity = ap::ReadMenuIdentity(token);
+      const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+      REQUIRE(bound != nullptr);
       server.Drop();
+      // The server can see the socket close before the menu sees the disconnect.
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return server.OpenConnections() == 0;
+        return server.OpenConnections() == 0 &&
+               ap::MenuServerStatus(token, *bound) == "Disconnected";
       }));
       REQUIRE(mouse.Click(kServer).request);
       REQUIRE(session.View().dimmed);
