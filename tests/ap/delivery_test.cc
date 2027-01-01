@@ -1452,7 +1452,10 @@ TEST_CASE("Stats actions dispatch configured requests for only the displayed att
       const auto sent = click(kReconnect);
       CHECK_FALSE(sent.reconnect);
       CHECK_FALSE(sent.message.contains(u"config-secret"));
-      static_cast<void>(send(kClicked, kReconnect));
+      const auto duplicate = send(kClicked, kReconnect);
+      REQUIRE(duplicate);
+      CHECK_FALSE(duplicate->reconnect);
+      CHECK_EQ(duplicate->message, sent.message);
       REQUIRE(fake::WaitUntil([&] {
         Tick();
         return server.Count("Connect") == 2;
@@ -1466,9 +1469,11 @@ TEST_CASE("Stats actions dispatch configured requests for only the displayed att
       CHECK_EQ(server.OpenConnections(), 1);
       static_cast<void>(click(kYes));
       REQUIRE(send(kHide));
+      // The server sees the socket close before the client's I/O thread finishes teardown.
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return server.OpenConnections() == 0;
+        return server.OpenConnections() == 0 &&
+               ap::ReadStatsPreview(thread).tint == cv::PanelTint::kRed;
       }));
       ++owner.generation;
       const auto reopened = send(kShow);
