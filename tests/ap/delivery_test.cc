@@ -1293,9 +1293,15 @@ TEST_CASE("inventory dialog hands each confirmed action to the displayed charact
       REQUIRE(stop);
       CHECK(stop->clear_drafts);
       CHECK(stop->action == kDisconnect);
+
+      // The server can see the socket close before the menu sees the disconnect.
+      const auto identity = ap::ReadMenuIdentity(token);
+      const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+      REQUIRE(bound != nullptr);
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return original.OpenConnections() == 0;
+        return original.OpenConnections() == 0 &&
+               ap::MenuServerStatus(token, *bound) == "Disconnected";
       }));
       CHECK_FALSE(dialog.Refresh(token, 7, ap::Retry::kStopped).clear_drafts);
       REQUIRE_EQ(menu.View().status, "AP Offline");
