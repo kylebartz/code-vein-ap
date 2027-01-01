@@ -36,7 +36,9 @@ today).
 files. It rejects any `scripts/` or `hot-reload-host.*` member, and any missing forwarder, extra
 export, self-import of winmm.dll, wrong version or development command. An extra export is one by
 name, or one by ordinal alone: a nonzero entry of the export table's `NumberOfFunctions` that no
-name points at. It also requires every library's notice. With `--smoke` it checks the smoke
+name points at. Before it classifies any export, the contract's included, it rejects the DLL if a
+name's ordinal is past `NumberOfFunctions` or names an entry of 0. It also requires every library's
+notice. With `--smoke` it checks the smoke
 folder too (below). It stays separate from `tools/release.py` until adoption, so the default
 preflight is unchanged.
 
@@ -61,8 +63,14 @@ Not verified:
 *   **With MSVC**, whether its `link.exe` accepts the same `.def`. The `msvc-release-winmm`
     preset exists but has not been built.
 *   **Ordinals**: our ordinals are 1–179 in name order, not the system DLL's. A module that
-    imports winmm by ordinal would get the wrong function. The exe imports by name; the game's
-    other DLLs were not checked.
+    imports winmm by ordinal would get the wrong function. The exe (Steam 1.53.93354, read-only,
+    2026-12-31) imports winmm statically by name alone (`timeGetDevCaps`, `timeGetTime`,
+    `timeBeginPeriod`), and has no delay-load import of it. Its ordinal imports are other DLLs'
+    (oleaut32, wldap32, ws2_32, d3d12). Its 12 delay-loaded DLLs (PhysX, APEX, NvCloth, Vorbis,
+    Steam API, Vulkan, Aftermath) and the Windows system DLLs weren't available to check. Once the
+    candidate is loaded as winmm.dll, a later import of winmm.dll in the process, a system DLL's
+    too, gets the candidate. An import by ordinal would get the wrong function, and one by a name
+    that the SDK's `WinMM.Lib` lacks would fail to load.
 *   **Proton/Wine**: not claimed. GLOBALROOT paths are a Windows object-manager feature, and
     Proton also needs a `winmm=n,b` DLL override.
 
@@ -126,6 +134,11 @@ the mod's. It is never joined: nothing runs at detach and the DLL is never unloa
 no point at which a join could run. It must not throw under the loader lock, and its handle is
 closed at once. It ends on its own after `gml_mod_init` returns.
 
+`DllMain` neither allocates nor throws, and is `noexcept`. It passes the DLL's handle to the
+thread as its argument. The loader's state (`The()`, with its `HookSet`, maps and mutexes) is made
+first thing on the startup thread, inside its `try`, and only then marked made. Until it is
+marked, `Log` returns at once, so a failed making is never retried from the catch path.
+
 ### Error handling (audited)
 
 Each failure either refuses to start, logging why, or is recorded here as accepted:
@@ -140,6 +153,7 @@ Each failure either refuses to start, logging why, or is recorded here as accept
 | The log folder or file can't be made | the mod still starts, without a log. Accepted: the log is diagnostics, and the title indicator shows the player whether the mod runs |
 | A state block's `VirtualAlloc` fails | that name's `state()` returns NULL, as the contract allows, on every call |
 | A hook fails | `hook()` returns nonzero and the loader logs `hook at … failed: …`; the mod handles the refusal |
+| Making the loader's state throws (e.g. out of memory) | the startup thread ends with no log and the mod doesn't start; the catch path's `Log` doesn't try to make it again |
 | An exception escapes `Start` | the startup thread logs it and ends; nothing is retried |
 | `gml_mod_init` returns nonzero or crashes | its hooks are removed, the count and any stuck ones logged; the code stays mapped |
 | Process exit at any point | nothing runs at detach and nothing waits, so exit is bounded by Windows alone |
@@ -334,18 +348,22 @@ the build machine).
     *   recursive cleanup;
     *   leaving the root, reusing the root;
     *   adopting a missing path.
-*   `tools/test_loader_check.py`: 17 tests on PE images built from the PE/COFF format, green.
+*   `tools/test_loader_check.py`: 20 tests on PE images built from the PE/COFF format, green.
     Each of six mutations of the tool's checks (forwarders, self-import, the development install,
     missing members, extra exports, forwarder detection) turned them red. The later tests cover an
     unused function slot (passes), an export by ordinal alone (fails, red before the check), and
     the smoke folder: complete, each file missing, a stale `case/winmm.dll`. Three mutations of the
-    smoke check (no byte comparison, no presence check, `--smoke` ignored) turned them red.
+    smoke check (no byte comparison, no presence check, `--smoke` ignored) turned them red. Two
+    more cover named exports, on the contract's `gml_mod_init`: one whose ordinal is past the
+    function table, and one whose entry is 0. Both were red before the check (the 0 entry passed).
+    Removing either half of the check turns its test red. The unused-slot case still passes.
 *   Staging: with the old POST_BUILD copy, rebuilding with `VERSION=0.0.0-red` left the old
     `case/winmm.dll`, and `task release-candidate` failed on it (`case/winmm.dll isn't the ZIP's
     winmm.dll`). With the file-level staging, rebuilding back to `0.0.0-candidate` restaged it and
     passed; a second build had nothing to do.
 *   `src/loader/loader.cc`'s start only after a successful pin is reviewed, not run: it is
-    Windows-only and no test can make the pin fail.
+    Windows-only and no test can make the pin fail. So is the state being made on the startup
+    thread: no test can make it throw.
 
 The following hashes describe the standalone loader branch (`8e9e06d`) before integration.
 Candidate hashes (SHA-256, `cross-release-winmm`, `VERSION=0.0.0-candidate`). The project's
@@ -373,6 +391,12 @@ The runner imported only KERNEL32. The case program imported the game's three ti
 and `timeEndPeriod` from WINMM by name. Both portable sanitizer runs passed all 16 loader cases.
 The manual workflow passed actionlint 1.7.12. Windows execution remains open.
 
+With the loader changes from `b8618be` applied to `e9138c8`, the candidate and smoke DLLs
+both hashed to `4aa0c463a89a176f01e81b0517f47e6529121612826c79c0444d9cfe9e990d2a`.
+The cross build and all 20 checker tests passed. The checker rejects a named export with a
+missing address or an index outside the address table, including the mod entry points.
+The Windows smoke program has yet to run.
+
 ## Open
 
 *   The smoke test on Windows 10 and 11, then the issue's clean Steam install: the title indicator,
@@ -383,8 +407,12 @@ The manual workflow passed actionlint 1.7.12. Windows execution remains open.
     init fail, so the hook removal there is only reviewed.
 *   Whether the Windows CRT accepts `"wbx"` in `_wfopen_s` (the UCRT documents `x`). If not, the
     runner's fixture write fails closed and the `development` case reports it.
-*   Whether any of the game's other DLLs import winmm by ordinal.
+*   Whether the game's delay-loaded DLLs or any system DLL the game loads import winmm by
+    ordinal, or by a name outside `WinMM.Lib` (above).
 *   game-mod-libs' public hook target (above).
-*   Zydis's copyright line in the notices.
+*   Before distribution, verify the upstream notices for Zydis 4.1.0 and its bundled
+    Zycore-C revision. The safetyhook amalgamation includes MIT text for both but lacks
+    copyright lines. The candidate currently includes only the Zydis block. Pin both
+    upstream license files, include them in the candidate and check both in the ZIP.
 *   Then the decision: the scope's loader item, AGENTS.md, README, the notes and the apworld setup
     guide, and the release preflight in `tools/release.py`, from `loader_check.py`'s `LAYOUT`.

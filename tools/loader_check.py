@@ -77,6 +77,7 @@ def read_pe(data):
 
     An export by ordinal alone (a nonzero function table entry no name points at) is listed as
     "ordinal N with no name".
+    A name whose ordinal is past the function table, or whose entry is 0, is a PeError.
     """
 
     def u16(offset):
@@ -124,9 +125,16 @@ def read_pe(data):
 
             named = set()
             for i in range(count):
-                slot = u16(offset(ordinals) + 2 * i)
+                name, slot = string(u32(offset(names) + 4 * i)), u16(offset(ordinals) + 2 * i)
+                # Before anything is classified, the contract's exports included.
+                if slot >= slots:
+                    raise PeError(
+                        f"malformed: export {name} names function {slot} of a table of {slots}"
+                    )
+                if not u32(offset(functions) + 4 * slot):
+                    raise PeError(f"malformed: export {name} has no address")
                 named.add(slot)
-                exports[string(u32(offset(names) + 4 * i))] = target(slot)
+                exports[name] = target(slot)
             for slot in range(slots):
                 if slot not in named and u32(offset(functions) + 4 * slot):
                     exports[f"ordinal {first + slot} with no name"] = target(slot)

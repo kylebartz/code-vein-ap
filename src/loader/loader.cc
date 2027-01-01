@@ -14,7 +14,9 @@
 //   under the loader lock. If the pin fails (or the DLL's path is unknown, so it isn't tried), no
 //   thread starts: the mod never runs, nothing is logged (the log is the thread's) and the winmm
 //   forwarders work as they do without the mod.
-// - The startup thread calls gml_mod_init once, unless start_policy.h refuses: a second copy of
+// - The startup thread, given this DLL's handle, first makes the loader's state (The()): if that
+//   throws, it ends there, with no log and no retry.
+// - It then calls gml_mod_init once, unless start_policy.h refuses: a second copy of
 //   the loader is in the process, or a development install is beside it (the hot-reload host loads
 //   the mod too). A check that can't be made refuses too.
 // - gml_mod_init returning 0 means only that the mod's init returned: the mod's OnInit returns
@@ -28,6 +30,7 @@
 #include <share.h>
 
 #include <array>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -81,13 +84,19 @@ namespace {
 using cvap::loader::Block;
 using cvap::loader::Loader;
 
+// Made on the startup thread, never under the loader lock: making it allocates and can throw.
 Loader& The() {
   static auto& loader = *new Loader;
   return loader;
 }
 
+// Whether The() has been made. Until then nothing may call it: Log returns at once, so a failed
+// first making isn't retried on the way out (a static's initializer runs again after a throw).
+constinit std::atomic<bool> loader_made{false};
+
 // A line in the log; one that can't be written is lost.
 void Log(std::string_view level, std::string_view source, std::string_view message) noexcept {
+  if (!loader_made.load(std::memory_order_acquire)) return;
   try {
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -246,8 +255,11 @@ void Start() {
   Logf("INFO", "removed {} hooks, {} stuck", cleared.removed, cleared.stuck.size());
 }
 
-DWORD WINAPI StartupThread(LPVOID /*unused*/) noexcept {
+// `module` is this DLL, from DllMain.
+DWORD WINAPI StartupThread(LPVOID module) noexcept {
   try {
+    The().self = static_cast<HMODULE>(module);
+    loader_made.store(true, std::memory_order_release);
     Start();
   } catch (const std::exception& e) {
     Log("ERROR", "loader", e.what());
@@ -260,9 +272,9 @@ DWORD WINAPI StartupThread(LPVOID /*unused*/) noexcept {
 }  // namespace
 
 // NOLINTNEXTLINE(misc-use-internal-linkage,readability-identifier-naming) -- the loader's entry
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) noexcept {
   if (reason != DLL_PROCESS_ATTACH) return TRUE;  // DLL_PROCESS_DETACH: see the top of the file
-  The().self = module;
+  // Nothing here allocates or throws: the loader's state is made on the startup thread.
   DisableThreadLibraryCalls(module);
   // Pinned first: FreeLibrary must never unmap the mod's code, which its hooks and threads run, so
   // without the pin no thread starts (the top of the file).
@@ -277,7 +289,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
   // unloaded), it must not throw under the loader lock, and its handle is closed at once. Without
   // it nothing starts and nothing is logged: no log beside the DLL says so.
   // NOLINTNEXTLINE(bugprone-unsafe-functions) -- it ends on its own; the process outlives it
-  if (HANDLE thread = CreateThread(nullptr, 0, StartupThread, nullptr, 0, nullptr)) {
+  if (HANDLE thread = CreateThread(nullptr, 0, StartupThread, module, 0, nullptr)) {
     CloseHandle(thread);
   }
   return TRUE;

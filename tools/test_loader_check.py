@@ -22,11 +22,13 @@ SECTION_RVA = 0x1000
 SECTION_RAW = 0x200
 
 
-def pe(exports, imports=(), text=b"", unnamed=()):
-    """A PE32+ image with one section: `exports` {name: forwarder or None}, `imports` DLL names.
+def pe(exports, imports=(), text=b"", unnamed=(), slots=None):
+    """A PE32+ image with one section: `exports` {name: forwarder, None or ZERO}, `imports` DLLs.
 
-    `unnamed` are function table entries after the named ones that no name points at (exported by
-    ordinal only): each RVA, 0 for an unused slot, or None for code outside the directory.
+    An export's forwarder is a string, None is code outside the export directory and ZERO an RVA
+    of 0. `unnamed` are function table entries after the named ones that no name points at
+    (exported by ordinal only): each RVA, 0 for an unused slot, or None for code outside the
+    directory. `slots` {name: index} overrides the function table index a name's ordinal holds.
     """
     names = sorted(exports)
     functions = len(names) + len(unnamed)
@@ -36,7 +38,7 @@ def pe(exports, imports=(), text=b"", unnamed=()):
     names_at = len(body)
     body += bytes(4 * len(names))
     ordinals_at = len(body)
-    body += b"".join(struct.pack("<H", i) for i in range(len(names)))
+    body += b"".join(struct.pack("<H", (slots or {}).get(n, i)) for i, n in enumerate(names))
 
     def add(data):
         at = len(body)
@@ -46,7 +48,7 @@ def pe(exports, imports=(), text=b"", unnamed=()):
     for i, name in enumerate(names):
         struct.pack_into("<I", body, names_at + 4 * i, add(name.encode()))
         target = exports[name]
-        rva = add(target.encode()) if target is not None else 0
+        rva = add(target.encode()) if isinstance(target, str) else 0
         struct.pack_into("<I", body, functions_at + 4 * i, rva)
     export_size = len(body)
     for i, name in enumerate(names):
@@ -92,7 +94,10 @@ def pe(exports, imports=(), text=b"", unnamed=()):
     return bytes(header + body)
 
 
-def good_dll(unnamed=(), **changes):
+ZERO = object()  # pe(): an export whose function table entry is 0
+
+
+def good_dll(unnamed=(), slots=None, **changes):
     exports = {**EXPECTED, "gml_mod_init": None, "gml_mod_shutdown": None}
     exports.update(changes)
     return pe(
@@ -100,6 +105,7 @@ def good_dll(unnamed=(), **changes):
         ["kernel32.dll"],
         f"code-vein-ap {VERSION} loaded".encode(),
         unnamed,
+        slots,
     )
 
 
@@ -205,6 +211,25 @@ class LoaderCheckTest(unittest.TestCase):
                 f"{loader_check.LOADER}: exports ordinal 6 with no name, "
                 "which isn't winmm's or the mod's contract"
             ],
+        )
+
+    def test_a_name_past_the_function_table_fails_even_for_the_contract(self):
+        # Four named exports in four slots: index 4 is past the table.
+        dll = good_dll(slots={"gml_mod_init": 4})
+        found = self.problems(self.members(**{loader_check.LOADER: dll}))
+        self.assertEqual(
+            found,
+            [
+                f"{loader_check.LOADER}: malformed: export gml_mod_init names function 4 "
+                "of a table of 4"
+            ],
+        )
+
+    def test_a_name_with_no_address_fails_even_for_the_contract(self):
+        dll = good_dll(gml_mod_init=ZERO)
+        found = self.problems(self.members(**{loader_check.LOADER: dll}))
+        self.assertEqual(
+            found, [f"{loader_check.LOADER}: malformed: export gml_mod_init has no address"]
         )
 
     def test_importing_winmm_fails(self):
