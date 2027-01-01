@@ -1033,8 +1033,9 @@ slot name. The second shows the full seed. This development preview uses the Bor
 brush to tint the whole card. That tint is temporary. The
 [player design](../docs/scope.md#connection-menus) keeps the background neutral and
 colors a small dot and the status word directly after it. A refusal is Offline. A
-disconnected socket alone cannot distinguish a retry from a manual stop, so the preview uses
-neutral Unavailable. Loopback checks cover connection, refusal and disconnect.
+disconnected socket alone cannot distinguish a retry from a manual stop. The preview
+uses red Offline for a confirmed stop and neutral Unavailable while retry state is unknown.
+Loopback checks cover connection, refusal and disconnect.
 This passive preview has no icon, mouse handler, settings or live status updates.
 
 Recheck selection and verified binding before making it HitTestInvisible. Unverified

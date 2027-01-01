@@ -1191,7 +1191,10 @@ TEST_CASE("field menu disconnects and changes endpoints for the displayed charac
                ap::MenuServerStatus(token, shown) == "Disconnected";
       }));
       REQUIRE(ap::CharacterReady(token));
-      CHECK(ap::ReadStatsPreview(token).text.starts_with(u"Archipelago   ·   Unavailable"));
+      // The client now distinguishes a completed manual stop from a gap between retries.
+      const auto stopped = ap::ReadStatsPreview(token);
+      CHECK(stopped.text.starts_with(u"Archipelago   ·   Offline"));
+      CHECK_EQ(stopped.tint, cv::PanelTint::kRed);
       test::Logged().clear();
       REQUIRE(ap::RequestMenuConnection(token, shown, other.Url(), "menu-secret"));
       REQUIRE(fake::WaitUntil([&] {
