@@ -27,10 +27,46 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 | `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for the types clang-tidy can't ban: no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem. The markers (`NOLINT`, `std-exception`) are game-mod-libs' shared check, configured by `markers.toml` |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/internal/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build; an implementation's pattern is searched in its thunk at the RVA recorded for the build, as the mod does, and a member function's (`kVtable`) entry read from the vtable recorded for it (`CVAP_VTABLE`). Exits 1 if any fails |
 | `story_audit.py` | `task story-audit [GAME_DIR=<install or copy>]` | inventories progress calls and their argument expressions in cooked packages. Writes `local/story-audit/report.json` (below, "The story audit") |
+| `trial_evidence.py` | `task trial-evidence -- LOG --inventory COUNTS.json --apworld PATH` | checks a fresh [focused Underground trial](#focused-underground-trial-evidence) against the development log and three manual inventory readings |
 | `underground_trial.py` | `task underground-trial AP_PYTHON=<venv Python> -- plan\|rehearse --apworld build/apworld/codevein.apworld [--seed 140114]` | generates the focused #124 trial room (both slots Coin off, Seal off, no partner) from the data version 3 package, checks it against the catalog (Vein's C, C5, R3, UC5, UC7 and veil chest send only to Script; Script's lowest bundle, map and veil for Vein) and prints the game sheet, future evidence the loopback does not prove; `rehearse` plays those six checks, a ledger checkpoint and the three deliveries in scripted order on a pristine loopback server and compares each receipt and both ledgers with the oracle (seed 140114, the generated-room search's first full match) |
 
 Run a tool through its task, or directly with `python -E -s tools/<tool>.py --help` (`python3` on
 Linux and macOS).
+
+## Focused Underground trial evidence
+
+Use the [seed 140114 trial](../research/ap-test-rig.md#focused-underground-trial-124)
+with a new character and a fresh room. Record one uninterrupted run in the development
+host log. Use the original file so repeated captures cannot duplicate events. Save
+the displayed room, explicit consent and server ledgers separately. The log proves
+neither the room seed nor the player's choice.
+
+Count these articles before the first pickup, at the checkpoint after all six checks
+are confirmed but before Script sends anything, and after all three deliveries. Avoid
+other gains or spending these items during the trial. Save a JSON object with keys
+`before`, `checkpoint` and `final`. Each value is an object mapping all six article
+names to their observed nonnegative integer counts.
+
+| Target | Article | Expected change at checkpoint | Expected total change at end |
+|---|---|---|---|
+| C | `DA_Item_Expendables_Recovery_1` | 0 | +5 |
+| C5 | `DA_Item_GameSystem_Milestone_1` | 0 | 0 |
+| R3 | `DA_Item_BuildUp_EnhancePlayer_1` | 0 | 0 |
+| UC5 | `DA_DungeonKey_1` | 0, absent from the start | +1 |
+| UC7 | `DA_Item_GameSystem_ReturnCp_2` | 0 | 0 |
+| Blue Hounds chest | `DA_JinkakuArticle_Drape2` | 0 | +1 |
+
+```sh
+task trial-evidence -- local/trial/mod.log --inventory local/trial/counts.json --apworld build/apworld/codevein.apworld
+```
+
+A pass requires the verified first save, a fresh binding to AP slot 1 with zero merged
+checks, six withheld awards with journal evidence, six sends in the trial order and one
+confirmation per check. Only then may the three live grants arrive in order. The tool
+reports `double` for an apparent extra award, `lost` for a pickup without a reported
+check and `unknown` for inconclusive evidence. It exits 1 unless every target is
+`withheld` and the run passes. Omit `--inventory` for diagnosis only. A missing
+`ItemGained` line cannot rule out an award, particularly for a veil.
 
 ## Archipelago delivery rig
 

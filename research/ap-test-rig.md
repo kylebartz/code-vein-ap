@@ -932,3 +932,29 @@ This tests server behavior only. In the game, check the map is absent before and
 after UC5 until receipt 1. Check that UC7 gives Vein no Vivifier even though Script
 receives one. Use the sheet to verify withholding, persistent flags and inventory
 changes separately. The scripted order makes no claim about a walkable route.
+
+### Recording a consent trial
+
+Start a fresh server and a new disposable Offline character with an empty check log.
+Keep the server state between creation, cancellation and retry. Use a development
+build with the pickup journal and start a fresh log before character creation.
+A release log omits evidence needed for this test.
+
+1.  Wait for the first normal save and verified unbound identity. Validate the room
+    and inspect the full seed and slot name. Cancel. Check that both players still
+    have zero checks and receipts. Independently check the local unbound log and
+    inventory. A quiet server cannot prove that the character kept its pickups.
+2.  Retry on the same character. Verify a fresh offer for Vein with no offline
+    checks to merge. Record the confirmation and its time manually, excluding
+    credentials. A snapshot line alone cannot prove a binding or a player's Yes.
+3.  Record the six initial inventory counts. Check all six targets before Script
+    delivers anything. Record the checkpoint counts immediately. The bundle, map
+    and veil are also vanilla awards on this route, so final counts alone could
+    hide a leak. Compare the server ledgers with the rehearsal at the checkpoint.
+4.  Give each Script delivery its own step. Confirm its receipt and inventory
+    change in game before sending the next. Record final counts and both ledgers.
+    Check the recorded log and counts with [trial-evidence](../tools/README.md#focused-underground-trial-evidence).
+    Keep manual confirmation and the independent server records with the result.
+
+The prompt and input path still need live integration. This procedure describes
+the evidence to collect once that work is ready.
