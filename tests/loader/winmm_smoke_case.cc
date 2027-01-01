@@ -124,8 +124,10 @@ std::vector<std::string> ExportNames(HMODULE module) {
 // The expectations come from Windows, not from the candidate: each forwarded export must resolve
 // into the same file as the system folder's winmm.dll, and the calls the game makes must succeed.
 int Forward() {
-  HMODULE ours = GetModuleHandleW(L"winmm.dll");
-  if (ours == nullptr || !SameFile(ModulePath(ours), ExeFolder() / "winmm.dll")) {
+  // By full path: a bare "winmm.dll" could name the system's copy, were both loaded.
+  const fs::path candidate = ExeFolder() / "winmm.dll";
+  HMODULE ours = GetModuleHandleW(candidate.c_str());
+  if (ours == nullptr || !SameFile(ModulePath(ours), candidate)) {
     return Fail("the winmm.dll Windows loaded isn't the candidate beside the exe");
   }
   std::array<wchar_t, MAX_PATH> system{};

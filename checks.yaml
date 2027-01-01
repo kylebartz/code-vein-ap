@@ -195,6 +195,24 @@
   verify: task package
   implementation: [tools/release.py, .github/workflows/release.yml]
 
+- name: Candidate layout
+  rule: the winmm.dll release candidate's ZIP (#139, not a release) holds exactly its layout and no
+    development install; its winmm.dll forwards every export of winmm.def to the system's, exports
+    nothing else by name or by ordinal alone but the mod's contract, never imports winmm.dll and
+    reports the version; the smoke folder tests the ZIP's winmm.dll. On Linux and Windows, outside
+    task verify (its tests are in it); the Loader candidate workflow, by hand, then runs the Windows
+    smoke test
+  verify: task release-candidate
+  implementation: [tools/loader_check.py, src/loader/winmm.def, .github/workflows/loader-candidate.yml]
+
+- name: Candidate lint
+  rule: clang-tidy on the Windows-only loader sources (src/loader/loader.cc,
+    tests/loader/winmm_smoke.cc, winmm_smoke_case.cc) with the candidate build's compile database,
+    on Linux and macOS; task lint-cpp leaves them out (its database has no candidate build), and
+    the Windows workflow builds them without it
+  verify: task release-candidate
+  implementation: [Taskfile.yaml, .clang-tidy]
+
 - name: Game files out of git
   rule: No game files or anything made from them in git (local/ is ignored); no one developer's
     setup in the repository
@@ -235,6 +253,6 @@
   implementation: [tools/structure.toml, checks.yaml]
 
 - name: task verify
-  rule: everything here, the same locally and in CI
+  rule: everything here but the release candidate's two, the same locally and in CI
   verify: task verify
   implementation: [Taskfile.yaml, .github/workflows/ci.yml]

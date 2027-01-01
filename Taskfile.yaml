@@ -72,7 +72,7 @@ tasks:
         -DNAME={{shellQuote (print "code-vein-ap-" .VERSION)}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
       - >-
         {{.PYTHON}} tools/loader_check.py "{{.BUILD}}/dist/code-vein-ap-{{.VERSION}}.zip"
-        --version {{shellQuote .VERSION}}
+        --version {{shellQuote .VERSION}} --smoke "{{.BUILD}}/winmm-smoke"
       # task lint-cpp leaves the loader out (its compile database has no candidate build).
       - cmd: >-
           clang-tidy -p "{{.BUILD}}" --quiet src/loader/loader.cc tests/loader/winmm_smoke.cc

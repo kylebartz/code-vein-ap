@@ -90,6 +90,9 @@ built), `verify-build` (the strict build), `verify-package` (the release build a
 `verify-tests`; `task verify` runs the same four in that order. A check that runs in CI runs in
 `task verify` too, and nothing else does; CI adds only the coverage report (`task coverage`) to the
 Linux tests job's summary.
+The Loader candidate workflow (`.github/workflows/loader-candidate.yml`) is separate and manual,
+outside `task verify`: it builds the winmm.dll release candidate on Windows and runs its smoke test
+([research/release-loader.md](research/release-loader.md#smoke-test)).
 
 Builds are staged under `build/<preset>/stage/`, laid out like the game folder. `.clangd` points
 clangd at the cross build's `compile_commands.json`.

@@ -50,17 +50,25 @@ target_link_libraries(winmm-smoke PRIVATE cvap_options)
 add_executable(winmm-smoke-case "${PROJECT_SOURCE_DIR}/tests/loader/winmm_smoke_case.cc")
 target_include_directories(winmm-smoke-case PRIVATE "${PROJECT_SOURCE_DIR}/tests")
 target_link_libraries(winmm-smoke-case PRIVATE cvap_options winmm)
+# Staged by file: any of the three rebuilt (a new mod version, say) restages all three, so the
+# smoke never tests an older candidate (tools/loader_check.py --smoke checks it is the ZIP's).
 set(smoke_dir "${CMAKE_BINARY_DIR}/winmm-smoke")
+set(
+  smoke_files
+  "${smoke_dir}/winmm-smoke.exe"
+  "${smoke_dir}/case/winmm-smoke-case.exe"
+  "${smoke_dir}/case/winmm.dll"
+)
 add_custom_command(
-  TARGET winmm-smoke
-  POST_BUILD
+  OUTPUT ${smoke_files}
   COMMAND ${CMAKE_COMMAND} -E make_directory "${smoke_dir}/case"
   COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:winmm-smoke> "${smoke_dir}"
   COMMAND
     ${CMAKE_COMMAND} -E copy $<TARGET_FILE:winmm-smoke-case> $<TARGET_FILE:code-vein-ap-winmm>
     "${smoke_dir}/case"
+  DEPENDS winmm-smoke winmm-smoke-case code-vein-ap-winmm
   VERBATIM
 )
-add_dependencies(winmm-smoke winmm-smoke-case code-vein-ap-winmm)
+add_custom_target(winmm-smoke-stage ALL DEPENDS ${smoke_files})
 
 install(FILES $<TARGET_FILE:code-vein-ap-winmm> DESTINATION CodeVein/Binaries/Win64)

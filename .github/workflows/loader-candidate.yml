@@ -1,0 +1,51 @@
+# The winmm.dll release candidate (#139, research/release-loader.md), by hand only: on Windows with
+# MSVC, Python 3.11 and Task as CI's windows job, it builds the candidate's ZIP and checks its
+# layout and the smoke folder (task release-candidate), then runs the standalone smoke test. It is
+# not part of task verify or CI, publishes nothing and keeps no artifact; the default package stays
+# task package. The smoke writes only under a new folder in the runner's temp, which must be empty
+# afterwards. Actions are pinned to a commit, with the release in a comment.
+name: Loader candidate
+
+on:
+  workflow_dispatch:
+
+# Its own group: it never cancels or waits for CI or Release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: windows (candidate)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The oldest Python the tools support (tools/README.md).
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - name: Build and check the candidate
+        run: task release-candidate VERSION=0.0.0-candidate
+      # The runner bounds each case at 30 s; TMP and TEMP point it at a folder made new here (an
+      # existing one fails the step). Anything left in it fails, and it is removed without -Recurse.
+      - name: Smoke test
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'cvap-winmm-smoke'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $env:TMP = $root; $env:TEMP = $root
+          & .\build\msvc-release-winmm\winmm-smoke\winmm-smoke.exe
+          $code = $LASTEXITCODE
+          $left = @(Get-ChildItem -LiteralPath $root -Force -Recurse)
+          $left | ForEach-Object { Write-Output "left: $($_.FullName)" }
+          if ($left.Count -gt 0) { exit 1 }
+          Remove-Item -LiteralPath $root
+          exit $code

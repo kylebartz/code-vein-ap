@@ -10,10 +10,13 @@
 // suspends the other threads while it writes a jump), and state blocks. It has no commands.
 //
 // Lifecycle, one per process:
-// - DllMain only pins this DLL and starts the startup thread: nothing else under the loader lock.
-// - The startup thread calls gml_mod_init once, unless start_policy.h refuses: the DLL isn't
-//   pinned, a second copy of it is in the process, or a development install is beside it (the
-//   hot-reload host loads the mod too). A check that can't be made refuses too.
+// - DllMain only pins this DLL and, once it is pinned, starts the startup thread: nothing else
+//   under the loader lock. If the pin fails (or the DLL's path is unknown, so it isn't tried), no
+//   thread starts: the mod never runs, nothing is logged (the log is the thread's) and the winmm
+//   forwarders work as they do without the mod.
+// - The startup thread calls gml_mod_init once, unless start_policy.h refuses: a second copy of
+//   the loader is in the process, or a development install is beside it (the hot-reload host loads
+//   the mod too). A check that can't be made refuses too.
 // - gml_mod_init returning 0 means only that the mod's init returned: the mod's OnInit returns
 //   true even when its Start fails (no supported build, no pak). Whether the mod runs in the game
 //   is what the mod logs, and the title indicator.
@@ -59,8 +62,6 @@ struct Block {
 // threads may still call into it while the process exits.
 struct Loader {
   HMODULE self = nullptr;
-  DWORD pin_error = 0;  // DllMain's: 0 once the DLL is pinned
-  bool pin_attempted = false;
   std::filesystem::path win64;  // this DLL's folder
 
   std::mutex log_mutex;
@@ -182,11 +183,6 @@ bool CallInit(const gml_mod_host* host, int* result, DWORD* exception) noexcept 
 // What the loader found at startup, for start_policy.h.
 cvap::loader::StartChecks Check() {
   cvap::loader::StartChecks checks;
-  if (!The().pin_attempted) {
-    checks.pin_error = "the module's path is unknown";
-  } else if (The().pin_error != 0) {
-    checks.pin_error = std::format("error {}", The().pin_error);
-  }
   // One mod per process: a second copy of this DLL (under another name) refuses. The handle is
   // kept for the life of the process.
   const std::wstring name = std::format(L"Local\\code-vein-ap-loader-{}", GetCurrentProcessId());
@@ -268,17 +264,18 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID /*reserved*/) {
   if (reason != DLL_PROCESS_ATTACH) return TRUE;  // DLL_PROCESS_DETACH: see the top of the file
   The().self = module;
   DisableThreadLibraryCalls(module);
-  // Pinned: FreeLibrary never unmaps the mod's code, which its hooks and threads run.
+  // Pinned first: FreeLibrary must never unmap the mod's code, which its hooks and threads run, so
+  // without the pin no thread starts (the top of the file).
   std::array<wchar_t, MAX_PATH> path{};
   const DWORD length = GetModuleFileNameW(module, path.data(), MAX_PATH);
   HMODULE pinned = nullptr;
-  if (length != 0 && length < MAX_PATH) {
-    The().pin_attempted = true;
-    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, path.data(), &pinned) == 0) {
-      The().pin_error = GetLastError();  // the startup thread refuses and logs it
-    }
+  if (length == 0 || length >= MAX_PATH ||
+      GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, path.data(), &pinned) == 0) {
+    return TRUE;
   }
-  // Without the thread nothing starts and nothing is logged: no log beside the DLL says so.
+  // A raw thread, not a jthread: it is never joined (nothing at detach, the DLL is never
+  // unloaded), it must not throw under the loader lock, and its handle is closed at once. Without
+  // it nothing starts and nothing is logged: no log beside the DLL says so.
   // NOLINTNEXTLINE(bugprone-unsafe-functions) -- it ends on its own; the process outlives it
   if (HANDLE thread = CreateThread(nullptr, 0, StartupThread, nullptr, 0, nullptr)) {
     CloseHandle(thread);

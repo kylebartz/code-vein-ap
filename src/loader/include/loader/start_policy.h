@@ -27,15 +27,15 @@ struct DevelopmentFile {
   std::string error;  // why its presence couldn't be checked; empty if it could
 };
 
+// Taken by the startup thread, which DllMain starts only once the DLL is pinned (loader.cc).
 struct StartChecks {
-  std::string pin_error;  // why the loader couldn't pin itself; empty if pinned
   Mutex mutex = Mutex::kFailed;
   std::string mutex_error;
   std::vector<DevelopmentFile> development;
 };
 
-// The refusal line the loader logs, or empty if it may start the mod. In order: the pin (the
-// mod's code must never be unmapped), the mutex (one mod per process), then each development file.
+// The refusal line the loader logs, or empty if it may start the mod. In order: the mutex (one mod
+// per process), then each development file.
 [[nodiscard]] std::string Refusal(const StartChecks& checks);
 
 // The development install's files: the hot-reload host loads scripts/code-vein-ap.dll itself.

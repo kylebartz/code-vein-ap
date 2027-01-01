@@ -1,6 +1,6 @@
 """Check the release candidate's mod ZIP: the winmm.dll layout (#139, research/release-loader.md).
 
-    python -E -s tools/loader_check.py <zip> --version V
+    python -E -s tools/loader_check.py <zip> --version V [--smoke <folder>]
 
 The candidate is built by the *-release-winmm presets and zipped by cmake/package.cmake. This
 checks what the ZIP must hold for a drag-and-drop install and nothing else: exactly the files in
@@ -8,6 +8,9 @@ LAYOUT, no development install, and a winmm.dll that forwards every export in sr
 to the system's winmm.dll, exports nothing else but the mod's contract, never imports winmm.dll
 itself, reports the version and holds no development command. It reads the PE's tables only;
 whether Windows resolves the forwarders is tests/loader/winmm_smoke.cc's to show, on Windows.
+With --smoke, it also checks the smoke test's folder (build/<preset>-release-winmm/winmm-smoke)
+before the smoke runs: both programs there, no winmm.dll beside the runner, and the case
+program's winmm.dll byte for byte the ZIP's.
 Prints one line per problem and exits 1 if there is any. tools/release.py stays the default
 release's preflight until the candidate is adopted.
 """
@@ -47,6 +50,13 @@ LIBRARIES = (
     "Zydis (https://github.com/zyantific/zydis)",
 )
 
+# The smoke test's folder, as the candidate build leaves it (src/loader/CMakeLists.txt).
+SMOKE = {
+    "winmm-smoke.exe": "the runner, which has no winmm.dll beside it",
+    "case/winmm-smoke-case.exe": "the case program, which imports the game's winmm functions",
+    "case/winmm.dll": "the candidate the cases load",
+}
+
 
 def forwarders(text):
     """winmm.def's exports: {name: forwarder}."""
@@ -63,7 +73,11 @@ class PeError(ValueError):
 
 
 def read_pe(data):
-    """A PE32+ image's exports {name: forwarder or None} and imported DLL names (lower case)."""
+    """A PE32+ image's exports {name: forwarder or None} and imported DLL names (lower case).
+
+    An export by ordinal alone (a nonzero function table entry no name points at) is listed as
+    "ordinal N with no name".
+    """
 
     def u16(offset):
         return struct.unpack_from("<H", data, offset)[0]
@@ -100,12 +114,22 @@ def read_pe(data):
         exports = {}
         if export_rva:
             base = offset(export_rva)
-            count, functions, names, ordinals = (u32(base + n) for n in (24, 28, 32, 36))
+            first, slots, count, functions, names, ordinals = (
+                u32(base + n) for n in (16, 20, 24, 28, 32, 36)
+            )
+
+            def target(slot):
+                rva = u32(offset(functions) + 4 * slot)
+                return string(rva) if export_rva <= rva < export_rva + export_size else None
+
+            named = set()
             for i in range(count):
-                name = string(u32(offset(names) + 4 * i))
-                rva = u32(offset(functions) + 4 * u16(offset(ordinals) + 2 * i))
-                forwarded = export_rva <= rva < export_rva + export_size
-                exports[name] = string(rva) if forwarded else None
+                slot = u16(offset(ordinals) + 2 * i)
+                named.add(slot)
+                exports[string(u32(offset(names) + 4 * i))] = target(slot)
+            for slot in range(slots):
+                if slot not in named and u32(offset(functions) + 4 * slot):
+                    exports[f"ordinal {first + slot} with no name"] = target(slot)
         imports = []
         import_rva = u32(directories + 8)
         at = offset(import_rva) if import_rva else None
@@ -145,8 +169,25 @@ def check_loader(dll, version, expected):
     return found
 
 
-def check(path, version, expected=None):
-    """The problems with the candidate ZIP at `path`, one line each."""
+def check_smoke(folder, dll):
+    """The problems with the smoke folder, whose loader must be `dll`, the ZIP's."""
+    found = [
+        f"{folder.name}: has no {member} ({why})"
+        for member, why in SMOKE.items()
+        if not (folder / member).is_file()
+    ]
+    if folder.is_dir() and any(entry.name.lower() == "winmm.dll" for entry in folder.iterdir()):
+        found.append(f"{folder.name}: unexpected winmm.dll beside the runner")
+    loader = folder / "case/winmm.dll"
+    if loader.is_file() and loader.read_bytes() != dll:
+        found.append(
+            f"{folder.name}: case/winmm.dll isn't the ZIP's winmm.dll, so it smokes other bytes"
+        )
+    return found
+
+
+def check(path, version, expected=None, smoke=None):
+    """The problems with the candidate ZIP at `path` and the `smoke` folder if given, one each."""
     expected = forwarders(DEF.read_text(encoding="utf-8")) if expected is None else expected
     try:
         with zipfile.ZipFile(path) as archive:
@@ -173,6 +214,8 @@ def check(path, version, expected=None):
         found.append(f"{path.name}: holds a member twice")
     if LOADER in contents:
         found += check_loader(contents[LOADER], version, expected)
+    if smoke is not None and LOADER in contents:
+        found += check_smoke(smoke, contents[LOADER])
     if NOTICES in contents:
         found += [
             f"{path.name}: {NOTICES} has no license for {library}"
@@ -186,8 +229,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("zip", type=Path)
     parser.add_argument("--version", required=True)
+    parser.add_argument("--smoke", type=Path, help="the smoke test's folder, checked too")
     arguments = parser.parse_args()
-    found = check(arguments.zip, arguments.version)
+    found = check(arguments.zip, arguments.version, smoke=arguments.smoke)
     for line in found:
         print(line)
     if not found:

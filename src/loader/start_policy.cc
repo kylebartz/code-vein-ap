@@ -9,9 +9,6 @@
 namespace cvap::loader {
 
 std::string Refusal(const StartChecks& checks) {
-  if (!checks.pin_error.empty()) {
-    return "refused: the loader could not pin itself (" + checks.pin_error + ")";
-  }
   switch (checks.mutex) {
     case Mutex::kCreated:
       break;

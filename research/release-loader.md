@@ -34,8 +34,10 @@ today).
 
 `tools/loader_check.py` checks the ZIP from the table above (`LAYOUT`). It requires exactly those
 files. It rejects any `scripts/` or `hot-reload-host.*` member, and any missing forwarder, extra
-export, self-import of winmm.dll, wrong version or development command. It also requires every
-library's notice. It stays separate from `tools/release.py` until adoption, so the default
+export, self-import of winmm.dll, wrong version or development command. An extra export is one by
+name, or one by ordinal alone: a nonzero entry of the export table's `NumberOfFunctions` that no
+name points at. It also requires every library's notice. With `--smoke` it checks the smoke
+folder too (below). It stays separate from `tools/release.py` until adoption, so the default
 preflight is unchanged.
 
 ## Forwarding
@@ -83,8 +85,9 @@ The contract has two ends, and the candidate treats them differently:
 
 *   **Explicit unload** is `gml_mod_shutdown`, which a loader calls before it unmaps the mod. The
     hot-reload host does this on `unload` and `reload`. The candidate never unloads: `DllMain`
-    pins the DLL (`GET_MODULE_HANDLE_EX_FLAG_PIN`), so `FreeLibrary` can't unmap the mod's code.
-    It therefore never calls `gml_mod_shutdown`.
+    pins the DLL (`GET_MODULE_HANDLE_EX_FLAG_PIN`), so `FreeLibrary` can't unmap the mod's code,
+    and starts the startup thread only once the pin succeeded. It therefore never calls
+    `gml_mod_shutdown`.
 *   **OS termination** is `ExitProcess`. Windows ends every other thread, the game thread among
     them, before `DLL_PROCESS_DETACH`. The mod's `Stop` needs a live game thread (the title label
     and `ap::FinishChecks` run on it), so it can't run there. Neither can anything that waits
@@ -110,7 +113,7 @@ No refusal contains another event's text.
 
 | Case | What happens | Shown by |
 |---|---|---|
-| Normal start | `DllMain` (attach) only pins the DLL and starts one startup thread. That thread runs once the loader lock is free, opens the log, takes the start checks (`loader/start_policy.h`) and calls `gml_mod_init` once (`mod init returned 0`) | smoke `forward`: once each, this process only; game: not yet |
+| Normal start | `DllMain` (attach) only pins the DLL and, once it is pinned, starts one startup thread. That thread runs once the loader lock is free, opens the log, takes the start checks (`loader/start_policy.h`) and calls `gml_mod_init` once (`mod init returned 0`) | smoke `forward`: once each, this process only; game: not yet |
 | Normal quit | the game's `ExitProcess`: no shutdown call, nothing at detach. The mod's state on disk is what it had committed, as in development (README: evidence held only in memory is lost at exit) | smoke `forward` (return from main, exit 0 within 30 s) |
 | Startup failure (the mod's) | `OnInit` logs its error and still returns true, as under the host. Outside the game that is always the case: the mod finds no supported build, so the smoke test reports it apart, as `non-game` | smoke `forward`: the mod's `init: …` line, exactly once |
 | Startup failure (init's) | if `gml_mod_init` returns nonzero or crashes (SEH, as the host does), the loader removes every hook it installed and logs it; the code stays mapped, since its threads may run | not exercised (the mod's init always returns 0) |
@@ -118,15 +121,19 @@ No refusal contains another event's text.
 | Development install beside it | refuses if `scripts/code-vein-ap.dll` or `scripts/hot-reload-host.asi` exists in Win64, since the hot-reload host loads the mod too (through another proxy). It logs which file and to remove it | smoke `development`: the refusal once, no init, no mod line, the fixture unchanged |
 | Early exit | `ExitProcess` while the startup thread may still be in `gml_mod_init`: Windows ends the thread, and detach does nothing | smoke `early-exit`: exit code 7 within 30 s, at most one start |
 
+The startup thread is a raw `CreateThread`, not a `std::jthread` as the threads standard asks of
+the mod's. It is never joined: nothing runs at detach and the DLL is never unloaded, so there is
+no point at which a join could run. It must not throw under the loader lock, and its handle is
+closed at once. It ends on its own after `gml_mod_init` returns.
+
 ### Error handling (audited)
 
 Each failure either refuses to start, logging why, or is recorded here as accepted:
 
 | Failure | Handling |
 |---|---|
-| `GetModuleFileNameW` fails in `DllMain` | no pin is attempted; the startup thread refuses: `the loader could not pin itself (the module's path is unknown)` |
-| `GetModuleHandleExW(PIN)` fails | the error is kept from `DllMain`; the startup thread refuses with it (`error <n>`) and never calls init, so a later `FreeLibrary` can't unmap a running mod |
-| `CreateThread` fails in `DllMain` | nothing starts and nothing is logged. A missing log beside the DLL is the sign. Accepted: there is nothing safe to do under the loader lock |
+| `GetModuleFileNameW` fails in `DllMain`, so no pin is tried, or `GetModuleHandleExW(PIN)` fails | no thread starts: the mod never runs, so a later `FreeLibrary` can't unmap running code. Nothing is logged, since the log is the thread's; a missing log folder beside the DLL is the sign. The forwarders still work, so the game runs as without the mod. Accepted: a thread in an unpinned DLL could be unmapped under it, and nothing else is safe under the loader lock |
+| `CreateThread` fails in `DllMain` | the same: nothing starts and nothing is logged |
 | `GetModuleFileNameW` fails on the startup thread | no folder, so no log; the mod doesn't start |
 | The mutex can't be made | refuses: `cannot make the process's loader mutex (error <n>)` |
 | A development file's presence can't be checked (e.g. access denied) | refuses, failing closed: `cannot check for a development install at <file> (<error>)` |
@@ -137,7 +144,7 @@ Each failure either refuses to start, logging why, or is recorded here as accept
 | `gml_mod_init` returns nonzero or crashes | its hooks are removed, the count and any stuck ones logged; the code stays mapped |
 | Process exit at any point | nothing runs at detach and nothing waits, so exit is bounded by Windows alone |
 
-The refusals and their order (pin, then mutex, then each development file) are
+The refusals and their order (the mutex, then each development file) are
 `src/loader/start_policy.cc`. Its unit tests run on Linux (`test_loader`, below).
 
 Gaps in the lifecycle:
@@ -213,7 +220,11 @@ copyright holder; whether the upstream LICENSE's copyright line must be added is
 
 ## Smoke test
 
-Two programs, built with the candidate into `build/<preset>-release-winmm/winmm-smoke/`:
+Two programs, built with the candidate and staged into `build/<preset>-release-winmm/winmm-smoke/`.
+The staging depends on all three files, so rebuilding any of them (a new version alone, say)
+restages it. `task release-candidate` then checks that the staged `case/winmm.dll` is byte for byte
+the ZIP's (`loader_check.py --smoke`). Before this, a version-only rebuild left the old candidate
+in `case/` and the check failed on it. The programs:
 
 *   `winmm-smoke.exe`, the runner (`tests/loader/winmm_smoke.cc`). It imports only kernel32, has
     no `winmm.dll` beside it, and fails if one is loaded in it, at start or at the end.
@@ -258,7 +269,38 @@ calls work and that each of the 179 forwarded exports resolve into the same file
     remove.
 4.  Check the hashes below first (`certutil -hashfile <file> SHA256`).
 
-Results: **not run** (no Windows on the build machine).
+**Reproducing the CI step locally** (PowerShell, from the checkout, after
+`task release-candidate PRESET=msvc` in a Visual Studio developer prompt; or from the copied
+folder). The `$root` folder must not exist yet: `New-Item` refuses an existing one. The runner
+writes only under `$root`. Anything left there fails, and `$root` is removed without `-Recurse`,
+which fails on a folder that isn't empty:
+
+```powershell
+$root = Join-Path $env:TEMP "cvap-winmm-smoke-$PID"
+New-Item -ItemType Directory -Path $root | Out-Null
+$env:TMP = $root; $env:TEMP = $root
+& .\build\msvc-release-winmm\winmm-smoke\winmm-smoke.exe
+$code = $LASTEXITCODE
+$left = @(Get-ChildItem -LiteralPath $root -Force -Recurse)
+$left | ForEach-Object { Write-Output "left: $($_.FullName)" }
+if ($left.Count -gt 0) { exit 1 }
+Remove-Item -LiteralPath $root
+exit $code
+```
+
+Run it in a new PowerShell: it sets that session's `TMP` and `TEMP` and exits.
+
+**CI.** `.github/workflows/loader-candidate.yml` ("Loader candidate") runs by hand only
+(`workflow_dispatch`). It is outside `task verify` and the CI and Release workflows, and has its
+own concurrency group, so it never cancels or reruns their matrices. On `windows-latest` with
+MSVC, Python 3.11 and Task (as CI's windows job, the same pinned actions), it runs
+`task release-candidate VERSION=0.0.0-candidate`: the MSVC build, the layout and smoke-folder
+checks. It then runs the smoke step above, with `$root` under `RUNNER_TEMP` and a 5-minute step
+bound. It has `contents: read` only, and uploads and publishes nothing. On Windows the task doesn't
+run clang-tidy (the Linux task does).
+
+Results: **not run**. Neither the smoke test nor the workflow has been dispatched (no Windows on
+the build machine).
 
 ## Evidence (2026-12-31, Linux, `cross-release-winmm`)
 
@@ -275,42 +317,68 @@ Results: **not run** (no Windows on the build machine).
 *   `src/loader/loader.cc`, `tests/loader/winmm_smoke.cc` and `winmm_smoke_case.cc` are clean
     under clang-tidy (the candidate build's compile database), cpplint and the marker checks.
     `task lint-cpp` leaves those three out, since its `cross-strict` database has no candidate
-    build; `task release-candidate` runs clang-tidy on them instead. CI doesn't run that task yet.
+    build; `task release-candidate` runs clang-tidy on them instead (checks.yaml, "Candidate lint").
+    On Windows only the Loader candidate workflow builds them, and it hasn't run.
     The portable files (`start_policy.cc`, the three tests) stay in `task lint-cpp` and are clean
     there.
-*   `test_loader` (native, ASan and UBSan; also built by `cross-strict` for Windows): 17 cases.
-    It covers each refusal and its order, refusal on a failed check, refusals never reading as
-    starts, the log reader and `Scratch`'s rules with preexisting sentinels. Its cases are an
-    existing root, a write or a copy over an existing file, a folder holding a file it didn't
-    make, paths leaving the root, and a missing output adopted then written by something else.
-    Each of 11 mutations turned them red:
+*   `test_loader` (native, ASan and UBSan; also built by `cross-strict` for Windows): 16 cases, 61
+    assertions, after the pin refusal moved into `DllMain`. It covers each refusal and its order,
+    refusal on a failed check, refusals never reading as starts, the log reader and `Scratch`'s
+    rules with preexisting sentinels. Its cases are an existing root, a write or a copy over an
+    existing file, a folder holding a file it didn't make, paths leaving the root, and a missing
+    output adopted then written by something else. Each of 11 mutations turned them red before that
+    move (the pin's one no longer applies; the others weren't rerun after it):
     *   the policy failing open on a failed check, ignoring the pin, allowing a duplicate;
     *   counting across processes, matching a prefix anywhere;
     *   overwriting by write or copy;
     *   recursive cleanup;
     *   leaving the root, reusing the root;
     *   adopting a missing path.
-*   `tools/test_loader_check.py`: 12 tests on PE images built from the PE/COFF format, green.
+*   `tools/test_loader_check.py`: 17 tests on PE images built from the PE/COFF format, green.
     Each of six mutations of the tool's checks (forwarders, self-import, the development install,
-    missing members, extra exports, forwarder detection) turned them red.
+    missing members, extra exports, forwarder detection) turned them red. The later tests cover an
+    unused function slot (passes), an export by ordinal alone (fails, red before the check), and
+    the smoke folder: complete, each file missing, a stale `case/winmm.dll`. Three mutations of the
+    smoke check (no byte comparison, no presence check, `--smoke` ignored) turned them red.
+*   Staging: with the old POST_BUILD copy, rebuilding with `VERSION=0.0.0-red` left the old
+    `case/winmm.dll`, and `task release-candidate` failed on it (`case/winmm.dll isn't the ZIP's
+    winmm.dll`). With the file-level staging, rebuilding back to `0.0.0-candidate` restaged it and
+    passed; a second build had nothing to do.
+*   `src/loader/loader.cc`'s start only after a successful pin is reviewed, not run: it is
+    Windows-only and no test can make the pin fail.
 
+The following hashes describe the standalone loader branch (`8e9e06d`) before integration.
 Candidate hashes (SHA-256, `cross-release-winmm`, `VERSION=0.0.0-candidate`). The project's
 builds are meant to be reproducible (README, "Releases"), but these weren't rebuilt in a second
 folder here. The ZIP is left out: its members are dated with the commit's time.
 
 | File | SHA-256 |
 |---|---|
-| `stage/CodeVein/Binaries/Win64/winmm.dll` (= `winmm-smoke/case/winmm.dll`) | `637bc9ce48c893eb03b1e3124d36340f447a0f7ab2aefbd4bd85870d50159a8e` |
+| `stage/CodeVein/Binaries/Win64/winmm.dll` (= `winmm-smoke/case/winmm.dll`) | `41e47141070ba6aa28cfacaa6b7e0ecdfb628b3e89769c5b2ad07951e2afff0b` |
 | `stage/CodeVein/Binaries/Win64/code-vein-ap/THIRD-PARTY-NOTICES.txt` | `c6112caf0512c7e6041307723ae4c98059c85e0ff8a73028717a9c5c6548766f` |
 | `stage/CodeVein/Content/Paks/CodeVeinAP-WindowsNoEditor.pak` | `70a7036a4178c210b9f855abb53847108ff30739fd8911deb922760a22095bad` |
 | `winmm-smoke/winmm-smoke.exe` | `8b7dc10f74dbe76924df01654d272b7105b5bcb5d8e0aa80d00180193c46c1d9` |
-| `winmm-smoke/case/winmm-smoke-case.exe` | `2360a35dbec378302a5ac44bb9e64225eda14e45cd5f300935b00d259896d7cf` |
+| `winmm-smoke/case/winmm-smoke-case.exe` | `19761660c7766c9936b55cbf3485f7fa65ae7ce6c188988b6d9f82ced7235c10` |
+
+## Wave 40 integration
+
+With the loader changes applied to `a22165d`, the integrated candidate DLL and the smoke copy
+both hashed to `94ca52d9118d862d5affa4d2e86a9f7d3d6df96fc1f54b16cf8feb3ea5fb2fc0`.
+The cross build passed the ZIP check. A separate build of `a22165d` with the default release
+preset matched all three default stage files byte for byte after integration.
+
+The smoke folder check also rejects a stray `winmm.dll` beside the runner. The lowercase and
+uppercase fixtures both failed before the check. All 18 checker tests passed afterwards.
+The runner imported only KERNEL32. The case program imported the game's three timer functions
+and `timeEndPeriod` from WINMM by name. Both portable sanitizer runs passed all 16 loader cases.
+The manual workflow passed actionlint 1.7.12. Windows execution remains open.
 
 ## Open
 
 *   The smoke test on Windows 10 and 11, then the issue's clean Steam install: the title indicator,
     the log, the AP icon, a normal exit and the restore.
-*   The `msvc-release-winmm` build (CI's MSVC).
+*   The `msvc-release-winmm` build (CI's MSVC), and a first, manual run of the Loader candidate
+    workflow: prepared, never dispatched.
 *   The init-failure path (`gml_mod_init` nonzero or crashing): no case can make the linked mod's
     init fail, so the hook removal there is only reviewed.
 *   Whether the Windows CRT accepts `"wbx"` in `_wfopen_s` (the UCRT documents `x`). If not, the

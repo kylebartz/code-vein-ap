@@ -22,12 +22,17 @@ SECTION_RVA = 0x1000
 SECTION_RAW = 0x200
 
 
-def pe(exports, imports=(), text=b""):
-    """A PE32+ image with one section: `exports` {name: forwarder or None}, `imports` DLL names."""
+def pe(exports, imports=(), text=b"", unnamed=()):
+    """A PE32+ image with one section: `exports` {name: forwarder or None}, `imports` DLL names.
+
+    `unnamed` are function table entries after the named ones that no name points at (exported by
+    ordinal only): each RVA, 0 for an unused slot, or None for code outside the directory.
+    """
     names = sorted(exports)
+    functions = len(names) + len(unnamed)
     body = bytearray(40)  # the export directory, filled in below
     functions_at = len(body)
-    body += bytes(4 * len(names))
+    body += bytes(4 * functions)
     names_at = len(body)
     body += bytes(4 * len(names))
     ordinals_at = len(body)
@@ -47,13 +52,17 @@ def pe(exports, imports=(), text=b""):
     for i, name in enumerate(names):
         if exports[name] is None:  # code: outside the export directory's range
             struct.pack_into("<I", body, functions_at + 4 * i, SECTION_RVA + 0xF00)
+    for i, rva in enumerate(unnamed, len(names)):
+        struct.pack_into(
+            "<I", body, functions_at + 4 * i, SECTION_RVA + 0xF00 if rva is None else rva
+        )
     struct.pack_into(
         "<7I",
         body,
         12,
         0,
         1,
-        len(names),
+        functions,
         len(names),
         SECTION_RVA + functions_at,
         SECTION_RVA + names_at,
@@ -83,13 +92,14 @@ def pe(exports, imports=(), text=b""):
     return bytes(header + body)
 
 
-def good_dll(**changes):
+def good_dll(unnamed=(), **changes):
     exports = {**EXPECTED, "gml_mod_init": None, "gml_mod_shutdown": None}
     exports.update(changes)
     return pe(
         {k: v for k, v in exports.items() if v != "drop"},
         ["kernel32.dll"],
         f"code-vein-ap {VERSION} loaded".encode(),
+        unnamed,
     )
 
 
@@ -181,6 +191,22 @@ class LoaderCheckTest(unittest.TestCase):
             found, [f"{loader_check.LOADER}: gml_mod_shutdown is missing or forwarded"]
         )
 
+    def test_an_unused_function_slot_passes(self):
+        dll = good_dll(unnamed=[0])
+        self.assertEqual(self.problems(self.members(**{loader_check.LOADER: dll})), [])
+
+    def test_an_export_by_ordinal_alone_fails(self):
+        # Ordinal base 1 and four named exports: slot 5 is unused, slot 6 (ordinal 6) is code.
+        dll = good_dll(unnamed=[0, None])
+        found = self.problems(self.members(**{loader_check.LOADER: dll}))
+        self.assertEqual(
+            found,
+            [
+                f"{loader_check.LOADER}: exports ordinal 6 with no name, "
+                "which isn't winmm's or the mod's contract"
+            ],
+        )
+
     def test_importing_winmm_fails(self):
         dll = pe(
             {**EXPECTED, "gml_mod_init": None, "gml_mod_shutdown": None},
@@ -222,6 +248,49 @@ class LoaderCheckTest(unittest.TestCase):
         path = self.folder / "candidate.zip"
         path.write_bytes(b"PK not a zip")
         self.assertEqual(len(loader_check.check(path, VERSION, EXPECTED)), 1)
+
+    def smoke(self, name="winmm-smoke", replace=None):
+        """A smoke folder as the candidate build leaves it; `replace` {member: bytes or None}."""
+        folder = self.folder / name
+        members = {
+            "winmm-smoke.exe": b"runner",
+            "case/winmm-smoke-case.exe": b"case",
+            "case/winmm.dll": self.members()[loader_check.LOADER],
+        }
+        members.update(replace or {})
+        for member, data in members.items():
+            if data is not None:
+                (folder / member).parent.mkdir(parents=True, exist_ok=True)
+                (folder / member).write_bytes(data)
+        return folder
+
+    def smoke_problems(self, folder):
+        return loader_check.check(self.zip(self.members()), VERSION, EXPECTED, smoke=folder)
+
+    def test_a_smoke_folder_with_the_zips_loader_passes(self):
+        self.assertEqual(self.smoke_problems(self.smoke()), [])
+
+    def test_a_loader_beside_the_runner_fails_even_with_windows_casing(self):
+        for index, name in enumerate(("winmm.dll", "WINMM.DLL")):
+            with self.subTest(name):
+                found = self.smoke_problems(self.smoke(f"smoke-{index}", {name: good_dll()}))
+                self.assertEqual(found, [f"smoke-{index}: unexpected winmm.dll beside the runner"])
+
+    def test_a_smoke_folder_missing_a_program_fails(self):
+        for i, member in enumerate(
+            ("winmm-smoke.exe", "case/winmm-smoke-case.exe", "case/winmm.dll")
+        ):
+            with self.subTest(member):
+                found = self.smoke_problems(self.smoke(f"smoke-{i}", {member: None}))
+                self.assertEqual(len(found), 1, found)
+                self.assertTrue(found[0].startswith(f"smoke-{i}: has no {member} ("), found)
+
+    def test_a_smoke_loader_other_than_the_zips_fails(self):
+        found = self.smoke_problems(self.smoke(replace={"case/winmm.dll": good_dll() + b"stale"}))
+        self.assertEqual(
+            found,
+            ["winmm-smoke: case/winmm.dll isn't the ZIP's winmm.dll, so it smokes other bytes"],
+        )
 
 
 if __name__ == "__main__":

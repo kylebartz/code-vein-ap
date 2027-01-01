@@ -78,10 +78,11 @@ slot, the Offline field or the attachment stores nothing and drops its deferred 
 The release candidate (the `*-release-winmm` presets, `CODE_VEIN_AP_WINMM=ON`; #139) builds
 `code_vein_ap.cc` and the layers a second time, with `src/loader/`, into `winmm.dll`. That DLL
 forwards winmm's exports to the system's (`winmm.def`) and gives the mod the hot-reload contract
-from a startup thread: a log, game-mod-libs' private `HookSet` (built from its fetched source as
-`cvap_gml_hooks`) and state blocks, with no commands and no unload. Whether it may start the mod
-is `loader/start_policy.h`, portable and built everywhere for its tests (`test_loader`). It is not
-a layer: it links the layers as the DLL does ([research/release-loader.md](../research/release-loader.md)).
+from a startup thread, which `DllMain` starts only once the DLL is pinned (never unmapped): a log,
+game-mod-libs' private `HookSet` (built from its fetched source as `cvap_gml_hooks`) and state
+blocks, with no commands and no unload. Whether it may start the mod is `loader/start_policy.h`,
+portable and built everywhere for its tests (`test_loader`). It is not a layer: it links the layers
+as the DLL does ([research/release-loader.md](../research/release-loader.md)).
 
 Release builds (the `*-release` presets, `CODE_VEIN_AP_DEV=OFF`) leave out `dev/` and the
 hot-reload host: a release has no commands. `CODE_VEIN_AP_DEV` defines `CVAP_DEV` for every layer
