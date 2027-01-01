@@ -2132,6 +2132,15 @@ until Stats reopened, first red and then green. The read-only view showed
 actions disabled. This used configured credentials. Wider names, other
 resolutions and editable fields remain open.
 
+A second run at `406d7a5` with the same development DLL measured the revised
+offer on the same Steam build. Between `perf` samples bracketing Connect and
+the visible three lines, the longest queue step was the connection panel at
+321.7 µs over 202 ticks. The worst queue tick took 411.3 µs. Total mod tick
+work peaked at 2.4 ms, once over 2 ms. With the offer held for another 169
+ticks, the panel peaked at 138.8 µs and total tick work at 166.2 µs.
+These are interval maxima. They do not isolate the layout call. Choosing
+**No** left the character unbound.
+
 ### Configured Settings buttons
 
 **Experimental, development only (#97, #99).** With automatic Stats enabled and the

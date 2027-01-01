@@ -63,11 +63,10 @@ class Scratch {
                                                          std::string_view bytes) {
     const auto path = Inside(relative);
     if (!path) return path;
-    std::FILE* file = OpenNew(*path);
-    if (file == nullptr) return std::unexpected("won't write " + path->string() + ": it exists");
-    owned_.push_back(*path);
-    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-    if (std::fclose(file) != 0 || !written) {
+    const auto file = OpenNew(*path);
+    if (!file) return std::unexpected(file.error());
+    const bool written = std::fwrite(bytes.data(), 1, bytes.size(), *file) == bytes.size();
+    if (std::fclose(*file) != 0 || !written) {
       return std::unexpected("writing " + path->string() + " failed");
     }
     return path;
@@ -121,21 +120,26 @@ class Scratch {
     return root_ / relative;
   }
 
-  // A new file, or nullptr if path exists.
-  static std::FILE* OpenNew(const std::filesystem::path& path) {
+  [[nodiscard]] std::expected<std::FILE*, std::string> OpenNew(const std::filesystem::path& path) {
 #ifdef _WIN32
     // The cross-built smoke runner aborts on "wbx" (research/release-loader.md).
     int descriptor = -1;
     constexpr int flags = _O_WRONLY | _O_BINARY | _O_CREAT | _O_EXCL;
     if (_wsopen_s(&descriptor, path.c_str(), flags, _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0) {
-      return nullptr;
+      return std::unexpected("could not create " + path.string());
     }
+    owned_.push_back(path);  // Cleanup owns the file even if stream conversion fails.
     std::FILE* file = _fdopen(descriptor, "wb");
-    if (!file) _close(descriptor);
-    return file;
+    if (!file) {
+      _close(descriptor);
+      return std::unexpected("could not open a stream for " + path.string());
+    }
 #else
-    return std::fopen(path.c_str(), "wbx");
+    std::FILE* file = std::fopen(path.c_str(), "wbx");
+    if (!file) return std::unexpected("could not create " + path.string());
+    owned_.push_back(path);
 #endif
+    return file;
   }
 
   std::filesystem::path root_;

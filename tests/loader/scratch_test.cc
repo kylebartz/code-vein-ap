@@ -72,6 +72,11 @@ TEST_CASE("an existing file is never overwritten, by a write or a copy") {
   REQUIRE(scratch->File("case/source.txt", "replacement\n").has_value());
   Write(root / "case/keep.txt", kSentinel);
 
+  const auto missing = scratch->File("missing/fixture.txt", "x");
+  REQUIRE_FALSE(missing.has_value());
+  CHECK(missing.error().starts_with("could not create "));
+  CHECK_FALSE(fs::exists(root / "missing"));
+
   CHECK_FALSE(scratch->File("case/keep.txt", "replacement\n").has_value());
   CHECK_FALSE(scratch->Copy(root / "case/source.txt", "case/keep.txt").has_value());
   CHECK_FALSE(scratch->Dir("case").has_value());  // an existing folder isn't made again

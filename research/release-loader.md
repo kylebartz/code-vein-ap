@@ -447,6 +447,11 @@ file with `_wsopen_s` and `_O_CREAT | _O_EXCL`, wraps the descriptor with
 `_fdopen` and closes it on failure. All five smoke verdicts passed with no
 scratch residue on the successful run. The mod DLL was byte-identical.
 
+After this run, the runner began recording ownership immediately after exclusive
+creation. If conversion fails, it closes the descriptor and reports a stream error.
+Cleanup still removes the file. A portable test covers a missing parent directory.
+The Windows stream conversion failure has not been forced.
+
 With the development loader and scripts parked, Steam 1.53.93354 ran the
 cross-built `0.0.0-candidate` on Windows 11 Home. DLL SHA-256:
 `6e933144b7cf140adb79276770347b5c66eaaab9cd5e45d4dac98064de4decc3`.
