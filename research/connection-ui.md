@@ -2069,9 +2069,25 @@ this checkout.
     at press time. Record the control and its owner, identity generation, target, status
     and closed mouse gate on `OnPressed`. Recheck them at completion and dispatch. Consume
     the press once. Invalidate it on capture loss, deactivation, another button, a changed
-    view or retirement. If `OnReleased` precedes `OnClicked`, clearing the press at release
-    would reject a valid click. Keeping it across unrelated events could accept a stale one.
-    The ordering and a way to associate both events with one gesture remain unverified.
+    view or retirement. The Slate mouse path below releases before it clicks. Acting on
+    release alone would accept cancellations. Discarding the snapshot on release would
+    reject the following click.
+*   **Slate mouse path (static, Steam 1.53.93354).** The `SButton.cpp` assertion strings
+    and jumps from the vtable at `0x143142770` identify the handlers. With a mouse and
+    `DownAndUp` (click method zero at `+0x860`), down (`0x14A6220D0`) checks enabled and
+    the button global at `0x14429F738` (inferred primary), presses and requests capture.
+    Press and release (vtable `+0x208` and `+0x210`) broadcast only on transitions of
+    the widget's pressed bit (`+0x863`, mask 2).
+    Up (`0x14A624830`) requires that bit and the same button. It calls release at
+    `0x14A62499B`, then checks enabled, hover and apparent capture (`0x140F95B50`)
+    before executing the click delegate at offset `+0x6F0` in the same call.
+    A drag starting elsewhere cannot press this widget. Releasing outside cancels.
+    Leaving and returning before release can still click once while capture holds.
+    Double click routes through down again.
+*   **Loss (partly inferred).** The presumed capture-loss and focus-loss slots
+    (`+0x178` and `+0x18`) call release. Once that clears the bit, a later mouse up
+    needs a fresh press to click. The slot names and delivery on window deactivation
+    remain unverified.
 *   **Binding and teardown (open).** The Steam SDK exposes no reflected function to add or
     remove a multicast button delegate. The single-cast input action helpers do not identify
     a completed click on a specific control. A weak delegate and an outer alone cannot keep a
@@ -2080,15 +2096,13 @@ this checkout.
     the same enabled control for the same owner and action. Stock drags must stay paired
     and the dimmer must block background actions. The [menu scope](../docs/scope.md#connection-menus)
     does not require identifying the physical device behind a pointer event.
-*   **Button handlers (unverified).** The Steam SDK's pressed, released and clicked
-    delegates carry no pointer event. They cannot distinguish a mouse click from a key,
-    touch or virtual cursor activation. The executable contains Slate button source paths,
-    which establish neither event order nor capture behavior. Before relying on a native
-    click, verify that the configured button itself enforces pairing and cancellation
-    across all enabled activation paths. Test drag-in, drag-off, capture loss followed by
-    an unrelated release, then a fresh click. Only the fresh click should act, once.
-    Event order alone cannot tie two callbacks to one input dispatch. No button hooks or
-    delegate arrays were added.
+*   **UMG and other inputs (open).** The Steam SDK's pressed, released and clicked
+    delegates carry no pointer event. Verify that `UButton` applies the intended click,
+    touch and focus settings and forwards the Slate events in order. The scanned Slate
+    code also has keyboard and touch branches. It does not establish that a second button
+    cancels a held primary press as the receiver requires. Test that case, deactivation,
+    capture loss followed by an unrelated up, a fresh click, and blocking behind the
+    dimmer before enabling actions. No button hooks or delegate arrays were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview
