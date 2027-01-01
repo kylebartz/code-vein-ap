@@ -5,10 +5,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <span>
@@ -89,15 +91,16 @@ class Watch final : public memory::Source {
   ~Watch() override { memory::SetSource(&memory_); }
 
   [[nodiscard]] std::span<const std::byte> View(Address address, std::size_t size) const override {
-    if (address >= watched_) ++views;
+    if (address >= watched_) ++views_;
     return memory_.View(address, size);
   }
 
-  mutable int views = 0;
+  [[nodiscard]] int Views() const { return views_; }
 
  private:
   const test::FakeMemory& memory_;
   Address watched_;
+  mutable int views_ = 0;
 };
 
 // An FString's header: Data, ArrayNum (counting the NUL), ArrayMax.
@@ -120,7 +123,7 @@ struct Trial {
                                    FakeEngine::kRfClassDefaultObject);
   Address box = fake.AddObject("EditableTextBox_0", box_class);
   Address thunk = memory.Allocate(16);
-  Address get_text = 0, convert = 0, text_return = 0, text_input = 0, string_return = 0;
+  Address get_text, convert, text_return, text_input, string_return;
   Address text_table = memory.Allocate(8), string_table = memory.Allocate(8);
   Address box_vtable = memory.Allocate(std::size_t{0x40} * 8);
   Address library_vtable = memory.Allocate(std::size_t{0x40} * 8);
@@ -145,16 +148,16 @@ struct Trial {
   Address freed = 0;
 
   explicit Trial(uint64_t input_flags = kConstParm | kParm | kOutParm | kReferenceParm,
-                 uint16_t get_text_size = 24) {
+                 uint16_t get_text_size = 24)
+      : get_text(fake.AddFunction(box_class, "GetText", kNative, get_text_size, 0, thunk)),
+        convert(fake.AddFunction(library_class, "Conv_TextToString", kNativeStatic, 40, 24, thunk)),
+        text_return(fake.AddProperty(get_text, "ReturnValue", text_type, 0, 24,
+                                     kParm | kOutParm | kReturnParm)),
+        text_input(fake.AddProperty(convert, "InText", text_type, 0, 24, input_flags)),
+        string_return(fake.AddProperty(convert, "ReturnValue", str_type, 24, 16,
+                                       kParm | kOutParm | kZeroConstructor | kReturnParm)) {
     active = this;
     ue::SetGlobals(fake.Globals());
-    get_text = fake.AddFunction(box_class, "GetText", kNative, get_text_size, 0, thunk);
-    text_return =
-        fake.AddProperty(get_text, "ReturnValue", text_type, 0, 24, kParm | kOutParm | kReturnParm);
-    convert = fake.AddFunction(library_class, "Conv_TextToString", kNativeStatic, 40, 24, thunk);
-    text_input = fake.AddProperty(convert, "InText", text_type, 0, 24, input_flags);
-    string_return = fake.AddProperty(convert, "ReturnValue", str_type, 24, 16,
-                                     kParm | kOutParm | kZeroConstructor | kReturnParm);
     // A property's first word is its class's vtable, where the finder looks its methods up.
     for (const Address text : {text_return, text_input}) memory.Write(text, text_table);
     memory.Write(string_return, string_table);
@@ -179,21 +182,20 @@ struct Trial {
   }
 
   void SetProcessEvent(Address object, Address vtable, void (*event)(Address, Address, void*)) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast) -- a function as the game has it
-    memory.Write(vtable + (Address{0x3F} * 8), reinterpret_cast<Address>(event));
+    memory.Write(vtable + (Address{0x3F} * 8), event);
     memory.Write(object, vtable);
   }
 
   // The checked property methods: text and string initialize and destroy.
   static Address Find(Address table, std::string_view operation) {
     if (table == active->text_table) {
-      if (operation == "initialize") return reinterpret_cast<Address>(&TextInit);
-      if (operation == "destroy") return reinterpret_cast<Address>(&TextDestroy);
+      if (operation == "initialize") return std::bit_cast<Address>(&TextInit);
+      if (operation == "destroy") return std::bit_cast<Address>(&TextDestroy);
     }
     if (table == active->string_table) {
-      if (operation == "initialize") return reinterpret_cast<Address>(&StringInit);
+      if (operation == "initialize") return std::bit_cast<Address>(&StringInit);
       if (operation == "destroy" && !active->no_string_destroy) {
-        return reinterpret_cast<Address>(&StringDestroy);
+        return std::bit_cast<Address>(&StringDestroy);
       }
     }
     return 0;
@@ -231,25 +233,28 @@ struct Trial {
     active->log.emplace_back("get text");
     CHECK_EQ(object, active->box);
     CHECK_EQ(active->texts, 1);
-    auto* slot = static_cast<Address*>(params);
-    CHECK_EQ(slot[0], kEmptyData);
-    slot[0] = kBoxData;
-    slot[1] = kBoxReference;
+    const std::span slot(static_cast<std::byte*>(params), 2 * sizeof(Address));
+    Address data = 0;
+    std::memcpy(&data, slot.data(), sizeof(data));
+    CHECK_EQ(data, kEmptyData);
+    const std::array text{kBoxData, kBoxReference};
+    std::memcpy(slot.data(), text.data(), sizeof(text));
   }
 
   // execConv_TextToString: reads the borrowed text, moves a fresh string into a zeroed slot.
   static void ConvertEvent(Address /*object*/, Address /*function*/, void* params) {
     active->log.emplace_back("to string");
-    auto* bytes = static_cast<std::byte*>(params);
+    const std::span bytes(static_cast<std::byte*>(params), 40);
     Address input = 0;
-    std::memcpy(&input, bytes, 8);
+    std::memcpy(&input, bytes.data(), sizeof(input));
     CHECK_EQ(input, kBoxData);
     CHECK_EQ(active->strings, 1);
+    const auto result = bytes.subspan(24, sizeof(StringHeader));
     StringHeader header{};
-    std::memcpy(&header, bytes + 24, sizeof(header));
+    std::memcpy(&header, result.data(), sizeof(header));
     CHECK_EQ(header.data, 0);
     header = active->MakeString();
-    std::memcpy(bytes + 24, &header, sizeof(header));
+    std::memcpy(result.data(), &header, sizeof(header));
   }
 
   [[nodiscard]] StringHeader MakeString() {
@@ -288,7 +293,8 @@ struct Trial {
   }
 
   // GetText, then Conv_TextToString into `into`.
-  Result<std::size_t> Read(std::span<char16_t> into) {
+  [[nodiscard]] Result<std::size_t> Read(std::span<char16_t> into) {
+    active = this;  // the fake's methods and events record into this trial
     Result<std::size_t> read = Fail("not read");
     OnGameThread([&](ue::GameThread thread) {
       const ue::TextGetter getter(box_type.get_text);
@@ -349,7 +355,7 @@ TEST_CASE("a claimed length past the buffer is refused from the header alone") {
   const auto read = t.Read(into);
   REQUIRE_FALSE(read);
   CHECK_EQ(read.error().message, "text too long");
-  CHECK_EQ(watch.views, 0);
+  CHECK_EQ(watch.Views(), 0);
   CHECK(std::ranges::all_of(into, [](char16_t unit) { return unit == u'\0'; }));
   t.CheckReleased();
 }

@@ -10,8 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <new>
-#include <optional>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +20,7 @@
 #include "ap/connection_menu.h"
 #include "ap/inventory_menu.h"
 #include "base/error.h"
+#include "base/memory.h"
 #include "cv/fake_game_thread.h"
 #include "cv/fake_settings_editor.h"
 #include "ue/game_thread.h"
@@ -56,19 +56,22 @@ struct Dialog {
     test::OnGameThread([&](ue::GameThread thread) {
       auto created = SettingsEditor::Create(thread, natives, ue::Object(0x500));
       REQUIRE(created);
-      editor.emplace(std::move(*created));
-      REQUIRE(natives.Mount(*editor));
-      natives.Type(editor->ServerBox(), kDummyServer);
-      natives.Type(editor->PasswordBox(), kDummyPassword);
-      REQUIRE(editor->Allow(thread, menu.View().edit_credentials && editor->Available()));
+      editor = std::make_unique<SettingsEditor>(std::move(*created));
+      REQUIRE(natives.Mount(Editor()));
+      natives.Type(Editor().ServerBox(), kDummyServer);
+      natives.Type(Editor().PasswordBox(), kDummyPassword);
+      REQUIRE(Editor().Allow(thread, menu.View().edit_credentials && Editor().Available()));
     });
     menu.SetServerPresent(true);
   }
 
   // Applies the policy's effect as the dialog adapter must: clear on clear_drafts.
-  void Apply(const ap::MenuEffect& effect) {
+  void Apply(const ap::MenuEffect& effect) const {
     if (!effect.clear_drafts) return;
-    test::OnGameThread([&](ue::GameThread thread) { static_cast<void>(editor->Clear(thread)); });
+    // Whether the clear finished is read back through Cleared().
+    test::OnGameThread([&](ue::GameThread thread) {
+      [[maybe_unused]] const auto cleared = Editor().Clear(thread);
+    });
   }
 
   ap::MenuEffect Click(ap::MenuTarget target) {
@@ -77,8 +80,8 @@ struct Dialog {
   }
 
   [[nodiscard]] bool Editable() const {
-    return !natives.boxes.at(editor->ServerBox().index).read_only &&
-           !natives.boxes.at(editor->PasswordBox().index).read_only;
+    return !natives.boxes.at(Editor().ServerBox().index).read_only &&
+           !natives.boxes.at(Editor().PasswordBox().index).read_only;
   }
 
   void CheckIdentityUnchanged() const {
@@ -87,9 +90,12 @@ struct Dialog {
     CHECK_FALSE(menu.View().edit_slot);
   }
 
+  // The editor the constructor created: the constructor fails the test without one.
+  [[nodiscard]] SettingsEditor& Editor() const { return *editor; }
+
   ap::InventoryMenu menu;
   FakeNatives natives;
-  std::optional<SettingsEditor> editor;
+  std::unique_ptr<SettingsEditor> editor;
 };
 
 TEST_CASE("settings editor masks the password before any mount and starts read-only") {
@@ -130,7 +136,7 @@ TEST_CASE("settings editor follows the policy's edit grant and freezes while a t
   REQUIRE(queued.ticket);
   REQUIRE_FALSE(dialog.menu.View().edit_credentials);
   test::OnGameThread([&](ue::GameThread thread) {
-    REQUIRE(dialog.editor->Allow(thread, dialog.menu.View().edit_credentials));
+    REQUIRE(dialog.Editor().Allow(thread, dialog.menu.View().edit_credentials));
   });
   CHECK_FALSE(dialog.Editable());
   dialog.CheckIdentityUnchanged();
@@ -150,14 +156,14 @@ TEST_CASE("settings editor keeps both boxes read-only once native reading is los
   Dialog dialog;
   REQUIRE(dialog.Editable());
   dialog.natives.readable = false;
-  CHECK_FALSE(dialog.editor->Available());
+  CHECK_FALSE(dialog.Editor().Available());
   REQUIRE(dialog.menu.View().edit_credentials);
 
   test::OnGameThread([&](ue::GameThread thread) {
-    CheckNoSecret(dialog.editor->Allow(thread, dialog.menu.View().edit_credentials));
+    CheckNoSecret(dialog.Editor().Allow(thread, dialog.menu.View().edit_credentials));
     CHECK_FALSE(dialog.Editable());
-    CHECK_FALSE(dialog.editor->Retired());
-    CHECK(dialog.editor->Allow(thread, false));
+    CHECK_FALSE(dialog.Editor().Retired());
+    CHECK(dialog.Editor().Allow(thread, false));
   });
 }
 
@@ -171,40 +177,40 @@ TEST_CASE("settings editor handoff fails closed before reading without native su
 
   SettingsDrafts drafts;
   test::OnGameThread(
-      [&](ue::GameThread thread) { CheckNoSecret(dialog.editor->Take(thread, drafts)); });
+      [&](ue::GameThread thread) { CheckNoSecret(dialog.Editor().Take(thread, drafts)); });
   CHECK_EQ(dialog.natives.reads, 0);
   CHECK(drafts.Password().empty());
-  CHECK(dialog.editor->Cleared());
-  CHECK_FALSE(dialog.natives.Placed(dialog.editor->PasswordBox()));
-  CHECK_FALSE(dialog.natives.Placed(dialog.editor->ServerBox()));
+  CHECK(dialog.Editor().Cleared());
+  CHECK_FALSE(dialog.natives.Placed(dialog.Editor().PasswordBox()));
+  CHECK_FALSE(dialog.natives.Placed(dialog.Editor().ServerBox()));
   dialog.CheckIdentityUnchanged();
 }
 
 TEST_CASE("settings editor hands drafts over only after both boxes are cleared") {
   Dialog dialog;
-  dialog.natives.busy[dialog.editor->PasswordBox().index] = true;
+  dialog.natives.busy[dialog.Editor().PasswordBox().index] = true;
 
   SettingsDrafts drafts;
   test::OnGameThread([&](ue::GameThread thread) {
-    CheckNoSecret(dialog.editor->Take(thread, drafts));
+    CheckNoSecret(dialog.Editor().Take(thread, drafts));
     CHECK(drafts.Password().empty());
     CHECK(drafts.Server().empty());
-    CHECK_FALSE(dialog.editor->Cleared());
+    CHECK_FALSE(dialog.Editor().Cleared());
 
     // The retry finishes clearing, but the editor is retired: nothing is handed over late.
     dialog.natives.busy.clear();
-    REQUIRE(dialog.editor->Clear(thread));
-    CHECK(dialog.editor->Cleared());
-    CheckNoSecret(dialog.editor->Take(thread, drafts));
+    REQUIRE(dialog.Editor().Clear(thread));
+    CHECK(dialog.Editor().Cleared());
+    CheckNoSecret(dialog.Editor().Take(thread, drafts));
   });
   CHECK(drafts.Password().empty());
 
   Dialog ready;
   SettingsDrafts taken;
-  test::OnGameThread([&](ue::GameThread thread) { REQUIRE(ready.editor->Take(thread, taken)); });
+  test::OnGameThread([&](ue::GameThread thread) { REQUIRE(ready.Editor().Take(thread, taken)); });
   CHECK_EQ(taken.Server(), kDummyServer);
   CHECK_EQ(taken.Password(), kDummyPassword);
-  CHECK(ready.editor->Cleared());
+  CHECK(ready.Editor().Cleared());
   taken.Wipe();
   CHECK(taken.Password().empty());
 }
@@ -212,26 +218,26 @@ TEST_CASE("settings editor hands drafts over only after both boxes are cleared")
 TEST_CASE("settings editor rechecks the mask before reading a handoff") {
   Dialog dialog;
   REQUIRE(dialog.Editable());
-  dialog.natives.boxes.at(dialog.editor->PasswordBox().index).masked = false;
+  dialog.natives.boxes.at(dialog.Editor().PasswordBox().index).masked = false;
 
   SettingsDrafts drafts;
   test::OnGameThread(
-      [&](ue::GameThread thread) { CheckNoSecret(dialog.editor->Take(thread, drafts)); });
+      [&](ue::GameThread thread) { CheckNoSecret(dialog.Editor().Take(thread, drafts)); });
   CHECK_EQ(dialog.natives.reads, 0);
   CHECK(drafts.Password().empty());
-  CHECK(dialog.editor->Cleared());
+  CHECK(dialog.Editor().Cleared());
 }
 
 TEST_CASE("settings editor refuses a draft longer than its buffer") {
   Dialog dialog;
-  dialog.natives.Type(dialog.editor->PasswordBox(), std::u16string(kDraftLimit + 1, u'x'));
+  dialog.natives.Type(dialog.Editor().PasswordBox(), std::u16string(kDraftLimit + 1, u'x'));
 
   SettingsDrafts drafts;
   test::OnGameThread(
-      [&](ue::GameThread thread) { CheckNoSecret(dialog.editor->Take(thread, drafts)); });
+      [&](ue::GameThread thread) { CheckNoSecret(dialog.Editor().Take(thread, drafts)); });
   CHECK(drafts.Server().empty());
   CHECK(drafts.Password().empty());
-  CHECK(dialog.editor->Cleared());
+  CHECK(dialog.Editor().Cleared());
 }
 
 TEST_CASE("settings editor refuses a reader that claims more than it wrote") {
@@ -240,19 +246,21 @@ TEST_CASE("settings editor refuses a reader that claims more than it wrote") {
 
   SettingsDrafts drafts;
   test::OnGameThread(
-      [&](ue::GameThread thread) { CheckNoSecret(dialog.editor->Take(thread, drafts)); });
+      [&](ue::GameThread thread) { CheckNoSecret(dialog.Editor().Take(thread, drafts)); });
   CHECK(drafts.Server().empty());
   CHECK(drafts.Password().empty());
-  CHECK(dialog.editor->Cleared());
+  CHECK(dialog.Editor().Cleared());
 }
 
 TEST_CASE("settings drafts overwrite their buffers on destruction") {
   Dialog dialog;
   alignas(SettingsDrafts) std::array<std::byte, sizeof(SettingsDrafts)> storage{};
-  auto* drafts = new (storage.data()) SettingsDrafts;
-  test::OnGameThread([&](ue::GameThread thread) { REQUIRE(dialog.editor->Take(thread, *drafts)); });
+  auto* drafts =
+      std::construct_at(memory::Pointer<SettingsDrafts>(memory::AddressOf(storage.data())));
+  test::OnGameThread(
+      [&](ue::GameThread thread) { REQUIRE(dialog.Editor().Take(thread, *drafts)); });
   REQUIRE_EQ(drafts->Password(), kDummyPassword);
-  drafts->~SettingsDrafts();
+  std::destroy_at(drafts);
 
   // The storage outlives the object, so its bytes may still be read.
   CHECK(std::ranges::all_of(storage, [](std::byte b) { return b == std::byte{0}; }));
@@ -261,43 +269,44 @@ TEST_CASE("settings drafts overwrite their buffers on destruction") {
 TEST_CASE("settings editor clears drafts on Back and on retirement") {
   Dialog back;
   back.Apply(back.menu.Back());
-  CHECK(back.editor->Retired());
-  CHECK(back.editor->Cleared());
-  CHECK_FALSE(back.natives.Placed(back.editor->PasswordBox()));
-  test::OnGameThread([&](ue::GameThread thread) { CHECK_FALSE(back.editor->Allow(thread, true)); });
+  CHECK(back.Editor().Retired());
+  CHECK(back.Editor().Cleared());
+  CHECK_FALSE(back.natives.Placed(back.Editor().PasswordBox()));
+  test::OnGameThread(
+      [&](ue::GameThread thread) { CHECK_FALSE(back.Editor().Allow(thread, true)); });
 
   Dialog replaced;
   replaced.Apply(replaced.menu.Refresh(2, Character(), "Connected", ap::Retry::kUnknown));
-  CHECK(replaced.editor->Cleared());
-  CHECK_FALSE(replaced.natives.Placed(replaced.editor->ServerBox()));
+  CHECK(replaced.Editor().Cleared());
+  CHECK_FALSE(replaced.natives.Placed(replaced.Editor().ServerBox()));
   CHECK_FALSE(replaced.menu.View().edit_credentials);
   CHECK_FALSE(replaced.menu.View().edit_slot);
 }
 
 TEST_CASE("settings editor clears both drafts when a box goes stale") {
   Dialog dialog;
-  dialog.natives.stale[dialog.editor->ServerBox().index] = true;
+  dialog.natives.stale[dialog.Editor().ServerBox().index] = true;
   test::OnGameThread(
-      [&](ue::GameThread thread) { CheckNoSecret(dialog.editor->Allow(thread, true)); });
-  CHECK(dialog.editor->Retired());
-  CHECK_FALSE(dialog.natives.Placed(dialog.editor->PasswordBox()));
+      [&](ue::GameThread thread) { CheckNoSecret(dialog.Editor().Allow(thread, true)); });
+  CHECK(dialog.Editor().Retired());
+  CHECK_FALSE(dialog.natives.Placed(dialog.Editor().PasswordBox()));
 }
 
 TEST_CASE("settings editor keeps a failed cleanup retryable") {
   Dialog dialog;
-  dialog.natives.stale[dialog.editor->ServerBox().index] = true;
-  dialog.natives.busy[dialog.editor->PasswordBox().index] = true;
+  dialog.natives.stale[dialog.Editor().ServerBox().index] = true;
+  dialog.natives.busy[dialog.Editor().PasswordBox().index] = true;
   test::OnGameThread([&](ue::GameThread thread) {
-    CheckNoSecret(dialog.editor->Allow(thread, true));
-    CHECK(dialog.editor->Retired());
-    CHECK_FALSE(dialog.editor->Cleared());
-    CHECK(dialog.natives.Placed(dialog.editor->PasswordBox()));
+    CheckNoSecret(dialog.Editor().Allow(thread, true));
+    CHECK(dialog.Editor().Retired());
+    CHECK_FALSE(dialog.Editor().Cleared());
+    CHECK(dialog.natives.Placed(dialog.Editor().PasswordBox()));
 
     dialog.natives.busy.clear();
-    REQUIRE(dialog.editor->Clear(thread));
+    REQUIRE(dialog.Editor().Clear(thread));
   });
-  CHECK(dialog.editor->Cleared());
-  CHECK_FALSE(dialog.natives.Placed(dialog.editor->PasswordBox()));
+  CHECK(dialog.Editor().Cleared());
+  CHECK_FALSE(dialog.natives.Placed(dialog.Editor().PasswordBox()));
 }
 
 TEST_CASE("the game's natives cannot read a draft and fail without resolved declarations") {
