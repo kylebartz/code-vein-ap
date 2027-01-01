@@ -125,10 +125,16 @@ endforeach()
 # safetyhook v0.8.0 uses Zydis v4.1.0. Its dependencies/zycore gitlink pins
 # Zycore-C. Fetch only for the LICENSE files, without adding either project.
 if(CODE_VEIN_AP_WINMM)
+  # A new amalgamation needs both notice revisions checked together (research/release-loader.md).
+  FetchContent_GetProperties(safetyhook SOURCE_DIR safetyhook_source)
+  file(SHA256 "${safetyhook_source}/Zydis.h" bundled_header)
+  if(NOT bundled_header STREQUAL "004853d46283054225532bdd530fe1c5c56a4738afae41840c93172c628c47ee")
+    message(FATAL_ERROR "Check the Zydis and Zycore-C notices against the new safetyhook bundle")
+  endif()
   FetchContent_Declare(
     cvap_zydis_notice
-    URL https://github.com/zyantific/zydis/archive/refs/tags/v4.1.0.tar.gz
-    URL_HASH SHA256=31f23de8abb4cc2efa0fd0e827bbabcaa0f3d00fcaed8598e05295ba7b3806ad
+    URL https://github.com/zyantific/zydis/archive/569320ad3c4856da13b9dbf1f0d9e20bda63870e.tar.gz
+    URL_HASH SHA256=e091f7925fcf3a0fa72d2dc5b89d262f082397677a49cb69dd80578b54ab6254
     SOURCE_SUBDIR license-only
   )
   FetchContent_Declare(

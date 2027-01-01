@@ -238,6 +238,12 @@ The candidate fetches the two hash-pinned archives solely for their LICENSE file
 The ZIP check compares the SHA-256 of each complete notice with the upstream file.
 The cross-built ZIP contained both complete files byte for byte.
 
+Both notice URLs use commits so Renovate cannot move a release tag independently.
+A change to safetyhook's amalgamated Zydis.h stops candidate configuration. When
+updating that bundle, verify the Zydis revision in safetyhook and follow the
+Zycore-C gitlink again. Update both archive URLs and hashes, the header digest
+in src/CMakeLists.txt and both LICENSE digests in tools/loader_check.py together.
+
 ## Smoke test
 
 Two programs, built with the candidate and staged into `build/<preset>-release-winmm/winmm-smoke/`.
