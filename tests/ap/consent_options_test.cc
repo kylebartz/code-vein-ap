@@ -213,7 +213,9 @@ TEST_CASE("Stats binds Vein only after approving the generated trial's offer") {
   });
   for (int frame = 0; frame < 60; ++frame) Tick();
   CHECK_EQ(server.Count("Connect"), 1);
-  CHECK_EQ(server.Commands("Connect").front().at("password"), "dummy-secret");
+  const auto commands = server.Commands("Connect");
+  REQUIRE_EQ(commands.size(), 1);
+  CHECK_EQ(commands.front().at("password"), "dummy-secret");
   CHECK_EQ(CoinAward(), cv::GroundAward::kVanilla);
   CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
   CHECK_EQ(game->partner_resets, 1);

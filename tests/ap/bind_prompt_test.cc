@@ -264,7 +264,9 @@ TEST_CASE("Stats asks for consent on the verified unbound character") {
     }
     SUBCASE("offered") {
       wait();
-      CHECK_EQ(server.Commands("Connect").front().at("password"), "config-secret");
+      const auto commands = server.Commands("Connect");
+      REQUIRE_EQ(commands.size(), 1);
+      CHECK_EQ(commands.front().at("password"), "config-secret");
       CHECK_EQ(*record, game->table);
       const int reads = game->record_reads;
       REQUIRE(send(kRefresh));
@@ -307,6 +309,27 @@ TEST_CASE("Stats asks for consent on the verified unbound character") {
         CHECK(ap::PendingBindOffer(thread));
         CHECK_EQ(*record, game->table);
       }
+      const auto disconnects = [] {
+        return std::ranges::count_if(test::Logged(), [](const auto& line) {
+          return line.contains("Archipelago: disconnect requested");
+        });
+      };
+      SUBCASE("a failed invalidation disconnects before binding") {
+        game->fail_invalidation = true;
+        const int before = game->invalidations;
+        const auto result = click(kYes);
+        CHECK_EQ(game->invalidations, before + 1);
+        CHECK_EQ(*record, game->table);
+        CHECK_FALSE(result.connect);
+        CHECK_FALSE(result.confirm_bind);
+        CHECK_EQ(result.message, u"Check character binding");
+        CHECK_FALSE(ap::CurrentBindOwner(thread));
+        CHECK_FALSE(ap::PendingBindOffer(thread));
+        CHECK(fake::WaitUntil([&] { return server.OpenConnections() == 0; }));
+        REQUIRE(send(kHide));
+        CHECK_EQ(server.Connections(), 1);
+        CHECK_EQ(disconnects(), 1);
+      }
       SUBCASE("a failure after commit never invites a second binding") {
         SUBCASE("write") { game->fail_write = true; }
         SUBCASE("readback") { game->fail_readback = true; }
@@ -317,6 +340,7 @@ TEST_CASE("Stats asks for consent on the verified unbound character") {
         CHECK_FALSE(ap::CurrentBindOwner(thread));
         REQUIRE(send(kHide));
         CHECK(fake::WaitUntil([&] { return server.OpenConnections() == 0; }));
+        CHECK_EQ(disconnects(), 1);
       }
       SUBCASE("a stale Yes release and click leave the waiting dialog usable") {
         auto view = send(kPressed, kYes);

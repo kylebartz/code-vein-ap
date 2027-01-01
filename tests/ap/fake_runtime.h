@@ -47,6 +47,7 @@ struct Game {
   // A rescue signal, co-op or another player in the session (cv::RequireQuietSession).
   bool session_busy = false;
   bool title = false;
+  bool fail_invalidation = false;
   bool fail_write = false;
   bool fail_readback = false;
   bool slot_known = true;

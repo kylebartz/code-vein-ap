@@ -2090,8 +2090,10 @@ caption callback. They cover cancellation, retry, and a replacement proposal
 arriving during a press. If a lost connection hides Yes before release or during
 release, discard the rest of the gesture and keep the dialog waiting. The same
 words on screen can represent a new proposal and require a fresh press.
-A failed carrier write or readback after commitment
-can leave the client bound. The dialog then withholds Connect unless it can
+If invalidating the carrier fails before commitment, the save stays blocked and
+the character stays unbound. A failed carrier write or readback after commitment
+can leave the client bound. Both paths retire the matching request and disconnect
+once, including when the dialog closes. The dialog then withholds Connect unless it can
 verify the same unbound character. The tests simulate button events. Rendering,
 glyph coverage, clipping and native input still need a Steam trial.
 

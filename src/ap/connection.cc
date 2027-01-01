@@ -359,11 +359,17 @@ static Result<void> ConfirmOffer(ue::GameThread game_thread, Saves& state, const
     if (after.Bound() || after.save_id != shown.save_id) return std::unexpected(*refusal);
     return {};
   };
+  const auto request = state.bind_request;
   const auto published = WithBinding(game_thread, BindingGrowth(state, shown), apply);
   if (committed || refusal) CaptureBindingEvents(state, committed);
-  if (committed && state.snapshot_blocked) {
-    RequestDisconnect(state, true);
-    return Fail("Archipelago could not store the binding in the character");
+  if (state.snapshot_blocked) {
+    // Invalidation can fail before the client commits. Retire only this request,
+    // leaving the save blocked even after the dialog closes.
+    if (request && state.bind_request == request) {
+      state.bind_request.reset();
+      RequestDisconnect(state, true);
+    }
+    if (committed) return Fail("Archipelago could not store the binding in the character");
   }
   // A deferred native save can fail after the live carrier was published.
   if (committed) ActivateBinding(state, shown);

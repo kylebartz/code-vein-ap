@@ -83,6 +83,7 @@ Result<void> RequireOfflineField(ue::GameThread game_thread) {
 }
 Result<void> InvalidateSaveRecord(ue::GameThread /*game_thread*/) {
   ++game->invalidations;
+  if (game->fail_invalidation) return Fail("injected carrier invalidation failure");
   game->table[std::u16string(kSaveRecordLength)] = kInvalidatedSaveRecordLength;
   return {};
 }
