@@ -314,7 +314,9 @@ fallback. They do not establish that a player can reach the fight before consent
 Load Game and Continue attach only after the field settles. The binding-load job reads the
 active character's own carrier and decides from it alone. A character without a carrier stays
 vanilla and unattached. An unreadable carrier attaches nothing. A bound character of the other
-kind of room attaches but is refused the placements. The library refuses a save bound to another
+kind of room attaches for identification only. It cannot connect automatically, receive items
+or claim placements, even if the configured server matches its saved seed and slot.
+The library refuses a save bound to another
 seed or slot (`BindingProblem`). With a room configured, the field then shows one native notice
 for that load (#99):
 

@@ -511,7 +511,7 @@ constexpr AnchorData kSecondary{.left = 968, .top = 762, .right = 332, .bottom =
   for (int32_t i = 0; i < count; ++i) {
     const auto child = ui.panel.get_child_at.Call(thread, canvas, i);
     if (!ui.widget.Is(child)) return Fail("Stats child missing");
-    const auto slot = ui.settings_widget.slot.Read(child);
+    const auto slot = ui.widget_slot.Read(child);
     if (!ui.canvas_slot.Is(slot)) return Fail("Stats slot missing");
     order = std::max(order, ui.settings_slot.order.Call(thread, slot));
   }
@@ -730,10 +730,10 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
           .dimmer_hovered = ui.hovered.Call(thread, widgets.dimmer)};
 }
 
-// The control's own group and the two it shares (IsHovered, the by-name setter).
+// The control's own group and the shared Slot, IsHovered and by-name setter.
 [[nodiscard]] Result<void> SettingsReady() {
-  for (const auto* group :
-       {&Ui().settings_group, &Ui().mouse_group, &InventoryCursorDeclarations()}) {
+  for (const auto* group : {&Ui().settings_group, &Ui().slot_group, &Ui().mouse_group,
+                            &InventoryCursorDeclarations()}) {
     if (const auto ready = group->Ready(); !ready) return ready;
   }
   return {};

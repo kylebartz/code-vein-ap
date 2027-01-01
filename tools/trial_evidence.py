@@ -20,6 +20,7 @@ _DELIVERIES = [(611012, 610005), (611014, 610019), (611003, 610021)]
 
 _LINE = re.compile(r"^\d\d:\d\d:\d\d\.\d{3} +\w+ +mod +(.+)$")
 _VERIFIED = re.compile(r"character binding: verified first save slot \d+")
+_TRANSITION = re.compile(r"journal (SaveUnloaded|SaveLoaded|NewGame)\b")
 _BOUND = "Archipelago: character bound to slot 1, 0 offline checks merged"
 _SENT = re.compile(r"Archipelago: sending check (\d+)")
 _CONFIRMED = re.compile(r"Archipelago: confirmed check (\d+)")
@@ -128,6 +129,9 @@ def _collect(text, targets):
             if match[2] in actors:
                 actors[match[2]].withheld.append((match[1], match[3]))
         elif message.startswith("journal "):
+            if verified and received != _DELIVERIES and _TRANSITION.match(message):
+                notes.append(f"line {number}: character transition interrupted the trial")
+                break
             if bound:
                 _journal(message, actors, articles, deliveries)
         elif match := _SENT.fullmatch(message):

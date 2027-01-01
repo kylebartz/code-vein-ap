@@ -142,10 +142,6 @@ struct ProbeTypes {
 
   struct MenuBase : ue::Bind {
     explicit MenuBase(ue::Declarations& g) : Bind(g, "MenuBase") {}
-    ue::MemberFunction<bool()> is_opening{*this, "IsMenuOpening", {}};
-    ue::MemberFunction<bool()> is_open{*this, "IsMenuOpen", {}};
-    ue::MemberFunction<bool()> is_closing{*this, "IsMenuClosing", {}};
-    ue::MemberFunction<ue::Object()> selected{*this, "GetSelectedMenuPiece", {}};
     ue::MemberFunction<ue::Object(ue::FName)> piece_by_name{*this, "GetPieceByName", {"PieceName"}};
   } menu{group};
 
@@ -217,7 +213,7 @@ struct Reading {
   if (ue::ClassName(menu) != kTopMenuClass) {
     return {.state = TitleProbe::Menu::kUnknown, .why = "another class"};
   }
-  const auto& types = Types().menu;
+  const auto& types = Ui().menu;
   const bool closing = types.is_closing.Call(game_thread, menu);
   const bool open = types.is_open.Call(game_thread, menu);
   const bool opening = types.is_opening.Call(game_thread, menu);
@@ -322,7 +318,7 @@ void Report(ue::GameThread game_thread, ue::Object menu, const TitleProbe::Visit
   Probe& probe = State();
   const ue::Object online = Piece(game_thread, menu, probe.online_name, kOnline);
   const ue::Object offline = Piece(game_thread, menu, probe.offline_name, kOffline);
-  const ue::Object selected = Types().menu.selected.Call(game_thread, menu);
+  const ue::Object selected = Ui().menu.get_selected_menu_piece.Call(game_thread, menu);
   std::string_view selection = "another piece";
   if (!selected) {
     selection = "none";
@@ -371,6 +367,7 @@ void Look(ue::GameThread game_thread, uint64_t token) {
 Result<void> ArmTitleProbe(ue::GameThread game_thread) {
   if (const Result<void> ready = Types().group.Ready(); !ready) return ready;
   if (const Result<void> ready = Ui().group.Ready(); !ready) return ready;
+  if (const Result<void> ready = Ui().panel_group.Ready(); !ready) return ready;
   if (!AtTitle(game_thread)) return Fail("not settled at the title");
   State().watch.Arm(ue::TickCount());
   gml::mod::CurrentHost().Info("title probe: armed for {} engine ticks or {} visits",

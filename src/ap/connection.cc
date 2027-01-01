@@ -149,8 +149,10 @@ void RetireCurrentEvents(Saves& state) {
 
 void ConnectAttached(Saves& state) {
   // An unbound character connects only on the player's explicit request.
-  if (!state.connection || state.connection_suppressed || state.log_validation ||
-      state.log_blocked || state.departing || !state.client->Binding().Bound()) {
+  // Even the right server can be configured with the wrong kind of checks.
+  if (!state.connection || !state.pickup_eligible || state.connection_suppressed ||
+      state.log_validation || state.log_blocked || state.departing ||
+      !state.client->Binding().Bound()) {
     return;
   }
   const auto& connection = *state.connection;

@@ -45,17 +45,12 @@ struct EditorTypes {
   } library{group};
 };
 
-// Steam 1.53.93354 SDK: UMG.Widget's Slot and UMG.EditableTextBox's SetText (InText at 0, frame
+// Steam 1.53.93354 SDK: UMG.EditableTextBox's SetText (InText at 0, frame
 // 0x18). Unmounted, SetText only assigns the Text property and GetText returns it; the thunk
 // borrows its argument (research/connection-ui.md, "Dummy draft read"). Apart from the editor's
-// group, so a missing one leaves the editor as it was. Slot is also the Settings control's, whose
-// group the trial doesn't need.
+// group, so a missing SetText leaves the editor as it was.
 struct TrialTypes {
   ue::Declarations group{"settings dummy trial"};
-  struct Widget : ue::Bind {
-    explicit Widget(ue::Declarations& g) : Bind(g, "Widget") {}
-    ue::Field<ue::Object> slot{*this, "Slot"};
-  } widget{group};
   struct EditableTextBox : ue::Bind {
     explicit EditableTextBox(ue::Declarations& g) : Bind(g, "EditableTextBox") {}
     ue::MemberFunction<void(ue::FText)> set_text{*this, "SetText", {"InText"}};
@@ -73,7 +68,7 @@ EditorTypes& Types() {
 }
 
 [[nodiscard]] Result<void> Ready() {
-  for (const auto* group : {&Types().group, &Ui().group, &Ui().settings_group}) {
+  for (const auto* group : {&Types().group, &Ui().group, &Ui().slot_group}) {
     if (const auto ready = group->Ready(); !ready) return ready;
   }
   return {};
@@ -135,7 +130,7 @@ class GameNatives final : public EditorNatives {
     }
     if (!Ours(thread, box)) return {};
     Ui().widget.remove_from_parent.Call(thread, box.widget);
-    if (Ui().settings_widget.slot.Read(box.widget)) return Fail("Settings editor box still placed");
+    if (Ui().widget_slot.Read(box.widget)) return Fail("Settings editor box still placed");
     return {};
   }
 
@@ -207,7 +202,7 @@ class DummyTrial {
       const auto read = blanked ? Read() : Result<std::u16string_view>(Fail("not blanked"));
       clean = read && read->empty();
     }
-    if (Ours(thread_, box_) && Trial().widget.slot.Read(box_.widget)) {
+    if (Ours(thread_, box_) && Ui().widget_slot.Read(box_.widget)) {
       clean = natives_.Detach(thread_, box_).has_value() && clean;
     }
     return clean;
@@ -218,7 +213,7 @@ class DummyTrial {
   [[nodiscard]] bool Dedicated() const {
     const auto& type = Types().text_box;
     return Ours(thread_, box_) && ue::Outer(box_.widget) == outer_ &&
-           !Trial().widget.slot.Read(box_.widget) && type.is_password.Read(box_.widget) &&
+           !Ui().widget_slot.Read(box_.widget) && type.is_password.Read(box_.widget) &&
            type.is_read_only.Read(box_.widget);
   }
 
@@ -278,8 +273,9 @@ Result<EditorBox> MakeDummyBox(ue::GameThread thread, ue::Object outer) {
 DummyRead RunDummyRead(ue::GameThread thread, ue::Object outer, DummyBoxMaker make) {
   thread.Check();
   auto& natives = GameEditorNatives(DraftReads::kDummyTextTests);
-  if (!natives.CanRead() || !Trial().group.Ready() || !NameDeclarations().Ready() || !outer ||
-      ue::LiveObject(thread, outer.Address()) != outer || ue::IsTemplate(outer)) {
+  if (!natives.CanRead() || !Trial().group.Ready() || !Ui().slot_group.Ready() ||
+      !NameDeclarations().Ready() || !outer || ue::LiveObject(thread, outer.Address()) != outer ||
+      ue::IsTemplate(outer)) {
     return DummyRead::kUnavailable;
   }
   const auto box = make(thread, outer);

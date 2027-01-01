@@ -974,12 +974,14 @@ TEST_CASE("the rig and a generated room never take each other's items or checks"
     test::Logged().clear();
     REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
     EnterBound(BoundCarrier());
-    REQUIRE(fake::WaitUntil([&] {
+    REQUIRE(fake::WaitUntil([] {
       Tick();
-      return server.Count("LocationScouts") > 0;
+      return !game->notices.empty();
     }));
     TakeAdd4();
     for (int tick = 0; tick < 40; ++tick) Tick();
+    CHECK_EQ(server.Count("Connect"), 0);
+    CHECK_EQ(server.Count("LocationScouts"), 0);
     CHECK_EQ(server.Count("LocationChecks"), 0);
     // The mod reports nothing: the library would also drop an ID the room doesn't have.
     CHECK_FALSE(std::ranges::any_of(test::Logged(), [](const std::string& line) {

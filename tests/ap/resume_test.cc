@@ -6,6 +6,7 @@
 // none for an eligible one.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -196,6 +197,48 @@ TEST_CASE("a character of another kind of room is told to check the server") {
   Ticks(40);
   CHECK_EQ(game->notices, std::vector<std::string>{std::string(kOtherRoom)});
   Ticks(40);
+  CHECK_EQ(game->notices.size(), 1);
+}
+
+TEST_CASE("a different room kind cannot connect or consume the saved room's receipts") {
+  const RuntimeFixture fixture;
+  bool rig = false;
+  SUBCASE("a generated character under a rig config") { rig = false; }
+  SUBCASE("a rig character under a generated config") { rig = true; }
+
+  // The address, seed and slot are all right. Only the configured room kind is wrong.
+  fake::Room room;
+  room.seed = std::string(rig ? ap::kRigSeed : kOtherSeed);
+  room.game = "Code Vein";
+  room.slot_name = "Vein";
+  room.players = {{1, "Vein"}, {2, "Script"}};
+  room.games = {{1, "Code Vein"}, {2, "Code Vein"}};
+  room.items = {{.index = 0,
+                 .item = rig ? ap::kRigConsumable : 610005,
+                 .location = rig ? 591002 : 611012,
+                 .player = 2,
+                 .flags = 0}};
+  auto binding = archipelago::SaveBinding::Create();
+  binding.seed = room.seed;
+  binding.slot = room.slot;
+  binding.slot_name = room.slot_name;
+  const auto carrier = Record(binding.Encode());
+  const fake::Server server(room);
+  REQUIRE(ap::Start(Install(fixture, server.Url(), !rig)));
+  Load(carrier);
+  Ticks(40);
+  CHECK_EQ(game->notices, std::vector<std::string>{std::string(kOtherRoom)});
+  // An unsupported hold advances the carrier even without a grant.
+  CHECK_FALSE(fake::WaitUntil(
+      [&] {
+        Tick();
+        return game->table != carrier;
+      },
+      std::chrono::milliseconds(250)));
+  CHECK_EQ(server.Connections(), 0);
+  CHECK_EQ(server.Count("Connect"), 0);
+  CHECK_EQ(game->grants, 0);
+  CHECK_EQ(game->table, carrier);
   CHECK_EQ(game->notices.size(), 1);
 }
 

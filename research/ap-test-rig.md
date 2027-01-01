@@ -954,7 +954,9 @@ A release log omits evidence needed for this test.
 4.  Give each Script delivery its own step. Confirm its receipt and inventory
     change in game before sending the next. Record final counts and both ledgers.
     Check the recorded log and counts with [trial-evidence](../tools/README.md#focused-underground-trial-evidence).
-    Keep manual confirmation and the independent server records with the result.
+    The checker rejects a journaled unload, load or new game between first save
+    verification and the final delivery. Keep manual confirmation and the independent
+    server records with the result.
 
 The prompt and input path still need live integration. This procedure describes
 the evidence to collect once that work is ready.

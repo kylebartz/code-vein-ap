@@ -1477,7 +1477,8 @@ time: about 60 s at the title's 60 ticks a second, longer when frames are slow. 
 when the flow leaves the title or the mod stops. While armed, each tick queues one look. A look queued
 before an end finds its window gone and does nothing. Each look calls `GetUIManager`,
 `GetMenu('TitleTopMenu')` and the menu's `IsMenuClosing`, `IsMenuOpen` and `IsMenuOpening`. It
-classifies the first sighting of each visit:
+shares the menu state and selected piece declarations with the inventory panel and
+requires that group to resolve before arming. It classifies the first sighting of each visit:
 
 *   **early:** opening, not open, not closing, and later open. It records the ticks between.
 *   **late:** first seen open. Not a pass.

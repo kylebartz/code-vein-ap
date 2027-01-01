@@ -319,9 +319,10 @@ Before each write and each read, the trial checks that the box is still the spaw
 It checks again inside the conversion, just before `SetText`. Once anything was written,
 cleanup blanks the box and requires an empty read. A box that is stale or fails either check
 is left alone, and cleanup is reported incomplete. A box in a panel is detached. An incomplete
-cleanup always overrides the result. `SetText` and `Slot` are a separate declarations group
-("settings dummy trial"): unresolved, the command makes nothing and the editor's group is
-unaffected. The read buffer is wiped on every exit. The box's own text copies and the engine's
+cleanup always overrides the result. The trial declares `SetText` separately and shares
+the `Widget.Slot` declaration with the panel and editors. If either group is unresolved,
+the command creates nothing. A missing `SetText` leaves the editor's group unaffected.
+The read buffer is wiped on every exit. The box's own text copies and the engine's
 freed string buffers are not. The unreferenced box is left to garbage collection, which has not
 been timed.
 

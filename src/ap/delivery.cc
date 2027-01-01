@@ -234,13 +234,14 @@ static void SummarizeCatchUp(Saves& state) {
     return Fail("no character ready for deliveries");
   }
   if (!state.binding_active) return Fail("the character is not bound to a slot");
+  if (!state.pickup_eligible) return Fail("the character belongs to another kind of room");
   const auto field = RequireAttachedField(game_thread, *state.slot);
   if (!field) return field;
   return cv::GrantReady(game_thread);
 }
 
 bool DeliveryPending(Saves& state) {
-  if (!state.client || !state.slot || state.delivery_full) return false;
+  if (!state.client || !state.slot || !state.pickup_eligible || state.delivery_full) return false;
   if (state.pending_report || state.client->PendingCount() != 0) return true;
   // With temporary holds only, look for the next safe point about once a second.
   constexpr uint32_t kHoldCheckTicks = 60;

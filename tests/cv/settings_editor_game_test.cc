@@ -23,6 +23,7 @@
 #include "cv/fake_game_thread.h"
 #include "cv/modules.h"
 #include "cv/settings_editor.h"
+#include "cv/ui.h"
 #include "support/fake_memory.h"
 #include "ue/declare.h"
 #include "ue/fake_engine.h"
@@ -93,11 +94,11 @@ struct Engine {
 
   // Without `with_conversion`, KismetTextLibrary has no Conv_TextToString.
   // Without `with_set_text`, EditableTextBox has no SetText.
-  explicit Engine(bool with_conversion = true, bool with_set_text = true) {
+  explicit Engine(bool with_conversion = true, bool with_set_text = true, bool with_slot = true) {
     active = this;
     ue::SetGlobals(fake.Globals());
     memory.Write(vtable + (Address{0x3F} * 8), &ProcessEvent);
-    AddBox(with_set_text);
+    AddBox(with_set_text, with_slot);
     AddLibrary(with_conversion);
     AddStrings();
     std::u16string units(kDummy);
@@ -126,9 +127,11 @@ struct Engine {
     return property;
   }
 
-  void AddBox(bool with_set_text) {
+  void AddBox(bool with_set_text, bool with_slot) {
     const Address widget_class = fake.MakeClass("Widget", fake.ObjectClass(), 0x100);
-    fake.AddProperty(widget_class, "Slot", fake.PropertyClass("ObjectProperty"), kSlot, 8);
+    if (with_slot) {
+      fake.AddProperty(widget_class, "Slot", fake.PropertyClass("ObjectProperty"), kSlot, 8);
+    }
     box_class = fake.MakeClass("EditableTextBox", widget_class, 0x100);
     Bool(box_class, "IsPassword", kIsPassword);
     Bool(box_class, "IsReadOnly", kIsReadOnly);
@@ -182,11 +185,10 @@ struct Engine {
                      kParm | kOutParm | kReturnParm);
   }
 
-  // Resolves the editor's, the trial's and the names' declarations and `other`, which shares
-  // none of them.
+  // Resolve the editor, the trial, their shared widget slot, names and an independent group.
   static std::vector<std::string> Resolve(ue::GameThread thread, ue::Declarations& other) {
     std::array groups = {&SettingsEditorDeclarations(), &SettingsDummyTrialDeclarations(),
-                         &NameDeclarations(), &other};
+                         &Ui().slot_group, &NameDeclarations(), &other};
     std::vector<std::string> errors;
     for (const Error& error : ue::Resolve(thread, groups).errors) errors.push_back(error.message);
     return errors;
@@ -554,11 +556,28 @@ TEST_CASE("the dummy read makes nothing unless reading, its groups and the outer
     Other other;
     test::OnGameThread([&](ue::GameThread thread) {
       CHECK_FALSE(Engine::Resolve(thread, other.group).empty());
+      CHECK(Ui().slot_group.Ready());
+      CHECK_FALSE(SettingsDummyTrialDeclarations().Ready());
       CHECK(SettingsEditorDeclarations().Ready());
       CHECK(NameDeclarations().Ready());
       CHECK(other.group.Ready());
       ue::SetTextReadFinder(&Engine::Find);
       CHECK(GameEditorNatives(DraftReads::kDummyTextTests).CanRead());
+      CHECK_EQ(RunDummyRead(thread, ue::Object(t.instance), &Engine::MakeBox),
+               DummyRead::kUnavailable);
+    });
+    CHECK(t.log.empty());
+  }
+  SUBCASE("no Widget.Slot: refuse before making the box even when SetText resolves") {
+    Engine t(/*with_conversion=*/true, /*with_set_text=*/true, /*with_slot=*/false);
+    Other other;
+    test::OnGameThread([&](ue::GameThread thread) {
+      CHECK_FALSE(Engine::Resolve(thread, other.group).empty());
+      CHECK_FALSE(Ui().slot_group.Ready());
+      CHECK(SettingsDummyTrialDeclarations().Ready());
+      CHECK(SettingsEditorDeclarations().Ready());
+      CHECK(NameDeclarations().Ready());
+      ue::SetTextReadFinder(&Engine::Find);
       CHECK_EQ(RunDummyRead(thread, ue::Object(t.instance), &Engine::MakeBox),
                DummyRead::kUnavailable);
     });

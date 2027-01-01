@@ -231,13 +231,18 @@ struct UiTypes {
     ue::MemberFunction<void(Margin)> set_padding{*this, "SetPadding", {"InPadding"}};
   } border{panel_group};
 
+  // Both the Settings control and its editors check Widget.Slot (Steam 1.53.93354 UMG SDK,
+  // research/connection-ui.md, "Dummy draft read"). The unmounted trial needs no input methods.
+  ue::Declarations slot_group{"widget slot"};
+  ue::Bind slot_widget{slot_group, "Widget"};
+  ue::Field<ue::Object> widget_slot{slot_widget, "Slot"};
+
   // Steam 1.53.93354 UMG and Engine SDK (research/connection-ui.md, "Settings control").
   // Separate, so a missing member leaves the passive Stats card intact. The control also
   // needs mouse_group's IsHovered and the inventory cursor's by-name setter.
   ue::Declarations settings_group{"Settings control"};
   struct SettingsWidget : ue::Bind {
     explicit SettingsWidget(ue::Declarations& g) : Bind(g, "Widget") {}
-    ue::Field<ue::Object> slot{*this, "Slot"};
     ue::MemberFunction<bool()> captured{*this, "HasMouseCapture", {}};
     ue::MemberFunction<bool()> focused{*this, "HasAnyUserFocus", {}};
     ue::MemberFunction<Geometry()> geometry{*this, "GetCachedGeometry", {}};

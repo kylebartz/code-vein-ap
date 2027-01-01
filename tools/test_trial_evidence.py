@@ -126,6 +126,29 @@ class TrialEvidenceTest(unittest.TestCase):
         lines.remove(_SAVED)
         self.assertFalse(self.check(lines, _counts())["ok"])
 
+    def test_one_character_from_verified_save_through_last_delivery(self):
+        unload = 'journal SaveUnloaded tick=1012 via=""'
+        load = "journal SaveLoaded tick=1013 via=ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad"
+        new_game = "journal NewGame tick=1014"
+        for index, events in (
+            (1, [load]),  # Before the binding.
+            (8, [unload, load]),  # Between the first two checks.
+            (8, [unload]),
+            (-1, [new_game]),  # Before the veil arrives.
+        ):
+            with self.subTest(index=index, events=events):
+                lines = _route()
+                lines[index:index] = events
+                report = self.check(lines, _counts())
+                self.assertFalse(report["ok"])
+                self.assertTrue(any("character transition" in note for note in report["notes"]))
+                if index == 8:
+                    self.assertEqual(report["targets"][611018][0], "unknown")
+
+        lines = [new_game, *_route(), unload]
+        lines.insert(2, "journal NewGameSaved tick=1015")
+        self.assertTrue(self.check(lines, _counts())["ok"])
+
     def test_only_one_binding_after_first_save_and_before_checks_and_grants(self):
         for index in (0, 6, 8, -1):
             with self.subTest(index):

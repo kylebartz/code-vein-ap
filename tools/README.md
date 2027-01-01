@@ -62,7 +62,9 @@ task trial-evidence -- local/trial/mod.log --inventory local/trial/counts.json -
 
 A pass requires the verified first save, a fresh binding to AP slot 1 with zero merged
 checks, six withheld awards with journal evidence, six sends in the trial order and one
-confirmation per check. Only then may the three live grants arrive in order. The tool
+confirmation per check. Only then may the three live grants arrive in order.
+A `SaveUnloaded`, `SaveLoaded` or `NewGame` journal event between the verified first save
+and the final grant interrupts the trial. The tool
 reports `double` for an apparent extra award, `lost` for a pickup without a reported
 check and `unknown` for inconclusive evidence. It exits 1 unless every target is
 `withheld` and the run passes. Omit `--inventory` for diagnosis only. A missing
