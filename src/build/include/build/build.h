@@ -48,7 +48,7 @@ struct Build {
 
 #ifdef CVAP_DEV
 // Checks the string property's lifetime slots for Settings drafts, apart from CheckLabelMethods:
-// its failure leaves the label finder as it was. Nothing calls it yet.
+// its failure leaves the label finder as it was. The development startup calls it.
 [[nodiscard]] Result<void> CheckDraftMethods(const gml::mod::Host& host);
 // A text or string property's checked "initialize" or "destroy" (ue::TextReadFinder). The text
 // slots come from FindLabelMethod; the string slots only after CheckDraftMethods passed.

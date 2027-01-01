@@ -17,14 +17,16 @@
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/text_read.h"
 #include "ue/ue.h"
 
 namespace cvap::cv {
 namespace {
 
-// Steam 1.53.93354 SDK: UMG.EditableTextBox's IsReadOnly, IsPassword and SetIsReadOnly, and
-// Extensions.AppEditableTextBox. Setting IsPassword and SetIsReadOnly(true) before mounting
-// masked and blanked a dummy key on Steam (research/connection-ui.md, "Single field edit box").
+// Steam 1.53.93354 SDK: UMG.EditableTextBox's IsReadOnly, IsPassword, SetIsReadOnly and GetText,
+// Engine.KismetTextLibrary's Conv_TextToString, and Extensions.AppEditableTextBox. Setting
+// IsPassword and SetIsReadOnly(true) before mounting masked and blanked a dummy key on Steam
+// (research/connection-ui.md, "Single field edit box").
 struct EditorTypes {
   ue::Declarations group{"settings editor"};
   ue::Bind box{group, "AppEditableTextBox"};
@@ -33,7 +35,12 @@ struct EditorTypes {
     ue::Field<bool> is_password{*this, "IsPassword"};
     ue::Field<bool> is_read_only{*this, "IsReadOnly"};
     ue::MemberFunction<void(bool)> set_read_only{*this, "SetIsReadOnly", {"bReadOnly"}};
+    ue::MemberFunction<ue::FText()> get_text{*this, "GetText", {}};
   } text_box{group};
+  struct KismetTextLibrary : ue::Bind {
+    explicit KismetTextLibrary(ue::Declarations& g) : Bind(g, "KismetTextLibrary") {}
+    ue::StaticFunction<ue::FString(ue::FText)> to_string{*this, "Conv_TextToString", {"InText"}};
+  } library{group};
 };
 
 EditorTypes& Types() {
@@ -56,6 +63,8 @@ EditorTypes& Types() {
 
 class GameNatives final : public EditorNatives {
  public:
+  explicit GameNatives(DraftReads reads) : reads_(reads) {}
+
   Result<EditorBox> Create(ue::GameThread thread, ue::Object tree, bool masked) override {
     if (const auto ready = Ready(); !ready) return std::unexpected(ready.error());
     const auto& types = Types();
@@ -106,21 +115,40 @@ class GameNatives final : public EditorNatives {
     return {};
   }
 
-  [[nodiscard]] bool CanRead() const override { return false; }
-
-  Result<std::size_t> Read(ue::GameThread /*thread*/, EditorBox /*box*/,
-                           std::span<char16_t> /*into*/) override {
-    return Fail("reading a Settings draft is unsupported");
+  [[nodiscard]] bool CanRead() const override {
+    return reads_ == DraftReads::kDummyTextTests && ue::HasTextReadFinder() &&
+           Types().group.Ready().has_value();
   }
+
+  Result<std::size_t> Read(ue::GameThread thread, EditorBox box,
+                           std::span<char16_t> into) override {
+    if (!CanRead()) return Fail("reading a Settings draft is unsupported");
+    if (!Ours(thread, box)) return Fail("stale Settings editor box");
+    const auto& types = Types();
+    const ue::TextToString convert(types.library.to_string);
+    Result<std::size_t> read = Fail("Settings draft unread");
+    const auto with = ue::WithText(thread, ue::TextGetter(types.text_box.get_text), box.widget,
+                                   [&](const ue::FText& text) -> Result<void> {
+                                     read = ue::CopyText(thread, convert, text, into);
+                                     if (!read) return std::unexpected(read.error());
+                                     return {};
+                                   });
+    if (!with) return std::unexpected(with.error());
+    return read;
+  }
+
+ private:
+  DraftReads reads_;
 };
 
 }  // namespace
 
 ue::Declarations& SettingsEditorDeclarations() { return Types().group; }
 
-EditorNatives& GameEditorNatives() {
-  static auto& natives = *new GameNatives;
-  return natives;
+EditorNatives& GameEditorNatives(DraftReads reads) {
+  static auto& off = *new GameNatives(DraftReads::kOff);
+  static auto& dummy_text_tests = *new GameNatives(DraftReads::kDummyTextTests);
+  return reads == DraftReads::kDummyTextTests ? dummy_text_tests : off;
 }
 
 void SettingsDrafts::Wipe() {

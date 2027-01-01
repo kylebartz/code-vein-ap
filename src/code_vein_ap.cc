@@ -25,6 +25,7 @@
 #include "dev/commands.h"
 #include "dev/diagnostics.h"
 #include "dev/journal.h"
+#include "ue/text_read.h"
 #endif
 #include "ue/game_thread.h"
 #include "ue/label.h"
@@ -62,6 +63,15 @@ static Result<void> Start(const gml::mod::Host& host) {
   } else {
     host.Error("{}", labels.error().message);
   }
+#ifdef CVAP_DEV
+  // Settings drafts: checked apart from the labels, so a failure here leaves pickup labels working.
+  // The mod's editor natives still never read (cv/settings_editor.h, DraftReads::kOff).
+  if (const auto drafts = build::CheckDraftMethods(host); drafts) {
+    ue::SetTextReadFinder(&build::FindDraftMethod);
+  } else {
+    host.Error("{}", drafts.error().message);
+  }
+#endif
   const auto trade_item_row = build::FindTradeItemRow(host);
   if (trade_item_row) {
     cv::SetTradeItemRowFinder(*trade_item_row);

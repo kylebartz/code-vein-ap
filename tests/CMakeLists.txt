@@ -98,7 +98,12 @@ if(TARGET gml::archipelago)
   )
   target_link_libraries(test_ap PRIVATE cvap_ap_test_server)
   if(CODE_VEIN_AP_DEV)
-    target_sources(test_ap PRIVATE ue/fake_engine.cc cv/settings_editor_test.cc)
+    target_sources(
+      test_ap
+      PRIVATE ue/fake_engine.cc cv/settings_editor_test.cc cv/settings_editor_game_test.cc
+    )
+    # The editor's declarations group is internal to cv/; only the game natives' test reads it.
+    target_include_directories(test_ap PRIVATE ${PROJECT_SOURCE_DIR}/src/cv/internal)
   endif()
   target_sources(
     test_ap

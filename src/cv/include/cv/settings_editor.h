@@ -83,9 +83,16 @@ class EditorNatives {
                                                  std::span<char16_t> into) = 0;
 };
 
-// The game's natives. Reading is unsupported: no verified path destroys the FText and FString a
-// text read returns (research/connection-ui.md, "Text entry and ownership").
-[[nodiscard]] EditorNatives& GameEditorNatives();
+// Whether the game's natives read drafts. kOff is the mod's: CanRead is false, so Create spawns
+// nothing, no dialog mounts draft fields and no real credentials are read. kDummyTextTests opts a
+// second instance into the checked reader (ue/text_read.h) for tests with dummy text only; nothing
+// in the mod passes it.
+enum class DraftReads : uint8_t { kOff, kDummyTextTests };
+
+// The game's natives. With kDummyTextTests, CanRead needs the draft finder installed and the
+// editor's declarations resolved; Read then copies the box's text through ue::WithText and
+// ue::CopyText (research/connection-ui.md, "Text entry and ownership").
+[[nodiscard]] EditorNatives& GameEditorNatives(DraftReads reads = DraftReads::kOff);
 
 // The private server and masked password editors of one Settings dialog. Owns no policy: the
 // caller follows ap::InventoryMenu (Allow from View().edit_credentials, Clear on clear_drafts,

@@ -115,11 +115,15 @@ span, before any of the buffer is read. Then it checks that all Max units are re
 the last of Num units is the only NUL. Nothing is copied unless every check passes. Both
 functions check the frame against the Steam SDK before initializing anything, and the string
 methods are checked apart from the label methods (`build::CheckDraftMethods`), so a bad string
-signature leaves pickup labels working. The
-engine frees the string's buffer without overwriting it: base/memory has no write to wipe it
-first. Nothing calls the reader yet, so the game's editor natives still report reading
-unavailable, and `Create` spawns neither box. The dialog shows no draft fields until a read
-path exists. A
+signature does not change the pickup method table. This isolation has only been checked
+offline. The engine frees the string's buffer without overwriting it.
+The development startup installs the draft finder when `CheckDraftMethods` passes and
+logs an error otherwise, without touching the labels. The editor's game natives read through
+`WithText` and `CopyText`, but only the instance opted in with `DraftReads::kDummyTextTests`, and
+only while the finder is installed and the editor's declarations (with `GetText` and
+`Conv_TextToString`) resolved. Only fake-engine tests with dummy text opt in. The mod's own
+natives (`DraftReads::kOff`) still report reading unavailable, so `Create` spawns neither box,
+the dialog shows no draft fields, and no real credential is read. A
 read-only box still takes keyboard focus ([Single field edit box](#single-field-edit-box)), so
 read-only is never relied on to keep focus out. Clearing hides a
 draft from the player and the mod. The box's own text stays in engine memory until

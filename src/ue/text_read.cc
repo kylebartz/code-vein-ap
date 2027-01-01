@@ -143,6 +143,8 @@ static_assert(sizeof(StringHeader) == 16);
 
 void SetTextReadFinder(TextReadFinder finder) { find_method = finder; }
 
+bool HasTextReadFinder() { return find_method != nullptr; }
+
 Result<void> WithText(GameThread thread, const TextGetter& getter, Object object,
                       const std::function<Result<void>(const FText&)>& use) {
   thread.Check();

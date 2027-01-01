@@ -22,9 +22,11 @@ namespace cvap::ue {
 
 // Returns a checked property method ("initialize" or "destroy") of the property class whose table
 // this is, or zero. Separate from the label finder, so a draft method that fails its check can't
-// affect pickup labels. Nothing installs one yet.
+// affect pickup labels. The development startup installs the build's draft finder.
 using TextReadFinder = memory::Address (*)(memory::Address table, std::string_view operation);
 void SetTextReadFinder(TextReadFinder finder);
+// Whether a finder is installed.
+[[nodiscard]] bool HasTextReadFinder();
 
 // A member `FText GetText()` (Steam SDK EditableTextBox:GetText: one owned FText return at 0).
 struct TextGetter {
