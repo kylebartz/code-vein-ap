@@ -226,11 +226,26 @@ def check(path, version, expected=None, smoke=None):
     if smoke is not None and LOADER in contents:
         found += check_smoke(smoke, contents[LOADER])
     if NOTICES in contents:
-        found += [
-            f"{path.name}: {NOTICES} has no license for {library}"
-            for library in LIBRARIES
-            if f"\n{library}\n\n".encode() not in contents[NOTICES]
-        ]
+        found += check_notices(contents[NOTICES], path.name)
+    return found
+
+
+def check_notices(data, name):
+    found = []
+    for library in LIBRARIES:
+        _, heading, body = data.partition(f"\n{library}\n\n".encode())
+        if not heading:
+            found.append(f"{name}: {NOTICES} has no license for {library}")
+            continue
+        year = {"Zydis": 2014, "Zycore-C": 2018}.get(library.split()[0])
+        if year:
+            prefix = (
+                f"The MIT License (MIT)\n\nCopyright (c) {year}-2024 Florian Bernd\n"
+                f"Copyright (c) {year}-2024 Joel Höner\n\n"
+            ).encode()
+            section = body.partition(b"\n\n\n")[0]
+            if not section.startswith(prefix) or not section.rstrip().endswith(b"SOFTWARE."):
+                found.append(f"{name}: {NOTICES} has an incomplete notice for {library}")
     return found
 
 

@@ -228,11 +228,14 @@ offers no public hook implementation for one. Before adoption, game-mod-libs sho
 those files can break this build. That needs a game-mod-libs issue (not filed: no external
 edits).
 
-The candidate credits safetyhook and includes the MIT notices for Zydis and Zycore-C
-from their respective headers in safetyhook's pinned `Zydis.h`. Configuration checks
-that each notice ends within its own comment. The ZIP check requires both headings.
-The headers name original authors but give no copyright lines. The upstream license
-files still need verification before distribution.
+The candidate credits safetyhook and includes both upstream MIT licenses verbatim.
+[safetyhook v0.8.0](https://github.com/cursey/safetyhook/blob/v0.8.0/CMakeLists.txt)
+uses [Zydis v4.1.0](https://github.com/zyantific/zydis/blob/v4.1.0/LICENSE).
+Its [zycore gitlink](https://github.com/zyantific/zydis/tree/v4.1.0/dependencies) pins
+[Zycore-C 74620ee](https://github.com/zyantific/zycore-c/blob/74620eefd233bec20daeb66e78e744ff06e273b7/LICENSE).
+The candidate fetches the two hash-pinned archives solely for their LICENSE files.
+The ZIP check requires the copyright lines and final sentence ending for each library.
+The cross-built ZIP contained both complete files byte for byte.
 
 ## Smoke test
 
@@ -315,8 +318,11 @@ checks. It then runs the smoke step above, with `$root` under `RUNNER_TEMP` and 
 bound. It has `contents: read` only, and uploads and publishes nothing. On Windows the task doesn't
 run clang-tidy (the Linux task does).
 
-Results: **not run**. Neither the smoke test nor the workflow has been dispatched (no Windows on
-the build machine).
+The [Windows run on dc07d32](https://github.com/kylebartz/code-vein-ap/actions/runs/53120386500)
+stopped before smoke. MSVC link.exe reported 179 LNK2001 errors on the path forwarders.
+The unresolved symbols started with `\GLOBALROOT` after the device prefix's dot.
+The MSVC candidate now requires CMake 3.29 or newer and LLVM's `lld-link` on PATH.
+Only the winmm DLL selects that linker. The Windows build and smoke need a fresh run.
 
 ## Evidence (2026-12-31, Linux, `cross-release-winmm`)
 
@@ -334,7 +340,7 @@ the build machine).
     under clang-tidy (the candidate build's compile database), cpplint and the marker checks.
     `task lint-cpp` leaves those three out, since its `cross-strict` database has no candidate
     build; `task release-candidate` runs clang-tidy on them instead (checks.yaml, "Candidate lint").
-    On Windows only the Loader candidate workflow builds them, and it hasn't run.
+    On Windows only the Loader candidate workflow builds them, and its first run failed at link time.
     The portable files (`start_policy.cc`, the three tests) stay in `task lint-cpp` and are clean
     there.
 *   `test_loader` (native, ASan and UBSan; also built by `cross-strict` for Windows): 16 cases, 61
@@ -412,9 +418,5 @@ The Windows smoke program has yet to run.
 *   Whether the game's delay-loaded DLLs or any system DLL the game loads import winmm by
     ordinal, or by a name outside `WinMM.Lib` (above).
 *   game-mod-libs' public hook target (above).
-*   Before distribution, verify the upstream notices for Zydis 4.1.0 and its bundled
-    Zycore-C revision. The safetyhook amalgamation includes MIT text for both but lacks
-    copyright lines. Pin both
-    upstream license files, include them in the candidate and check both in the ZIP.
 *   Then the decision: the scope's loader item, AGENTS.md, README, the notes and the apworld setup
     guide, and the release preflight in `tools/release.py`, from `loader_check.py`'s `LAYOUT`.

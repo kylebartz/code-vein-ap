@@ -109,8 +109,18 @@ def good_dll(unnamed=(), slots=None, **changes):
     )
 
 
+def license_text(library):
+    if library.startswith(("Zydis ", "Zycore-C ")):
+        year = 2014 if library.startswith("Zydis ") else 2018
+        return (
+            f"The MIT License (MIT)\n\nCopyright (c) {year}-2024 Florian Bernd\n"
+            f"Copyright (c) {year}-2024 Joel Höner\n\nlicense text\nSOFTWARE.\n\n"
+        )
+    return "license text\n"
+
+
 NOTICES = b"icon\n" + b"".join(
-    f"\n{library}\n\nlicense text\n".encode() for library in loader_check.LIBRARIES
+    f"\n{library}\n\n{license_text(library)}".encode() for library in loader_check.LIBRARIES
 )
 
 
@@ -268,6 +278,15 @@ class LoaderCheckTest(unittest.TestCase):
                 found = self.problems(self.members(**{loader_check.NOTICES: notices}))
                 self.assertEqual(len(found), 1)
                 self.assertIn(f"no license for {library} (", found[0])
+
+    def test_each_mit_notice_needs_its_own_copyright_and_end(self):
+        for year in ("2014", "2018"):
+            for part in (year, "Joel Höner", "SOFTWARE."):
+                with self.subTest(year=year, part=part):
+                    start = NOTICES.index(year.encode())
+                    notices = NOTICES[:start] + NOTICES[start:].replace(part.encode(), b"other", 1)
+                    found = self.problems(self.members(**{loader_check.NOTICES: notices}))
+                    self.assertEqual(len(found), 1)
 
     def test_a_damaged_zip_fails(self):
         path = self.folder / "candidate.zip"

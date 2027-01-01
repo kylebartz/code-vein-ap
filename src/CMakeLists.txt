@@ -122,42 +122,32 @@ foreach(
     string(APPEND notices "\nIts json.hpp also names, under the same license:\n${holders}\n")
   endif()
 endforeach()
-# The candidate also links safetyhook and its amalgamated Zydis and Zycore-C. Both MIT
-# notices come from the pinned header. See research/release-loader.md for the missing
-# upstream copyright lines.
+# safetyhook v0.8.0 uses Zydis v4.1.0. Its dependencies/zycore gitlink pins
+# Zycore-C. Fetch only for the LICENSE files, without adding either project.
 if(CODE_VEIN_AP_WINMM)
-  FetchContent_GetProperties(safetyhook SOURCE_DIR safetyhook_source)
-  file(READ "${safetyhook_source}/Zydis.h" header LIMIT 8192)
+  FetchContent_Declare(
+    cvap_zydis_notice
+    URL https://github.com/zyantific/zydis/archive/refs/tags/v4.1.0.tar.gz
+    URL_HASH SHA256=31f23de8abb4cc2efa0fd0e827bbabcaa0f3d00fcaed8598e05295ba7b3806ad
+    SOURCE_SUBDIR license-only
+  )
+  FetchContent_Declare(
+    cvap_zycore_notice
+    URL
+      https://github.com/zyantific/zycore-c/archive/74620eefd233bec20daeb66e78e744ff06e273b7.tar.gz
+    URL_HASH SHA256=51717e66bc94966ecc8ae415b2d90aae5e624d8da9198332a1e81aa898f82a55
+    SOURCE_SUBDIR license-only
+  )
+  FetchContent_MakeAvailable(cvap_zydis_notice cvap_zycore_notice)
+  file(READ "${cvap_zydis_notice_SOURCE_DIR}/LICENSE" zydis)
+  file(READ "${cvap_zycore_notice_SOURCE_DIR}/LICENSE" zycore)
   string(
     APPEND notices
     "\nsafetyhook (https://github.com/cursey/safetyhook)\n\n"
     "Boost Software License 1.0 (BSL-1.0); it requires no notice in object code.\n"
+    "\nZydis (https://github.com/zyantific/zydis)\n\n${zydis}"
+    "\nZycore-C (https://github.com/zyantific/zycore-c)\n\n${zycore}"
   )
-  foreach(
-    library
-    "Zydis|zydis|Zyan Disassembler Library (Zydis)"
-    "Zycore-C|zycore-c|Zyan Core Library (Zycore-C)"
-  )
-    string(REPLACE "|" ";" library "${library}")
-    list(GET library 0 name)
-    list(GET library 1 repo)
-    list(GET library 2 heading)
-    string(FIND "${header}" "${heading}" start)
-    if(start EQUAL -1)
-      message(FATAL_ERROR "No ${name} header in ${safetyhook_source}/Zydis.h")
-    endif()
-    string(SUBSTRING "${header}" ${start} -1 block)
-    # Stop at this comment, so a later license cannot complete a truncated one.
-    string(FIND "${block}" "*/" end)
-    string(FIND "${block}" "SOFTWARE.\n" last)
-    if(last EQUAL -1 OR last GREATER end)
-      message(FATAL_ERROR "Incomplete ${name} license in ${safetyhook_source}/Zydis.h")
-    endif()
-    math(EXPR length "${last} + 10")
-    string(SUBSTRING "${block}" 0 ${length} text)
-    string(REGEX REPLACE "\n \\* ?" "\n" text "${text}")
-    string(APPEND notices "\n${name} (https://github.com/zyantific/${repo})\n\n${text}")
-  endforeach()
 endif()
 # The release check compares the entire file byte for byte on Linux and Windows.
 # file(CONFIGURE) terminates the substituted line itself.

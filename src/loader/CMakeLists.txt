@@ -24,6 +24,17 @@ target_compile_options(cvap_gml_hooks PRIVATE /W0)
 
 add_library(code-vein-ap-winmm SHARED ../code_vein_ap.cc loader.cc winmm.def)
 set_target_properties(code-vein-ap-winmm PROPERTIES OUTPUT_NAME winmm)
+# MSVC link.exe rejects the path in each forwarder after the device prefix's dot
+# (research/release-loader.md). Use the cross build's linker for this DLL only.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+  if(CMAKE_VERSION VERSION_LESS 3.29)
+    message(FATAL_ERROR "The MSVC winmm candidate needs CMake 3.29 or newer for LINKER_TYPE")
+  endif()
+  if(NOT CMAKE_CXX_USING_LINKER_LLD)
+    message(FATAL_ERROR "Put LLVM lld-link on PATH before configuring the MSVC winmm candidate")
+  endif()
+  set_property(TARGET code-vein-ap-winmm PROPERTY LINKER_TYPE LLD)
+endif()
 target_link_libraries(
   code-vein-ap-winmm
   PRIVATE
