@@ -135,7 +135,7 @@ PointerTypes& Pointer() {
 }
 
 // Fixed canvas order after the four preview children. Only one button in each
-// column is visible at a time. The last sibling is a noninteractive status line.
+// column is visible at a time. The status and offer follow, both inert.
 struct ButtonSpec {
   SettingsAction target;
   const char16_t* label;
@@ -149,6 +149,9 @@ constexpr std::array kButtons{
     ButtonSpec{.target = SettingsAction::kNo, .label = u"No", .right = true}};
 constexpr int32_t kFirstButton = 4;
 constexpr int32_t kMessage = kFirstButton + static_cast<int32_t>(kButtons.size());
+constexpr int32_t kOffer = kMessage + 1;
+// Keep the full seed and slot together above the dialog on the 1920 x 1080 canvas.
+constexpr AnchorData kOfferArea{.left = 260, .top = 110, .right = 1400, .bottom = 280};
 
 struct PrivateWidget {
   ue::Object widget;
@@ -158,8 +161,10 @@ struct PrivateWidget {
 struct ActionWidgets {
   std::array<PrivateWidget, kButtons.size()> buttons{};
   PrivateWidget message;
+  PrivateWidget offer;
   PointerOwner owner;
   ActionView view;
+  uint64_t next_refresh = 0;
 };
 
 struct Panel {
@@ -288,9 +293,23 @@ Result<void> RestoreMenuMouse(ue::GameThread game_thread, MenuMouseGate& gate) {
   });
 }
 
+bool ActionView::Valid() const {
+  if (!NeedsRefresh()) return offer.empty();
+  if (connect || reconnect || disconnect || confirm_disconnect) return false;
+  if (message.empty() || message.contains(u'\0')) return false;
+  return confirm_bind != cancel_bind && confirm_bind == !offer.empty() && !offer.contains(u'\0');
+}
+
+bool ActionView::OfferFits(float width, float height) const {
+  return confirm_bind && Valid() && width > 0 && width <= kOfferArea.right && height > 0 &&
+         height <= kOfferArea.bottom;
+}
+
 bool ActionView::Shows(SettingsAction target) const {
   using enum SettingsAction;
-  if (confirm_disconnect) return target == kYes || target == kNo;
+  if (!Valid()) return false;
+  if (cancel_bind) return target == kNo;
+  if (confirm_disconnect || confirm_bind) return target == kYes || target == kNo;
   if (target == kDisconnect) return disconnect;
   if (connect == reconnect) return false;
   return target == (connect ? kConnect : kReconnect);
@@ -639,11 +658,15 @@ bool DownAndUp(ue::Object button) {
   }
   const auto text = Caption(thread, u" ");
   if (!text) return std::unexpected(text.error());
-  const auto message = StyledText(thread, tree, style, *text);
-  if (!message) return std::unexpected(message.error());
-  Ui().visibility.set_visibility.Call(thread, *message, SlateVisibility::kHidden);
-  if (const auto placed = Place(thread, layer, *message, kStatus, 3); !placed) return placed;
-  widgets.message = {.widget = *message, .index = ue::ObjectIndex(*message)};
+  const auto add_text = [&](PrivateWidget& saved, AnchorData bounds) -> Result<void> {
+    const auto label = StyledText(thread, tree, style, *text);
+    if (!label) return std::unexpected(label.error());
+    Ui().visibility.set_visibility.Call(thread, *label, SlateVisibility::kHidden);
+    saved = {.widget = *label, .index = ue::ObjectIndex(*label)};
+    return Place(thread, layer, *label, bounds, 3);
+  };
+  if (const auto status = add_text(widgets.message, kStatus); !status) return status;
+  if (const auto offer = add_text(widgets.offer, kOfferArea); !offer) return offer;
   State().actions = std::move(widgets);
   return {};
 }
@@ -703,7 +726,7 @@ bool DownAndUp(ue::Object button) {
     return widget;
   };
   const auto layer = child(root, 0, ui.canvas);
-  const auto expected = State().actions ? kMessage + 1 : kFirstButton;
+  const auto expected = State().actions ? kOffer + 1 : kFirstButton;
   if (!layer || ui.panel.get_children_count.Call(thread, layer) != expected) {
     return Fail("Settings layout expired");
   }
@@ -769,7 +792,8 @@ bool ActionChild(ue::GameThread thread, ue::Object layer, int32_t position, Priv
                                         const ActionWidgets& widgets) {
   const auto& ui = Ui();
   if (const auto ready = ui.actions_group.Ready(); !ready) return ready;
-  if (!ActionChild(thread, layer, kMessage, widgets.message, ui.text_block)) {
+  if (!ActionChild(thread, layer, kMessage, widgets.message, ui.text_block) ||
+      !ActionChild(thread, layer, kOffer, widgets.offer, ui.text_block)) {
     return Fail("Settings result expired");
   }
   for (std::size_t i = 0; i < kButtons.size(); ++i) {
@@ -798,17 +822,36 @@ bool ActionChild(ue::GameThread thread, ue::Object layer, int32_t position, Priv
   return Fail("Settings action does not fit");
 }
 
+[[nodiscard]] Result<void> ShowLabel(ue::GameThread thread, ue::Object label,
+                                     const std::u16string& caption, AnchorData bounds) {
+  using enum SlateVisibility;
+  if (caption.empty()) return ShowControl(thread, label, kHidden, bounds);
+  const auto text = Caption(thread, caption);
+  if (!text) return std::unexpected(text.error());
+  Ui().text_block.set_text.Call(thread, label, *text);
+  return ShowControl(thread, label, kHitTestInvisible, bounds);
+}
+
+bool OfferVisible(ue::GameThread thread, ue::Object label, const ActionView& view) {
+  const auto& ui = Ui();
+  if (ui.action_widget.visible.Call(thread, label) != SlateVisibility::kHitTestInvisible) {
+    return false;
+  }
+  const auto size = ui.visibility.get_desired_size.Call(thread, label);
+  return view.OfferFits(size.x, size.y);
+}
+
 [[nodiscard]] Result<void> DisplayActions(ue::GameThread thread, ActionWidgets& widgets,
                                           ActionView view) {
   using enum SlateVisibility;
-  const auto message = widgets.message.widget;
-  if (!view.message.empty()) {
-    const auto text = Caption(thread, view.message);
-    if (!text) return std::unexpected(text.error());
-    Ui().text_block.set_text.Call(thread, message, *text);
+  if (!view.Valid()) return Fail("invalid Settings choices");
+  const auto message = ShowLabel(thread, widgets.message.widget, view.message, kStatus);
+  if (!message) return message;
+  const auto offer = ShowLabel(thread, widgets.offer.widget, view.offer, kOfferArea);
+  if (!offer) return offer;
+  if (view.confirm_bind && !OfferVisible(thread, widgets.offer.widget, view)) {
+    return Fail("Settings offer does not fit");
   }
-  const auto status = view.message.empty() ? kHidden : kHitTestInvisible;
-  if (const auto shown = ShowControl(thread, message, status, kStatus); !shown) return shown;
   for (std::size_t i = 0; i < kButtons.size(); ++i) {
     const auto visible = view.Shows(kButtons.at(i).target) ? kVisible : kHidden;
     const auto set = ShowControl(thread, widgets.buttons.at(i).widget, visible, kPrimary);
@@ -861,6 +904,10 @@ ActionEvent ToActionEvent(ButtonEdge edge) {
       !panel.shown || panel.watch.Stopping()) {
     return Fail("Settings action expired");
   }
+  if (target == SettingsAction::kYes && widgets.view.confirm_bind &&
+      !OfferVisible(thread, widgets.offer.widget, widgets.view)) {
+    return Fail("Settings offer no longer visible");
+  }
   const ActionInput input{.owner = widgets.owner,
                           .event = ToActionEvent(edge.edge),
                           .target = target,
@@ -878,12 +925,26 @@ ActionEvent ToActionEvent(ButtonEdge edge) {
   const auto batch = DrainButtons(thread);
   auto& widgets = *panel.actions;
   if (batch.overflow || batch.owner != widgets.owner.generation) return Fail("Settings input lost");
-  if (batch.count == 0) return {};
+  if (batch.count == 0 &&
+      (!widgets.view.NeedsRefresh() || ue::TickCount() < widgets.next_refresh)) {
+    return {};
+  }
   if (const auto checked = CheckActions(thread, layer, widgets); !checked) return checked;
   const auto menu = FieldMenu(thread, MenuRead::kPreview);
   if (!menu || !*menu || ue::Outer(panel.owner.tree) != *menu ||
       Ui().mouse_enabled.Call(thread, *menu)) {
     return Fail("Settings menu no longer isolated");
+  }
+  // Recheck the proposal at the hidden panel's six-tick cadence while idle.
+  // A queued gesture gets priority and checks its original offer at delivery.
+  widgets.next_refresh = ue::TickCount() + 6;
+  if (batch.count == 0) {
+    if (!panel.shown || panel.watch.Stopping()) return Fail("Settings owner expired");
+    auto view =
+        panel.shown->actions(thread, {.owner = widgets.owner, .event = ActionEvent::kRefresh});
+    if (!view) return std::unexpected(view.error());
+    if (*view == widgets.view) return {};
+    return DisplayActions(thread, widgets, std::move(*view));
   }
   for (std::size_t i = 0; i < batch.count; ++i) {
     const auto edge = batch.events.at(i);

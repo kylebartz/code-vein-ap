@@ -649,4 +649,58 @@ TEST_CASE("private Settings buttons show only the current choices") {
   CHECK_FALSE(view.Shows(kConnect));
 }
 
+TEST_CASE("Settings waits for an explicit answer to the whole binding offer") {
+  using enum SettingsAction;
+  ActionView view;
+  view.connect = true;
+  CHECK(view.Valid());
+  CHECK_FALSE(view.NeedsRefresh());
+  CHECK(view.Shows(kConnect));
+  CHECK_FALSE(view.Shows(kYes));
+
+  view.connect = false;
+  view.cancel_bind = true;
+  view.message = u"Connecting. No to cancel.";
+  CHECK(view.Valid());
+  CHECK(view.NeedsRefresh());
+  CHECK_FALSE(view.Shows(kYes));
+  CHECK(view.Shows(kNo));
+  CHECK_FALSE(view.Shows(kConnect));
+
+  view.cancel_bind = false;
+  view.confirm_bind = true;
+  view.message = u"Bind this character?";
+  view.offer = u"Seed 33583080539547898152\nSlot Vein\n0 checks";
+  CHECK(view.Valid());
+  CHECK(view.NeedsRefresh());
+  CHECK(view.Shows(kYes));
+  CHECK(view.Shows(kNo));
+  CHECK_FALSE(view.Shows(kConnect));
+  CHECK_FALSE(view.Shows(kReconnect));
+  CHECK_FALSE(view.Shows(kDisconnect));
+
+  CHECK(view.OfferFits(1400, 280));
+  CHECK_FALSE(view.OfferFits(1401, 280));
+  CHECK_FALSE(view.OfferFits(1400, 281));
+  CHECK_FALSE(view.OfferFits(0, 1));
+  CHECK_FALSE(view.OfferFits(1, 0));
+  CHECK_FALSE(view.OfferFits(std::numeric_limits<float>::quiet_NaN(), 100));
+
+  SUBCASE("no question") { view.message.clear(); }
+  SUBCASE("truncated question") { view.message.at(2) = 0; }
+  SUBCASE("a confirmation without its description") { view.offer.clear(); }
+  SUBCASE("a description without confirmation") { view.confirm_bind = false; }
+  SUBCASE("waiting and confirming") { view.cancel_bind = true; }
+  SUBCASE("embedded NUL would hide part of the description") { view.offer.at(5) = 0; }
+  SUBCASE("mixed with Connect") { view.connect = true; }
+  SUBCASE("mixed with Reconnect") { view.reconnect = true; }
+  SUBCASE("mixed with Disconnect") { view.disconnect = true; }
+  SUBCASE("mixed with a disconnect confirmation") { view.confirm_disconnect = true; }
+  CHECK_FALSE(view.Valid());
+  CHECK_FALSE(view.OfferFits(1200, 200));
+  CHECK_FALSE(view.Shows(kYes));
+  CHECK_FALSE(view.Shows(kNo));
+  CHECK_FALSE(view.Shows(kConnect));
+}
+
 }  // namespace cvap::cv

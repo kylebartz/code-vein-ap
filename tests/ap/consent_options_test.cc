@@ -11,12 +11,15 @@
 #include "doctest/doctest.h"
 #include "gml/archipelago/items.h"
 
+#include "ap/connection_panel.h"
 #include "ap/fake_runtime.h"
 #include "ap/generated.h"
 #include "ap/save_binding.h"
 #include "archipelago/tests/fake_server.h"
+#include "cv/connection_panel.h"
 #include "cv/fake_game_thread.h"
 #include "cv/pickups.h"
+#include "cv/pointer_receiver.h"
 #include "cv/save_record.h"
 #include "shared-data/shared_data.h"
 #include "support/fake_host.h"
@@ -30,7 +33,7 @@ using aptest::Tick;
 
 // The apworld's fill_slot_data and a one-player Connected (the fake server's default omits
 // slot data). Oliver's Seal is absent from the player's inventory in both rooms.
-void ServeOptions(fake::Server& server, bool enabled) {
+void ServeOptions(fake::Server& server, bool enabled, bool no_partner) {
   server.WithRoom([](fake::Room& room) {
     room.game = "Code Vein";
     room.slot_name = "Vein";
@@ -41,7 +44,7 @@ void ServeOptions(fake::Server& server, bool enabled) {
   const fake::json options = {{"slot_data_version", 1},
                               {"data_version", shared_data::kDataVersion},
                               {"goal", std::string(shared_data::kGoal)},
-                              {"partner", enabled ? "none" : "vanilla"},
+                              {"partner", no_partner ? "none" : "vanilla"},
                               {"features", {{"extra_pickups", enabled}, {"oliver_seal", enabled}}}};
   server.SetHook([options](fake::Conn& conn, const fake::json& command) {
     if (command.value("cmd", "") != "Connect") return false;
@@ -79,12 +82,14 @@ ap::OliverEntry Entry() {
   return entry;
 }
 
-void LoadUnbound(const aptest::RuntimeFixture& fixture, const std::string& endpoint) {
+void LoadUnbound(const aptest::RuntimeFixture& fixture, const std::string& endpoint,
+                 std::string_view password = {}) {
   const auto saves = fixture.root / "SaveGames";
   REQUIRE(std::filesystem::create_directories(saves));
   {
     std::ofstream config(fixture.root / "archipelago.cfg");
     config << "server=" << endpoint << "\nslot=Vein\n";
+    if (!password.empty()) config << "password=" << password << "\n";
     REQUIRE(config.good());
   }
   REQUIRE(ap::Start(saves));
@@ -111,7 +116,7 @@ TEST_CASE(
 
   const aptest::RuntimeFixture fixture;
   fake::Server server;
-  ServeOptions(server, enabled);
+  ServeOptions(server, enabled, enabled);
   LoadUnbound(fixture, server.Url());
   test::Logged().clear();
   aptest::ConnectUnbound(server.Url());
@@ -150,4 +155,70 @@ TEST_CASE(
   CHECK_EQ(server.Count("Connect"), 1);
 }
 
+#ifdef CVAP_DEV
+TEST_CASE("Stats binds Vein only after approving the generated trial's offer") {
+  // Only the handshake settings of the seed 140114 trial, not its placements.
+  const aptest::RuntimeFixture fixture;
+  fake::Server server;
+  ServeOptions(server, false, true);
+  server.WithRoom([](fake::Room& room) { room.seed = "33583080539547898152"; });
+  test::Logged().clear();
+  LoadUnbound(fixture, server.Url(), "dummy-secret");
+  const auto record = game->table;
+  test::OnGameThread([&](ue::GameThread thread) {
+    using enum cv::SettingsAction;
+    using enum cv::ActionEvent;
+    const auto caption = ap::ReadStatsPreview(thread);
+    REQUIRE(caption.actions);
+    const cv::PointerOwner owner{.generation = 1, .selection = 1, .focus = 1};
+    const auto send = [&](cv::ActionEvent event, cv::SettingsAction target = kConnect) {
+      const auto view = caption.actions(thread, {.owner = owner,
+                                                 .event = event,
+                                                 .target = target,
+                                                 .control = 1 + static_cast<uint64_t>(target),
+                                                 .batch = 2});
+      REQUIRE(view);
+      CHECK_FALSE(view->message.contains(u"dummy-secret"));
+      CHECK_FALSE(view->offer.contains(u"dummy-secret"));
+      return *view;
+    };
+    REQUIRE(send(kShow).connect);
+    REQUIRE(send(kPressed).connect);
+    REQUIRE(send(kReleased).connect);
+    REQUIRE(send(kClicked).cancel_bind);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return send(kRefresh).confirm_bind;
+    }));
+    CHECK_EQ(send(kRefresh).offer,
+             u"Seed   33583080539547898152\nSlot   Vein\nChecks to merge   0");
+    for (int frame = 0; frame < 60; ++frame) Tick();
+    CHECK_EQ(game->table, record);
+    CHECK_EQ(CoinAward(), cv::GroundAward::kRefuse);
+    CHECK_EQ(ap::OliverEntryFor(thread), ap::OliverEntry::kUnknown);
+    CHECK_EQ(game->partner_resets, 0);
+    REQUIRE(send(kPressed, kYes).confirm_bind);
+    REQUIRE(send(kReleased, kYes).confirm_bind);
+    CHECK_EQ(game->table, record);
+    CHECK_EQ(send(kClicked, kYes).message, u"Character bound");
+    REQUIRE(send(kHide).message.empty());
+    const auto payload = cv::DecodeSaveRecord(2, game->table);
+    REQUIRE(payload);
+    REQUIRE(payload->has_value());
+    const auto binding = gml::archipelago::SaveBinding::Decode(payload->value());
+    REQUIRE(binding.has_value());
+    CHECK_EQ(binding->seed, "33583080539547898152");
+    CHECK_EQ(binding->slot_name, "Vein");
+    CHECK_FALSE(payload->value().contains("dummy-secret"));
+  });
+  for (int frame = 0; frame < 60; ++frame) Tick();
+  CHECK_EQ(server.Count("Connect"), 1);
+  CHECK_EQ(server.Commands("Connect").front().at("password"), "dummy-secret");
+  CHECK_EQ(CoinAward(), cv::GroundAward::kVanilla);
+  CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
+  CHECK_EQ(game->partner_resets, 1);
+  CHECK(std::ranges::none_of(test::Logged(),
+                             [](const auto& line) { return line.contains("dummy-secret"); }));
+}
+#endif
 }  // namespace cvap

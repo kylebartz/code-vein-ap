@@ -268,9 +268,10 @@ class SettingsWatch {
 enum class PanelTint : uint8_t { kNeutral, kGreen, kYellow, kRed };
 
 // Only private DownAndUp controls under the current Settings owner may send
-// button events. Show and Hide carry just the owner, with no button or batch.
+// button events. Show, Hide and Refresh carry just the owner, with no button
+// or batch. Refresh checks a pending request or offer on idle inspections.
 enum class SettingsAction : uint8_t { kConnect, kReconnect, kDisconnect, kYes, kNo };
-enum class ActionEvent : uint8_t { kShow, kHide, kPressed, kReleased, kClicked };
+enum class ActionEvent : uint8_t { kShow, kHide, kPressed, kReleased, kClicked, kRefresh };
 
 struct ActionInput {
   PointerOwner owner;
@@ -287,6 +288,18 @@ struct ActionView {
   bool disconnect = false;
   bool confirm_disconnect = false;
   std::u16string message;
+
+  // Waiting shows No alone. Confirmation needs a complete, untruncated
+  // description of the proposed binding. Never include server credentials.
+  bool confirm_bind = false;
+  bool cancel_bind = false;
+  std::u16string offer;
+
+  [[nodiscard]] bool NeedsRefresh() const { return cancel_bind || confirm_bind; }
+  [[nodiscard]] bool Valid() const;
+
+  // Check the unwrapped desired size before revealing Yes and on its events.
+  [[nodiscard]] bool OfferFits(float width, float height) const;
 
   // Only one of Connect and Reconnect can occupy the primary button's position.
   [[nodiscard]] bool Shows(SettingsAction target) const;

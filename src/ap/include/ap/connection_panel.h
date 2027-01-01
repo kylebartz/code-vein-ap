@@ -77,6 +77,23 @@ struct SettingsButton {
 
 enum class ButtonEvent : std::uint8_t { kPressed, kReleased, kClicked };
 
+// One native DownAndUp gesture. Both the bound controls and the binding
+// prompt reset it whenever the view changes meaning.
+class SettingsClick {
+ public:
+  [[nodiscard]] bool Observe(SettingsButton button, ButtonEvent event, std::uint64_t batch,
+                             std::string_view status);
+  void Reset() { press_.reset(); }
+
+ private:
+  struct Press {
+    SettingsButton button;
+    std::string_view status;
+    std::uint64_t released = 0;
+  };
+  std::optional<Press> press_;
+};
+
 // One dialog driven by matched native pointer edges. The receiver pairs each down with its
 // release before the policy sees it. Only a matched primary release on the pressed
 // control activates it, and the dialog revalidates owner, binding and status at
@@ -130,19 +147,13 @@ class SettingsSession {
   [[nodiscard]] MenuEffect Refresh(ue::GameThread thread, Retry retry);
   [[nodiscard]] bool Release(ue::GameThread thread, MenuTarget target, Retry retry,
                              SettingsReply& reply);
-  [[nodiscard]] bool Clicked(SettingsButton button, ButtonEvent event, std::uint64_t batch);
   void Retire(ue::GameThread thread);
   [[nodiscard]] bool Present() const;
   [[nodiscard]] Result<void> Read(ue::GameThread thread, MenuTarget target, MenuEdits& edits);
   [[nodiscard]] Result<void> Drop(ue::GameThread thread);
   [[nodiscard]] Result<void> Drafts(ue::GameThread thread, bool clear);
 
-  struct Press {
-    SettingsButton button;
-    std::string_view status;
-    std::uint64_t released = 0;
-  };
-  std::optional<Press> press_;
+  SettingsClick click_;
   cv::PointerOwner owner_;
   MakeEditor make_;
   std::optional<cv::SettingsEditor> editor_;
@@ -157,7 +168,8 @@ class SettingsSession {
   bool retired_ = false;
 };
 
-// One status snapshot and the full verified pair. Empty for other characters.
+// A status snapshot and the full verified pair, or Unbound for a configured
+// character awaiting consent. Actions require the explicit development opt-in.
 [[nodiscard]] cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread);
 
 // Text for a fresh field panel. Read once on opening in a queued game-thread job.

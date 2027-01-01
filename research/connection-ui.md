@@ -175,8 +175,9 @@ live carrier. The next native character save persists it.
 
 The pinned game-mod-libs client exposes `RequestConnect`, `IsConnected`,
 `IsProposalCurrent` and `IsDisconnected`. Loopback tests drive the prompt and
-runtime against the client. Native consent controls, real credential reads
-and Steam evidence remain open. No title interception or title polling is needed.
+runtime against the client. The [development dialog](#configured-settings-buttons)
+uses configured credentials. Editable credentials and Steam evidence remain open.
+No title interception or title polling is needed.
 
 At game-mod-libs pin `83c54b8`, the local fake-server test
 `fake_automatic_binding_recovers_from_a_precommit_failure` passed its
@@ -2070,7 +2071,29 @@ configured endpoint (2) and never clearing the mark (2).
 ### Configured Settings buttons
 
 **Experimental, development only (#97, #99).** With automatic Stats enabled and the
-inventory closed, `settings-actions 1` enables five private buttons for a bound character.
+inventory closed, `settings-actions 1` enables private buttons on Stats.
+
+For an eligible unbound character after the first verified save, Load or Continue,
+Connect submits the configured server, slot and password through `BindPrompt`.
+While waiting, No cancels. A current offer shows the full seed, slot name and count
+of unbound checks to merge. A Yes must still match that offer and its character.
+No leaves the character unbound. Reopen Settings to submit a fresh request.
+Test rejection, cancellation, retry, a changed proposal during a press and a
+character change before testing Yes. Verify that no checks or rewards occur
+before consent. Save normally after binding and verify the pair on cold Continue.
+
+**Offline evidence.** The development dialog checks for a changed proposal every
+six ticks while the player waits or reviews an offer. Input takes priority. The
+panel measures the offer before revealing Yes and checks its fit again on input.
+Loopback tests using the delivery rig and a generated-room fixture exercise the
+caption callback. They cover cancellation, retry, and a replacement proposal
+arriving during a press. The same words on screen can represent a new proposal
+and require a fresh press. A failed carrier write or readback after commitment
+can leave the client bound. The dialog then withholds Connect unless it can
+verify the same unbound character. The tests simulate button events. Rendering,
+glyph coverage, clipping and native input still need a Steam trial.
+
+For a bound character, five buttons cover connection changes and confirmation.
 The hover-gated checkbox only opens and closes Settings. The separate `settings-control 1`
 mode remains read-only. The action mode supplies no editor factory, so Connect and Reconnect
 use the configured server and password and the character's verified slot name.

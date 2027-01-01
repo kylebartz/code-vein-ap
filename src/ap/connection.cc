@@ -210,6 +210,21 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
   }
 }
 
+#ifdef CVAP_DEV
+void DismissBindRequest(ue::GameThread thread, const BindOwner& owner, const BindRequest& request) {
+  thread.Check();
+  auto& state = State();
+  const std::scoped_lock lock(state.mutex);
+  if (state.bind_generation != owner.generation || state.bind_request != request ||
+      request.save_id != owner.save_id || !AwaitingConsent(state) || state.snapshot_blocked) {
+    return;
+  }
+  // This is teardown, never an answer to an unseen or replacement proposal.
+  state.bind_request.reset();
+  RequestDisconnect(state, true);
+}
+#endif
+
 static void CaptureBindingEvents(Saves& state, bool committed) {
 #ifdef CVAP_DEV
   ++state.identity_generation;

@@ -59,7 +59,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task host -- menu-pointer` | development only. Sample the controller cursor and look flags and the field menu’s mouse settings and hover state once in a quiet Offline field. |
 | `task host -- auto-stats 1` | development only, in a quiet Offline field. Keep the stock cursor visible while the top inventory owns input. Show the verified Archipelago status snapshot below the map when Stats opens at 3840×2160 and 2× UI scale. Use `auto-stats 0` to disable. Field exit and reload also disable it |
 | `task host -- settings-control 1` | development only. After `auto-stats 1` with inventory closed, add a read-only Settings checkbox to the next Stats card. A click opens a dimmed view of the same snapshot. Use `settings-control 0` to disarm. If removal is pending, wait for `settings-pointer` to report absence before clicking through. No connection changes |
-| `task host -- settings-actions 1` | Experimental development control for a bound character. After `auto-stats 1`, with inventory closed, enable Settings with **real** connection requests using the configured server and password. Disconnect asks for confirmation. Reopen Settings after a queued request to refresh the buttons. Use `settings-actions 0` to remove the control. The observers remain idle until unload. Untested on Steam |
+| `task host -- settings-actions 1` | Experimental development controls. After `auto-stats 1`, with inventory closed, enable **real** connection requests with the configured credentials. On an unbound character, review the offer before choosing Yes. On a bound character, Disconnect asks for confirmation. Reopen Settings after a queued connection change. Use `settings-actions 0` to remove the control. The observers remain idle until unload. Untested on Steam |
 | `task host -- settings-pointer` | development only. Sample checkbox, dimmer and view state and report the control and dialog bounds in viewport pixels |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
 | `task fmt-check`, `task lint`, `task source-checks` | the format check, the linters (`task lint-cpp`: clang-tidy on the `cross-strict` build and cpplint; `lint-python`: pylint; `lint-shell`: shellcheck; `lint-js`: ESLint; `lint-markdown`: markdownlint) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
@@ -200,7 +200,7 @@ Keep this local file private. The host log gives connection results without prin
 Choose Offline in Code Vein and create a character with the mod active. The first native save
 stores its unbound Archipelago ID. The mod can attach as soon as it verifies that first save,
 while the new character is still loaded. A later load verifies the stored ID again.
-Characters created without a binding cannot connect.
+A character without an Archipelago record cannot connect.
 A save from an older mod version can connect if its carrier and library binding formats are
 supported. After upgrading the mod during play, load the character from the title to verify its
 saved ID. The host log reports an unsupported format so the player can choose a compatible
@@ -208,10 +208,19 @@ build or save.
 
 The mod reads the config file at startup and on reload. It attaches and stores eligible character
 bindings even without a config file. First binding requires explicit consent after the first
-verified save. The development Settings buttons work only for an already bound character.
-The in-game first-binding form is still pending. The next native character save after
-confirmation commits the binding. A bound character uses its saved slot name and requires the
-same seed.
+verified save. Only the development build has controls for this trial. They use the
+configured server, slot and password. There are no text fields.
+
+1.  In a quiet Offline field with the inventory closed, enable `auto-stats 1` and then
+    `settings-actions 1` with `task host --`.
+2.  Open Stats, then Settings on the unbound character. Choose **Connect**.
+3.  Check the full seed, slot name and number of checks to merge. Choose **No** to stay
+    unbound. To retry, reopen Settings. Choose **Yes** only for the intended room.
+4.  After confirmation, save the character normally to persist the binding. The server
+    can receive merged checks before that save.
+
+These controls still need Steam testing. A bound character uses its saved slot name and
+requires the same seed.
 Returning to the title disconnects the client. The library retries a dropped connection while
 the character is loaded. If the host log reports a failed binding, reload the character to retry
 the queued offline checks. If the unbound check log cannot be read, restore access to it and
@@ -224,9 +233,9 @@ Vein in the #19 fixture, even if the setting is later removed. Its library check
 `SaveGames\archipelago`, and sends the check once the character connects to its slot.
 
 Without `checks=`, a character binds only to a room generated from the apworld whose slot data
-this build reads: the versions, goal and settings in [data/README.md](data/README.md). It then gets
-the catalog's four items as their articles and reports the Add4 pickup as the catalog's location
-611000; the other Underground locations are not reported from the game yet. A room whose slot data
+this build reads: the versions, goal and settings in [data/README.md](data/README.md).
+The Underground catalog has 33 checks plus the optional Coin. The expanded set still
+needs in-game verification. A room whose slot data
 doesn't match gives nothing and the mod stays offline. A rig character never binds to a generated
 room, or a generated one to the rig. [Generated rooms](tools/README.md#generated-rooms) can be made
 locally for testing.

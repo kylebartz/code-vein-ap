@@ -10,12 +10,19 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
+#include "gml/archipelago/client.h"
+#include "gml/archipelago/session.h"
+
+#include "ap/bind_prompt.h"
+#include "ap/config.h"
 #include "ap/connection_menu.h"
 #include "ap/inventory_menu.h"
 #include "ap/menu_actions.h"
+#include "ap/new_game.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
 #include "base/error.h"
@@ -95,7 +102,14 @@ cv::PanelCaption ReadCaption(ue::GameThread game_thread, bool preview) {
         .held = held};
   }
 
-  if (preview) return {};
+  if (preview) {
+    const auto owner = CurrentBindOwner(game_thread);
+    if (!owner) return {};
+    return {.text = u"Archipelago\nUnbound",
+            .current = [shown = *owner](
+                           ue::GameThread thread) { return CurrentBindOwner(thread) == shown; },
+            .held = held};
+  }
   if (std::holds_alternative<UnboundCharacter>(identity)) {
     return {.text = u"Archipelago\nUnbound",
             .current =
@@ -283,13 +297,13 @@ MenuEffect SettingsSession::Refresh(ue::GameThread thread, Retry retry) {
 // Generation zero retires the policy for good. Held releases still reach it.
 void SettingsSession::Retire(ue::GameThread thread) {
   if (std::exchange(retired_, true)) return;
-  press_.reset();
+  click_.Reset();
   static_cast<void>(dialog_.Refresh(thread, 0, Retry::kUnknown));
 }
 
 SettingsReply SettingsSession::Down(ue::GameThread thread, cv::PointerButton button,
                                     cv::PointerHit hit, Retry retry) {
-  if (button == cv::PointerButton::kPrimary) press_.reset();
+  if (button == cv::PointerButton::kPrimary) click_.Reset();
   SettingsReply reply{.pointer = mouse_.Down(button, hit), .request = {}, .drafts = {}};
   // The receiver retires on another owner even for a stock edge.
   if (mouse_.Retired()) Retire(thread);
@@ -370,18 +384,17 @@ bool Enabled(const InventoryView& view, MenuTarget target) {
 // Steam's DownAndUp path broadcasts Released before Clicked in a single up.
 // Capture loss or a drag off the button can give Released alone (connection-ui.md,
 // "Native source for the adapter"). Only a new press can start another gesture.
-bool SettingsSession::Clicked(SettingsButton button, ButtonEvent event, std::uint64_t batch) {
+bool SettingsClick::Observe(SettingsButton button, ButtonEvent event, std::uint64_t batch,
+                            std::string_view status) {
   auto previous = std::exchange(press_, std::nullopt);
-  const auto view = View();
-  if (batch == 0 || button.control == 0 || !button.enabled || !button.gate_closed ||
-      !Enabled(view, button.target)) {
+  if (batch == 0 || button.control == 0 || !button.enabled || !button.gate_closed) {
     return false;
   }
   if (event == ButtonEvent::kPressed) {
-    press_ = Press{.button = button, .status = view.status};
+    press_ = Press{.button = button, .status = status};
     return false;
   }
-  if (!previous || previous->button != button || previous->status != view.status) return false;
+  if (!previous || previous->button != button || previous->status != status) return false;
   if (event == ButtonEvent::kReleased && previous->released == 0) {
     previous->released = batch;
     press_ = previous;
@@ -394,7 +407,9 @@ SettingsReply SettingsSession::Button(ue::GameThread thread, SettingsButton butt
   SettingsReply reply{};
   if (button.owner != owner_) return {.pointer = {}, .request = {}, .drafts = Stop(thread)};
   bool clear = Refresh(thread, retry).clear_drafts;
-  if (Clicked(button, event, batch)) {
+  const auto view = View();
+  if (!Enabled(view, button.target)) button.enabled = false;
+  if (click_.Observe(button, event, batch, view.status)) {
     auto& menu = dialog_.Input();
     static_cast<void>(
         menu.Press(button.target, {.selection = owner_.selection, .focus = owner_.focus}));
@@ -406,7 +421,7 @@ SettingsReply SettingsSession::Button(ue::GameThread thread, SettingsButton butt
 }
 
 Result<void> SettingsSession::CaptureLost(ue::GameThread thread) {
-  press_.reset();
+  click_.Reset();
   mouse_.CaptureLost();
   if (mouse_.Retired()) Retire(thread);
   return Drafts(thread, false);
@@ -456,7 +471,23 @@ cv::ActionView Actions(const InventoryView& view) {
           .confirm_disconnect = view.confirm_disconnect,
           .message = view.confirm_disconnect
                          ? u"Disconnect from Archipelago?"
-                         : ue::ToUtf16(view.error.empty() ? view.status : view.error)};
+                         : ue::ToUtf16(view.error.empty() ? view.status : view.error),
+          .offer = {}};
+}
+
+SettingsButton Control(const cv::ActionInput& input) {
+  // The panel verifies button ownership and the closed mouse gate before delivery.
+  return {.owner = input.owner,
+          .target = Target(input.target),
+          .control = input.control,
+          .enabled = true,
+          .gate_closed = true};
+}
+
+ButtonEvent EdgeOf(cv::ActionEvent event) {
+  if (event == cv::ActionEvent::kPressed) return ButtonEvent::kPressed;
+  if (event == cv::ActionEvent::kReleased) return ButtonEvent::kReleased;
+  return ButtonEvent::kClicked;
 }
 
 // Copies of a caption refer to one mount. Once a request queues, a fresh
@@ -484,6 +515,7 @@ class ConfiguredActions {
       session_.reset();
       return cv::ActionView{};
     }
+    if (input.event == kRefresh) return Fail("unexpected Settings refresh");
     return Edge(thread, input, *session_);
   }
 
@@ -491,21 +523,13 @@ class ConfiguredActions {
   Result<cv::ActionView> Edge(ue::GameThread thread, const cv::ActionInput& input,
                               SettingsSession& session) {
     if (!queued_) {
-      // The panel verifies button ownership and the closed mouse gate before delivery.
-      const SettingsButton button{.owner = input.owner,
-                                  .target = Target(input.target),
-                                  .control = input.control,
-                                  .enabled = true,
-                                  .gate_closed = true};
-      auto event = ButtonEvent::kClicked;
-      if (input.event == cv::ActionEvent::kPressed) event = ButtonEvent::kPressed;
-      if (input.event == cv::ActionEvent::kReleased) event = ButtonEvent::kReleased;
-      const auto reply = session.Button(thread, button, event, input.batch, ConnectionRetry());
+      const auto reply = session.Button(thread, Control(input), EdgeOf(input.event), input.batch,
+                                        ConnectionRetry());
       if (!reply.drafts) return std::unexpected(reply.drafts.error());
-      if (!reply.request) return cv::ActionView{.message = u"Request rejected"};
+      if (!reply.request) return cv::ActionView{.message = u"Request rejected", .offer = {}};
       queued_ = reply.queued;
     }
-    if (queued_) return cv::ActionView{.message = u"Request queued"};
+    if (queued_) return cv::ActionView{.message = u"Request queued", .offer = {}};
     return Actions(session.View());
   }
 
@@ -514,11 +538,166 @@ class ConfiguredActions {
   bool queued_ = false;
 };
 
+// Idle inspections only check for a transition. Read the live carrier when
+// presenting a new offer and on every input, never merely to keep it visible.
+enum class Progress : uint8_t { kUnchanged, kRefresh, kExpired, kRejected };
+
+Progress Inspect(const BindPromptView& shown) {
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (!state.client || state.bind_request != shown.request) return Progress::kExpired;
+  const auto status = state.consent.Status();
+  if (status == NewGameConsentStatus::kDeclined || status == NewGameConsentStatus::kFailed ||
+      status == NewGameConsentStatus::kIncompatible ||
+      state.client->State() == gml::archipelago::ConnectionState::kRefused) {
+    return Progress::kRejected;
+  }
+  if (!shown.offer) {
+    return status == NewGameConsentStatus::kOffered ? Progress::kRefresh : Progress::kUnchanged;
+  }
+  if (status == NewGameConsentStatus::kOffered &&
+      state.client->IsProposalCurrent(shown.offer->proposal_id) &&
+      state.client->IsConnected(shown.offer->connection_id)) {
+    return Progress::kUnchanged;
+  }
+  return Progress::kRefresh;
+}
+
+cv::ActionView BindingQuestion(const BindOffer& offer) {
+  return {.message = u"Bind this character?",
+          .confirm_bind = true,
+          .offer = u"Seed   " + ue::ToUtf16(offer.room.seed) + u"\nSlot   " +
+                   ue::ToUtf16(offer.room.slot_name) + u"\nChecks to merge   " +
+                   ue::ToUtf16(std::to_string(offer.unbound_checks))};
+}
+
+// A configured endpoint supplies the development form's draft only.
+// The waiting view and the explicit binding answer use the same BindPrompt
+// contract as a future editable form.
+class BindingActions {
+ public:
+  explicit BindingActions(BindOwner character) : character_(std::move(character)) {}
+
+  Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
+    using enum cv::ActionEvent;
+    if (input.event == kShow) {
+      if (owner_ || input.owner.generation == 0 || CurrentBindOwner(thread) != character_) {
+        return Fail("cannot open binding dialog");
+      }
+      owner_ = input.owner;
+      return view_ = {.connect = true, .message = u"Check configured room", .offer = {}};
+    }
+    if (owner_ != input.owner) return Fail("binding dialog owner changed");
+    if (input.event == kHide) {
+      CloseRequest(thread);
+      owner_.reset();
+      return cv::ActionView{};
+    }
+    if (input.event == kRefresh) return Refresh(thread);
+    if (CurrentBindOwner(thread) != character_ || !view_.Shows(input.target)) {
+      click_.Reset();
+      return Fail("binding action expired");
+    }
+    // A reconnect can beat the next idle refresh. Never let an older
+    // gesture act on or disconnect the replacement proposal.
+    if (shown_ && Inspect(*shown_) != Progress::kUnchanged) return Refresh(thread);
+    if (!click_.Observe(Control(input), EdgeOf(input.event), input.batch, {})) return view_;
+    if (input.target == cv::SettingsAction::kConnect) return Submit(thread);
+    return Answer(thread, input.target == cv::SettingsAction::kYes);
+  }
+
+ private:
+  void CloseRequest(ue::GameThread thread) {
+    click_.Reset();
+    if (shown_) runtime::DismissBindRequest(thread, character_, shown_->request);
+    shown_.reset();
+    prompt_ = {};
+  }
+
+  cv::ActionView Submit(ue::GameThread thread) {
+    auto& state = runtime::State();
+    const std::scoped_lock lock(state.mutex);
+    if (!state.connection) return view_ = {.message = u"Settings unavailable", .offer = {}};
+    const auto& config = *state.connection;
+    auto waiting = prompt_.Submit(thread, character_, config.server, config.slot, config.password);
+    if (!waiting) return view_ = {.connect = true, .message = u"Request rejected", .offer = {}};
+    shown_ = std::move(*waiting);
+    return view_ = {.message = u"Connecting. No to cancel.", .cancel_bind = true, .offer = {}};
+  }
+
+  Result<cv::ActionView> Refresh(ue::GameThread thread) {
+    if (!shown_) return Fail("no pending binding request");
+    switch (Inspect(*shown_)) {
+      case Progress::kUnchanged:
+        return view_;
+      case Progress::kExpired:
+        return Fail("binding request expired");
+      case Progress::kRejected:
+        CloseRequest(thread);
+        return view_ = {.connect = true, .message = u"Room or slot refused", .offer = {}};
+      case Progress::kRefresh:
+        break;
+    }
+
+    // Even a visually identical replacement offer needs a fresh press.
+    click_.Reset();
+    auto current = prompt_.Refresh(thread, shown_->request);
+    if (!current) return std::unexpected(current.error());
+    shown_ = std::move(*current);
+    if (shown_->offer) return view_ = BindingQuestion(*shown_->offer);
+    return view_ = {.message = u"Connecting. No to cancel.", .cancel_bind = true, .offer = {}};
+  }
+
+  Result<cv::ActionView> Answer(ue::GameThread thread, bool yes) {
+    if (!shown_) return Fail("no binding view");
+    if (yes) {
+      const auto confirmed = prompt_.Confirm(thread, *shown_);
+      if (!confirmed) return AfterFailure(thread);
+      CloseRequest(thread);
+      return view_ = {.message = u"Character bound", .offer = {}};
+    }
+    const auto back = prompt_.Back(thread, *shown_);
+    // No on a waiting view cannot decline a proposal that arrived during
+    // the press. Refresh to give the player the actual question.
+    if (!back && !shown_->offer) return Refresh(thread);
+    if (!back) return AfterFailure(thread);
+    CloseRequest(thread);
+    return view_ = {.connect = true, .message = u"Unbound", .offer = {}};
+  }
+
+  cv::ActionView AfterFailure(ue::GameThread thread) {
+    // A carrier write, readback or deferred native save can fail after the
+    // client commits. Only the same verified unbound owner may try again.
+    CloseRequest(thread);
+    if (CurrentBindOwner(thread) != character_) {
+      return view_ = {.message = u"Check character binding", .offer = {}};
+    }
+    return view_ = {.connect = true, .message = u"Request expired", .offer = {}};
+  }
+
+  BindOwner character_;
+  std::optional<cv::PointerOwner> owner_;
+  SettingsClick click_;
+  BindPrompt prompt_;
+  std::optional<BindPromptView> shown_;
+  cv::ActionView view_;
+};
+
 }  // namespace
 
 cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread) {
   auto caption = ReadCaption(game_thread, true);
-  if (caption.current) {
+  if (!caption.current) return caption;
+  if (auto character = CurrentBindOwner(game_thread)) {
+    caption.actions = [held = caption.held, actions = std::make_shared<BindingActions>(*character)](
+                          ue::GameThread thread,
+                          const cv::ActionInput& input) -> Result<cv::ActionView> {
+      if (input.event != cv::ActionEvent::kHide && !held(thread)) {
+        return Fail("Settings character changed");
+      }
+      return actions->Apply(thread, input);
+    };
+  } else {
     caption.actions = [current = caption.current, held = caption.held,
                        actions = std::make_shared<ConfiguredActions>()](
                           ue::GameThread thread,
