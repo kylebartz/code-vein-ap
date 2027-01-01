@@ -153,6 +153,7 @@ def sheet(catalog, plan):
         f"Veil chest: {chest} {_name(locations[chest])}",
         "Game evidence (future; the loopback does not prove it). Scripted order, not a route:",
         "Before: a fresh character; Map: Den of the Dead absent; count each article below.",
+        "Rule: every item Vein gains comes from its receipts 0-2, none from the six checks.",
     ]
     for step, (loc, item) in enumerate(plan["outbound"], 1):
         row = locations[loc]

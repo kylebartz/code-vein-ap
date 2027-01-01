@@ -191,6 +191,7 @@ class SheetTest(unittest.TestCase):
         self.assertEqual(self.lines[0], "Veil chest: 611030 RCU: Blue Hounds - shortcut chest")
         self.assertIn("the loopback does not prove it", self.lines[1])
         self.assertIn("Map: Den of the Dead absent", self.lines[2])
+        self.assertIn("every item Vein gains comes from its receipts 0-2", self.lines[3])
 
     def test_each_ground_step_needs_its_attributable_event(self):
         for number, actor in enumerate(("C", "C5", "R3", "UC5", "UC7"), 1):
