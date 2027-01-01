@@ -34,16 +34,16 @@ ubergraph can belong to different branches.
 
 | Surface | Evidence | Candidate insertion point |
 |---|---|---|
-| New Game | `WDT_TitleMenu_C` dispatches the highlighted piece through `DecideMenu`. The package calls `TitleMenuUIComponent:AssignNewSaveSlot` and `BP_TitleMenuUIComponent_C:StartAvatarCustomize`. The latter also calls `AssignNewSaveSlot`. | Open before either call can run. A hook at character creation would miss an assignment if the title branch already ran it. Live ordering is open. |
+| New Game | `WDT_TitleMenu_C` dispatches the highlighted piece through `DecideMenu`. The package calls `TitleMenuUIComponent:AssignNewSaveSlot` and `BP_TitleMenuUIComponent_C:StartAvatarCustomize`. The latter also calls `AssignNewSaveSlot`. | Keep both calls in the native flow. Offer connection after verifying the first persisted character ID (#96). |
 | Load Game | The title menu calls `MenuBase:OpenAnotherMenu` with `SaveDataMenu` and `WDT_SaveDataLoad_C`. The slot menu calls `RequestLoad(GetSaveInfos()[GetCurrentActualIndex()].SlotId)`. `BP_TitleMenuUIComponent_C:LoadGame` calls `/Script/Extensions.AppSaveManager:Load(self, Slot)`. | Keep native Load selection. Verify the character that actually loads before connecting. |
 | Continue | `WDT_TitleMenu_C` calls `RequestContinue`. The component eventually calls `ContinueGame`, which calls `AppSaveManager:Load(self, -1)`. The stock boot probe reads `GetContinueSlotIndex` first. | Keep the native resume target. Verify the loaded character before connecting. A save index cannot establish AP identity. |
 | Field | `WDT_FieldMenu_C:SwitchToMainMenuByEditionMain` uses `MenuBase:OpenAnotherMenu` for Status, Inventory and Matching. `WDT_FieldMenu_C:Finish` calls `MenuBase:EndListeningInput`. | Test an AP-owned child of the field menu and return through its menu stack. Reconnect operates on the current attached save. |
 
 `WDT_SaveDataLoad_C:DecideToDialog` also calls `TitleMenuUIComponent:RemoveSaveSlot`
-with the selected `SlotId`. Identify the original action before capturing the slot. Avoid
-sharing a deferred Continue or Load action with the delete path. Read the menu's save-info
-list for display and let the native New Game flow choose a free slot at confirmation. If
-the selection or owner changes while the form is open, discard the deferred action.
+with the selected `SlotId`. Avoid
+intercepting these actions. Leave slot assignment and full-save handling to the game.
+If the actual character changes while the connection form is open, discard the draft and
+any pending consent.
 
 The decoded `StartAvatarCustomize` also calls `AppSaveManager:ClearSaveData` and requests
 the `Title` to `AvatarCreation` transition. `RequestContinue` and `RequestLoad` request a
@@ -55,8 +55,9 @@ The effective cooked packages contain two literal requests for
 `StartGameWithNewlySavedata`, both from `AvatarCreation` to `FieldAsHost`.
 `MainGame_C:ExecuteUbergraph_MainGame` in `/Game/Maps/MainGame` makes one.
 `BP_AvatarCustomizeUIComponent_C:DecideFinalConfirmation` in the corresponding Blueprint
-package under `/Game/UserInterface/AvatarCustomize` makes the other. Both requests occur
-after the proposed title form. The first-save lifecycle is studied in #96.
+package under `/Game/UserInterface/AvatarCustomize` makes the other.
+Neither request proves that the first save has completed.
+See [first-save completion](save.md#first-save-completion) for #96.
 
 **Status:** static native disassembly, Steam 1.53.93354.
 `/Script/Extensions.AppSaveManager:IsExistSaveFile` with a negative slot returns whether
@@ -131,26 +132,27 @@ collection. The request's UTF-8 copy of the drafts is not wiped either.
 
 ## Archipelago boundary
 
-The pinned client contract supports connecting before creating a save, and an attached, bound
-binding supplies the slot name and excludes different seeds. Its
-`Connect(server, slot_name, password)` supports supplying a new endpoint. Code Vein's
-integration consumes its configuration at initialization and calls `ConnectAttached` after
-attachment and log validation. The title preflight needs a path to submit the draft and
-poll a sanitized result while the cold title is still open. The ordinary game-thread queue
-can drive this step: the engine ticks at the cold title, 60 times a second on the game thread
-([engine.md](engine.md#game-thread-at-the-cold-title), #102). Actual binding still waits on
-attachment and the library proposal. The selected save row alone cannot establish eligibility or consent.
-Use the saved slot as read-only only when `SaveBinding::Bound()` is true. An attached
-unbound save still needs an editable slot and the applicable binding proposal. Implementation and
-connection timing belong to #99 and #96.
+**New Game decision (#99).** Use the same connection flow for a newly saved character
+and an eligible unbound character selected through Load or Continue. Keep title input
+and the native first save independent of room availability. Verify the persisted ID
+before presenting the form. Validate the entered server and slot, show the full seed
+and slot name, and confirm only the current proposal for that ID and connection.
+Cancel leaves the character unbound and able to retry. Keep AP checks and deliveries
+disabled until binding succeeds. An already bound character retains offline play.
+
+**Implementation gap.** The configuration path currently connects after attachment
+and log validation and can confirm an eligible proposal automatically. The unwired
+pre-creation validation prototype does not implement this decision. The player path
+must require explicit consent, including on a later load of an unbound character.
+The slot becomes read-only once bound. Keep title polling out of this flow.
 
 At game-mod-libs pin `83c54b8`, the local fake-server test
 `fake_automatic_binding_recovers_from_a_precommit_failure` passed its
 `connection before save` subcase (seven assertions). It observes `Connected` before
 calling `LoadSave`. Four other fake-server cases passed (46 assertions): bound save seed
 and slot mismatches, an answer after a room change, and save attachment while the old
-connection retires. These check the library ordering on loopback. Title-screen polling
-and the saved identity handoff still need game-side evidence.
+connection retires. These are historical loopback checks. They do not
+verify the post-save player flow.
 
 ## Reproduce the dispatch probe
 
@@ -2138,12 +2140,12 @@ values. One trial per attachment, 240 s maximum, stop input at 200 s. No automat
     owner during editing. Only after clean closure test title return, travel, unload
     and hot reload separately. Invalidate the draft on owner loss and verify no
     callbacks, focus or widgets survive.
-3.  **New Game.** Intercept before either assignment. Leave a free slot beside occupied
-    ones. Test Back, invalid endpoint, refused slot and stale validation with zero assignments.
-    Require the room and compatible slot before resuming stock creation once. At the first
-    durable native identity recheck the same room, player and name against the current
-    proposal and answer its ID with explicit consent. Reject a changed proposal. Keep
-    randomized rewards blocked until ready. Verify occupied hashes and no title reload.
+3.  **New Game.** Leave a free slot beside occupied ones. Create and save normally with
+    the server unavailable. Verify the new ID and unchanged occupied files. Test Cancel,
+    invalid endpoint, refused slot and stale proposal. Require no binding, AP checks or
+    rewards, then retry on the same unbound character. Repeat after Load and Continue.
+    Confirm the current seed and slot and verify one binding to the same character.
+    Reject a changed connection or proposal. Check native handling of a full save list.
 4.  **Load and Continue.** Preserve all occupied cards, order and native prompts. Test Back,
     refresh, an empty list and a newer ineligible Continue target. After native load, verify
     eligibility and the actual character's binding before AP play. Test an unbound character,

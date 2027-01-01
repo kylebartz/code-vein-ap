@@ -771,9 +771,13 @@ in-game flow. Players click controls and type into text fields. The PC prologue 
 keybindings or controller navigation. Restore the original selection on Back or cancel.
 Retain the config file for development and automated tests.
 
-*   **New Game** asks for server, slot and password before character creation. Validate the
-    room and slot, then bind only after verifying the first persisted character ID and the
-    current proposal. No manual title reload. Cancellation must leave existing saves safe.
+*   **New Game** uses native character creation and the normal first save. After verifying
+    the persisted character ID, ask for server, slot and masked password. Validate the room
+    and slot, show the seed and slot name, and ask the player to confirm the current binding
+    proposal for that character. Keep AP checks and rewards disabled until binding succeeds.
+    Cancel leaves the character saved and unbound. Let the player retry from that character
+    without recreating it or manually reloading the title. A changed character, connection
+    or proposal requires fresh confirmation. Never infer consent from the config.
 *   **Load Game and Continue** use the native selection and resume paths. Keep all occupied
     slots visible in their original positions. After loading, verify the actual character's
     eligibility and binding before connecting or allowing AP play. Never switch characters
