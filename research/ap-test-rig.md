@@ -933,6 +933,23 @@ after UC5 until receipt 1. Check that UC7 gives Vein no Vivifier even though Scr
 receives one. Use the sheet to verify withholding, persistent flags and inventory
 changes separately. The scripted order makes no claim about a walkable route.
 
+### Steam Underground attempt
+
+On Steam 1.53.93354, development build `16bdfc6a`, a fresh Offline character
+entered room 140114 on a persistent local server. Declining the first offer
+disconnected the client. Both players still had empty ledgers. The second offer
+showed the same seed, slot Vein and zero checks to merge. Accepting it bound
+slot 1 once. Reopening Stats showed the expected identity. The tutorial Mistle
+was available before talking to Cruz. Resting there produced a second slot 0
+snapshot and changed the character file hash. Both ledgers were still empty.
+
+This attempt planned seven checks, with Oliver after the chest and before UC7
+and UC5. At the Underground entrance all seven vanilla articles had zero carried
+and stored, including the hammer and map. The character fell from a broken
+walkway before the first target. The journal recorded death and another snapshot.
+The server still showed no checks or receipts for either player. The attempt
+ended there. Withholding, deliveries, Goal and the route remain unverified.
+
 ### Recording a consent trial
 
 Start a fresh server and a new disposable Offline character with an empty check log.
