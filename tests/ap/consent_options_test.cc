@@ -156,6 +156,51 @@ TEST_CASE(
 }
 
 #ifdef CVAP_DEV
+TEST_CASE("Stats disconnects once when the generated room lacks slot data") {
+  const aptest::RuntimeFixture fixture;
+  fake::Server server;
+  ServeOptions(server, false, true);
+  server.SetHook({});  // The default Connected omits slot data.
+  test::Logged().clear();
+  LoadUnbound(fixture, server.Url());
+  const auto record = game->table;
+  test::OnGameThread([&](ue::GameThread thread) {
+    using enum cv::ActionEvent;
+    const auto caption = ap::ReadStatsPreview(thread);
+    REQUIRE(caption.actions);
+    const auto send = [&](cv::ActionEvent event) {
+      const auto view =
+          caption.actions(thread, {.owner = {.generation = 1, .selection = 1, .focus = 1},
+                                   .event = event,
+                                   .target = cv::SettingsAction::kConnect,
+                                   .control = 1,
+                                   .batch = 1});
+      REQUIRE(view);
+      return *view;
+    };
+    REQUIRE(send(kShow).connect);
+    REQUIRE(send(kPressed).connect);
+    REQUIRE(send(kReleased).connect);
+    REQUIRE(send(kClicked).cancel_bind);
+    const auto disconnects = [] {
+      return std::ranges::count_if(test::Logged(), [](const auto& line) {
+        return line.contains("Archipelago: disconnect requested");
+      });
+    };
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return disconnects() > 0 && server.OpenConnections() == 0;
+    }));
+    const auto refused = send(kRefresh);
+    CHECK_EQ(refused.message, u"Room or slot refused");
+    CHECK(refused.connect);
+    CHECK_FALSE(refused.confirm_bind);
+    REQUIRE(send(kHide).message.empty());
+    CHECK_EQ(disconnects(), 1);
+    CHECK_EQ(game->table, record);
+  });
+}
+
 TEST_CASE("Stats binds Vein only after approving the generated trial's offer") {
   // Only the handshake settings of the seed 140114 trial, not its placements.
   const aptest::RuntimeFixture fixture;

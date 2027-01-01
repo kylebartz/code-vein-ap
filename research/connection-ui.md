@@ -2078,6 +2078,8 @@ Connect submits the configured server, slot and password through `BindPrompt`.
 While waiting, No cancels. A current offer shows the full seed, slot name and count
 of unbound checks to merge. A Yes must still match that offer and its character.
 No leaves the character unbound. Reopen Settings to submit a fresh request.
+When a room lacks compatible slot data, the runtime disconnects once. The
+dialog can still show the refusal and offer Connect again.
 Test rejection, cancellation, retry, a changed proposal during a press and a
 character change before testing Yes. Verify that no checks or rewards occur
 before consent. Save normally after binding and verify the pair on cold Continue.

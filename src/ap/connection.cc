@@ -219,9 +219,10 @@ void DismissBindRequest(ue::GameThread thread, const BindOwner& owner, const Bin
       request.save_id != owner.save_id || !AwaitingConsent(state) || state.snapshot_blocked) {
     return;
   }
-  // This is teardown, never an answer to an unseen or replacement proposal.
+  // ProposeBinding already disconnected a declined room. It keeps the request
+  // until the dialog can show the refusal instead of treating it as expired.
   state.bind_request.reset();
-  RequestDisconnect(state, true);
+  if (state.consent.Status() != NewGameConsentStatus::kDeclined) RequestDisconnect(state, true);
 }
 #endif
 
