@@ -45,6 +45,12 @@ std::string Read(const fs::path& path) {
 
 }  // namespace
 
+TEST_CASE("a missing temporary directory cannot make the scratch root relative") {
+  auto scratch = Scratch::Create(NewPath().filename());
+  CHECK_FALSE(scratch.has_value());
+  if (scratch) CHECK(scratch->Cleanup().empty());
+}
+
 TEST_CASE("an existing root is never reused, and its sentinel survives") {
   const fs::path root = NewPath();
   fs::create_directory(root);

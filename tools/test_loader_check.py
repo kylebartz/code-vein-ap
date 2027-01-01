@@ -4,10 +4,12 @@ The PE images are built here from the PE format (Microsoft's PE/COFF specificati
 import directories), not by the tool.
 """
 
+import hashlib
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 import loader_check
@@ -126,6 +128,13 @@ NOTICES = b"icon\n" + b"".join(
 
 class LoaderCheckTest(unittest.TestCase):
     def setUp(self):
+        # Check the short fixture bodies against their own digests. The candidate ZIP
+        # check exercises the production digests against the two upstream files.
+        hashes = {
+            name: hashlib.sha256(license_text(name + " (fixture)").encode()).hexdigest()
+            for name in ("Zydis", "Zycore-C")
+        }
+        self.enterContext(mock.patch.dict(loader_check.LICENSE_SHA256, hashes))
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
     def zip(self, members):
@@ -279,9 +288,9 @@ class LoaderCheckTest(unittest.TestCase):
                 self.assertEqual(len(found), 1)
                 self.assertIn(f"no license for {library} (", found[0])
 
-    def test_each_mit_notice_needs_its_own_copyright_and_end(self):
+    def test_each_mit_notice_needs_its_own_complete_text(self):
         for year in ("2014", "2018"):
-            for part in (year, "Joel Höner", "SOFTWARE."):
+            for part in (year, "Joel Höner", "license text", "SOFTWARE."):
                 with self.subTest(year=year, part=part):
                     start = NOTICES.index(year.encode())
                     notices = NOTICES[:start] + NOTICES[start:].replace(part.encode(), b"other", 1)

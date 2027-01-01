@@ -60,9 +60,10 @@ Not verified:
 
 *   **On Windows**, whether the loader resolves GLOBALROOT forwarders for the game's imports and
     for `GetProcAddress`: the smoke test (below) checks it.
-*   **With MSVC**, whether its `link.exe` accepts the same `.def`. The `msvc-release-winmm`
-    preset exists but has not been built.
-*   **Ordinals**: our ordinals are 1–179 in name order, not the system DLL's. A module that
+*   **With MSVC**, whether the new lld-link selection works on the Windows runner.
+    Its link.exe rejected all 179 forwarders.
+*   **Ordinals**: the cross build assigns 1–181 in name order, including the mod contract
+    at 18 and 19. These numbers differ from the system DLL's. A module that
     imports winmm by ordinal would get the wrong function. The exe (Steam 1.53.93354, read-only,
     2026-12-31) imports winmm statically by name alone (`timeGetDevCaps`, `timeGetTime`,
     `timeBeginPeriod`), and has no delay-load import of it. Its ordinal imports are other DLLs'
@@ -234,7 +235,7 @@ uses [Zydis v4.1.0](https://github.com/zyantific/zydis/blob/v4.1.0/LICENSE).
 Its [zycore gitlink](https://github.com/zyantific/zydis/tree/v4.1.0/dependencies) pins
 [Zycore-C 74620ee](https://github.com/zyantific/zycore-c/blob/74620eefd233bec20daeb66e78e744ff06e273b7/LICENSE).
 The candidate fetches the two hash-pinned archives solely for their LICENSE files.
-The ZIP check requires the copyright lines and final sentence ending for each library.
+The ZIP check compares the SHA-256 of each complete notice with the upstream file.
 The cross-built ZIP contained both complete files byte for byte.
 
 ## Smoke test
@@ -247,6 +248,7 @@ in `case/` and the check failed on it. The programs:
 
 *   `winmm-smoke.exe`, the runner (`tests/loader/winmm_smoke.cc`). It imports only kernel32, has
     no `winmm.dll` beside it, and fails if one is loaded in it, at start or at the end.
+    A failed temporary directory lookup or relative scratch root stops the run before creation.
 *   `case/winmm-smoke-case.exe` (`tests/loader/winmm_smoke_case.cc`), beside a copy of the
     candidate's `winmm.dll`. It imports the game's three timer functions from winmm.dll by name, so
     Windows loads the candidate at its startup, as in the game.
@@ -281,7 +283,7 @@ calls work and that each of the 179 forwarded exports resolve into the same file
 3.  Read the output:
     *   `scratch: …`;
     *   five `pass` lines;
-    *   one `non-game: init: …` line, the mod's expected failure outside the game;
+    *   one `non-game: init: the pak folder is unknown on this build` line and no other init error;
     *   one `early exit reached: …` line;
     *   exit code 0.
     A `FAIL` line names the case and the count that differed; `left …` names a path it didn't
@@ -409,8 +411,7 @@ The Windows smoke program has yet to run.
 
 *   The smoke test on Windows 10 and 11, then the issue's clean Steam install: the title indicator,
     the log, the AP icon, a normal exit and the restore.
-*   The `msvc-release-winmm` build (CI's MSVC), and a first, manual run of the Loader candidate
-    workflow: prepared, never dispatched.
+*   Repeat the manual Windows workflow with lld-link and verify all smoke cases.
 *   The init-failure path (`gml_mod_init` nonzero or crashing): no case can make the linked mod's
     init fail, so the hook removal there is only reviewed.
 *   Whether the Windows CRT accepts `"wbx"` in `_wfopen_s` (the UCRT documents `x`). If not, the

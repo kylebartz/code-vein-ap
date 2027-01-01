@@ -16,6 +16,7 @@ release's preflight until the candidate is adopted.
 """
 
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import struct
@@ -50,6 +51,12 @@ LIBRARIES = (
     "Zydis (https://github.com/zyantific/zydis)",
     "Zycore-C (https://github.com/zyantific/zycore-c)",
 )
+
+# The two upstream LICENSE files at the revisions pinned in src/CMakeLists.txt.
+LICENSE_SHA256 = {
+    "Zydis": "e5e99718209e94baaf3e9cbf6f64aa3329c9e73c63b1ab47e10f29d81974e6f3",
+    "Zycore-C": "7991ec4481a82c51d196f7440fda34c578aab51f8b9c7023935c6e03b57638bd",
+}
 
 # The smoke test's folder, as the candidate build leaves it (src/loader/CMakeLists.txt).
 SMOKE = {
@@ -237,15 +244,13 @@ def check_notices(data, name):
         if not heading:
             found.append(f"{name}: {NOTICES} has no license for {library}")
             continue
-        year = {"Zydis": 2014, "Zycore-C": 2018}.get(library.split()[0])
-        if year:
-            prefix = (
-                f"The MIT License (MIT)\n\nCopyright (c) {year}-2024 Florian Bernd\n"
-                f"Copyright (c) {year}-2024 Joel Höner\n\n"
-            ).encode()
-            section = body.partition(b"\n\n\n")[0]
-            if not section.startswith(prefix) or not section.rstrip().endswith(b"SOFTWARE."):
-                found.append(f"{name}: {NOTICES} has an incomplete notice for {library}")
+        if expected := LICENSE_SHA256.get(library.split()[0]):
+            # Both LICENSE files end in two newlines. The next heading adds one.
+            section, separator, _ = body.partition(b"\n\n\n")
+            if separator:
+                section += b"\n\n"
+            if hashlib.sha256(section).hexdigest() != expected:
+                found.append(f"{name}: {NOTICES} has a changed notice for {library}")
     return found
 
 

@@ -165,7 +165,8 @@ int Forward(Scratch& scratch, const fs::path& templates) {
   Verdict non_game("non-game result (init returned, mod not running)");
   non_game.ExpectCount(CountPrefix(ran.log, ran.pid, "mod", "code-vein-ap "), 1,
                        "mod loaded lines");
-  non_game.ExpectCount(CountPrefix(ran.log, ran.pid, "mod", "init: "), 1, "mod start failures");
+  non_game.Expect(cvap::smoke::ExpectedStartup(ran.log, ran.pid),
+                  "expected only the unknown-build pak error");
   for (const auto& line : ran.log.lines) {
     if (line.source == "mod" && line.message.starts_with("init: ")) {
       std::println("non-game: {}", line.message);
@@ -235,9 +236,13 @@ int wmain(int argc, wchar_t** argv) {
     return 1;
   }
   std::error_code error;
+  const fs::path temp = fs::temp_directory_path(error);
+  if (error) {
+    std::println("FAIL runner: no temporary directory: {}", error.message());
+    return 1;
+  }
   const fs::path root =
-      fs::temp_directory_path(error) /
-      std::format("cvap-winmm-smoke-{}-{}", GetCurrentProcessId(), GetTickCount64());
+      temp / std::format("cvap-winmm-smoke-{}-{}", GetCurrentProcessId(), GetTickCount64());
   auto scratch = Scratch::Create(root);
   if (!scratch) {
     std::println("FAIL runner: {}", scratch.error());

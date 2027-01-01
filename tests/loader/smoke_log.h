@@ -93,6 +93,12 @@ inline size_t CountPrefix(const Log& log, uint32_t pid, std::string_view source,
   return count;
 }
 
+// Outside the game, Start must stop when build::FindPickupTexturePak checks the build.
+inline bool ExpectedStartup(const Log& log, uint32_t pid) {
+  return CountPrefix(log, pid, "mod", "init: ") == 1 &&
+         Count(log, pid, "mod", "init: the pak folder is unknown on this build") == 1;
+}
+
 // Lines from any process other than `pid`.
 inline size_t Foreign(const Log& log, uint32_t pid) {
   size_t count = 0;

@@ -26,6 +26,7 @@ namespace cvap::smoke {
 class Scratch {
  public:
   static std::expected<Scratch, std::string> Create(const std::filesystem::path& root) {
+    if (!root.is_absolute()) return std::unexpected("the scratch root must be absolute");
     std::error_code error;
     if (!std::filesystem::create_directory(root, error)) {
       return std::unexpected("won't use " + root.string() + ": " +

@@ -45,6 +45,17 @@ TEST_CASE("a refusal never counts as a start, nor a mod line as the loader's") {
   CHECK_EQ(Count(log, 100, "loader", "mod init returned"), 0);  // exact, not a prefix
 }
 
+TEST_CASE("only the unsupported build failure is expected outside the game") {
+  CHECK(ExpectedStartup(ParseLog(kLog), 100));
+  CHECK_FALSE(ExpectedStartup(ParseLog(kLog), 200));
+  CHECK_FALSE(
+      ExpectedStartup(ParseLog("10:00:00.003 ERROR mod    100 init: other failure\n"), 100));
+  CHECK_FALSE(ExpectedStartup(
+      ParseLog("10:00:00.001 ERROR mod    100 init: the pak folder is unknown on this build\n"
+               "10:00:00.002 ERROR mod    100 init: other failure\n"),
+      100));
+}
+
 TEST_CASE("lines without the five fields are counted as malformed, not read") {
   const Log log = ParseLog(
       "10:00:00.001 INFO loader 100\n"           // no message
