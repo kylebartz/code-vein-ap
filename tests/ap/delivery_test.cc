@@ -2687,7 +2687,12 @@ TEST_CASE("an earlier handshake cannot announce a later offline pickup collected
   // No game ticks while the first connection opens and drops. Hold the next handshake
   // until the offline pickup has been logged. The first missing list is now stale.
   server.Start();
-  REQUIRE(fake::WaitUntil([&] { return server.Count("LocationScouts") > 0; }));
+  // Keep AnswerOutbound installed through the package request that follows scouting.
+  // The default server would answer it with an empty foreign item table.
+  REQUIRE(fake::WaitUntil([&] {
+    return server.Count("LocationScouts") > 0 &&
+           CachedReward(saves, kGeneratedSeed, kUc4, "Bow", "Script");
+  }));
   const auto connects = server.Count("Connect");
   server.SetHook(
       [](fake::Conn&, const fake::json& command) { return command.value("cmd", "") == "Connect"; });

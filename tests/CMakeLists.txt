@@ -125,6 +125,10 @@ if(TARGET gml::archipelago)
       ap/consent_flow_test.cc
       ap/runtime_test.cc
   )
+  # With MSVC ASan this fixture exceeds the standard COFF section count (C1128).
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    set_property(SOURCE ap/delivery_test.cc APPEND PROPERTY COMPILE_OPTIONS /bigobj)
+  endif()
   # The generated catalog's shared_data.h, for slot data fixtures that follow its data version.
   target_include_directories(test_ap PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 endif()
