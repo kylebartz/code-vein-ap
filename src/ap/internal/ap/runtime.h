@@ -272,6 +272,12 @@ struct Saves {
 
 Saves& State();
 
+#ifdef CVAP_DEV
+// Closing a disappearing form retires only its own connection. A proposal may
+// already have arrived while the player was still looking at the waiting view.
+void DismissBindRequest(ue::GameThread thread, const BindOwner& owner, const BindRequest& request);
+#endif
+
 // The attached eligible character isn't bound yet: it takes no check, reward or grant until
 // the player consents to an offer and the binding is committed (docs/scope.md).
 [[nodiscard]] bool AwaitingConsent(const Saves& state);
