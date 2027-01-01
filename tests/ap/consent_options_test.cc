@@ -164,6 +164,7 @@ TEST_CASE("Stats disconnects once when the generated room lacks slot data") {
   test::Logged().clear();
   LoadUnbound(fixture, server.Url());
   const auto record = game->table;
+
   test::OnGameThread([&](ue::GameThread thread) {
     using enum cv::ActionEvent;
     const auto caption = ap::ReadStatsPreview(thread);
@@ -178,10 +179,12 @@ TEST_CASE("Stats disconnects once when the generated room lacks slot data") {
       REQUIRE(view);
       return *view;
     };
+
     REQUIRE(send(kShow).connect);
     REQUIRE(send(kPressed).connect);
     REQUIRE(send(kReleased).connect);
     REQUIRE(send(kClicked).cancel_bind);
+
     const auto disconnects = [] {
       return std::ranges::count_if(test::Logged(), [](const auto& line) {
         return line.contains("Archipelago: disconnect requested");
@@ -191,6 +194,7 @@ TEST_CASE("Stats disconnects once when the generated room lacks slot data") {
       Tick();
       return disconnects() > 0 && server.OpenConnections() == 0;
     }));
+
     const auto refused = send(kRefresh);
     CHECK_EQ(refused.message, u"Room or slot refused");
     CHECK(refused.connect);
