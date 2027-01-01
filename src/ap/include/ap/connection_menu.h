@@ -21,6 +21,9 @@ struct BoundCharacter {
 };
 using MenuIdentity = std::variant<UnverifiedCharacter, UnboundCharacter, BoundCharacter>;
 
+// Require the offer and the saved identity to name the same room in native text.
+[[nodiscard]] bool DisplayableRoom(const std::string& seed, int slot, const std::string& slot_name);
+
 // Read in a queued game-thread job on field menu open, never per tick (the carrier read scans
 // the progress table). Discard on departure. This snapshot cannot identify
 // a title row or authorize play (research/connection-ui.md).

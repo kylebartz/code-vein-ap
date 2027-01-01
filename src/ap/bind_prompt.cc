@@ -44,9 +44,15 @@ Result<void> BindPrompt::Confirm(ue::GameThread thread, const BindPromptView& sh
 Result<void> BindPrompt::Back(ue::GameThread thread, const BindPromptView& shown) {
   thread.Check();
   if (current_ != shown) return Fail("the binding prompt changed");
+  if (!shown.offer) {
+    // The offer may have arrived before the waiting view refreshed. Keep this
+    // request available for Refresh. Back cannot decline an unseen proposal.
+    auto cancelled = CancelBindRequest(thread, shown.request);
+    if (cancelled) current_.reset();
+    return cancelled;
+  }
   current_.reset();
-  if (shown.offer) return DeclineBindOffer(thread, *shown.offer);
-  return CancelBindRequest(thread, shown.request);
+  return DeclineBindOffer(thread, *shown.offer);
 }
 
 }  // namespace cvap::ap

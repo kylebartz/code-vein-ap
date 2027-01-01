@@ -117,6 +117,7 @@ if(TARGET gml::archipelago)
       ap/inventory_menu_test.cc
       ap/delivery_test.cc
       ap/generated_test.cc
+      ap/new_game_test.cc
       ap/outbound_row_test.cc
       ap/resume_test.cc
       ap/consent_rules_test.cc

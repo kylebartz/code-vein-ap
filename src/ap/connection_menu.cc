@@ -28,6 +28,12 @@ bool Displayable(const std::string& value) {
 
 }  // namespace
 
+bool DisplayableRoom(const std::string& seed, int slot, const std::string& slot_name) {
+  // SaveBinding::Encode and Decode reserve a single dash for an unbound seed
+  // (game-mod-libs archipelago/src/items.cc). Reject it before committing any checks.
+  return slot > 0 && seed != "-" && Displayable(seed) && Displayable(slot_name);
+}
+
 MenuIdentity ReadMenuIdentity(ue::GameThread game_thread) {
   game_thread.Check();
   if (!CharacterReady(game_thread) || cv::AtTitle(game_thread)) return UnverifiedCharacter{};
@@ -57,7 +63,7 @@ MenuIdentity ReadMenuIdentity(ue::GameThread game_thread) {
   }
 
   if (!saved->Bound() && saved->slot == -1 && saved->slot_name.empty()) return UnboundCharacter{};
-  if (saved->slot <= 0 || !Displayable(saved->seed) || !Displayable(saved->slot_name)) {
+  if (!DisplayableRoom(saved->seed, saved->slot, saved->slot_name)) {
     return UnverifiedCharacter{};
   }
   return BoundCharacter{.seed = saved->seed,

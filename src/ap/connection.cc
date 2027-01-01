@@ -253,7 +253,8 @@ static void ProposeBinding(ue::GameThread /*game_thread*/, Saves& state,
   if (!state.client->IsProposalCurrent(proposal.proposal_id)) return;
   const bool rig = RigChecks(state);
   const auto owned = Owned(state, rig);
-  if (!BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {
+  if (!DisplayableRoom(proposal.seed, proposal.slot, proposal.slot_name) ||
+      !BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {
     const auto declined = state.consent.Decline(*state.client);
     if (declined) {
       RequestDisconnect(state, true);

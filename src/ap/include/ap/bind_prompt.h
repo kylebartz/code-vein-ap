@@ -26,7 +26,8 @@ struct BindPromptView {
 
 // One game-thread prompt per unbound character's dialog. Discard on owner loss or reload.
 // Only completed player actions call Submit, Confirm or Back. Close the answered view even
-// on failure. To retry, submit fresh drafts without reloading the character.
+// on failure. If Back from a waiting view loses a race with a new offer, refresh
+// that request before answering. To retry, submit fresh drafts on the same character.
 class BindPrompt {
  public:
   // Pass the owner captured when the form opened. The prompt retains no draft.

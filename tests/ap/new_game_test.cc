@@ -296,6 +296,34 @@ TEST_CASE("new_game_consent_offers_nothing_for_an_incompatible_room") {
   }
 }
 
+TEST_CASE("new_game_consent_requires_a_room_the_character_can_store_and_display") {
+  const TempDir dir;
+  Room room;
+  auto identity = kRoom;
+  SUBCASE("empty seed") { identity.seed.clear(); }
+  SUBCASE("the binding's unbound marker") { identity.seed = "-"; }
+  SUBCASE("seed truncated by native text") { identity.seed = std::string("abc\0def", 7); }
+  SUBCASE("multiline seed") { identity.seed = "abc\ndef"; }
+  SUBCASE("slot zero") { identity.slot = 0; }
+  SUBCASE("multiline name") { identity.slot_name = "Player\rOne"; }
+  room.server.WithRoom([&](fake::Room& r) {
+    r.seed = identity.seed;
+    r.slot = identity.slot;
+    r.slot_name = identity.slot_name;
+    r.players[r.slot] = identity.slot_name;
+    r.games[r.slot] = r.game;
+  });
+
+  Game game(dir.path);
+  NewCharacter(game);
+  game.Connect(room.server, identity.slot_name);
+  REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+  REQUIRE_EQ(game.Count<ev::BindProposed>(), 1);
+  CHECK(game.consent.Status() == Status::kIncompatible);
+  CHECK_FALSE(game.consent.Offer(game.client));
+  CHECK(game.Unbound());
+}
+
 TEST_CASE("new_game_consent_binds_only_the_exact_current_offer") {
   const TempDir dir;
   const Room room;

@@ -13,6 +13,7 @@
 #include "gml/archipelago/items.h"
 #include "gml/archipelago/session.h"
 
+#include "ap/connection_menu.h"
 #include "ap/generated.h"
 #include "base/error.h"
 
@@ -94,7 +95,8 @@ void NewGameConsent::OnConnected(const ev::Connected& connected) {
   connection_ = Connection{
       .room = room,
       .id = connected.connection_id,
-      .compatible = BindingAllowed(mode_ == NewGameMode::kDeliveryRig, {},
+      .compatible = DisplayableRoom(room.seed, room.slot, room.slot_name) &&
+                    BindingAllowed(mode_ == NewGameMode::kDeliveryRig, {},
                                    SlotCompatible(connected.slot_data), room.seed, room.slot)};
   if (!proposal_) return;
   if (!proposal_->paired && proposal_->offer.room == room) {
@@ -134,7 +136,7 @@ Result<bool> NewGameConsent::Confirm(archipelago::Client& client, const BindOffe
   if (!client.AnswerBind(shown.proposal_id, archipelago::BindDecision::kConfirm)) return false;
 
   const auto binding = client.Binding();
-  if (binding.save_id != save_id_ || RoomOf(binding) != shown.room) {
+  if (!binding.Bound() || binding.save_id != save_id_ || RoomOf(binding) != shown.room) {
     end_ = NewGameConsentStatus::kFailed;
     return Fail("Archipelago did not bind the new character");
   }

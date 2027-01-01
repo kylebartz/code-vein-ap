@@ -128,6 +128,17 @@ TEST_CASE("Back while waiting or offered allows a new binding prompt without a r
     REQUIRE(first);
     auto shown = *first;
     SUBCASE("still waiting") {}
+    SUBCASE("the offer arrived before Back but the waiting view had not refreshed") {
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return ap::PendingBindOffer(thread, first->request).has_value();
+      }));
+      CHECK_FALSE(prompt.Back(thread, shown));
+      const auto refreshed = prompt.Refresh(thread, first->request);
+      REQUIRE(refreshed);
+      REQUIRE(refreshed->offer.has_value());
+      shown = *refreshed;
+    }
     SUBCASE("declining an offer") { shown = Await(thread, prompt, first->request); }
     REQUIRE(prompt.Back(thread, shown));
     CHECK_FALSE(prompt.Refresh(thread, first->request));

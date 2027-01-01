@@ -149,7 +149,11 @@ no form and the game keeps its vanilla awards.
 
 `BindPrompt` accepts the server, slot and password for one verified attachment.
 It keeps no credentials. The waiting view belongs to one submission. Back cancels
-only that request. The offered view includes the full seed, slot name and number of
+only that request. If an offer arrives just before Back, the waiting view can
+still refresh. Only a displayed offer can be declined. A room needs a positive
+slot and names that survive conversion to native text. The seed cannot be the
+single dash reserved for an unbound save in the library's encoding.
+The offered view includes the full seed, slot name and number of
 checks already in the unbound log. Both Yes and No must match that view, including
 the hidden attachment, connection and proposal identifiers. A fresh submission
 can retry on the same character. Retire the view when its owner goes away.

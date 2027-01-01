@@ -544,7 +544,8 @@ TEST_CASE("a bound character still connects by itself and plays disconnected") {
 TEST_CASE("a room the character can't bind to is declined without an offer") {
   const RuntimeFixture fixture;
   fake::Server server;
-  Serve(server, ap::kRigSeed);  // the rig's room under a generated room's config
+  SUBCASE("the rig under a generated room config") { Serve(server, ap::kRigSeed); }
+  SUBCASE("the unbound marker as a generated seed") { Serve(server, "-"); }
   REQUIRE(ap::Start(Install(fixture, server.Url())));
   Load(Record(archipelago::SaveBinding::Create()));
   Ticks(5);
