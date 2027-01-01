@@ -173,11 +173,10 @@ legacy checks and sent them. A carrier write failure blocks play and requests
 a disconnect. It cannot roll back a committed merge. Publication updates the
 live carrier. The next native character save persists it.
 
-Loopback tests drive the prompt and runtime using a local game-mod-libs source
-override at `ad390c9` with `RequestConnect`, `IsConnected`, `IsProposalCurrent` and
-`IsDisconnected`. The repository pin lacks these calls. Native consent controls,
-real credential reads and Steam evidence
-remain open. No title interception or title polling is needed.
+The pinned game-mod-libs client exposes `RequestConnect`, `IsConnected`,
+`IsProposalCurrent` and `IsDisconnected`. Loopback tests drive the prompt and
+runtime against the client. Native consent controls, real credential reads
+and Steam evidence remain open. No title interception or title polling is needed.
 
 At game-mod-libs pin `83c54b8`, the local fake-server test
 `fake_automatic_binding_recovers_from_a_precommit_failure` passed its
