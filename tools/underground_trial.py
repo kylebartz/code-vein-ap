@@ -177,12 +177,16 @@ def sheet(catalog, plan):
                 "with the award withheld and a persistent hold"
             )
         if loc == _UC5:
-            lines.append("  Map: Den of the Dead still absent after the pickup")
+            lines.append(
+                "  Map: Den of the Dead still absent after the pickup, until Vein receipt 1"
+            )
     lines.append("Checkpoint: Vein has 6 checked, 0 receipts; Script 6 receipts, indexes 0-5")
     for step, (kind, loc, item) in enumerate(plan["deliveries"], 1):
         row = items[item]
         count, article = row["count"], row["article"]
-        lines.append(f"Delivery {step} ({kind}): Script checks {loc}; Vein receipt {step - 1}")
+        lines.append(
+            f"Delivery {step} ({kind}): Script checks {loc}; Vein receipt index {step - 1}"
+        )
         lines.append(f"  inventory: +{count} {article} ({_name(row)})")
     return lines
 

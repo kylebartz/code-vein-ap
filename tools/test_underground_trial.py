@@ -14,9 +14,9 @@ from unittest import mock
 import underground_trial as trial_tool
 
 _ROOT = Path(__file__).resolve().parents[1]
-# Seed 140114's placements, (item, receiving slot, flags), as w39-rehearsal's oracle lists them
-# from its first full match (local/w40/oracle.json, seed name 33583080539547898152). Flags are
-# not part of the oracle and play no part in the trial.
+# Seed 140114's placements, (item, receiving slot), from its spoiler (seed name
+# 33583080539547898152, sha256 145a117a...), the rehearsal's first full match; cross-checked against
+# w40-rehearsal's loopback oracle. Flags play no part in the trial.
 _VEIN = {
     611000: (610022, 1), 611001: (610009, 1), 611002: (610013, 1), 611003: (610016, 2),
     611005: (610013, 2), 611006: (610000, 1), 611007: (610000, 1), 611008: (610007, 2),
@@ -53,7 +53,7 @@ _DATA = {
     "partner": "none",
 }
 _SLOT_DATA = {1: _DATA, 2: _DATA}
-# The oracle's steps and ledgers (local/w40/oracle.json).
+# The steps and ledgers the spoiler gives, as w40-rehearsal's loopback oracle recorded them.
 _OUTBOUND = [
     (611008, 610007),  # C: Loss Shard (S)
     (611018, 610018),  # C5: Loss Shard (L)
@@ -203,7 +203,9 @@ class SheetTest(unittest.TestCase):
             self.assertIn("'a removed trigger' does not identify the actor", step)
 
     def test_uc5_keeps_the_map_absent_and_uc7_gains_no_vivifier(self):
-        self.assertIn("Map: Den of the Dead still absent after the pickup", self.step(4))
+        self.assertIn(
+            "Map: Den of the Dead still absent after the pickup, until Vein receipt 1", self.step(4)
+        )
         self.assertIn("Script's item is the vanilla Vivifier: Vein gains none", self.step(5))
         self.assertNotIn("Vein gains none", self.step(1))
 
@@ -223,10 +225,11 @@ class _Room:
         self.received = {1: [], 2: []}
         self.clients = collections.defaultdict(list)
         self.tamper = tamper or (lambda finder, location, receipt: [(None, receipt)])
+        self.after_sync = {}  # slot: receipt the room adds once a tracker read that slot
 
     @contextlib.contextmanager
     def connect(self, port, name, tags=("AP",)):
-        del port, tags
+        del port
         slot = next(number for number, other in _NAMES.items() if other == name)
         client = _Client(self, slot)
         self.clients[slot].append(client)
@@ -234,6 +237,11 @@ class _Room:
             yield client, {"slot": slot, "checked_locations": list(self.checked[slot])}
         finally:
             self.clients[slot].remove(client)
+            if "Tracker" in tags and slot in self.after_sync:
+                late = self.after_sync.pop(slot)
+                self.received[slot].append(late)
+                for other in self.clients[slot]:
+                    other.packets.append({"index": len(self.received[slot]) - 1, "items": [late]})
 
     def check(self, client, connected, location):
         del connected
@@ -300,6 +308,13 @@ class RouteTest(unittest.TestCase):
 
         with self.assertRaisesRegex(RuntimeError, "Vein received"):
             self.play(_Room(_PLACEMENTS, echo))
+
+    def test_a_vein_receipt_after_the_checkpoint_sync_fails(self):
+        room = _Room(_PLACEMENTS)
+        room.after_sync[1] = (_HEAVY_AXE, 611001, 2)  # after the checkpoint, before any delivery
+        with self.assertRaisesRegex(RuntimeError, "Vein expected"):
+            self.play(room)
+        self.assertEqual(room.checked[2], [611012])
 
     def test_a_misindexed_or_extra_script_receipt_fails(self):
         def double(finder, location, receipt):
