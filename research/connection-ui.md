@@ -2076,15 +2076,23 @@ this checkout.
     remove a multicast button delegate. The single-cast input action helpers do not identify
     a completed click on a specific control. A weak delegate and an outer alone cannot keep a
     receiver alive. `ue::StillAt` checks a slot and object address without the weak serial.
-*   **Button handlers (unverified).** Observing the three native button handlers could avoid
-    managing delegates. First establish how to distinguish a release followed by a click in
-    the same input dispatch from capture loss followed by an unrelated click. Event order
-    alone leaves this ambiguous. Also verify input origin, object lifetime through teardown
-    and the game's calling conventions. No hooks or delegate arrays were added.
+*   **What a click must prove (#97).** One primary gesture must start and finish on
+    the same enabled control for the same owner and action. Stock drags must stay paired
+    and the dimmer must block background actions. The [menu scope](../docs/scope.md#connection-menus)
+    does not require identifying the physical device behind a pointer event.
+*   **Button handlers (unverified).** The Steam SDK's pressed, released and clicked
+    delegates carry no pointer event. They cannot distinguish a mouse click from a key,
+    touch or virtual cursor activation. The executable contains Slate button source paths,
+    which establish neither event order nor capture behavior. Before relying on a native
+    click, verify that the configured button itself enforces pairing and cancellation
+    across all enabled activation paths. Test drag-in, drag-off, capture loss followed by
+    an unrelated release, then a fresh click. Only the fresh click should act, once.
+    Event order alone cannot tie two callbacks to one input dispatch. No button hooks or
+    delegate arrays were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview
-    down exists only for the down edge. The edge source has to sit above widget routing, in
+    down exists only for the down edge. Possible sources above widget routing include
     `FSlateApplication`'s mouse down, up and capture-release paths. Hits would come from the
     controls' cached geometry (already read by `settings-pointer`), and `captured` from the
     control's `HasMouseCapture` at the up.
