@@ -950,6 +950,41 @@ walkway before the first target. The journal recorded death and another snapshot
 The server still showed no checks or receipts for either player. The attempt
 ended there. Withholding, deliveries, Goal and the route remain unverified.
 
+### Targeted Steam checks
+
+On 2027-01-01, Steam 1.53.93354, game Offline, development `3e2a393`.
+A [separate consent trial](connection-ui.md#settings-follow-up-on-steam)
+checked the revised prompt. For the six checks, a disposable build added
+only development positioning targets for the five ground actors and the
+veil chest. It used an already bound fixture and a fresh server for 140114.
+The order below follows this run, independent of the scripted order.
+
+| Actor | Check | Script receipt index | Item |
+|---|---|---|---|
+| C | 611008 | 0 | 610007 |
+| C5 | 611018 | 1 | 610018 |
+| R3 | 611023 | 2 | 610008 |
+| BP_ItemBox4_2171 | 611030 | 3 | 610023 |
+| UC7 | 611028 | 4 | 610017 |
+| UC5 on St02_St05_GameBP | 611026 | 5 | 610009 |
+
+Each named award was withheld and each check confirmed once. The six vanilla
+counts stayed unchanged through the checkpoint. Vein had no receipts and no
+map. Script then checked 611012, 611014 and 611003. Vein received Regen
+Inducer ×5 (three carried, two stored), Map: Den of the Dead and Blue Hounds
+at indices 0, 1 and 2. The map flag became true. Counts held through rest,
+a development death and respawn, hot reload and cold Continue. The chest
+remained open. The server still had six Vein checks and three receipts.
+The [Seal and Goal trial](bosses.md#seal-room-on-steam) used a different room.
+
+Near the arena `task game-test` passed 16/16 including reload with the
+expanded catalog. This does not certify every timing sample. In the pickup
+window one of 11 ground input calls exceeded 10 µs (worst 13.8 µs). Eight
+queue steps exceeded 2 ms (longest 13.2 ms loading the character binding).
+Cold startup reached 4.8 ms for character save hooks. The suite interval
+itself included a 10.4 µs simulated refusal and a 3.8 ms save hooks step.
+Natural traversal, map use with Davis and an uninterrupted playtest remain open.
+
 ### Recording a consent trial
 
 Start a fresh server and a new disposable Offline character with an empty check log.

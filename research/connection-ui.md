@@ -2118,7 +2118,19 @@ After this trial the development dialog positions the measured offer immediately
 above Settings, aligned left for short text and centered for wider names. The
 binding question and queued result direct the player to reopen Stats. A binding
 changes the identity generation and retires the old view. Do not depend on its
-last message staying visible. The new placement and wording still need a Steam check.
+last message staying visible. [The follow-up](#settings-follow-up-on-steam) checked the short slot name.
+
+### Settings follow-up on Steam
+
+On 2027-01-01, Steam 1.53.93354 with development build `3e2a393`, the
+offer for seed 33583080539547898152, Vein and zero checks appeared above
+the dialog. All three lines were visible at 3840×2160. Choosing **No** left the character
+unbound. Connect offered the same room again. Yes removed the preview.
+Reopening Stats showed the bound green card. The disconnect confirmation
+and subsequent Connect both left the old color with the queued message
+until Stats reopened, first red and then green. The read-only view showed
+actions disabled. This used configured credentials. Wider names, other
+resolutions and editable fields remain open.
 
 ### Configured Settings buttons
 

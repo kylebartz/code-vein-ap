@@ -231,18 +231,15 @@ article granted through the [development grant path](granting.md#awards), whose 
 a bundle, a veil, the map, the Regen Extension Factor and weapons. Only some placements and
 kinds were exercised in the game, so the list under [Open](#open) stands before players use it.
 
+The [targeted Steam trial](ap-test-rig.md#targeted-steam-checks) verified replacement
+at C, C5, R3, UC7, UC5 after the level change and BP_ItemBox4_2171. A bundle,
+the map and a veil arrived separately. Sixteen suites passed near the arena.
+
 ## Open
 
-*   **Before players use the 34-check catalog (#124, needs the game).** In the game, replacement
-    was verified only at Add4 and the Coin (ground), the first chest (a weapon) and Oliver. A
-    release whose gain isn't the one the withhold expects would give the vanilla item as well as
-    the check, so replace and report a sample of each new case on Steam: a bundle (C, Regen
-    Inducer ×5), the map at UC5 after the level change to `St02_St05_GameBP`, the Regen Extension
-    Factor (R3), UC7 past the arena, and a veil chest (BP_ItemBox3_1607 or BP_ItemBox4_2171).
-    Deliver a bundle, the map and a veil as receipts. Run `task game-test` with 27 published
-    ground rules and six chest rules (the measured budgets had three and one), hide a collected
-    ground item on each level, and save, reload and cold Continue with pending extra-block
-    checks. Restore the disposable saves afterwards.
+*   Investigate individual hook and queue budget overruns. Check hiding on each
+    level and cold Continue with pending extra-block checks. The targeted trial
+    had already confirmed all six checks before saving.
 *   Walk the exit-side route and check which placements can hold progression, which decides
     UC5's and UC7's Seal restriction. Resolve the [remaining map overlaps](poptracker.md#map-calibration),
     the Mistle and off-floor positions, compare each label and marker in the game and test the

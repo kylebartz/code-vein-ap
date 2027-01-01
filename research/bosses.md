@@ -1380,6 +1380,23 @@ other approaches, slides, corners, a nearby wall, knockback, partners, release a
 re-press without retreat, reload or receipt during pressure and successful passage
 on this build. F tested stationary receipt and a Mistle reload only.
 
+## Seal room on Steam
+
+On 2027-01-01, Steam 1.53.93354 Offline, development `3e2a393`, a
+disposable unbound save accepted Vein in data version 3 room 124103.
+Both check lists started empty. From `oliver-outside` the approach stopped
+at x −17040. The centered warning named Seal: Oliver Collins. Script checked
+611033. Vein received 610004 at index 0. The gate restored
+`GEZ_BossWall_OverlapPawn` and the next approach activated Oliver.
+
+The isolated combat assist kept the player at full health and reduced enemy
+health for a short attack fixture. The reward call for `Boss_St02` logged
+`award_withheld=1`. No Sledgehammer entered inventory. The server confirmed
+611003 once, returned 610005 at index 1 (three carried and two stored) and
+reported Goal for Vein (30), with Script at 5. The completion notice appeared
+during the transition. The trial ended at the vestige with no pause menu
+on Escape. Combat difficulty, the memory and onward travel remain untested.
+
 ## Open
 
 *   After a withheld win (above), are the Berserker Core, travel and a cold Continue unchanged,

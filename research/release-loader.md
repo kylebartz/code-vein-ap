@@ -5,12 +5,12 @@ What gets the mod into the game for a player, with nothing else installed. The c
 the mod and a small loader. It is built only by the `*-release-winmm` presets
 (`task release-candidate`). The default release (`task package`) and the development install
 (Ultimate ASI Loader, `scripts/hot-reload-host.asi`, `scripts/code-vein-ap.dll`) are unchanged
-until the candidate is verified in the game. The player instructions, the release notes and the
+pending the loader decision. The player instructions, the release notes and the
 loader decision ([scope.md](../docs/scope.md#decide), AGENTS.md) are not changed yet.
 
 Status: **partial**. The Linux cross build and the MSVC build with lld-link passed.
-The standalone smoke test passed on Windows Server 2025. Desktop Windows and Steam
-testing remain open.
+The standalone smoke test passed on Windows Server 2025. The [Windows 11 trial](#windows-11-and-steam)
+covered the cross-built runner and one Steam session.
 
 ## Why winmm.dll
 
@@ -121,7 +121,7 @@ No refusal contains another event's text.
 
 | Case | What happens | Shown by |
 |---|---|---|
-| Normal start | `DllMain` (attach) only pins the DLL and, once it is pinned, starts one startup thread. That thread runs once the loader lock is free, opens the log, takes the start checks (`loader/start_policy.h`) and calls `gml_mod_init` once (`mod init returned 0`) | smoke `forward`: once each, this process only; game: not yet |
+| Normal start | `DllMain` (attach) only pins the DLL and, once it is pinned, starts one startup thread. That thread runs once the loader lock is free, opens the log, takes the start checks (`loader/start_policy.h`) and calls `gml_mod_init` once (`mod init returned 0`) | smoke `forward`: once each, this process only; one Steam start on Windows 11 |
 | Normal quit | the game's `ExitProcess`: no shutdown call, nothing at detach. The mod's state on disk is what it had committed, as in development (README: evidence held only in memory is lost at exit) | smoke `forward` (return from main, exit 0 within 30 s) |
 | Startup failure (the mod's) | `OnInit` logs its error and still returns true, as under the host. Outside the game that is always the case: the mod finds no supported build, so the smoke test reports it apart, as `non-game` | smoke `forward`: the mod's `init: …` line, exactly once |
 | Startup failure (init's) | if `gml_mod_init` returns nonzero or crashes (SEH, as the host does), the loader removes every hook it installed and logs it; the code stays mapped, since its threads may run | not exercised (the mod's init always returns 0) |
@@ -265,7 +265,8 @@ the case's own fixtures and runs the case program there, with a 30 s bound (term
 removes:
 
 *   the root and each folder are created new, and an existing one is refused, never reused;
-*   files are created exclusively (`"wbx"`, `copy_options::none`), never overwritten;
+*   files are created exclusively (`_O_EXCL` on Windows, `"wbx"` elsewhere,
+    `copy_options::none`), never overwritten;
 *   relative paths can't leave the root;
 *   cleanup removes only what it made, plus the loader's two known outputs if a case left them
     (the log and its folder). It removes them newest first, one path at a time, never
@@ -420,7 +421,7 @@ comparison. The five smoke verdicts passed on four case processes.
 
 *   Forwarding and normal quit passed, including all 179 system-file comparisons.
 *   The same process logged exactly the expected startup failure outside the game,
-    `init: the pak folder is unknown on this build`. Game startup remains untested.
+    `init: the pak folder is unknown on this build`. That check runs outside the game.
 *   The second copy stayed mapped and refused startup. The first copy initialized once
     and reported the same expected error.
 *   The development install blocked initialization and its fixture survived intact.
@@ -437,10 +438,31 @@ clang-tidy. A modified bundled header failed configuration. Removing license bod
 failed the ZIP check. Portable tests rejected a relative scratch root and an unrelated
 startup failure. A simulated duplicate log also rejected the unrelated failure.
 
+## Windows 11 and Steam
+
+On 2027-01-01 the cross-built smoke runner from `3e2a393` aborted creating the
+development fixture. The dump showed an invalid argument (0xc0000409, subcode 5)
+on the `_wfopen_s` path with mode `wbx`. The Windows runner now creates a new
+file with `_wsopen_s` and `_O_CREAT | _O_EXCL`, wraps the descriptor with
+`_fdopen` and closes it on failure. All five smoke verdicts passed with no
+scratch residue on the successful run. The mod DLL was byte-identical.
+
+With the development loader and scripts parked, Steam 1.53.93354 ran the
+cross-built `0.0.0-candidate` on Windows 11 Home. DLL SHA-256:
+`6e933144b7cf140adb79276770347b5c66eaaab9cd5e45d4dac98064de4decc3`.
+The log contained one loader start and one init return of zero. The title
+showed the candidate version. No development command listener was seen.
+Offline Continue restored a disposable bound slot and connected to room
+140114 as Vein. Script's 611014 produced one visible Map: Den of the Dead
+row. Returning to title requested disconnect and showed the label again.
+Quit Game closed the process and game log. An independent manifest check
+verified the original saves, deployment and loader after restoration.
+
 ## Open
 
-*   The smoke test on Windows 10 and 11, then the issue's clean Steam install: the title indicator,
-    the log, the AP icon, a normal exit and the restore.
+*   Windows 10 smoke, a clean-install trial and the outgoing AP icon on the
+    candidate. The incoming map row uses its own icon. First binding used
+    development controls in a separate trial.
 *   The init-failure path (`gml_mod_init` nonzero or crashing): no case can make the linked mod's
     init fail, so the hook removal there is only reviewed.
 *   Whether the game's delay-loaded DLLs or any system DLL the game loads import winmm by

@@ -12,6 +12,14 @@
 #ifndef TESTS_LOADER_SCRATCH_H_
 #define TESTS_LOADER_SCRATCH_H_
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <share.h>
+
+#include <sys/stat.h>
+#endif
+
 #include <cstdio>
 #include <expected>
 #include <filesystem>
@@ -113,12 +121,18 @@ class Scratch {
     return root_ / relative;
   }
 
-  // A new file, or nullptr if `path` exists ("x": created exclusively, as C11 defines it).
+  // A new file, or nullptr if path exists.
   static std::FILE* OpenNew(const std::filesystem::path& path) {
 #ifdef _WIN32
-    // The UCRT supports "x"; a CRT that didn't would refuse the mode, so File fails, never writes.
-    std::FILE* file = nullptr;
-    return _wfopen_s(&file, path.c_str(), L"wbx") == 0 ? file : nullptr;
+    // The cross-built smoke runner aborts on "wbx" (research/release-loader.md).
+    int descriptor = -1;
+    constexpr int flags = _O_WRONLY | _O_BINARY | _O_CREAT | _O_EXCL;
+    if (_wsopen_s(&descriptor, path.c_str(), flags, _SH_DENYRW, _S_IREAD | _S_IWRITE) != 0) {
+      return nullptr;
+    }
+    std::FILE* file = _fdopen(descriptor, "wb");
+    if (!file) _close(descriptor);
+    return file;
 #else
     return std::fopen(path.c_str(), "wbx");
 #endif
