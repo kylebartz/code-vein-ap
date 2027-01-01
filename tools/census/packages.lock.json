@@ -4,9 +4,9 @@
     "net10.0": {
       "CUE4Parse": {
         "type": "Direct",
-        "requested": "[1.2.2.202612, 1.2.2.202612]",
-        "resolved": "1.2.2.202612",
-        "contentHash": "URchyM6KqLLuRfBGERs0RUM5b5dcXz+hJbGCUH49zx/RDIqr06A9XVtp4DEEKWdd3Xi6mdbDvFoZqWvdHjlL5w==",
+        "requested": "[1.2.2.202701, 1.2.2.202701]",
+        "resolved": "1.2.2.202701",
+        "contentHash": "ORIyr9N1GAvnh4mkjzXYeZh/15sN3WcwlxV+lXivwbCM33z2eaTkNiOWIiAYtq9H2NYpT3rBEn/ttC6fatKYSQ==",
         "dependencies": {
           "Berrysoft.XXTea": "4.0.9",
           "Blake3": "3.0.2",
