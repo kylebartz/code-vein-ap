@@ -233,7 +233,7 @@ static void SummarizeCatchUp(Saves& state) {
       state.delivery_full || (state.snapshot_blocked && !state.pending_report)) {
     return Fail("no character ready for deliveries");
   }
-  if (!state.client->Binding().Bound()) return Fail("the character is not bound to a slot");
+  if (!state.binding_active) return Fail("the character is not bound to a slot");
   const auto field = RequireAttachedField(game_thread, *state.slot);
   if (!field) return field;
   return cv::GrantReady(game_thread);

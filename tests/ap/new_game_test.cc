@@ -8,11 +8,12 @@
 #include <cstddef>
 #include <filesystem>
 #include <functional>
-#include <memory>
+#include <iterator>
 #include <random>
 #include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -24,7 +25,6 @@
 #include "gml/archipelago/items.h"
 #include "gml/archipelago/session.h"
 
-#include "ap/config.h"
 #include "archipelago/tests/client_test_access.h"
 #include "archipelago/tests/fake_server.h"
 #include "shared-data/shared_data.h"
@@ -36,8 +36,8 @@ namespace archipelago = gml::archipelago;
 namespace data = shared_data;
 namespace ev = archipelago::event;
 namespace fs = std::filesystem;
-using ap::NewGameStatus;
-using ap::Provenance;
+using Status = ap::NewGameConsentStatus;
+using Operation = archipelago::ClientTestAccess::Operation;
 
 struct TempDir {
   fs::path path;
@@ -92,26 +92,18 @@ fake::json ConnectedReply(const fake::Room& room, const fake::json& slot_data) {
 }
 
 // A room answering Connect with `slot_data` and refusing another slot name, as MultiServer does.
-// `held` keeps the first Connect unanswered, for a delayed handshake.
 struct Room {
   explicit Room(fake::json data = GeneratedSlotData()) : slot_data(std::move(data)) {
     server.SetHook([this](fake::Conn& conn, const fake::json& command) {
       if (command.value("cmd", "") != "Connect") return false;
       const auto room = server.WithRoom([](const fake::Room& r) { return r; });
       if (command.value("name", "") != room.slot_name) return false;  // the default refusal
-      if (hold_first && std::exchange(hold_first, false)) {
-        held = std::make_unique<fake::Conn>(conn);
-        return true;
-      }
       conn.Send(ConnectedReply(room, slot_data));
       return true;
     });
   }
 
   fake::json slot_data;
-  // Set before the first Connect; the hook changes them on the server's thread, under its lock.
-  mutable bool hold_first = false;
-  mutable std::unique_ptr<fake::Conn> held;
   fake::Server server;
 };
 
@@ -123,22 +115,19 @@ archipelago::Config MakeConfig(const fs::path& dir) {
   return config;
 }
 
-// The title's frame: the validation polls the client alone and sees every event in order.
-struct Title {
-  explicit Title(const fs::path& dir) : client(MakeConfig(dir)) {}
-  Title(const fs::path& dir, std::function<void(archipelago::ClientTestAccess::Operation)> faults)
+// The runtime's frame: its one Poll hands every event to the consent, in order, and keeps them.
+struct Game {
+  explicit Game(const fs::path& dir) : client(MakeConfig(dir)) {}
+  explicit Game(archipelago::Config config) : client(std::move(config)) {}
+  Game(const fs::path& dir, ap::NewGameMode mode) : client(MakeConfig(dir)), consent(mode) {}
+  Game(const fs::path& dir, std::function<void(Operation)> faults)
       : client(archipelago::ClientTestAccess::WithFaults(MakeConfig(dir), std::move(faults))) {}
 
-  // Stand-in for the provenance the upstream Client::IsConnected(connection_id) would give: the
-  // test knows which connection is the request's from what the server saw.
-  bool RunUntil(const std::function<bool()>& done, Provenance provenance = Provenance::kUnknown,
+  bool RunUntil(const std::function<bool()>& done,
                 std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
     const auto end = std::chrono::steady_clock::now() + timeout;
     while (std::chrono::steady_clock::now() < end) {
-      for (auto& event : client.Poll()) {
-        validation.Observe(event, provenance);
-        events.push_back(std::move(event));
-      }
+      Hand(client.Poll());
       if (done()) return true;
       // NOLINTNEXTLINE(bugprone-unsafe-functions) -- a game's frame: nothing to block on
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -147,7 +136,30 @@ struct Title {
   }
   // Long enough for a loopback answer that should not come.
   void Settle() {
-    RunUntil([] { return false; }, Provenance::kUnknown, std::chrono::milliseconds(300));
+    RunUntil([] { return false; }, std::chrono::milliseconds(300));
+  }
+
+  // Polls without handing the events over, for a test that steps between them.
+  std::vector<archipelago::Event> Take(
+      const std::function<bool(const std::vector<archipelago::Event>&)>& done) {
+    std::vector<archipelago::Event> taken;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!done(taken) && std::chrono::steady_clock::now() < end) {
+      for (auto& event : client.Poll()) taken.push_back(std::move(event));
+      // NOLINTNEXTLINE(bugprone-unsafe-functions) -- a game's frame: nothing to block on
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return taken;
+  }
+  void Hand(std::vector<archipelago::Event> batch) {
+    for (auto& event : batch) {
+      consent.Observe(client, event);
+      events.push_back(std::move(event));
+    }
+  }
+
+  void Connect(const fake::Server& server, const std::string& slot = "Player") {
+    REQUIRE(client.RequestConnect(server.Url(), slot, "hunter2"));
   }
 
   template <typename Event>
@@ -165,337 +177,490 @@ struct Title {
     }
     return nullptr;
   }
+  [[nodiscard]] bool Unbound() const { return !client.Binding().Bound(); }
 
   archipelago::Client client;
-  ap::NewGameValidation validation;
+  ap::NewGameConsent consent;
   std::vector<archipelago::Event> events;
 };
 
-// The room the consent prompt would show; empty when there is none.
-ap::NewGameRoom Shown(const Title& title) {
-  return title.validation.Room().value_or(ap::NewGameRoom{});
-}
-
-ap::Connection Draft(const fake::Server& server, std::string slot = "Player") {
-  return {.server = server.Url(), .slot = std::move(slot), .password = "hunter2"};
-}
-
-bool HasCheckLog(const fs::path& dir) {
+template <typename Event>
+bool Holds(const std::vector<archipelago::Event>& events) {
   return std::ranges::any_of(
-      fs::recursive_directory_iterator(dir),
-      [](const fs::directory_entry& entry) { return entry.path().extension() == ".checks"; });
+      events, [](const archipelago::Event& event) { return std::holds_alternative<Event>(event); });
 }
 
-void Validate(Title& title, const fake::Server& server) {
-  REQUIRE(title.validation.Submit(title.client, Draft(server)));
-  REQUIRE(title.RunUntil([&] { return title.validation.Status() != NewGameStatus::kValidating; },
-                         Provenance::kCurrentRequest));
-  REQUIRE(title.validation.Status() == NewGameStatus::kValidated);
+// A new character after its first normal save: loaded, unbound and tracked.
+archipelago::SaveBinding NewCharacter(Game& game) {
+  auto binding = archipelago::SaveBinding::Create();
+  game.client.LoadSave(binding);
+  REQUIRE(game.consent.Track(game.client, binding.save_id));
+  return binding;
 }
+
+ap::BindOffer Offered(Game& game) {
+  REQUIRE(game.RunUntil([&] { return game.consent.Offer(game.client).has_value(); }));
+  return *game.consent.Offer(game.client);
+}
+
+// Asks again on a new connection, as the caller does after a cancel, and binds the new offer.
+void RetryAndBind(Game& game, const fake::Server& server, const ap::BindOffer& earlier,
+                  const std::string& slot = "Player") {
+  game.consent.Retry();
+  game.Connect(server, slot);
+  const auto offer = Offered(game);
+  CHECK_NE(offer.proposal_id, earlier.proposal_id);
+  CHECK_NE(offer.connection_id, earlier.connection_id);
+  REQUIRE(game.consent.Confirm(game.client, offer) == true);
+  CHECK(game.consent.Status() == Status::kConfirming);
+  REQUIRE(game.RunUntil([&] { return game.consent.Status() == Status::kBound; }));
+  CHECK(game.client.Binding().seed == offer.room.seed);
+  CHECK_EQ(game.client.Binding().slot, offer.room.slot);
+}
+
+const ap::NewGameRoom kRoom{.seed = "11112222333344445555", .slot = 1, .slot_name = "Player"};
 
 }  // namespace
 
-TEST_CASE("new_game_refuses_an_invalid_room_before_creation") {
+TEST_CASE("new_game_consent_tracks_only_the_loaded_unbound_save") {
   const TempDir dir;
+  Game game(dir.path);
+  const auto character = archipelago::SaveBinding::Create();
 
-  SUBCASE("a refused slot") {
-    const Room room;
-    Title title(dir.path);
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server, "Nobody")));
-    REQUIRE(title.RunUntil([&] { return title.validation.Status() == NewGameStatus::kRefused; },
-                           Provenance::kCurrentRequest));
-    CHECK_FALSE(HasCheckLog(dir.path));
-    CHECK_FALSE(title.validation.Room());
-  }
-  SUBCASE("slot data of another version, goal or feature set") {
-    const auto fields =
-        std::vector<fake::json>{{{"slot_data_version", 1},
-                                 {"data_version", 1},
-                                 {"goal", "oliver"},
-                                 {"features", {{"extra_pickups", false}, {"oliver_seal", false}}}},
-                                {{"slot_data_version", 1},
-                                 {"data_version", data::kDataVersion},
-                                 {"goal", "nobody"},
-                                 {"features", {{"extra_pickups", false}, {"oliver_seal", false}}}},
-                                {{"slot_data_version", 1},
-                                 {"data_version", data::kDataVersion},
-                                 {"goal", "oliver"},
-                                 {"features", fake::json::object()}},
-                                fake::json::object()};
-    for (const auto& slot_data : fields) {
-      const Room room(slot_data);
-      Title title(dir.path);
-      REQUIRE(title.validation.Submit(title.client, Draft(room.server)));
-      REQUIRE(
-          title.RunUntil([&] { return title.validation.Status() == NewGameStatus::kIncompatible; },
-                         Provenance::kCurrentRequest));
+  CHECK_FALSE(game.consent.Track(game.client, ""));
+  CHECK_FALSE(game.consent.Track(game.client, character.save_id));  // nothing loaded
+  game.client.LoadSave(archipelago::SaveBinding::Create());
+  CHECK_FALSE(game.consent.Track(game.client, character.save_id));  // another save loaded
+  auto bound = archipelago::SaveBinding::Create();
+  bound.seed = kRoom.seed;
+  bound.slot = kRoom.slot;
+  bound.slot_name = kRoom.slot_name;
+  game.client.LoadSave(bound);
+  CHECK_FALSE(game.consent.Track(game.client, bound.save_id));
+  CHECK(game.consent.Status() == Status::kIdle);
+
+  game.client.LoadSave(character);
+  REQUIRE(game.consent.Track(game.client, character.save_id));
+  CHECK(game.consent.Status() == Status::kWaiting);
+}
+
+TEST_CASE("new_game_consent_offers_nothing_for_an_incompatible_room") {
+  auto data = GeneratedSlotData();
+  auto features = fake::json::object();
+  for (const auto name : data::kFeatures) features[std::string(name)] = false;
+  features.erase(features.begin());
+  const std::vector<std::pair<const char*, fake::json>> rooms = {
+      {"another data version",
+       {{"slot_data_version", 1},
+        {"data_version", data::kDataVersion + 1},
+        {"goal", std::string(data::kGoal)},
+        {"features", data["features"]}}},
+      {"another goal",
+       {{"slot_data_version", 1},
+        {"data_version", data::kDataVersion},
+        {"goal", "another"},
+        {"features", data["features"]}}},
+      {"a missing feature",
+       {{"slot_data_version", 1},
+        {"data_version", data::kDataVersion},
+        {"goal", std::string(data::kGoal)},
+        {"features", features}}},
+      {"no slot data", fake::json::object()},
+      {"the delivery rig's seed", data},
+  };
+  for (const auto& [name, slot_data] : rooms) {
+    SUBCASE(name) {
+      const TempDir dir;
+      Room room(slot_data);
+      if (std::string_view(name) == "the delivery rig's seed") {
+        room.server.WithRoom([](fake::Room& r) { r.seed = "CodeVeinDelivery"; });
+      }
+      Game game(dir.path);
+      NewCharacter(game);
+      game.Connect(room.server);
+      REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+      REQUIRE(game.Count<ev::BindProposed>() == 1);
+      CHECK(game.consent.Status() == Status::kIncompatible);
+      CHECK_FALSE(game.consent.Offer(game.client));
+      const auto& proposal = *game.Last<ev::BindProposed>();
+      const ap::BindOffer guess{
+          .save_id = game.client.Binding().save_id,
+          .room = {.seed = proposal.seed, .slot = proposal.slot, .slot_name = proposal.slot_name},
+          .unbound_checks = proposal.unbound_checks,
+          .proposal_id = proposal.proposal_id,
+          .connection_id = game.Last<ev::Connected>()->connection_id,
+          .generation = 1};
+      CHECK_FALSE(game.consent.Confirm(game.client, guess));
+      CHECK(game.Unbound());
     }
   }
-  SUBCASE("the delivery rig's seed") {
-    Room room;
-    room.server.WithRoom([](fake::Room& r) { r.seed = "CodeVeinDelivery"; });
-    Title title(dir.path);
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server)));
-    REQUIRE(
-        title.RunUntil([&] { return title.validation.Status() == NewGameStatus::kIncompatible; },
-                       Provenance::kCurrentRequest));
+}
+
+TEST_CASE("new_game_consent_binds_only_the_exact_current_offer") {
+  const TempDir dir;
+  const Room room;
+  Game game(dir.path);
+  const auto character = NewCharacter(game);
+  game.Connect(room.server);
+  const auto offer = Offered(game);
+  CHECK(offer.save_id == character.save_id);
+  CHECK(offer.room == kRoom);
+  CHECK_EQ(offer.proposal_id, game.Last<ev::BindProposed>()->proposal_id);
+  CHECK_EQ(offer.connection_id, game.Last<ev::Connected>()->connection_id);
+
+  using Change = void (*)(ap::BindOffer&);
+  const std::vector<std::pair<const char*, Change>> changes = {
+      {"another proposal", [](ap::BindOffer& o) { ++o.proposal_id; }},
+      {"another connection", [](ap::BindOffer& o) { ++o.connection_id; }},
+      {"another generation", [](ap::BindOffer& o) { ++o.generation; }},
+      {"another save", [](ap::BindOffer& o) { o.save_id = "0000000000000000"; }},
+      {"another slot name", [](ap::BindOffer& o) { o.room.slot_name = "Other"; }},
+      {"another check count", [](ap::BindOffer& o) { ++o.unbound_checks; }},
+  };
+  for (const auto& [name, change] : changes) {
+    SUBCASE(name) {
+      auto shown = offer;
+      change(shown);
+      CHECK_FALSE(game.consent.Confirm(game.client, shown));
+      // A mismatch ends the proposal: the real offer needs a new connection too.
+      CHECK(game.consent.Status() == Status::kWaiting);
+      CHECK_FALSE(game.consent.Confirm(game.client, offer));
+      game.Settle();
+      CHECK_FALSE(game.consent.Offer(game.client));
+      CHECK(game.Unbound());
+      RetryAndBind(game, room.server, offer);
+      // Every event stayed the caller's, once.
+      CHECK_EQ(game.Count<ev::SaveBound>(), 1);
+      CHECK_EQ(game.Count<ev::Connected>(), 2);
+      CHECK_EQ(game.Count<ev::BindProposed>(), 2);
+    }
   }
-  SUBCASE("a draft that can't be sent, a rig config or a loaded save") {
-    const Room room;
-    Title title(dir.path);
-    auto draft = Draft(room.server);
-    draft.server = "user@host";
-    CHECK_FALSE(title.validation.Submit(title.client, draft));
-    draft = Draft(room.server);
-    draft.delivery_rig = true;
-    CHECK_FALSE(title.validation.Submit(title.client, draft));
-    title.client.LoadSave(archipelago::SaveBinding::Create());
-    CHECK_FALSE(title.validation.Submit(title.client, Draft(room.server)));
-    CHECK_EQ(room.server.Count("Connect"), 0U);
-  }
 }
 
-TEST_CASE("new_game_cancellation_forgets_consent_and_writes_nothing") {
+TEST_CASE("new_game_consent_fails_a_current_answer_that_does_not_commit") {
   const TempDir dir;
   const Room room;
-  Title title(dir.path);
-  Validate(title, room.server);
-  REQUIRE(title.validation.Consent(title.client, Shown(title)));
-
-  REQUIRE(title.validation.Cancel(title.client));
-  CHECK(title.validation.Status() == NewGameStatus::kIdle);
-  CHECK_FALSE(title.validation.BeginCreation(title.client));
-  REQUIRE(title.RunUntil(
-      [&] { return title.client.State() == archipelago::ConnectionState::kDisconnected; }));
-  CHECK(title.client.Binding().save_id.empty());
-  CHECK_FALSE(HasCheckLog(dir.path));
-}
-
-TEST_CASE("new_game_room_is_only_the_validated_one") {
-  const TempDir dir;
-  const Room room;
-  Title title(dir.path);
-  Validate(title, room.server);
-  REQUIRE(title.validation.Room());
-  CHECK(*title.validation.Room() ==
-        ap::NewGameRoom{.seed = "11112222333344445555", .slot = 1, .slot_name = "Player"});
-  auto draft = Draft(room.server);
-  draft.server = "user@host";
-  CHECK_FALSE(title.validation.Submit(title.client, draft));
-  CHECK_FALSE(title.validation.Room());
-}
-
-// Cancel ends the connection the validation started, and never a loaded save's.
-TEST_CASE("new_game_cancel_owns_only_its_own_connection") {
-  const TempDir dir;
-  const Room room;
-  bool fail_connect = false;
-  Title title(dir.path, [&](archipelago::ClientTestAccess::Operation operation) {
-    if (operation == archipelago::ClientTestAccess::Operation::kConnect && fail_connect) {
-      throw std::runtime_error("injected Archipelago fault");
+  bool fail_bind = true;
+  Game game(dir.path, [&](Operation operation) {
+    if (operation == Operation::kBind && std::exchange(fail_bind, false)) {
+      throw std::runtime_error("injected binding failure");
     }
   });
-  Validate(title, room.server);
-  bool disconnects = true;
+  NewCharacter(game);
+  game.Connect(room.server);
+  const auto offer = Offered(game);
 
-  SUBCASE("after a refused resubmission") {
-    auto draft = Draft(room.server);
-    draft.server = "user@host";
-    CHECK_FALSE(title.validation.Submit(title.client, draft));
-  }
-  SUBCASE("after a replacement that failed to queue") {
-    fail_connect = true;
-    CHECK(title.validation.Submit(title.client, Draft(room.server)));
-  }
-  SUBCASE("not with a save loaded") {
-    title.client.LoadSave(archipelago::SaveBinding::Create());
-    disconnects = false;
-  }
-  SUBCASE("not after a resubmission found a save loaded") {
-    title.client.LoadSave(archipelago::SaveBinding::Create());
-    CHECK_FALSE(title.validation.Submit(title.client, Draft(room.server)));
-    title.client.UnloadSave();
-    disconnects = false;
-  }
-  REQUIRE(title.validation.Cancel(title.client));
-  CHECK(title.validation.Status() == NewGameStatus::kIdle);
-  if (disconnects) {
-    REQUIRE(title.RunUntil(
-        [&] { return title.client.State() == archipelago::ConnectionState::kDisconnected; }));
-  }
-  title.Settle();
-  CHECK_EQ(title.client.State() == archipelago::ConnectionState::kConnected, !disconnects);
-  CHECK_EQ(room.server.OpenConnections(), disconnects ? 0 : 1);
+  CHECK_FALSE(game.consent.Confirm(game.client, offer));
+  CHECK_FALSE(fail_bind);
+  CHECK(game.consent.Status() == Status::kFailed);
+  CHECK(game.Unbound());
+  game.Settle();
+  // No SaveBound, and nothing asks again by itself.
+  CHECK_EQ(game.Count<ev::SaveBound>(), 0);
+  CHECK(game.consent.Status() == Status::kFailed);
+  CHECK_FALSE(game.consent.Offer(game.client));
+  CHECK(game.Unbound());
+
+  RetryAndBind(game, room.server, offer);
 }
 
-TEST_CASE("new_game_consent_is_one_creation_on_one_connection") {
-  const TempDir dir;
-  Room room;
-  Title title(dir.path);
-  Validate(title, room.server);
-
-  SUBCASE("a room other than the one shown") {
-    auto shown = Shown(title);
-    shown.slot_name = "Other";
-    CHECK_FALSE(title.validation.Consent(title.client, shown));
-  }
-  SUBCASE("creation once") {
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    REQUIRE(title.validation.BeginCreation(title.client));
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
-  }
-  SUBCASE("a disconnect between consent and creation") {
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    room.server.Drop();
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Disconnected>() > 0; }));
-    CHECK(title.validation.Status() == NewGameStatus::kInvalidated);
-    CHECK_FALSE(title.validation.Room());
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
-  }
-  SUBCASE("a refused resubmission leaves no permission") {
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    auto draft = Draft(room.server);
-    draft.server = "user@host";
-    CHECK_FALSE(title.validation.Submit(title.client, draft));
-    CHECK(title.validation.Status() == NewGameStatus::kIdle);
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
-  }
-  SUBCASE("a save loaded after consent") {
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    title.client.LoadSave(archipelago::SaveBinding::Create());
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
-    CHECK(title.validation.Status() == NewGameStatus::kInvalidated);
-  }
-  SUBCASE("the same room submitted again needs consent again") {
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    Validate(title, room.server);
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
-  }
-}
-
-TEST_CASE("new_game_binds_the_adopted_character_to_the_consented_room") {
+TEST_CASE("new_game_consent_is_not_bound_by_a_binding_it_did_not_confirm") {
   const TempDir dir;
   const Room room;
-  Title title(dir.path);
-  Validate(title, room.server);
-  REQUIRE(title.validation.Consent(title.client, Shown(title)));
-  REQUIRE(title.validation.BeginCreation(title.client));
-
-  // The runtime's first durable identity: the character's binding, created unbound.
-  const auto binding = archipelago::SaveBinding::Create();
-  REQUIRE(title.validation.AdoptCharacter(binding.save_id));
-  title.client.LoadSave(binding);
-  REQUIRE(title.RunUntil([&] { return title.Count<ev::BindProposed>() == 1; }));
-  const auto answered = title.validation.Answer(title.client, *title.Last<ev::BindProposed>());
-  REQUIRE(answered);
-  CHECK(*answered);
-
-  REQUIRE(title.RunUntil([&] { return title.Count<ev::SaveBound>() == 1; }));
-  const auto& bound = title.Last<ev::SaveBound>()->binding;
-  CHECK_EQ(bound.save_id, binding.save_id);
-  CHECK_EQ(bound.seed, "11112222333344445555");
-  CHECK_EQ(bound.slot, 1);
-  CHECK_EQ(bound.slot_name, "Player");
-  CHECK(title.client.Binding().Bound());
-  CHECK(title.validation.Status() == NewGameStatus::kBound);
+  auto config = MakeConfig(dir.path);
+  config.confirm_bind = false;  // the library binds at once, without a proposal
+  Game game(std::move(config));
+  NewCharacter(game);
+  game.Connect(room.server);
+  REQUIRE(game.RunUntil([&] { return game.Count<ev::SaveBound>() == 1; }));
+  CHECK_FALSE(game.Unbound());
+  CHECK(game.consent.Status() == Status::kFailed);
 }
 
-TEST_CASE("new_game_refuses_a_changed_room_or_another_character") {
+TEST_CASE("new_game_consent_decline_leaves_the_character_unbound_until_retry") {
+  const TempDir dir;
+  const Room room;
+  Game game(dir.path);
+  NewCharacter(game);
+  ap::BindOffer earlier;
+
+  SUBCASE("a shown offer") {
+    game.Connect(room.server);
+    earlier = Offered(game);
+    REQUIRE(game.consent.Decline(game.client));
+    game.Settle();
+    CHECK_EQ(game.Count<ev::BindProposed>(), 1);
+    CHECK_FALSE(game.consent.Confirm(game.client, earlier));
+  }
+  SUBCASE("before any proposal") {
+    REQUIRE(game.consent.Decline(game.client));
+    game.Connect(room.server);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    game.Settle();
+  }
+  SUBCASE("between the proposal and its Connected") {
+    game.Connect(room.server);
+    auto taken = game.Take(Holds<ev::Connected>);
+    const auto proposal = std::ranges::find_if(taken, [](const archipelago::Event& event) {
+      return std::holds_alternative<ev::BindProposed>(event);
+    });
+    REQUIRE(proposal != taken.end());
+    const auto split = proposal + 1;
+    std::vector<archipelago::Event> rest(std::make_move_iterator(split),
+                                         std::make_move_iterator(taken.end()));
+    taken.erase(split, taken.end());
+    game.Hand(std::move(taken));
+    REQUIRE(game.consent.Decline(game.client));
+    game.Hand(std::move(rest));
+    game.Settle();
+  }
+  CHECK(game.consent.Status() == Status::kDeclined);
+  CHECK_FALSE(game.consent.Offer(game.client));
+  CHECK(game.Unbound());
+
+  RetryAndBind(game, room.server, earlier);
+}
+
+TEST_CASE("new_game_consent_ends_with_its_connection") {
   const TempDir dir;
   Room room;
-  Title title(dir.path);
-  Validate(title, room.server);
-  REQUIRE(title.validation.Consent(title.client, Shown(title)));
-  REQUIRE(title.validation.BeginCreation(title.client));
-  const auto binding = archipelago::SaveBinding::Create();
-  REQUIRE(title.validation.AdoptCharacter(binding.save_id));
+  bool fail_connect = false;
+  Game game(dir.path, [&](Operation operation) {
+    if (operation == Operation::kConnect && fail_connect) {
+      throw std::runtime_error("injected queue failure");
+    }
+  });
+  const auto character = NewCharacter(game);
+  game.Connect(room.server);
+  const auto offer = Offered(game);
 
-  SUBCASE("the same seed with another slot and name") {
+  SUBCASE("a disconnect") {
+    REQUIRE(game.client.RequestDisconnect());
+    CHECK_FALSE(game.consent.Offer(game.client));
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Disconnected>() == 1; }));
+    CHECK(game.consent.Status() == Status::kWaiting);
+  }
+  SUBCASE("a new connection to the same room") {
+    game.Connect(room.server);
+    CHECK_FALSE(game.consent.Offer(game.client));
+    const auto replaced = Offered(game);
+    CHECK(replaced.room == offer.room);
+    CHECK_NE(replaced.connection_id, offer.connection_id);
+  }
+  SUBCASE("a drop and the library's reconnect") {
+    room.server.Drop();
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 2; }));
+    const auto replaced = Offered(game);
+    CHECK_NE(replaced.connection_id, offer.connection_id);
+  }
+  SUBCASE("another slot of the same seed") {
     room.server.WithRoom([](fake::Room& r) {
       r.slot = 2;
-      r.slot_name = "Player";
       r.players = {{1, "Vein"}, {2, "Player"}};
       r.games = {{1, "Test Game"}, {2, "Test Game"}};
     });
     room.server.Drop();
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Connected>() == 2; }));
-    CHECK(title.validation.Status() == NewGameStatus::kInvalidated);
-    title.client.LoadSave(binding);
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::BindProposed>() == 1; }));
-    const auto& proposal = *title.Last<ev::BindProposed>();
-    CHECK_EQ(proposal.slot, 2);
-    CHECK_FALSE(title.validation.Answer(title.client, proposal));
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 2; }));
+    const auto replaced = Offered(game);
+    CHECK_EQ(replaced.room.slot, 2);
   }
-  SUBCASE("the same seed and slot under another name") {
+  SUBCASE("the same slot under another name") {
     room.server.WithRoom([](fake::Room& r) { r.slot_name = "Renamed"; });
     room.server.Drop();
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Refused>() > 0; }));
-    CHECK(title.validation.Status() == NewGameStatus::kInvalidated);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Refused>() > 0; }));
+    CHECK(game.consent.Status() == Status::kWaiting);
   }
-  SUBCASE("another character, then the adopted one again") {
-    title.client.LoadSave(archipelago::SaveBinding::Create());
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::BindProposed>() == 1; }));
-    CHECK_FALSE(title.validation.Answer(title.client, *title.Last<ev::BindProposed>()));
-    title.client.LoadSave(binding);
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::BindProposed>() == 2; }));
-    CHECK_FALSE(title.validation.Answer(title.client, *title.Last<ev::BindProposed>()));
+  SUBCASE("a replacement that could not be queued, which the caller cancels") {
+    fail_connect = true;
+    CHECK_FALSE(game.client.RequestConnect(room.server.Url(), "Player", "hunter2"));
+    // The old connection survives, so only the caller's cancel ends the shown offer.
+    CHECK(game.consent.Offer(game.client) == offer);
+    REQUIRE(game.consent.Decline(game.client));
+    CHECK(game.consent.Status() == Status::kDeclined);
   }
-  title.Settle();
-  CHECK_EQ(title.Count<ev::SaveBound>(), 0U);
-  CHECK_FALSE(title.client.Binding().Bound());
+  SUBCASE("the character unloaded, then another loaded") {
+    game.client.UnloadSave();
+    CHECK_FALSE(game.consent.Offer(game.client));
+    game.client.LoadSave(archipelago::SaveBinding::Create());
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::BindProposed>() == 2; }));
+    CHECK(game.consent.Status() == Status::kWaiting);
+    CHECK_FALSE(game.consent.Offer(game.client));
+    CHECK_FALSE(game.consent.Confirm(game.client, offer));
+    game.client.LoadSave(character);
+  }
+  SUBCASE("a Track after the offer was shown") {
+    REQUIRE(game.consent.Track(game.client, character.save_id));
+    const auto again = game.consent.Offer(game.client);
+    REQUIRE(again.has_value());
+    CHECK_NE(again.value_or(ap::BindOffer{}).generation, offer.generation);
+  }
+  CHECK_FALSE(game.consent.Confirm(game.client, offer));
+  CHECK_FALSE(game.consent.Offer(game.client));
+  CHECK(game.Unbound());
 }
 
-// The pinned client's limits (research/connection-ui.md, "Archipelago boundary"): a Connected
-// alone doesn't say which request it answers, so nothing is authorized from it.
-TEST_CASE("new_game_authorizes_nothing_from_a_connection_of_unknown_provenance") {
+TEST_CASE("new_game_consent_pairs_a_proposal_only_with_a_live_handshake") {
+  const TempDir dir;
+  const Room room;
+  Game game(dir.path);
+
+  SUBCASE("connected, then the character loaded") {
+    game.Connect(room.server);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    NewCharacter(game);
+    const auto offer = Offered(game);
+    CHECK_EQ(offer.connection_id, game.Last<ev::Connected>()->connection_id);
+    CHECK_EQ(game.Count<ev::Connected>(), 1);
+    REQUIRE(game.consent.Confirm(game.client, offer) == true);
+    REQUIRE(game.RunUntil([&] { return game.consent.Status() == Status::kBound; }));
+  }
+  SUBCASE("a proposal seen only after its connection was replaced") {
+    game.Connect(room.server);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    const auto first = game.Last<ev::Connected>()->connection_id;
+    const auto character = archipelago::SaveBinding::Create();
+    game.client.LoadSave(character);
+    auto taken = game.Take(Holds<ev::BindProposed>);
+    game.Connect(room.server);
+    REQUIRE(game.consent.Track(game.client, character.save_id));
+    game.Hand(std::move(taken));
+    CHECK(game.consent.Status() == Status::kWaiting);
+    CHECK_FALSE(game.consent.Offer(game.client));
+    const auto offer = Offered(game);
+    CHECK_NE(offer.connection_id, first);
+    CHECK_EQ(offer.connection_id, game.Last<ev::Connected>()->connection_id);
+  }
+  SUBCASE("another client's offer") {
+    const TempDir other_dir;
+    Game other(other_dir.path);
+    NewCharacter(game);
+    NewCharacter(other);
+    game.Connect(room.server);
+    other.Connect(room.server);
+    const auto offer = Offered(game);
+    const auto other_offer = Offered(other);
+    CHECK_NE(offer.connection_id, other_offer.connection_id);
+    CHECK_FALSE(other.consent.Confirm(other.client, offer));
+    CHECK(other.Unbound());
+  }
+}
+
+TEST_CASE("new_game_consent_offers_no_proposal_the_library_retired") {
+  const TempDir dir;
+  const Room room;
+  Game game(dir.path);
+  game.Connect(room.server);
+  REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+  const auto character = archipelago::SaveBinding::Create();
+  game.client.LoadSave(character);
+  REQUIRE(game.consent.Track(game.client, character.save_id));
+  auto tracked = character;  // the save that must end up bound
+
+  // A's proposal, polled on the same live connection and observed late or at once.
+  const auto old_batch = game.Take(Holds<ev::BindProposed>);
+  const auto old = std::ranges::find_if(old_batch, [](const archipelago::Event& event) {
+    return std::holds_alternative<ev::BindProposed>(event);
+  });
+  REQUIRE(old != old_batch.end());
+  const auto old_id = std::get<ev::BindProposed>(*old).proposal_id;
+
+  SUBCASE("observed after another save was loaded and tracked") {
+    tracked = archipelago::SaveBinding::Create();
+    game.client.LoadSave(tracked);
+    REQUIRE(game.consent.Track(game.client, tracked.save_id));
+    game.Hand(old_batch);
+  }
+  SUBCASE("observed after the same binding was loaded again and tracked") {
+    game.client.UnloadSave();
+    game.client.LoadSave(character);
+    REQUIRE(game.consent.Track(game.client, character.save_id));
+    game.Hand(old_batch);
+  }
+  SUBCASE("observed at once, then the same binding loaded again and tracked") {
+    game.Hand(old_batch);
+    const auto shown = game.consent.Offer(game.client);
+    REQUIRE(shown.has_value());
+    game.client.LoadSave(character);
+    REQUIRE(game.consent.Track(game.client, character.save_id));
+    CHECK_FALSE(game.consent.Offer(game.client));
+    CHECK_FALSE(game.consent.Confirm(game.client, shown.value_or(ap::BindOffer{})));
+  }
+  // Before the replacement proposal is polled: no old offer, and the library rejects the old ID.
+  CHECK_FALSE(game.consent.Offer(game.client));
+  CHECK_FALSE(game.client.AnswerBind(old_id, archipelago::BindDecision::kConfirm));
+  CHECK(game.Unbound());
+
+  // The replacement is offered for the tracked save and binds it.
+  const auto fresh = Offered(game);
+  CHECK_NE(fresh.proposal_id, old_id);
+  CHECK(fresh.save_id == tracked.save_id);
+  REQUIRE(game.consent.Confirm(game.client, fresh) == true);
+  REQUIRE(game.RunUntil([&] { return game.consent.Status() == Status::kBound; }));
+  CHECK(game.client.Binding().save_id == tracked.save_id);
+}
+
+TEST_CASE("new_game_consent_offers_the_delivery_rig_only_in_its_mode") {
   const TempDir dir;
   Room room;
+  // The #19 room (ap/rig.h), its seed and Vein's slot written out: this test's own expectation.
+  const ap::NewGameRoom rig{.seed = "CodeVeinDelivery", .slot = 1, .slot_name = "Vein"};
+  room.server.WithRoom([&](fake::Room& r) {
+    r.seed = rig.seed;
+    r.slot = rig.slot;
+    r.slot_name = rig.slot_name;
+    r.players = {{1, "Vein"}, {2, "Player"}};
+    r.games = {{1, "Test Game"}, {2, "Test Game"}};
+  });
 
-  SUBCASE("a pinned client's Connected") {
-    Title title(dir.path);
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server)));
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Connected>() == 1; }));
-    CHECK(title.validation.Status() == NewGameStatus::kUnverified);
-    CHECK_FALSE(title.validation.Consent(title.client, Shown(title)));
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
+  SUBCASE("the rig in rig mode: declined, then retried and confirmed") {
+    Game game(dir.path, ap::NewGameMode::kDeliveryRig);
+    NewCharacter(game);
+    game.Connect(room.server, rig.slot_name);
+    const auto offer = Offered(game);
+    CHECK(offer.room == rig);
+    REQUIRE(game.consent.Decline(game.client));
+    CHECK(game.consent.Status() == Status::kDeclined);
+    game.Settle();
+    CHECK_FALSE(game.consent.Offer(game.client));
+    CHECK(game.Unbound());
+    RetryAndBind(game, room.server, offer, rig.slot_name);
+    CHECK(game.client.Binding().slot_name == rig.slot_name);
   }
-  SUBCASE("a replacement that failed to queue keeps the old connection") {
-    bool fail_connect = false;
-    Title title(dir.path, [&](archipelago::ClientTestAccess::Operation operation) {
-      if (operation == archipelago::ClientTestAccess::Operation::kConnect && fail_connect) {
-        throw std::runtime_error("injected Archipelago fault");
-      }
+  SUBCASE("another slot of the rig's seed in rig mode") {
+    room.server.WithRoom([](fake::Room& r) {
+      r.slot = 2;
+      r.slot_name = "Player";
     });
-    Validate(title, room.server);
-    REQUIRE(title.validation.Consent(title.client, Shown(title)));
-    fail_connect = true;
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server)));  // Connect() is void
-    CHECK(title.validation.Status() == NewGameStatus::kValidating);
-    // The old request's connection reconnects by itself and answers with the same room.
-    room.server.Drop();
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Connected>() == 2; }));
-    CHECK_EQ(room.server.Count("Connect"), 2U);
-    CHECK(title.Count<ev::Log>() > 0);  // the only sign the replacement failed
-    CHECK(title.client.State() == archipelago::ConnectionState::kConnected);
-    CHECK(title.validation.Status() == NewGameStatus::kUnverified);
-    CHECK_FALSE(title.validation.Consent(title.client, Shown(title)));
-    CHECK_FALSE(title.validation.BeginCreation(title.client));
+    Game game(dir.path, ap::NewGameMode::kDeliveryRig);
+    NewCharacter(game);
+    game.Connect(room.server);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    CHECK(game.consent.Status() == Status::kIncompatible);
+    CHECK_FALSE(game.consent.Offer(game.client));
+    CHECK(game.Unbound());
   }
-  SUBCASE("a delayed handshake of the old request for the same slot") {
-    room.hold_first = true;
-    Title title(dir.path);
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server)));
-    REQUIRE(fake::WaitUntil([&] { return room.server.Count("Connect") == 1; }));
-    REQUIRE(title.validation.Submit(title.client, Draft(room.server)));
-    REQUIRE(title.RunUntil([&] { return title.Count<ev::Connected>() == 1; }));
-    // The old socket's late answer reaches no one; only the new request's handshake came.
-    room.held->Send(ConnectedReply(room.server.WithRoom([](const fake::Room& r) { return r; }),
-                                   room.slot_data));
-    title.Settle();
-    CHECK_EQ(title.Count<ev::Connected>(), 1U);
-    CHECK_EQ(room.server.Connections(), 2);
-    // Its event looks the same as the old request's would: nothing in the pinned API tells.
-    CHECK(title.validation.Status() == NewGameStatus::kUnverified);
+  SUBCASE("a generated room in rig mode") {
+    room.server.WithRoom([](fake::Room& r) {
+      r.seed = kRoom.seed;
+      r.slot = kRoom.slot;
+      r.slot_name = kRoom.slot_name;
+      r.players = {{1, "Player"}, {2, "Other"}};
+    });
+    Game game(dir.path, ap::NewGameMode::kDeliveryRig);
+    NewCharacter(game);
+    game.Connect(room.server);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    CHECK(game.consent.Status() == Status::kIncompatible);
+    CHECK_FALSE(game.consent.Offer(game.client));
+  }
+  SUBCASE("the rig in the default, generated mode") {
+    Game game(dir.path);
+    NewCharacter(game);
+    game.Connect(room.server, rig.slot_name);
+    REQUIRE(game.RunUntil([&] { return game.Count<ev::Connected>() == 1; }));
+    CHECK(game.consent.Status() == Status::kIncompatible);
+    CHECK_FALSE(game.consent.Offer(game.client));
+    CHECK(game.Unbound());
   }
 }
 

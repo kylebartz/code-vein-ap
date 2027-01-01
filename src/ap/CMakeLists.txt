@@ -4,6 +4,7 @@ if(TARGET gml::archipelago)
     cvap_ap
     PRIVATE
       save_binding.cc
+      bind_prompt.cc
       character.cc
       check_recovery.cc
       collected_triggers.cc

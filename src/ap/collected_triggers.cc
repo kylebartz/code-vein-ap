@@ -75,7 +75,7 @@ void ForgetFailure(Saves& state) {
 
 GroundSet CollectedElsewhere(const Saves& state) {
   if (!state.connection || !state.client || !state.slot || !state.attached_pickup ||
-      !state.pickup_eligible) {
+      !state.binding_active || !state.pickup_eligible) {
     return 0;
   }
   GroundSet collected = 0;

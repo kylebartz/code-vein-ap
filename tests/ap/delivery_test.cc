@@ -12,6 +12,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <optional>
 #include <set>
@@ -22,6 +23,7 @@
 #include <vector>
 
 #include "doctest/doctest.h"
+#include "gml/archipelago/check_log.h"
 #include "gml/archipelago/item_list_cache.h"
 #include "gml/archipelago/items.h"
 #include "gml/archipelago/location_cache.h"
@@ -59,6 +61,8 @@ namespace {
 
 namespace fs = std::filesystem;
 namespace archipelago = gml::archipelago;
+using aptest::ConnectUnbound;
+using aptest::ConsentTo;
 using aptest::Enter;
 using aptest::game;
 using aptest::RuntimeFixture;
@@ -830,6 +834,18 @@ fs::path InstallGenerated(const RuntimeFixture& fixture, const std::string& endp
   return saves;
 }
 
+void SeedUnboundLog(const fs::path& saves, const std::string& save_id,
+                    std::initializer_list<int64_t> checks) {
+  fs::create_directories(saves / "archipelago");
+  archipelago::CheckLog log;
+  REQUIRE(log.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(save_id),
+                   {.seed = {}, .slot_name = {}, .save_id = save_id}) ==
+          archipelago::CheckLog::OpenResult::kCreated);
+  for (const auto location : checks) {
+    REQUIRE(log.AppendCheck(location, "2026-12-31T00:00:00Z", "test"));
+  }
+}
+
 cv::SaveRecord Carrier(std::string_view seed) {
   auto binding = archipelago::SaveBinding::Create();
   binding.seed = std::string(seed);
@@ -978,12 +994,12 @@ TEST_CASE("an unbound character holding the generated check is told why the rig 
   server.WithRoom(RigRoom);
   server.Stop();
   const auto saves = InstallGenerated(fixture, server.Url());
+  const auto unbound = archipelago::SaveBinding::Create();
+  SeedUnboundLog(saves, unbound.save_id, {kAdd4});
   REQUIRE(ap::Start(saves));
-  auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+  auto record = cv::EncodeSaveRecord(kSlot, unbound.Encode());
   REQUIRE(record);
   EnterBound(*record);
-  for (int tick = 0; tick < 20; ++tick) Tick();
-  TakeAdd4();
   for (int tick = 0; tick < 20; ++tick) Tick();
   const auto saved = Save();
 
@@ -998,10 +1014,14 @@ TEST_CASE("an unbound character holding the generated check is told why the rig 
   server.Start();
   REQUIRE(ap::Start(saves));
   Reload(saved);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(server.Count("Connect"), 0);  // the rig is asked for only by the player
+  ConnectUnbound(server.Url());
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     return server.Count("Connect") > 0 && server.OpenConnections() == 0;
   }));
+  test::OnGameThread([](ue::GameThread token) { CHECK_FALSE(ap::PendingBindOffer(token)); });
   CHECK_FALSE(Live().Bound());
   CHECK(std::ranges::contains(test::Logged(),
                               std::string("error: Archipelago: this character holds a generated "
@@ -1020,12 +1040,21 @@ TEST_CASE("an unbound character binds only to a generated room whose slot data i
     auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
     REQUIRE(record);
     EnterBound(*record);
+    for (int tick = 0; tick < 20; ++tick) Tick();
+    if (compatible) {
+      ConsentTo(server.Url());
+    } else {
+      ConnectUnbound(server.Url());
+    }
     REQUIRE(fake::WaitUntil([&] {
       Tick();
       (void)Save();
       return server.Count("Connect") > 0 &&
              (compatible ? Live().Bound() : server.OpenConnections() == 0);
     }));
+    if (!compatible) {
+      test::OnGameThread([](ue::GameThread token) { CHECK_FALSE(ap::PendingBindOffer(token)); });
+    }
     for (int tick = 0; tick < 20; ++tick) Tick();
     (void)Save();
     CHECK_EQ(Live().Bound(), compatible);
@@ -2410,25 +2439,31 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
   const auto saves = InstallGenerated(fixture, server.Url());
   REQUIRE(ap::Start(saves));
   bool restart = false;
+  bool unbound = false;
   SUBCASE("the bound character is offline") {
     EnterBound(Carrier(kGeneratedSeed));
     SUBCASE("the same attachment reconnects") {}
     SUBCASE("only the files survive") { restart = true; }
   }
   SUBCASE("the character has yet to bind") {
-    const auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
+    unbound = true;
+    const auto binding = archipelago::SaveBinding::Create();
+    SeedUnboundLog(saves, binding.save_id, {kUc4, kAdd4});
+    const auto record = cv::EncodeSaveRecord(kSlot, binding.Encode());
     REQUIRE(record);
     EnterBound(*record);
     SUBCASE("the same attachment connects") {}
     SUBCASE("only the files survive") { restart = true; }
   }
   Settle();
-  Take("FieldTrigger_Item_UC4");
-  Take("BP_FieldTriggerItem_Add4");
-  REQUIRE(fake::WaitUntil([] {
-    Tick();
-    return LoggedCheck(kUc4) && LoggedCheck(kAdd4);
-  }));
+  if (!unbound) {
+    Take("FieldTrigger_Item_UC4");
+    Take("BP_FieldTriggerItem_Add4");
+    REQUIRE(fake::WaitUntil([] {
+      Tick();
+      return LoggedCheck(kUc4) && LoggedCheck(kAdd4);
+    }));
+  }
   CHECK(game->pickup_labels.empty());
   CHECK(game->notices.empty());
   CHECK_EQ(server.Count("LocationChecks"), 0);
@@ -2437,6 +2472,7 @@ TEST_CASE("a check collected remotely before its first send stays silent on reco
   server.WithRoom([](fake::Room& room) { room.checked.insert(kUc4); });
   if (restart) RestartOutbound(fixture, saves);
   server.Start();
+  if (unbound) ConsentTo(server.Url());
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     return Sent(server, kUc4) && Checked(server).contains(kAdd4) &&
@@ -4912,6 +4948,8 @@ TEST_CASE("a new character's first bind to a gated room is missing its Seal, who
   auto record = cv::EncodeSaveRecord(kSlot, archipelago::SaveBinding::Create().Encode());
   REQUIRE(record);
   Reload(*record);
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  ConsentTo(server.Url());
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     (void)Save();

@@ -20,6 +20,7 @@
 #include "gml/mod.h"
 
 #include "ap/generated.h"
+#include "ap/new_game.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
 #include "base/entry.h"
@@ -429,7 +430,7 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now) {
 [[nodiscard]] static Result<void> AttachCharacter(Saves& state,
                                                   const archipelago::SaveBinding& binding,
                                                   int32_t slot) {
-  const auto attached = Attach(state, *state.client, binding);
+  const auto attached = Attach(state, *state.client, binding, state.consent);
   if (!attached) {
     state.blocked_pickup = PickupIdentity{.slot = slot, .save_id = binding.save_id};
     return RetryAttachment(state, attached.error());
@@ -552,6 +553,8 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   if (!*offline) return {};
   if (!state.client) {
     state.client = std::make_unique<archipelago::Client>(*state.client_config);
+    state.consent = NewGameConsent(ConsentMode(state));
+    state.bind_request.reset();
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();

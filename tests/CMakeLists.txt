@@ -111,13 +111,16 @@ if(TARGET gml::archipelago)
       cv/fake_game_thread.cc
       ap/fake_runtime.cc
       ap/binding_budget_test.cc
+      ap/bind_prompt_test.cc
+      ap/consent_options_test.cc
       ap/connection_menu_test.cc
       ap/inventory_menu_test.cc
       ap/delivery_test.cc
       ap/generated_test.cc
-      ap/new_game_test.cc
       ap/outbound_row_test.cc
       ap/resume_test.cc
+      ap/consent_rules_test.cc
+      ap/consent_flow_test.cc
       ap/runtime_test.cc
   )
   # The generated catalog's shared_data.h, for slot data fixtures that follow its data version.

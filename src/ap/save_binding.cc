@@ -38,6 +38,7 @@
 #ifdef _WIN32
 #include "base/win32.h"
 #endif
+#include "ap/new_game.h"
 #include "ap/runtime.h"
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
@@ -119,6 +120,7 @@ static void Unload(Saves& state, bool new_game) {
   state.retired_events.splice(state.retired_events.end(), state.confirmation_events);
   ScheduleRetirement(state);
   state.slot.reset();
+  state.bind_request.reset();
   state.connection_suppressed = false;
   state.pickup_eligible = true;
   state.blocked_pickup.reset();
@@ -268,6 +270,7 @@ Result<void> Start(const std::filesystem::path& saves) {
   config.check_log_dir = saves / "archipelago";
   state.client_config = std::move(config);
   state.client = std::make_unique<archipelago::Client>(*state.client_config);
+  state.bind_request.reset();
   state.room_regen.reset();
   state.room_compatible.reset();
   state.room_extra_pickups.reset();
@@ -278,6 +281,7 @@ Result<void> Start(const std::filesystem::path& saves) {
     state.connection = std::move(*connection);
     return {};
   });
+  state.consent = NewGameConsent(runtime::ConsentMode(state));
   cv::Subscribe(&OnEvent);
   return {};
 }
@@ -332,6 +336,10 @@ void Stop() {
     state.first_save_started = false;
     state.at_title = false;
     state.connection.reset();
+    state.consent = NewGameConsent{};
+    state.binding_active = false;
+    state.pending_room.reset();
+    state.bind_request.reset();
     state.attached_pickup.reset();
     state.attached_goal = nullptr;
     state.blocked_pickup.reset();

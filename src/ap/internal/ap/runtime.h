@@ -24,7 +24,9 @@
 #include "ap/config.h"
 #include "ap/delivery.h"
 #include "ap/generated.h"
+#include "ap/new_game.h"
 #include "ap/partner.h"
+#include "ap/save_binding.h"
 #include "base/error.h"
 #include "cv/events.h"
 #include "cv/pickups.h"
@@ -105,6 +107,14 @@ struct Saves {
   uint64_t identity_generation = 0;
 #endif
   std::unique_ptr<archipelago::Client> client;
+  // The consent (ap/new_game.h) of this client, the one owner of its BindProposed: made with
+  // the client, dropped with it; each verified attachment Tracks its character anew.
+  NewGameConsent consent;
+  // The latest explicit connection request, for CancelBindRequest.
+  std::optional<BindRequest> bind_request;
+  uint64_t bind_requests = 0;
+  uint64_t bind_generation = 0;
+  std::optional<ev::Connected> pending_room;
   std::optional<archipelago::Config> client_config;
   std::optional<archipelago::SaveBinding> initial_binding;
   std::optional<Connection> connection;
@@ -216,6 +226,9 @@ struct Saves {
   std::size_t catch_up_applied = 0;
   uint32_t hold_check_ticks = 0;
   BindingDiagnostic event_diagnostic = BindingDiagnostic::kDefault;
+  // A bound attachment or a new binding successfully published to the carrier. Keep through
+  // departure until the last report for that character.
+  bool binding_active = false;
   bool connection_suppressed = false;
   bool log_blocked = false;
   bool log_validation_queued = false;
@@ -259,6 +272,10 @@ struct Saves {
 
 Saves& State();
 
+// The attached eligible character isn't bound yet: it takes no check, reward or grant until
+// the player consents to an offer and the binding is committed (docs/scope.md).
+[[nodiscard]] bool AwaitingConsent(const Saves& state);
+
 // Callers hold state.mutex for helpers that take Saves. The OnGameThread queue callbacks
 // take the mutex themselves before using the runtime state.
 // Whether `slot` can be the new character's; it takes the evidence taken while the slot was
@@ -284,6 +301,8 @@ ue::Step LoadOnGameThread(ue::GameThread game_thread);
 
 // Whether the config asks for the #19 rig's checks and items rather than a generated room's.
 [[nodiscard]] bool RigChecks(const Saves& state);
+// The room kind a new consent may offer: the config's checks= (RigChecks), fixed for its life.
+[[nodiscard]] NewGameMode ConsentMode(const Saves& state);
 // The location `placement` reports in the configured kind of room, if it is a check there.
 [[nodiscard]] std::optional<int64_t> PickupLocation(const Saves& state, Ground placement);
 // Returns the pending placements for this save ID and the configured kind of room, using host
@@ -359,8 +378,9 @@ void ReportDiagnostics(const std::vector<archipelago::Event>& events, std::size_
 void ScheduleRetirement(Saves& state);
 void RetireCurrentEvents(Saves& state);
 // Loads the verified character into the runtime's client and queues its unbound-log diagnostics.
+// `consent` is `client`'s: it observes both Polls and Tracks the character after LoadSave.
 [[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
-                                  const archipelago::SaveBinding& binding);
+                                  const archipelago::SaveBinding& binding, NewGameConsent& consent);
 // Requires a live attached client. Opens the connection after log validation has cleared.
 void ConnectAttached(Saves& state);
 // Requires a live client. Releases its save and requests disconnect if it owned the attachment.

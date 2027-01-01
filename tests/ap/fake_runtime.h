@@ -17,6 +17,8 @@
 
 #include "gml/mod.h"
 
+#include "ap/new_game.h"
+#include "ap/save_binding.h"
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
 #include "cv/chests.h"
@@ -117,6 +119,13 @@ struct RuntimeFixture {
 
 void Tick();
 void Enter(ue::GameThread token, int32_t slot, cv::SaveRecord record);
+
+// The player's explicit request to connect the attached unbound character to `server` as Vein.
+ap::BindRequest ConnectUnbound(const std::string& server);
+// Waits, ticking, for the offer the consent prompt would show, and returns it.
+ap::BindOffer AwaitOffer();
+// Both: connect, wait for the offer and confirm it, then wait for the bound carrier.
+void ConsentTo(const std::string& server);
 
 }  // namespace cvap::aptest
 

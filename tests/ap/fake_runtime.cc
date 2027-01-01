@@ -16,10 +16,13 @@
 #include <utility>
 #include <vector>
 
+#include "doctest/doctest.h"
 #include "gml/archipelago/items.h"
 #include "gml/mod.h"
 
+#include "ap/new_game.h"
 #include "ap/save_binding.h"
+#include "archipelago/tests/fake_server.h"
 #include "base/error.h"
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
@@ -283,6 +286,49 @@ void Enter(ue::GameThread token, int32_t slot, cv::SaveRecord record) {
   game->title = false;
   cv::Emit(token, {.data = cv::SaveLoaded{.via = "ToFieldAsHost_FromTitle_ViaDecidedSavedataToLoad",
                                           .from_title = true}});
+}
+
+ap::BindRequest ConnectUnbound(const std::string& server) {
+  Result<ap::BindRequest> request = Fail("not run");
+  test::OnGameThread([&](ue::GameThread token) {
+    const auto owner = ap::CurrentBindOwner(token);
+    REQUIRE(owner.has_value());
+    request =
+        ap::RequestUnboundConnection(token, owner.value_or(ap::BindOwner{}), server, "Vein", "");
+  });
+  REQUIRE(request.has_value());
+  return request.value_or(ap::BindRequest{});
+}
+
+ap::BindOffer AwaitOffer() {
+  std::optional<ap::BindOffer> offer;
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    test::OnGameThread([&](ue::GameThread token) { offer = ap::PendingBindOffer(token); });
+    return offer.has_value();
+  }));
+  return offer.value_or(ap::BindOffer{});
+}
+
+void ConsentTo(const std::string& server) {
+  // A fresh load schedules attachment. Wait for the same form the player can actually open.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    bool available = false;
+    test::OnGameThread(
+        [&](ue::GameThread token) { available = ap::CurrentBindOwner(token).has_value(); });
+    return available;
+  }));
+  ConnectUnbound(server);
+  const auto offer = AwaitOffer();
+  test::OnGameThread(
+      [&](ue::GameThread token) { REQUIRE(ap::ConfirmBindOffer(token, offer).has_value()); });
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    bool ready = false;
+    test::OnGameThread([&](ue::GameThread token) { ready = ap::CharacterReady(token); });
+    return ready;
+  }));
 }
 
 }  // namespace aptest

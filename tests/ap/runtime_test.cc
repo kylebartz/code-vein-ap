@@ -9,6 +9,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -27,6 +28,7 @@
 #include "cv/flow.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
+#include "shared-data/shared_data.h"
 #include "support/fake_host.h"
 #include "ue/game_thread.h"
 
@@ -40,11 +42,7 @@ using aptest::game;
 using aptest::RuntimeFixture;
 using aptest::Tick;
 
-}  // namespace
-
-TEST_CASE("a first write retry keeps its ID and only a verified character reports the rig pickup") {
-  const RuntimeFixture fixture;
-  fake::Server server;
+void ServeRig(fake::Server& server) {
   server.WithRoom([](fake::Room& room) {
     room.seed = "CodeVeinDelivery";
     room.game = "Code Vein";
@@ -53,6 +51,30 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
     room.games = {{1, "Code Vein"}};
     room.locations[591001] = {.item = 100, .receiver = 1};
   });
+}
+
+std::vector<int64_t> SlotChecks(const fs::path& saves, const std::string& seed) {
+  // The client appends acknowledgments on its I/O thread. Read a consistent snapshot
+  // (CheckLog::Open rejects a file changed during the read). Never retry a missing check.
+  const auto path = saves / "archipelago" / archipelago::CheckLog::SlotFileName(seed, 1);
+  REQUIRE(fs::exists(path));
+  archipelago::CheckLog log;
+  using Open = archipelago::CheckLog::OpenResult;
+  auto result = Open::kFailed;
+  REQUIRE(fake::WaitUntil([&] {
+    result = log.Open(path, {.seed = seed, .slot = 1, .slot_name = "Vein", .save_id = {}});
+    return result != Open::kFailed || !log.Error().ends_with(" changed while it was being read");
+  }));
+  REQUIRE(result == Open::kOpened);
+  return log.Checks();
+}
+
+}  // namespace
+
+TEST_CASE("a first write retry keeps its ID and only a verified character reports the rig pickup") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  ServeRig(server);
   const auto endpoint = server.Url();
   server.Stop();
   const auto saves = fixture.root / "SaveGames";
@@ -123,7 +145,7 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
   CHECK(log.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(id->save_id),
                  {.seed = {}, .slot_name = {}, .save_id = id->save_id}) ==
         archipelago::CheckLog::OpenResult::kOpened);
-  CHECK(log.HasCheck(591001));
+  CHECK(log.Checks().empty());
 
   test::OnGameThread([&](ue::GameThread token) {
     game->field = false;
@@ -137,10 +159,13 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
   });
 
   server.Start();
+  CHECK_EQ(server.Count("Connect"), 0);
+  aptest::ConsentTo(server.Url());
   REQUIRE(fake::WaitUntil([&] {
     Tick();
     return server.WithRoom([](const fake::Room& room) { return room.checked.contains(591001); });
   }));
+  CHECK_EQ(SlotChecks(saves, "CodeVeinDelivery"), std::vector<int64_t>{591001});
   const auto connects = server.Count("Connect");
   server.Drop();
   REQUIRE(fake::WaitUntil([&] {
@@ -178,7 +203,48 @@ TEST_CASE("a first write retry keeps its ID and only a verified character report
 
 namespace {
 
-// A generated room's configuration with the server down: checks go to the unbound log.
+// Add4 and UC4 (data/catalog.json) are the two placements used for provisional evidence.
+// The fake server's default Connected omits the apworld's slot data.
+constexpr std::string_view kSeed = "77777777777777777777";
+
+void ServeGenerated(fake::Server& server) {
+  server.WithRoom([](fake::Room& room) {
+    room.seed = kSeed;
+    room.game = "Code Vein";
+    room.slot_name = "Vein";
+    room.players = {{1, "Vein"}};
+    room.games = {{1, "Code Vein"}};
+    room.locations[611001] = {.item = 610000, .receiver = 1};
+    room.locations[611000] = {.item = 610001, .receiver = 1};
+  });
+  const fake::json options = {{"slot_data_version", 1},
+                              {"data_version", shared_data::kDataVersion},
+                              {"goal", std::string(shared_data::kGoal)},
+                              {"partner", "vanilla"},
+                              {"features", {{"extra_pickups", false}, {"oliver_seal", false}}}};
+  server.SetHook([options](fake::Conn& conn, const fake::json& command) {
+    if (command.value("cmd", "") != "Connect") return false;
+    const fake::json player = {
+        {"team", 0}, {"slot", 1}, {"alias", "Vein"}, {"name", "Vein"}, {"class", "NetworkPlayer"}};
+    const fake::json slot = {{"name", "Vein"},
+                             {"game", "Code Vein"},
+                             {"type", 1},
+                             {"group_members", fake::json::array()},
+                             {"class", "NetworkSlot"}};
+    conn.Send(fake::json::array({{{"cmd", "Connected"},
+                                  {"team", 0},
+                                  {"slot", 1},
+                                  {"players", {player}},
+                                  {"missing_locations", {611000, 611001}},
+                                  {"checked_locations", fake::json::array()},
+                                  {"slot_data", options},
+                                  {"slot_info", {{"1", slot}}},
+                                  {"hint_points", 0}}}));
+    return true;
+  });
+}
+
+// Keep the server down until the character owns its first verified snapshot.
 fs::path StartGenerated(const RuntimeFixture& fixture, fake::Server& server) {
   const auto endpoint = server.Url();
   server.Stop();
@@ -214,27 +280,32 @@ cv::SaveRecord FirstSave(ue::GameThread token, int32_t slot) {
   return persisted;
 }
 
-// The ground checks the log of the character saved as `record` holds, once reported.
-std::set<int64_t> Checks(const fs::path& saves, const cv::SaveRecord& record, int32_t slot) {
+// The pending evidence can reach the room only after the player confirms.
+void ConfirmGenerated(const fs::path& saves, const cv::SaveRecord& record, fake::Server& server) {
   Tick();
-  const auto encoded = cv::DecodeSaveRecord(slot, record);
+  const auto encoded = cv::DecodeSaveRecord(0, record);
   REQUIRE(encoded);
   REQUIRE(*encoded);
   const auto id = archipelago::SaveBinding::Decode(**encoded);
-  if (!id) {
-    FAIL("the first native snapshot has no valid save ID");
-    return {};
-  }
+  REQUIRE(id.has_value());
+  const auto binding = id.value_or(archipelago::SaveBinding{});
+  REQUIRE_FALSE(binding.Bound());
   archipelago::CheckLog log;
-  REQUIRE(log.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(id->save_id),
-                   {.seed = {}, .slot_name = {}, .save_id = id->save_id}) ==
+  REQUIRE(log.Open(saves / "archipelago" / archipelago::CheckLog::UnboundFileName(binding.save_id),
+                   {.seed = {}, .slot_name = {}, .save_id = binding.save_id}) ==
           archipelago::CheckLog::OpenResult::kOpened);
-  // data/catalog.json: Add4 is 611000 and UC4 611001.
-  std::set<int64_t> checks;
-  for (const int64_t location : {611000, 611001}) {
-    if (log.HasCheck(location)) checks.insert(location);
-  }
-  return checks;
+  CHECK(log.Checks().empty());
+  CHECK_FALSE(log.HasGoal());
+  CHECK_EQ(game->grants, 0);
+  ServeGenerated(server);
+  server.Start();
+  aptest::ConsentTo(server.Url());
+}
+
+std::set<int64_t> GeneratedChecks(const fs::path& saves) {
+  Tick();
+  const auto checks = SlotChecks(saves, std::string(kSeed));
+  return {checks.begin(), checks.end()};
 }
 
 void StartNewCharacter(ue::GameThread token) {
@@ -262,7 +333,8 @@ TEST_CASE("a new character keeps a placement taken while its slot was unknown") 
     TakeGround(token, "FieldTrigger_Item_UC4");
     saved = FirstSave(token, 0);
   });
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
+  ConfirmGenerated(saves, saved, server);
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611000, 611001});
 }
 
 TEST_CASE("a pickup taken in a busy session keeps its evidence and is reported once quiet") {
@@ -279,7 +351,8 @@ TEST_CASE("a pickup taken in a busy session keeps its evidence and is reported o
     game->session_busy = false;
     saved = FirstSave(token, 0);
   });
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000});
+  ConfirmGenerated(saves, saved, server);
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611000});
 
   // Attached: the game gave UC4 already, so its evidence stays while the report waits.
   test::OnGameThread([](ue::GameThread token) {
@@ -287,20 +360,25 @@ TEST_CASE("a pickup taken in a busy session keeps its evidence and is reported o
     TakeGround(token, "FieldTrigger_Item_UC4");
   });
   for (int tick = 0; tick < 20; ++tick) Tick();
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000});
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611000});
   game->session_busy = false;
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611000, 611001});
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611000, 611001});
 }
 
 TEST_CASE("pending pickups stay in the version 2 byte that older builds share across reloads") {
   RuntimeFixture fixture;
   fake::Server server;
   const auto saves = StartGenerated(fixture, server);
-  cv::SaveRecord saved;
+  auto bound = archipelago::SaveBinding::Create();
+  bound.seed = kSeed;
+  bound.slot = 1;
+  bound.slot_name = "Vein";
+  const auto saved = cv::EncodeSaveRecord(0, bound.Encode());
+  REQUIRE(saved);
   test::OnGameThread([&](ue::GameThread token) {
-    StartNewCharacter(token);
-    game->slot = 0;
-    saved = FirstSave(token, 0);
+    Enter(token, 0, *saved);
+    Tick();
+    REQUIRE(ap::CharacterReady(token));
     game->session_busy = true;
     TakeGround(token, "FieldTrigger_Item_UC4");
   });
@@ -324,18 +402,18 @@ TEST_CASE("pending pickups stay in the version 2 byte that older builds share ac
     ap::Stop();
     fixture.saved_state[key] = {pending};
     REQUIRE(ap::Start(saves));
-    test::OnGameThread([&](ue::GameThread token) { Enter(token, 0, saved); });
+    test::OnGameThread([&](ue::GameThread token) { Enter(token, 0, *saved); });
     for (int tick = 0; tick < 5; ++tick) Tick();
   };
   // An older build cleared UC4: it doesn't come back.
   reload(std::byte{0x00});
   game->session_busy = false;
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{});
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{});
   // An older build kept UC4 pending: it isn't lost.
   game->session_busy = true;
   reload(std::byte{0x02});
   game->session_busy = false;
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611001});
 }
 
 TEST_CASE("a new character's slot change leaves the earlier slot's placement behind") {
@@ -353,7 +431,8 @@ TEST_CASE("a new character's slot change leaves the earlier slot's placement beh
     game->slot_known = true;
     saved = FirstSave(token, 0);
   });
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
+  ConfirmGenerated(saves, saved, server);
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611001});
 }
 
 TEST_CASE("a refused slot drops what was taken while the slot was unknown") {
@@ -378,7 +457,8 @@ TEST_CASE("a refused slot drops what was taken while the slot was unknown") {
     TakeGround(token, "FieldTrigger_Item_UC4");
     saved = FirstSave(token, 0);
   });
-  CHECK_EQ(Checks(saves, saved, 0), std::set<int64_t>{611001});
+  ConfirmGenerated(saves, saved, server);
+  CHECK_EQ(GeneratedChecks(saves), std::set<int64_t>{611001});
 }
 
 TEST_CASE("a prior carrier cannot attach or collect a pickup during new character creation") {
@@ -696,11 +776,13 @@ TEST_CASE("reload cannot turn a generic invalidation into a first binding") {
 
 TEST_CASE("a pending prepared character keeps only the matching Offline pickup until title load") {
   const RuntimeFixture fixture;
+  fake::Server server;
+  ServeRig(server);
   const auto saves = fixture.root / "SaveGames";
   REQUIRE(fs::create_directories(saves));
   {
     std::ofstream config(fixture.root / "archipelago.cfg");
-    config << "server=ws://127.0.0.1:1\nslot=Vein\nchecks=delivery-rig\n";
+    config << "server=" << server.Url() << "\nslot=Vein\nchecks=delivery-rig\n";
     REQUIRE(config.good());
   }
   REQUIRE(ap::Start(saves));
@@ -776,7 +858,11 @@ TEST_CASE("a pending prepared character keeps only the matching Offline pickup u
         pickup_slot == kSlot && field_pickup && offline_pickup && !foreign_pickup;
     const std::vector<int64_t> expected =
         recovered ? std::vector<int64_t>{591001} : std::vector<int64_t>{};
-    CHECK_EQ(log.Checks(), expected);
+    CHECK(log.Checks().empty());
+    CHECK_EQ(server.Count("Connect"), 0);
+    aptest::ConsentTo(server.Url());
+    Tick();
+    CHECK_EQ(SlotChecks(saves, "CodeVeinDelivery"), expected);
 
     Enter(token, kSlot, *foreign);
     Tick();
@@ -932,7 +1018,12 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
     REQUIRE(config.good());
   }
   REQUIRE(ap::Start(saves));
-  const auto attached = archipelago::SaveBinding::Create();
+  auto attached = archipelago::SaveBinding::Create();
+  attached.seed = "CodeVeinDelivery";
+  attached.slot = 1;
+  attached.slot_name = "Vein";
+  const archipelago::LogOwner owner{
+      .seed = attached.seed, .slot = attached.slot, .slot_name = attached.slot_name, .save_id = {}};
   const auto foreign = archipelago::SaveBinding::Create();
   const auto attached_carrier = cv::EncodeSaveRecord(2, attached.Encode());
   const auto foreign_carrier = cv::EncodeSaveRecord(1, foreign.Encode());
@@ -940,13 +1031,12 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
   REQUIRE(foreign_carrier);
   constexpr int64_t kPriorCheck = 12345;
   const auto path =
-      saves / "archipelago" / archipelago::CheckLog::UnboundFileName(attached.save_id);
+      saves / "archipelago" / archipelago::CheckLog::SlotFileName(attached.seed, attached.slot);
   const auto foreign_path =
       saves / "archipelago" / archipelago::CheckLog::UnboundFileName(foreign.save_id);
   {
     archipelago::CheckLog baseline;
-    REQUIRE(baseline.Open(path, {.seed = {}, .slot_name = {}, .save_id = attached.save_id}) ==
-            archipelago::CheckLog::OpenResult::kCreated);
+    REQUIRE(baseline.Open(path, owner) == archipelago::CheckLog::OpenResult::kCreated);
     REQUIRE(baseline.AppendCheck(kPriorCheck, "2026-01-01T00:00:00Z", "test"));
   }
 
@@ -991,8 +1081,7 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
     Tick();
     {
       archipelago::CheckLog log;
-      CHECK(log.Open(path, {.seed = {}, .slot_name = {}, .save_id = attached.save_id}) ==
-            archipelago::CheckLog::OpenResult::kOpened);
+      CHECK(log.Open(path, owner) == archipelago::CheckLog::OpenResult::kOpened);
       CHECK_EQ(log.Checks(), std::vector<int64_t>{kPriorCheck});
     }
     CHECK_FALSE(fs::exists(foreign_path));
@@ -1028,8 +1117,7 @@ TEST_CASE("attached ownership gates pickup and binding mutation on the live Offl
     cv::Emit(token, {.data = pickup});
     Tick();
     archipelago::CheckLog recovered;
-    CHECK(recovered.Open(path, {.seed = {}, .slot_name = {}, .save_id = attached.save_id}) ==
-          archipelago::CheckLog::OpenResult::kOpened);
+    CHECK(recovered.Open(path, owner) == archipelago::CheckLog::OpenResult::kOpened);
     const std::vector<int64_t> expected{kPriorCheck, 591001};
     CHECK_EQ(recovered.Checks(), expected);
 
@@ -1308,11 +1396,13 @@ TEST_CASE("an interrupted write loses repair permission after a recovery readbac
 
 TEST_CASE("blocked unverified pickup requires the matching live Offline carrier") {
   const RuntimeFixture fixture;
+  fake::Server server;
+  ServeRig(server);
   const auto saves = fixture.root / "SaveGames";
   REQUIRE(fs::create_directories(saves));
   {
     std::ofstream config(fixture.root / "archipelago.cfg");
-    config << "server=ws://127.0.0.1:1\nslot=Vein\nchecks=delivery-rig\n";
+    config << "server=" << server.Url() << "\nslot=Vein\nchecks=delivery-rig\n";
     REQUIRE(config.good());
   }
   REQUIRE(ap::Start(saves));
@@ -1352,7 +1442,11 @@ TEST_CASE("blocked unverified pickup requires the matching live Offline carrier"
           archipelago::CheckLog::OpenResult::kOpened);
     const std::vector<int64_t> expected =
         matches ? std::vector<int64_t>{591001} : std::vector<int64_t>{};
-    CHECK_EQ(log.Checks(), expected);
+    CHECK(log.Checks().empty());
+    CHECK_EQ(server.Count("Connect"), 0);
+    aptest::ConsentTo(server.Url());
+    Tick();
+    CHECK_EQ(SlotChecks(saves, "CodeVeinDelivery"), expected);
   });
 }
 

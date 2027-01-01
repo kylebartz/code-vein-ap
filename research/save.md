@@ -298,6 +298,19 @@ failed write. Steam completed the natural save paths in this run.
 
 ### Verification after loading
 
+**Post-save consent (#99, portable).** An attached unbound character uses the same
+[confirmation](connection-ui.md#archipelago-boundary) after New Game, Load and Continue.
+Attachment alone does not authorize reporting. While waiting, configured check placements
+refuse interaction and stay in the world. An old unbound log can still contain checks.
+The offer counts those entries and the library merges them only on confirmation.
+
+The host can hold earlier evidence for a character whose first snapshot was still pending.
+It remains separate from the library's check count until binding. The same applies to an
+Oliver win if the arena could not be closed (for example, a fight already under way).
+His reward guard can still withhold the weapon. That evidence can survive a mod reload
+but is lost if the process exits before it is reported. The portable tests exercise this
+fallback. They do not establish that a player can reach the fight before consent on Steam.
+
 Load Game and Continue attach only after the field settles. The binding-load job reads the
 active character's own carrier and decides from it alone. A character without a carrier stays
 vanilla and unattached. An unreadable carrier attaches nothing. A bound character of the other

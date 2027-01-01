@@ -1,0 +1,153 @@
+// Copyright 2026 Kyle Bartz
+// SPDX-License-Identifier: MIT
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <string_view>
+
+#include "doctest/doctest.h"
+#include "gml/archipelago/items.h"
+
+#include "ap/fake_runtime.h"
+#include "ap/generated.h"
+#include "ap/save_binding.h"
+#include "archipelago/tests/fake_server.h"
+#include "cv/fake_game_thread.h"
+#include "cv/pickups.h"
+#include "cv/save_record.h"
+#include "shared-data/shared_data.h"
+#include "support/fake_host.h"
+#include "ue/game_thread.h"
+
+namespace cvap {
+namespace {
+
+using aptest::game;
+using aptest::Tick;
+
+// The apworld's fill_slot_data and a one-player Connected (the fake server's default omits
+// slot data). Oliver's Seal is absent from the player's inventory in both rooms.
+void ServeOptions(fake::Server& server, bool enabled) {
+  server.WithRoom([](fake::Room& room) {
+    room.game = "Code Vein";
+    room.slot_name = "Vein";
+    room.players = {{1, "Vein"}};
+    room.games = {{1, "Code Vein"}};
+    room.locations[611003] = {.item = 610001, .receiver = 1};
+  });
+  const fake::json options = {{"slot_data_version", 1},
+                              {"data_version", shared_data::kDataVersion},
+                              {"goal", std::string(shared_data::kGoal)},
+                              {"partner", enabled ? "none" : "vanilla"},
+                              {"features", {{"extra_pickups", enabled}, {"oliver_seal", enabled}}}};
+  server.SetHook([options](fake::Conn& conn, const fake::json& command) {
+    if (command.value("cmd", "") != "Connect") return false;
+    const fake::json player = {
+        {"team", 0}, {"slot", 1}, {"alias", "Vein"}, {"name", "Vein"}, {"class", "NetworkPlayer"}};
+    const fake::json slot = {{"name", "Vein"},
+                             {"game", "Code Vein"},
+                             {"type", 1},
+                             {"group_members", fake::json::array()},
+                             {"class", "NetworkSlot"}};
+    conn.Send(fake::json::array({{{"cmd", "Connected"},
+                                  {"team", 0},
+                                  {"slot", 1},
+                                  {"players", {player}},
+                                  {"missing_locations", {611003}},
+                                  {"checked_locations", fake::json::array()},
+                                  {"slot_data", options},
+                                  {"slot_info", {{"1", slot}}},
+                                  {"hint_points", 0}}}));
+    return true;
+  });
+}
+
+cv::GroundAward CoinAward() {
+  // Locker Coin, data/catalog.json.
+  const auto coin = std::ranges::find(
+      game->ground_rules, std::string_view("FieldTrigger_Item_C11_12"), &cv::GroundRule::actor);
+  REQUIRE(coin != game->ground_rules.end());
+  return coin->award;
+}
+
+ap::OliverEntry Entry() {
+  auto entry = ap::OliverEntry::kUnknown;
+  test::OnGameThread([&](ue::GameThread token) { entry = ap::OliverEntryFor(token); });
+  return entry;
+}
+
+void LoadUnbound(const aptest::RuntimeFixture& fixture, const std::string& endpoint) {
+  const auto saves = fixture.root / "SaveGames";
+  REQUIRE(std::filesystem::create_directories(saves));
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << endpoint << "\nslot=Vein\n";
+    REQUIRE(config.good());
+  }
+  REQUIRE(ap::Start(saves));
+  constexpr int32_t kSlot = 2;
+  const auto record = cv::EncodeSaveRecord(kSlot, gml::archipelago::SaveBinding::Create().Encode());
+  REQUIRE(record.has_value());
+  game->buddy = 1;  // Yakumo, a chosen partner (Dumper-7 ECharacterActionNPCType).
+  test::OnGameThread([&](ue::GameThread token) { aptest::Enter(token, kSlot, record.value()); });
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    bool ready = false;
+    test::OnGameThread([&](ue::GameThread token) { ready = ap::CharacterReady(token); });
+    return ready;
+  }));
+}
+
+}  // namespace
+
+TEST_CASE(
+    "a delayed Yes activates the room's Coin, Oliver, partner and goal without reconnecting") {
+  bool enabled = false;
+  SUBCASE("Coin and Seal on, no partner") { enabled = true; }
+  SUBCASE("Coin and Seal off, vanilla partner") {}
+
+  const aptest::RuntimeFixture fixture;
+  fake::Server server;
+  ServeOptions(server, enabled);
+  LoadUnbound(fixture, server.Url());
+  test::Logged().clear();
+  aptest::ConnectUnbound(server.Url());
+  const auto shown = aptest::AwaitOffer();
+
+  // Let the handshake finish and all queued work run while the player reads the offer.
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(),
+                                 std::string("info: Archipelago: connected as slot 1"));
+  }));
+  for (int frame = 0; frame < 60; ++frame) Tick();
+  CHECK_EQ(CoinAward(), cv::GroundAward::kRefuse);
+  CHECK_EQ(Entry(), ap::OliverEntry::kUnknown);
+  CHECK(game->arena_closed);
+  CHECK_EQ(game->partner_resets, 0);
+
+  test::OnGameThread(
+      [&](ue::GameThread token) { REQUIRE(ap::ConfirmBindOffer(token, shown).has_value()); });
+  for (int frame = 0; frame < 60; ++frame) Tick();
+  CHECK_EQ(CoinAward(), enabled ? cv::GroundAward::kReplace : cv::GroundAward::kVanilla);
+  CHECK_EQ(Entry(), enabled ? ap::OliverEntry::kSealMissing : ap::OliverEntry::kOpen);
+  CHECK_EQ(game->arena_closed, enabled);
+  CHECK_EQ(game->partner_resets, enabled ? 1 : 0);
+
+  // MultiServer 0.6.8 on_goal_achieved identifies the winner by team and slot.
+  server.Send(fake::json::array({{{"cmd", "PrintJSON"},
+                                  {"type", "Goal"},
+                                  {"team", 0},
+                                  {"slot", 1},
+                                  {"data", {{{"text", "Vein reached the goal"}}}}}}));
+  CHECK(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(game->notices, std::string("Archipelago goal complete!"));
+  }));
+  CHECK_EQ(server.Count("Connect"), 1);
+}
+
+}  // namespace cvap

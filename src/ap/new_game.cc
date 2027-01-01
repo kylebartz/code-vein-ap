@@ -5,207 +5,175 @@
 
 #include <optional>
 #include <string>
-#include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "gml/archipelago/client.h"
+#include "gml/archipelago/items.h"
 #include "gml/archipelago/session.h"
 
-#include "ap/config.h"
 #include "ap/generated.h"
 #include "base/error.h"
 
 namespace cvap::ap {
-namespace {
 
 namespace archipelago = gml::archipelago;
 namespace ev = archipelago::event;
 
-// The field menu's rule for a server and password (RequestMenuConnection), and the config's for a
-// slot name: no control characters the client would send on.
-bool DraftSendable(const Connection& draft) {
-  constexpr std::string_view kServerBreaks(" @\t\r\n\0", 6);
-  constexpr std::string_view kLineBreaks("\r\n\0", 3);
-  return !draft.server.empty() && draft.server.find_first_of(kServerBreaks) == std::string::npos &&
-         !draft.slot.empty() && draft.slot.find_first_of(kLineBreaks) == std::string::npos &&
-         draft.password.find_first_of(kLineBreaks) == std::string::npos;
-}
+namespace {
 
-bool Connected(const archipelago::Client& client) {
-  return client.State() == archipelago::ConnectionState::kConnected;
-}
-
-// Consent and creation are for a character not made yet: a loaded save is another one's.
-bool BeforeCharacter(const archipelago::Client& client) {
-  return Connected(client) && client.Binding().save_id.empty();
+NewGameRoom RoomOf(const archipelago::SaveBinding& binding) {
+  return {.seed = binding.seed, .slot = binding.slot, .slot_name = binding.slot_name};
 }
 
 }  // namespace
 
-Result<std::vector<archipelago::Event>> NewGameValidation::Submit(archipelago::Client& client,
-                                                                  const Connection& draft) {
-  // Even a refused submission ends the earlier request: no permission outlives it.
-  Forget();
-  if (!client.Binding().save_id.empty()) {
-    owns_connection_ = false;  // the connection is the loaded save's now
-    return Fail("a character is loaded");
+Result<void> NewGameConsent::Track(const archipelago::Client& client, std::string save_id) {
+  ++generation_;
+  save_id_.clear();
+  end_ = NewGameConsentStatus::kIdle;
+  confirmed_.reset();
+  const auto binding = client.Binding();
+  if (save_id.empty() || binding.save_id != save_id || binding.Bound()) {
+    proposal_.reset();
+    return Fail("the new character's save is not the loaded unbound save");
   }
-  if (draft.delivery_rig) return Fail("the delivery rig is configured, not chosen at New Game");
-  if (!DraftSendable(draft)) return Fail("check the server address, slot and password");
 
-  // Whatever the client buffered answers an earlier request, if any.
-  auto earlier = client.Poll();
-  // The pinned Connect() can't say whether it queued: counted as ours either way.
-  client.Connect(draft.server, draft.slot, draft.password);
-  owns_connection_ = true;
-  status_ = NewGameStatus::kValidating;
-  return earlier;
-}
-
-void NewGameValidation::OnConnected(const ev::Connected& connected, Provenance provenance) {
-  const NewGameRoom room{
-      .seed = connected.seed, .slot = connected.slot, .slot_name = connected.slot_name};
-  if (status_ == NewGameStatus::kValidating || status_ == NewGameStatus::kUnverified) {
-    room_ = room;
-    connection_id_ = connected.connection_id;
-    if (provenance != Provenance::kCurrentRequest) {
-      status_ = NewGameStatus::kUnverified;
-    } else if (!BindingAllowed(false, {}, SlotCompatible(connected.slot_data), room.seed,
-                               room.slot)) {
-      status_ = NewGameStatus::kIncompatible;
-    } else {
-      status_ = NewGameStatus::kValidated;
-    }
-    return;
-  }
-  // Consent covers the one connection it was given on.
-  const bool live = status_ == NewGameStatus::kValidated || status_ == NewGameStatus::kConsented ||
-                    status_ == NewGameStatus::kCreating || status_ == NewGameStatus::kAdopted;
-  if (live && (connected.connection_id != connection_id_ || room != room_)) Invalidate();
-}
-
-void NewGameValidation::Observe(const archipelago::Event& event, Provenance provenance) {
-  if (const auto* connected = std::get_if<ev::Connected>(&event)) {
-    OnConnected(*connected, provenance);
-    return;
-  }
-  const bool waiting = status_ == NewGameStatus::kValidating;
-  const bool answered = status_ == NewGameStatus::kUnverified ||
-                        status_ == NewGameStatus::kValidated ||
-                        status_ == NewGameStatus::kConsented ||
-                        status_ == NewGameStatus::kCreating || status_ == NewGameStatus::kAdopted;
-  if (std::holds_alternative<ev::Refused>(event)) {
-    if (waiting) status_ = NewGameStatus::kRefused;
-    if (answered) Invalidate();
-  } else if (std::holds_alternative<ev::Disconnected>(event)) {
-    // While validating the library is still retrying; after an answer, the room is gone.
-    if (answered) Invalidate();
-  } else if (const auto* bound = std::get_if<ev::SaveBound>(&event)) {
-    if (status_ != NewGameStatus::kAdopted || bound->binding.save_id != save_id_) return;
-    const NewGameRoom room{.seed = bound->binding.seed,
-                           .slot = bound->binding.slot,
-                           .slot_name = bound->binding.slot_name};
-    if (room == room_) {
-      status_ = NewGameStatus::kBound;
-    } else {
-      Invalidate();
-    }
-  }
-}
-
-Result<void> NewGameValidation::Consent(const archipelago::Client& client,
-                                        const NewGameRoom& shown) {
-  if (status_ != NewGameStatus::kValidated || shown != room_) {
-    return Fail("the room shown is not this request's validated room");
-  }
-  if (!BeforeCharacter(client)) {
-    Invalidate();
-    return Fail("the room disconnected or a character was loaded before consent");
-  }
-  status_ = NewGameStatus::kConsented;
-  return {};
-}
-
-Result<void> NewGameValidation::BeginCreation(const archipelago::Client& client) {
-  if (status_ != NewGameStatus::kConsented) return Fail("no consent for a new character");
-  if (!BeforeCharacter(client)) {
-    Invalidate();
-    return Fail("the room disconnected or a character was loaded before creation");
-  }
-  status_ = NewGameStatus::kCreating;
-  return {};
-}
-
-Result<void> NewGameValidation::AdoptCharacter(std::string save_id) {
-  if (status_ != NewGameStatus::kCreating || save_id.empty()) {
-    return Fail("no New Game creation is waiting for its character");
+  // A proposal already made for this save stays, under this generation: it isn't consent.
+  if (proposal_ && proposal_->offer.save_id == save_id) {
+    proposal_->offer.generation = generation_;
+  } else {
+    proposal_.reset();
   }
   save_id_ = std::move(save_id);
-  status_ = NewGameStatus::kAdopted;
   return {};
 }
 
-Result<bool> NewGameValidation::Answer(archipelago::Client& client,
-                                       const ev::BindProposed& proposal) {
-  if (status_ != NewGameStatus::kAdopted) return Fail("no consented New Game character");
+void NewGameConsent::Observe(const archipelago::Client& client, const archipelago::Event& event) {
+  if (const auto* connected = std::get_if<ev::Connected>(&event)) {
+    OnConnected(*connected);
+    return;
+  }
+  // A new handshake sends its Connected right after its proposal: anything else leaves it unpaired.
+  if (proposal_ && !proposal_->paired) proposal_.reset();
+  if (const auto* proposed = std::get_if<ev::BindProposed>(&event)) {
+    OnProposed(client, *proposed);
+  } else if (const auto* bound = std::get_if<ev::SaveBound>(&event)) {
+    OnBound(client, *bound);
+  } else if (std::holds_alternative<ev::Disconnected>(event) ||
+             std::holds_alternative<ev::Refused>(event) ||
+             std::holds_alternative<ev::BindingProblem>(event)) {
+    proposal_.reset();
+    connection_.reset();
+  }
+}
+
+void NewGameConsent::OnProposed(const archipelago::Client& client,
+                                const ev::BindProposed& proposed) {
+  proposal_ = Proposal{.offer = {.save_id = client.Binding().save_id,
+                                 .room = {.seed = proposed.seed,
+                                          .slot = proposed.slot,
+                                          .slot_name = proposed.slot_name},
+                                 .unbound_checks = proposed.unbound_checks,
+                                 .proposal_id = proposed.proposal_id,
+                                 .connection_id = 0,
+                                 .generation = generation_},
+                       .paired = false};
+  // The save was loaded while connected: only a connection that is still the latest counts.
+  if (connection_ && connection_->room == proposal_->offer.room &&
+      client.IsConnected(connection_->id)) {
+    proposal_->paired = true;
+    proposal_->offer.connection_id = connection_->id;
+  }
+}
+
+void NewGameConsent::OnConnected(const ev::Connected& connected) {
+  const NewGameRoom room{
+      .seed = connected.seed, .slot = connected.slot, .slot_name = connected.slot_name};
+  connection_ = Connection{
+      .room = room,
+      .id = connected.connection_id,
+      .compatible = BindingAllowed(mode_ == NewGameMode::kDeliveryRig, {},
+                                   SlotCompatible(connected.slot_data), room.seed, room.slot)};
+  if (!proposal_) return;
+  if (!proposal_->paired && proposal_->offer.room == room) {
+    proposal_->paired = true;
+    proposal_->offer.connection_id = connected.connection_id;
+  } else {
+    proposal_.reset();  // another room, or a newer connection than the paired one
+  }
+}
+
+void NewGameConsent::OnBound(const archipelago::Client& client, const ev::SaveBound& bound) {
+  proposal_.reset();
+  if (save_id_.empty() || bound.binding.save_id != save_id_) return;
   const auto binding = client.Binding();
-  if (binding.save_id != save_id_ || binding.Bound()) {
-    Invalidate();
-    return Fail("another character is loaded");
-  }
-  if (!Connected(client)) {
-    Invalidate();
-    return Fail("the room disconnected before binding");
-  }
-  const NewGameRoom proposed{
-      .seed = proposal.seed, .slot = proposal.slot, .slot_name = proposal.slot_name};
-  if (proposed != room_) {
-    // False only if the proposal had already expired: either way it can't bind.
-    (void)client.AnswerBind(proposal.proposal_id, archipelago::BindDecision::kDecline);
-    Invalidate();
-    return Fail("the room changed after consent");
-  }
-  // False: superseded or already answered. A current proposal comes as a later event.
-  return client.AnswerBind(proposal.proposal_id, archipelago::BindDecision::kConfirm);
+  const bool consented = confirmed_ && RoomOf(bound.binding) == confirmed_->room &&
+                         binding.save_id == save_id_ && RoomOf(binding) == confirmed_->room;
+  end_ = consented ? NewGameConsentStatus::kBound : NewGameConsentStatus::kFailed;
+  confirmed_.reset();
 }
 
-Result<void> NewGameValidation::Cancel(archipelago::Client& client) {
-  // A character exists: its binding is the runtime's, not a New Game draft's.
-  if (status_ == NewGameStatus::kAdopted || status_ == NewGameStatus::kBound) {
-    return Fail("the new character already exists");
+std::optional<BindOffer> NewGameConsent::Offer(const archipelago::Client& client) const {
+  if (!proposal_ || Status() != NewGameConsentStatus::kOffered) return std::nullopt;
+  const auto binding = client.Binding();
+  if (binding.save_id != save_id_ || binding.Bound() ||
+      !client.IsConnected(proposal_->offer.connection_id) ||
+      !client.IsProposalCurrent(proposal_->offer.proposal_id)) {
+    return std::nullopt;
   }
-  const bool disconnect = owns_connection_ && client.Binding().save_id.empty();
-  Forget();
-  owns_connection_ = false;
-  if (disconnect && !client.RequestDisconnect()) return Fail("could not queue the disconnect");
+  return proposal_->offer;
+}
+
+Result<bool> NewGameConsent::Confirm(archipelago::Client& client, const BindOffer& shown) {
+  const auto current = Offer(client);
+  proposal_.reset();
+  if (current != shown) return Fail("the offer shown is not the current one");
+  // True means only that the proposal was current; the binding shows whether it committed.
+  if (!client.AnswerBind(shown.proposal_id, archipelago::BindDecision::kConfirm)) return false;
+
+  const auto binding = client.Binding();
+  if (binding.save_id != save_id_ || RoomOf(binding) != shown.room) {
+    end_ = NewGameConsentStatus::kFailed;
+    return Fail("Archipelago did not bind the new character");
+  }
+  confirmed_ = shown;
+  return true;
+}
+
+Result<void> NewGameConsent::Decline(archipelago::Client& client) {
+  if (confirmed_ || end_ == NewGameConsentStatus::kBound) {
+    return Fail("the new character is already bound");
+  }
+  if (proposal_ && proposal_->offer.save_id == client.Binding().save_id) {
+    // False: the proposal was already stale, and there is nothing left to decline.
+    std::ignore =
+        client.AnswerBind(proposal_->offer.proposal_id, archipelago::BindDecision::kDecline);
+  }
+  proposal_.reset();
+  if (!save_id_.empty()) end_ = NewGameConsentStatus::kDeclined;
   return {};
 }
 
-std::optional<NewGameRoom> NewGameValidation::Room() const {
-  switch (status_) {
-    case NewGameStatus::kValidated:
-    case NewGameStatus::kConsented:
-    case NewGameStatus::kCreating:
-    case NewGameStatus::kAdopted:
-    case NewGameStatus::kBound:
-      return room_;
-    default:
-      return std::nullopt;
+void NewGameConsent::Retry() {
+  if (confirmed_ || end_ == NewGameConsentStatus::kBound) return;
+  ++generation_;
+  end_ = NewGameConsentStatus::kIdle;
+  proposal_.reset();
+  connection_.reset();
+}
+
+NewGameConsentStatus NewGameConsent::Status() const {
+  if (save_id_.empty()) return NewGameConsentStatus::kIdle;
+  if (end_ != NewGameConsentStatus::kIdle) return end_;
+  if (confirmed_) return NewGameConsentStatus::kConfirming;
+  if (!proposal_ || !proposal_->paired || proposal_->offer.save_id != save_id_ || !connection_ ||
+      connection_->id != proposal_->offer.connection_id) {
+    return NewGameConsentStatus::kWaiting;
   }
-}
-
-void NewGameValidation::Invalidate() {
-  Forget();
-  status_ = NewGameStatus::kInvalidated;
-}
-
-void NewGameValidation::Forget() {
-  status_ = NewGameStatus::kIdle;
-  room_ = {};
-  connection_id_ = 0;
-  save_id_.clear();
+  return connection_->compatible ? NewGameConsentStatus::kOffered
+                                 : NewGameConsentStatus::kIncompatible;
 }
 
 }  // namespace cvap::ap

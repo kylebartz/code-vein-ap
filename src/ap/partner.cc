@@ -59,7 +59,8 @@ void Trace([[maybe_unused]] gml::mod::FormatString<std::type_identity_t<Args>...
 // the #19 rig's.
 bool Enforced(const Saves& state) {
   return state.partner == PartnerSetting::kNone && state.client && state.slot &&
-         state.client->Binding().Bound() && !RigChecks(state) && state.slot_compatible;
+         state.binding_active && !state.snapshot_blocked && !RigChecks(state) &&
+         state.slot_compatible;
 }
 
 // The delayed half of the native "no partner" choice, if nothing changed since the reset.

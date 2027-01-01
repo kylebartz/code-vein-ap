@@ -4,9 +4,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
+#include <expected>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -22,6 +23,7 @@
 #include "ap/connection_menu.h"
 #include "ap/generated.h"
 #include "ap/menu_actions.h"
+#include "ap/new_game.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
 #include "ap/save_binding.h"
@@ -33,25 +35,14 @@
 
 namespace cvap::ap::runtime {
 
-constexpr std::string_view kIncompleteBinding =
-    "Archipelago: could not complete binding. Reload the character to replay checks";
-
-enum class Confirmation : uint8_t { kExpired, kIncomplete, kBound };
-
-// The named callable keeps the release DLL independent of the build directory.
-struct ConfirmProposal {
-  uint64_t id;
-  std::reference_wrapper<Confirmation> confirmation;
-
-  [[nodiscard]] Result<void> operator()(gml::archipelago::Client& client) const {
-    // A superseded proposal is harmless. A later event carries the new proposal.
-    if (client.AnswerBind(id, gml::archipelago::BindDecision::kConfirm)) {
-      confirmation.get() =
-          client.Binding().Bound() ? Confirmation::kBound : Confirmation::kIncomplete;
-    }
-    return {};
-  }
-};
+// Polls `client`, first giving every event to the attached character's consent in Poll order,
+// whatever then happens to the batch (handled, retired or reported).
+static std::vector<archipelago::Event> PollFor(NewGameConsent& consent,
+                                               archipelago::Client& client) {
+  auto events = client.Poll();
+  for (const auto& event : events) consent.Observe(client, event);
+  return events;
+}
 
 void ReportDiagnostic(const archipelago::Event& event, BindingDiagnostic diagnostic) {
   const auto& host = gml::mod::CurrentHost();
@@ -121,18 +112,30 @@ void RetireCurrentEvents(Saves& state) {
 }
 
 [[nodiscard]] Result<void> Attach(Saves& state, archipelago::Client& client,
-                                  const archipelago::SaveBinding& binding) {
-  Retire(state, client.Poll());
+                                  const archipelago::SaveBinding& binding,
+                                  NewGameConsent& consent) {
+  Retire(state, PollFor(consent, client));
 #ifdef CVAP_DEV
   ++state.identity_generation;
 #endif
+  ++state.bind_generation;
+  state.pending_room.reset();
+  state.binding_active = false;
   client.LoadSave(binding);
   state.seal_received.reset();
-  auto events = client.Poll();
+  // Every verified attachment, bound or not: a bound one leaves nothing tracked, so no earlier
+  // attachment's permission carries over; an unbound one keeps the client's connection.
+  const auto tracked = consent.Track(client, binding.save_id);
+  auto events = PollFor(consent, client);
   if (client.Binding().save_id != binding.save_id) {
     Retire(state, std::move(events), 0, BindingDiagnostic::kLoadFailed);
     return Fail("Archipelago did not attach the character binding");
   }
+  if (!binding.Bound() && !tracked) {
+    Retire(state, std::move(events));
+    return std::unexpected(tracked.error());
+  }
+  state.binding_active = binding.Bound();
   RestoreOutbound(state, client);
   state.log_blocked = !binding.Bound() && state.failed_unbound_log == binding.save_id;
   if (!state.log_blocked) state.failed_unbound_log.clear();
@@ -145,8 +148,9 @@ void RetireCurrentEvents(Saves& state) {
 }
 
 void ConnectAttached(Saves& state) {
+  // An unbound character connects only on the player's explicit request.
   if (!state.connection || state.connection_suppressed || state.log_validation ||
-      state.log_blocked || state.departing) {
+      state.log_blocked || state.departing || !state.client->Binding().Bound()) {
     return;
   }
   const auto& connection = *state.connection;
@@ -155,6 +159,7 @@ void ConnectAttached(Saves& state) {
 }
 
 static void RequestDisconnect(Saves& state, bool keep_save) {
+  state.pending_room.reset();
   const auto& host = gml::mod::CurrentHost();
   if (state.client->RequestDisconnect()) {
     host.Info("Archipelago: disconnect requested");
@@ -163,6 +168,8 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
 
   host.Error("Archipelago: could not queue disconnect. Closing the client");
   auto disconnected = std::move(state.client);
+  state.consent = NewGameConsent{};
+  state.bind_request.reset();
   Retire(state, disconnected->Poll());
   state.failed_unbound_log.clear();
   // std-exception: performance -- A rejected disconnect must close the existing socket now.
@@ -176,11 +183,15 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
     }
     disconnected.reset();
     auto offline = std::make_unique<archipelago::Client>(*state.client_config);
-    const auto attached = Attach(state, *offline, binding);
+    // The new client's own consent, observing from its first Poll; the old one's request ends.
+    NewGameConsent consent(ConsentMode(state));
+    const auto attached = Attach(state, *offline, binding, consent);
     if (!attached) return attached;
     state.blocked_pickup.reset();
     ReconcilePickup(state, *offline, binding.Bound());
     state.client = std::move(offline);
+    state.consent = std::move(consent);
+    state.bind_request.reset();
     state.room_regen.reset();
     state.room_compatible.reset();
     state.room_extra_pickups.reset();
@@ -197,44 +208,54 @@ static void RequestDisconnect(Saves& state, bool keep_save) {
   }
 }
 
-static void CaptureBindingEvents(Saves& state, Confirmation outcome) {
-  if (outcome == Confirmation::kExpired) return;
+static void CaptureBindingEvents(Saves& state, bool committed) {
 #ifdef CVAP_DEV
   ++state.identity_generation;
 #endif
-  auto events = state.client->Poll();
+  auto events = PollFor(state.consent, *state.client);
   if (events.empty()) return;
-  const auto diagnostic = outcome == Confirmation::kBound && !state.snapshot_blocked
-                              ? BindingDiagnostic::kFollowUp
-                              : BindingDiagnostic::kHandled;
+  const auto diagnostic = committed && !state.snapshot_blocked ? BindingDiagnostic::kFollowUp
+                                                               : BindingDiagnostic::kHandled;
   state.confirmation_events.push_back(
       {.events = std::move(events), .reported = 0, .diagnostic = diagnostic});
 }
 
+// The checks the character holds, in the rig's IDs or the catalog's, as BindingAllowed weighs
+// them.
+static OwnedChecks Owned(const Saves& state, bool rig) {
+  return {.rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
+          .generated = (!rig && OwnsPickup(state)) ||
+                       std::ranges::any_of(ReportedPlacements(), [&](Ground placement) {
+                         return state.client->Collected(GroundLocation(placement));
+                       })};
+}
+
 // The library proposes a binding before the Connected event that carries the room's slot data,
-// in the same Poll (game-mod-libs archipelago/src/client.cc, the Connected handler).
+// in the same Poll (game-mod-libs archipelago/src/client.cc, the Connected handler), or, for a
+// save loaded while connected, on the connection already up: the consent paired it with that
+// room when it observed the Poll.
 static bool ProposedRoomCompatible(const Saves& state) {
   for (auto index = state.next_event; index < state.events.size(); ++index) {
     if (const auto* connected = std::get_if<ev::Connected>(&state.events[index])) {
       return SlotCompatible(connected->slot_data);
     }
   }
-  return false;
+  return state.consent.Status() == NewGameConsentStatus::kOffered;
 }
 
-static void ProposeBinding(ue::GameThread game_thread, Saves& state,
+static void ProposeBinding(ue::GameThread /*game_thread*/, Saves& state,
                            const archipelago::event::BindProposed& proposal) {
   // The rig IDs are valid only in Vein's slot in the fixed #19 fixture, the catalog's only in a
   // generated room with the slot data this mod reads.
+  // The events run a step at a time after the consent observed the whole Poll: a proposal the
+  // library can no longer answer was replaced (a newer one, a reload, another connection), and
+  // declining or disconnecting for it would act on its replacement.
+  if (!state.client->IsProposalCurrent(proposal.proposal_id)) return;
   const bool rig = RigChecks(state);
-  const OwnedChecks owned{
-      .rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
-      .generated = (!rig && OwnsPickup(state)) ||
-                   std::ranges::any_of(ReportedPlacements(), [&](Ground placement) {
-                     return state.client->Collected(GroundLocation(placement));
-                   })};
+  const auto owned = Owned(state, rig);
   if (!BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {
-    if (state.client->AnswerBind(proposal.proposal_id, archipelago::BindDecision::kDecline)) {
+    const auto declined = state.consent.Decline(*state.client);
+    if (declined) {
       RequestDisconnect(state, true);
       const auto& host = gml::mod::CurrentHost();
       if (owned.generated && (rig || owned.rig)) {
@@ -252,39 +273,85 @@ static void ProposeBinding(ue::GameThread game_thread, Saves& state,
     return;
   }
 
-  entry::Run("binding character to Archipelago", [&]() -> Result<void> {
-    // The seed and name can each escape to three bytes per input byte. Allow room for
-    // the slot number and changes to the binding's fixed fields (archipelago/SPEC.md).
-    auto growth = (3 * (proposal.seed.size() + proposal.slot_name.size())) + 32;
-    const auto player_size = std::to_string(proposal.slot).size();
-    if (player_size > 2) {
-      // Binding replaces the two-byte unbound player (-1) on each unbound pickup receipt.
-      const auto binding = state.client->Binding();
-      const auto unbound =
-          std::ranges::count(binding.pickups, -1, &archipelago::PickupGrant::player);
-      growth += (player_size - 2) * static_cast<std::size_t>(unbound);
-    }
-    const auto proposal_id = proposal.proposal_id;
-    auto confirmation = Confirmation::kExpired;
-    const auto bound =
-        WithBinding(game_thread, growth,
-                    ConfirmProposal{.id = proposal_id, .confirmation = std::ref(confirmation)});
-    CaptureBindingEvents(state, confirmation);
-    if (!bound && confirmation == Confirmation::kBound && state.snapshot_blocked) {
-      RequestDisconnect(state, true);
-      return Fail("Archipelago could not store the binding in the character. " +
-                  bound.error().message);
-    }
+  // A valid proposal waits for the player's answer to the offer (PendingBindOffer).
+}
 
-    if ((!bound || confirmation == Confirmation::kIncomplete) &&
-        state.client->AnswerBind(proposal_id, archipelago::BindDecision::kDecline)) {
-      RequestDisconnect(state, true);
+// The owned checks as ProposeBinding weighs them, for the offer as it stands now.
+static bool OfferAllowed(const Saves& state, const BindOffer& offer) {
+  const bool rig = RigChecks(state);
+  const auto owned = Owned(state, rig);
+  // NewGameConsent already required compatible slot data for the offer's connection.
+  return BindingAllowed(rig, owned, true, offer.room.seed, offer.room.slot);
+}
+
+// A save can change without its native slot number changing. ReadMenuIdentity rechecks the
+// live carrier, the attachment, the field and the snapshot and check-log barriers.
+static bool Bindable(ue::GameThread game_thread, const Saves& state) {
+  return state.connection && AwaitingConsent(state) &&
+         std::holds_alternative<UnboundCharacter>(ReadMenuIdentity(game_thread));
+}
+
+static std::optional<BindOffer> CurrentOffer(ue::GameThread game_thread, const Saves& state) {
+  if (!state.bind_request || !Bindable(game_thread, state)) return std::nullopt;
+  auto offer = state.consent.Offer(*state.client);
+  if (offer && !OfferAllowed(state, *offer)) return std::nullopt;
+  return offer;
+}
+
+static std::size_t BindingGrowth(const Saves& state, const BindOffer& shown) {
+  // The seed and name can each escape to three bytes per input byte. Allow room for
+  // the slot number and changes to the binding's fixed fields (archipelago/SPEC.md).
+  auto growth = (3 * (shown.room.seed.size() + shown.room.slot_name.size())) + 32;
+  const auto player_size = std::to_string(shown.room.slot).size();
+  if (player_size > 2) {
+    // Binding replaces the two-byte unbound player (-1) on each unbound pickup receipt.
+    const auto binding = state.client->Binding();
+    const auto unbound = std::ranges::count(binding.pickups, -1, &archipelago::PickupGrant::player);
+    growth += (player_size - 2) * static_cast<std::size_t>(unbound);
+  }
+  return growth;
+}
+
+static void ActivateBinding(Saves& state, const BindOffer& shown) {
+  state.binding_active = true;
+  state.bind_request.reset();
+  // Connected may already have gone through the queue while the player read the offer.
+  // Activate its settings exactly once, only after publishing the matching binding.
+  if (state.pending_room && state.pending_room->connection_id == shown.connection_id) {
+    OnConnected(state, *state.pending_room);
+    ArmPendingChecks(state, *state.pending_room);
+  }
+  state.pending_room.reset();
+}
+
+// WithBinding invalidates the carrier before calling us. Republish it on refusal only if
+// this same save is still unbound. A failed publication after commit blocks play even if
+// the library has already merged earlier checks.
+static Result<void> ConfirmOffer(ue::GameThread game_thread, Saves& state, const BindOffer& shown) {
+  bool committed = false;
+  std::optional<Error> refusal;
+  const auto apply = [&](archipelago::Client& client) -> Result<void> {
+    const auto taken = state.consent.Confirm(client, shown);
+    if (taken && *taken) {
+      committed = true;
+      return {};
     }
-    if (bound && confirmation == Confirmation::kIncomplete) {
-      return Fail(std::string(kIncompleteBinding));
-    }
-    return bound;
-  });
+    refusal = taken ? Error{.message = "the offer is no longer current"} : taken.error();
+    const auto after = client.Binding();
+    if (after.Bound() || after.save_id != shown.save_id) return std::unexpected(*refusal);
+    return {};
+  };
+  const auto published = WithBinding(game_thread, BindingGrowth(state, shown), apply);
+  if (committed || refusal) CaptureBindingEvents(state, committed);
+  if (committed && state.snapshot_blocked) {
+    RequestDisconnect(state, true);
+    return Fail("Archipelago could not store the binding in the character");
+  }
+  // A deferred native save can fail after the live carrier was published.
+  if (committed) ActivateBinding(state, shown);
+  if (!published) return published;
+  if (refusal) return std::unexpected(*refusal);
+  return {};
 }
 
 template <typename Event>
@@ -357,14 +424,23 @@ static void NoteLoadProblem(Saves& state, const archipelago::Event& event) {
   }
 }
 
-static void ReportEvent(Saves& state, const archipelago::Event& event) {
+static void ReportEvent(Saves& state, archipelago::Event& event) {
   NoteLoadProblem(state, event);
-  if (const auto* connected = std::get_if<ev::Connected>(&event)) {
-    OnConnected(state, *connected);
-    ArmPendingChecks(state, *connected);
-    RefuseIncompatibleRoom(state);
+  if (auto* connected = std::get_if<ev::Connected>(&event);
+      connected != nullptr && state.client->IsConnected(connected->connection_id)) {
+    if (state.binding_active) {
+      OnConnected(state, *connected);
+      ArmPendingChecks(state, *connected);
+      RefuseIncompatibleRoom(state);
+    } else if (state.bind_request) {
+      // Keep the handshake with the attachment. Reporting below reads only the slot number.
+      state.pending_room = std::move(*connected);
+    }
   }
-  if (std::holds_alternative<ev::Disconnected>(event)) OnDisconnected(state);
+  if (std::holds_alternative<ev::Disconnected>(event)) {
+    state.pending_room.reset();
+    OnDisconnected(state);
+  }
   if (const auto* message = std::get_if<ev::PrintJSON>(&event)) ObserveGoal(state, *message);
   if (state.snapshot_blocked && std::holds_alternative<ev::SaveBound>(event)) return;
   ReportDiagnostic(event, state.event_diagnostic);
@@ -381,7 +457,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   }
   if (state.next_event == state.events.size()) {
     if (state.confirmation_events.empty()) {
-      state.events = state.client->Poll();
+      state.events = PollFor(state.consent, *state.client);
       // Even the client's buffer can hold a handshake older than an offline pickup.
       // After an empty poll only later handshakes can arm its notice (research/pickup-ui.md).
       if (state.events.empty()) state.awaiting_connection |= std::exchange(state.awaiting_poll, {});
@@ -397,7 +473,7 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
   ShowGoal(game_thread, state);
   if (state.events.empty()) return ue::Step::kDone;
 
-  const auto& event = state.events[state.next_event++];
+  auto& event = state.events[state.next_event++];
   if (const auto* proposal = std::get_if<archipelago::event::BindProposed>(&event)) {
     ProposeBinding(game_thread, state, *proposal);
   } else {
@@ -414,6 +490,8 @@ ue::Step PollOnGameThread(ue::GameThread game_thread) {
 }
 
 void Detach(Saves& state, bool attached) {
+  state.binding_active = false;
+  state.pending_room.reset();
   const bool disconnect = attached && state.connection;
   // The next character waits for its own connection's option, not this one's, even before the
   // queued Disconnected event is handled.
@@ -432,7 +510,7 @@ void Detach(Saves& state, bool attached) {
   state.outbound.clear();
   state.outbound_wait_ticks = 0;
   state.client->UnloadSave();
-  Retire(state, state.client->Poll());
+  Retire(state, PollFor(state.consent, *state.client));
   if (disconnect) RequestDisconnect(state, false);
 }
 
@@ -443,7 +521,8 @@ namespace {
 
 bool CanChangeConnection(const runtime::Saves& state) {
   return state.connection && !state.connection->delivery_rig && state.client &&
-         state.pickup_eligible && !state.connection_suppressed;
+         state.binding_active && !state.snapshot_blocked && state.pickup_eligible &&
+         !state.connection_suppressed;
 }
 
 }  // namespace
@@ -465,6 +544,107 @@ std::string_view MenuServerStatus(ue::GameThread game_thread, const BoundCharact
       return "Connection refused";
   }
   return "Unavailable";
+}
+
+[[nodiscard]] static std::optional<BindOwner> OwnerOfForm(ue::GameThread game_thread,
+                                                          const runtime::Saves& state) {
+  if (!runtime::Bindable(game_thread, state)) return std::nullopt;
+  return BindOwner{.save_id = state.client->Binding().save_id, .generation = state.bind_generation};
+}
+
+std::optional<BindOwner> CurrentBindOwner(ue::GameThread game_thread) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  return OwnerOfForm(game_thread, state);
+}
+
+std::optional<BindOffer> PendingBindOffer(ue::GameThread game_thread) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  return runtime::CurrentOffer(game_thread, state);
+}
+
+std::optional<BindOffer> PendingBindOffer(ue::GameThread game_thread, const BindRequest& request) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (state.bind_request != request) return std::nullopt;
+  return runtime::CurrentOffer(game_thread, state);
+}
+
+Result<void> ConfirmBindOffer(ue::GameThread game_thread, const BindOffer& shown) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  const auto offer = runtime::CurrentOffer(game_thread, state);
+  // A stale window's yes changes nothing: the current offer, if any, stays for its own prompt.
+  if (!offer || !(*offer == shown)) return Fail("the offer is no longer current");
+  return runtime::ConfirmOffer(game_thread, state, shown);
+}
+
+Result<void> DeclineBindOffer(ue::GameThread game_thread, const BindOffer& shown) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  // A stale window's no changes nothing, as its yes doesn't: a newer offer stays.
+  const auto offer = runtime::CurrentOffer(game_thread, state);
+  if (!offer || !(*offer == shown)) return Fail("the offer is no longer current");
+  const auto declined = state.consent.Decline(*state.client);
+  if (!declined) return declined;
+  // No retry by itself: the player asks again. A disconnect that can't queue closes the client.
+  state.bind_request.reset();
+  runtime::RequestDisconnect(state, true);
+  return {};
+}
+
+Result<void> CancelBindRequest(ue::GameThread game_thread, const BindRequest& request) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (state.bind_request != request || !runtime::Bindable(game_thread, state) ||
+      state.client->Binding().save_id != request.save_id || state.consent.Offer(*state.client)) {
+    return Fail("the request is no longer current");
+  }
+  // Back before any offer: end the request's connection. A proposal still unpaired expires with
+  // it (no offer pairs with a connection that is no longer the latest), so none is declined here.
+  state.bind_request.reset();
+  runtime::RequestDisconnect(state, true);
+  return {};
+}
+
+Result<BindRequest> RequestUnboundConnection(ue::GameThread game_thread, const BindOwner& shown,
+                                             std::string server, std::string slot_name,
+                                             std::string password) {
+  game_thread.Check();
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  if (OwnerOfForm(game_thread, state) != shown) {
+    return Fail("reopen the form on the active unbound character");
+  }
+  // Any new submission ends the earlier one first, offered or still waiting, even if this one
+  // then fails: the earlier request's proposal can no longer be offered (NewGameConsent's caller
+  // contract), and its waiting window can't cancel this one.
+  state.bind_request.reset();
+  const auto declined = state.consent.Decline(*state.client);
+  if (!declined) return std::unexpected(declined.error());
+  if (server.empty() || server.find_first_of(" @\t\r\n\0", 0, 6) != std::string::npos ||
+      slot_name.empty() || slot_name.find_first_of("\r\n\0", 0, 3) != std::string::npos ||
+      password.find_first_of("\r\n\0", 0, 3) != std::string::npos) {
+    // The earlier request's connection ends with it (the same fallback as Back).
+    runtime::RequestDisconnect(state, true);
+    return Fail("check the server address, slot and password");
+  }
+  if (!state.client->RequestConnect(std::move(server), std::move(slot_name), std::move(password))) {
+    runtime::RequestDisconnect(state, true);
+    return Fail("could not queue the connection");
+  }
+  state.consent.Retry();
+  state.connection_suppressed = false;
+  state.bind_request =
+      BindRequest{.save_id = state.client->Binding().save_id, .sequence = ++state.bind_requests};
+  return *state.bind_request;
 }
 
 Result<void> RequestMenuDisconnect(ue::GameThread game_thread, const BoundCharacter& shown) {

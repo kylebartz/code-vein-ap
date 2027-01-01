@@ -141,11 +141,38 @@ and slot name, and confirm only the current proposal for that ID and connection.
 Cancel leaves the character unbound and able to retry. Keep AP checks and deliveries
 disabled until binding succeeds. An already bound character retains offline play.
 
-**Implementation gap.** The configuration path currently connects after attachment
-and log validation and can confirm an eligible proposal automatically. The unwired
-pre-creation validation prototype does not implement this decision. The player path
-must require explicit consent, including on a later load of an unbound character.
-The slot becomes read-only once bound. Keep title polling out of this flow.
+**Offline implementation (#99).** The game creates and saves the character before
+the prompt can open. A configured unbound attachment waits for the player, even
+after a reload. The configuration selects generated rooms or the delivery rig.
+Only a bound character connects automatically. Without a configuration there is
+no form and the game keeps its vanilla awards.
+
+`BindPrompt` accepts the server, slot and password for one verified attachment.
+It keeps no credentials. The waiting view belongs to one submission. Back cancels
+only that request. The offered view includes the full seed, slot name and number of
+checks already in the unbound log. Both Yes and No must match that view, including
+the hidden attachment, connection and proposal identifiers. A fresh submission
+can retry on the same character. Retire the view when its owner goes away.
+
+The runtime observes the client's events in Poll order before routing diagnostics.
+The current client emits a proposal immediately before its handshake, or alone on
+a connection that is already up. The latter requires the same live connection.
+Recheck the library's current proposal and connection, the live character's
+carrier and the ownership of checks when displaying and answering. Even a reload
+of the same character invalidates the earlier form. A delayed Yes uses only the
+matching handshake's settings. No disconnect or room change can act as Yes.
+
+Confirmation runs inside `WithBinding`. An operational failure before the library
+commits can leave its proposal current. Restore the unchanged unbound carrier
+and require a new request. After commit the library may already have merged
+legacy checks and sent them. A carrier write failure blocks play and requests
+a disconnect. It cannot roll back a committed merge. Publication updates the
+live carrier. The next native character save persists it.
+
+Loopback tests drive the prompt and runtime using a local game-mod-libs source
+override with `RequestConnect`, `IsConnected` and `IsProposalCurrent`. The repository
+pin lacks these calls. Native controls, real credential reads and Steam evidence
+remain open. No title interception or title polling is needed.
 
 At game-mod-libs pin `83c54b8`, the local fake-server test
 `fake_automatic_binding_recovers_from_a_precommit_failure` passed its

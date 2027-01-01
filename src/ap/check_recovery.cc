@@ -20,6 +20,7 @@
 #include "gml/mod.h"
 
 #include "ap/generated.h"
+#include "ap/new_game.h"
 #include "ap/outbound_row.h"
 #include "ap/rig.h"
 #include "ap/runtime.h"
@@ -37,6 +38,10 @@
 namespace cvap::ap::runtime {
 
 bool RigChecks(const Saves& state) { return state.connection && state.connection->delivery_rig; }
+
+NewGameMode ConsentMode(const Saves& state) {
+  return RigChecks(state) ? NewGameMode::kDeliveryRig : NewGameMode::kGenerated;
+}
 
 std::optional<int64_t> PickupLocation(const Saves& state, Ground placement) {
   if (!RigChecks(state)) return GroundLocation(placement);
@@ -77,8 +82,8 @@ bool& GoalForBinding(Saves& state, std::string_view save_id) {
 bool GoalReportable(const Saves& state) {
   // The pickup evidence's gates (HasUnreportedPickup): a report waits while the snapshot or the
   // log is blocked, and the victory stays in the host meanwhile.
-  return state.attached_goal != nullptr && *state.attached_goal && !state.snapshot_blocked &&
-         !state.log_validation && !state.log_blocked;
+  return state.binding_active && state.attached_goal != nullptr && *state.attached_goal &&
+         !state.snapshot_blocked && !state.log_validation && !state.log_blocked;
 }
 
 bool OwnsPickup(const Saves& state) {
@@ -93,7 +98,7 @@ static GroundSet Resolvable(const Saves& state, GroundSet pending) {
 }
 
 bool HasUnreportedPickup(const Saves& state) {
-  return state.slot && state.attached_pickup && !state.snapshot_blocked &&
+  return state.binding_active && state.slot && state.attached_pickup && !state.snapshot_blocked &&
          Resolvable(state, state.attached_pickup->Read()) != 0 && !state.log_validation &&
          !state.log_blocked;
 }
@@ -131,6 +136,9 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   }
   if (!state.pickup_eligible) return rule(cv::GroundAward::kRefuse, kOtherRoom);
   if (!PickupLocation(state, placement)) return rule(cv::GroundAward::kVanilla);
+  // Before consent: the item stays, nothing is withheld or logged (the room's settings are
+  // unknown to an unbound character, so the Coin's reason is the same one).
+  if (AwaitingConsent(state)) return rule(cv::GroundAward::kRefuse, kSettingsUnknown);
   if (placement == Ground::kCoin && !state.extra_pickups) {
     return rule(cv::GroundAward::kRefuse, kSettingsUnknown);
   }
@@ -152,6 +160,11 @@ std::optional<cv::GroundRule> ChestRuleFor(const Saves& state, Ground chest) {
         .level = level, .actor = actor, .award = cv::GroundAward::kVanilla, .reason = {}};
   }
   return GroundRuleFor(state, chest);
+}
+
+bool AwaitingConsent(const Saves& state) {
+  return state.client && state.slot && state.attached_pickup && state.pickup_eligible &&
+         !state.binding_active;
 }
 
 // The attached character of the configured kind of room, whose evidence the host keeps by save.
@@ -211,6 +224,10 @@ OliverEntry OliverEntryOf(Saves& state) {
   }
   // A character of another kind of room than the configured one: its room isn't the one read.
   if (!state.pickup_eligible) return OliverEntry::kUnknown;
+  // Before consent Oliver's fight would be a check no room has accepted.
+  if (AwaitingConsent(state) && PickupLocation(state, Ground::kOliver)) {
+    return OliverEntry::kUnknown;
+  }
   if (RigChecks(state)) return OliverEntry::kOpen;  // the rig has no Seal
   if (state.oliver_seal == false) return OliverEntry::kOpen;
   const auto received = SealReceived(state);
@@ -252,6 +269,9 @@ void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
                                 {creation.save_id.data(), creation.save_id.size()}, bit);
   }
   if (state.attached_pickup && state.slot) {
+    // Refused ground and chest interactions leave the award in place. A delayed event from
+    // another attachment cannot turn one into a check. Oliver's guard keeps its own evidence.
+    if (!state.binding_active) return Fail("pickup evidence arrived before room confirmation");
     // The game gave the pickup already: a busy session holds its report, not its evidence.
     const auto field = RequireAttachedSlotForEvidence(game_thread, *state.slot);
     if (!field) return field;
@@ -391,11 +411,11 @@ struct Reported {
 
 // Reports the resolvable placements in catalog order.
 static Reported ReportPickups(Saves& state, archipelago::Client& client) {
-  if (!state.attached_pickup) return {};
+  if (!state.binding_active || !state.attached_pickup) return {};
   const auto pending = *state.attached_pickup;
   const auto placements = Resolvable(state, pending.Read());
   const auto binding = client.Binding();
-  if (binding.Bound() && !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
+  if (!binding.Bound() || !BoundRoomMatches(RigChecks(state), binding.seed, binding.slot)) {
     return {.handled = placements, .retry = std::nullopt};
   }
 
