@@ -53,7 +53,7 @@ class RewardTest(unittest.TestCase):
     def test_serve_refuses_an_unexpected_room_before_launch(self):
         with (
             mock.patch.object(rooms, "read_catalog", return_value={"data_version": 2}),
-            mock.patch.object(rooms, "_generate", return_value=Path("wrong.archipelago")) as made,
+            mock.patch.object(rooms, "generate", return_value=Path("wrong.archipelago")) as made,
             mock.patch.object(
                 rooms, "read_room", return_value=("wrong", _NAMES, _ROOM_A, {1: {}, 2: {}})
             ),

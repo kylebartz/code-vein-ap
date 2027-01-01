@@ -910,6 +910,25 @@ other version's package before generating.
 PopTracker or human player took part. The order is the script's: lowest unchecked location
 first, alternating slots. It is not a walkable route, and the exit-side gating of 611026 and
 611028 is the apworld's rule, which is not yet verified in the world. The v3 seeds were not
-selected for any placement; they only had to fill. The mod still uses data version 2 and
-cannot play these rooms. #125's natural playtest, every in-game column of the route above and
+selected for any placement; they only had to fill. The mod did not join these
+rooms. #125's natural playtest, every in-game column of the route above and
 all of #125's manual cases remain untested.
+
+### Focused Underground trial (#124)
+
+`task underground-trial` uses the same generator as the other rooms. Use `plan` for
+the future game evidence sheet or `rehearse` for a fresh loopback server. Seed 140114
+(`33583080539547898152`) has Coin and Seal off and no partner. The packaged world
+from `9f128de` reproduced all 66 placements and the same spoiler as the original
+search. The two multidata files differed in bytes but decoded to equal data.
+Pin the actual file used for any trial.
+
+The scripted rehearsal passed. Vein checked C, C5, R3, UC5, UC7 and the Blue Hounds
+chest. Script received six items and Vein received none. Script then checked 611012,
+611014 and 611003. Vein received Regen Inducer ×5, Map of the Den of the Dead and
+Blue Hounds at indices 0, 1 and 2. Both final ledgers matched.
+
+This tests server behavior only. In the game, check the map is absent before and
+after UC5 until receipt 1. Check that UC7 gives Vein no Vivifier even though Script
+receives one. Use the sheet to verify withholding, persistent flags and inventory
+changes separately. The scripted order makes no claim about a walkable route.

@@ -169,7 +169,7 @@ def player_yaml(name, extra_pickups, room=None):
     return options
 
 
-def _generate(apworld, seed, extra_pickups, out, room=None):
+def generate(apworld, seed, extra_pickups, out, room=None):
     """Run the pinned generator with the packaged apworld; returns the .archipelago file."""
     upstream = ap_test_rig.upstream_checkout()
     worlds = upstream / "custom_worlds"
@@ -537,7 +537,7 @@ def _generate_room(apworld, room, seed=None):
     check_catalog(room, read_catalog(apworld))
     default, extra_pickups = (ROOMS | UNDERGROUND_ROOMS)[room][:2]
     run = Path(tempfile.mkdtemp(prefix=f"generated-{room}-", dir=_ROOT))
-    path = _generate(apworld, seed or default, extra_pickups, run, room)
+    path = generate(apworld, seed or default, extra_pickups, run, room)
     return path, run, _print_room(path, room)
 
 
@@ -564,7 +564,7 @@ def main():
         epilog="Use the rig's virtual environment and pinned checkout (tools/README.md).",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    generate = commands.add_parser("generate", help="generate a room and print its placements")
+    generate_cmd = commands.add_parser("generate", help="generate a room and print its placements")
     serve = commands.add_parser("serve", help="generate a fresh room and serve it; Ctrl-C stops")
     rehearse = commands.add_parser(
         "rehearse", help="play #125's route in a fresh seal room with scripted players, then stop"
@@ -576,10 +576,10 @@ def main():
     )
     underground.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
     underground.add_argument("--room", choices=UNDERGROUND_ROOMS, action="append")
-    for command in (generate, serve):
+    for command in (generate_cmd, serve):
         command.add_argument("--room", choices=[*ROOMS, *UNDERGROUND_ROOMS], default="a")
         command.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
-    generate.add_argument("--seed", type=int, help="another generator seed, to look for a room")
+    generate_cmd.add_argument("--seed", type=int, help="another generator seed, to look for a room")
     serve.add_argument("--port", type=int, default=0, help="loopback port (default: a free one)")
     check = commands.add_parser("check", help="send one of Script's checks")
     check.add_argument("location", type=int)
