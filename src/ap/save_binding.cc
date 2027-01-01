@@ -445,12 +445,14 @@ static bool NeedsLoadNotice(const Saves& state) {
          !state.load_notice_shown && !state.departing;
 }
 
+// Each names the way back to another character: the field menu's Quit Game, then the title's
+// Load list (research/save.md, "Verification after loading"). The Mistle's return saves first.
 constexpr std::u16string_view kNoRecordNotice =
-    u"Archipelago: This character has no Archipelago record. Start a new Offline game.";
+    u"Archipelago: No AP record. Quit to the title and load another or start a new Offline game.";
 constexpr std::u16string_view kUnreadableNotice =
-    u"Archipelago: This character's Archipelago record can't be read, so it can't connect.";
+    u"Archipelago: This character's AP record can't be read. Quit to the title and load another.";
 constexpr std::u16string_view kOtherRoomNotice =
-    u"Archipelago: This character belongs to a different room. Check your server.";
+    u"Archipelago: This character belongs to another room. Check your server or load another.";
 // The popup showed the Online warning whole (research/pickups.md, "Notice runs").
 static_assert(std::max({kNoRecordNotice.size(), kUnreadableNotice.size(),
                         kOtherRoomNotice.size()}) <= runtime::kOnlineMode.size());

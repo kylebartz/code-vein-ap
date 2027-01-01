@@ -38,12 +38,14 @@ using aptest::Tick;
 
 constexpr int32_t kSlot = 1;
 constexpr std::string_view kOtherSeed = "OtherMultiworldSeed";
+// The way back is the field menu's Quit Game and the title's Load list (research/save.md,
+// "Verification after loading"), never the Mistle's save and return.
 constexpr std::string_view kNoRecord =
-    "Archipelago: This character has no Archipelago record. Start a new Offline game.";
+    "Archipelago: No AP record. Quit to the title and load another or start a new Offline game.";
 constexpr std::string_view kUnreadable =
-    "Archipelago: This character's Archipelago record can't be read, so it can't connect.";
+    "Archipelago: This character's AP record can't be read. Quit to the title and load another.";
 constexpr std::string_view kOtherRoom =
-    "Archipelago: This character belongs to a different room. Check your server.";
+    "Archipelago: This character belongs to another room. Check your server or load another.";
 constexpr std::string_view kOnline =
     "Archipelago: no checks in Online mode, bosses included. Quit to the title and choose "
     "Offline.";

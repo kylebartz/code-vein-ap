@@ -305,18 +305,53 @@ kind of room attaches but is refused the placements. The library refuses a save 
 seed or slot (`BindingProblem`). With a room configured, the field then shows one native notice
 for that load (#99):
 
-*   no carrier: "This character has no Archipelago record. Start a new Offline game."
-*   a header, length, padding or binding that can't be decoded: "This character's Archipelago
-    record can't be read, so it can't connect." An invalidated record is a write in progress or
-    interrupted, and a failed slot lookup is retried, so neither is called damage.
+*   no carrier: "No AP record. Quit to the title and load another or start a new Offline game."
+*   a header, length, padding or binding that can't be decoded: "This character's AP record
+    can't be read. Quit to the title and load another." An invalidated record is a write in
+    progress or interrupted, and a failed slot lookup is retried, so neither is called damage.
 *   the other kind of room, or the attached binding's own `BindingProblem`: "This character
-    belongs to a different room. Check your server." A later `Connected` drops the second
-    reason untold.
+    belongs to another room. Check your server or load another." A later `Connected` drops the
+    second reason untold.
 
-An eligible unbound or bound character and a new character before its first snapshot get none.
-Online keeps its own warning. The notice waits for the field HUD like that warning and is
-dropped at the title, a new game or another load. Portable tests only (`tests/ap/resume_test.cc`);
-no Steam run.
+Each text starts with "Archipelago: ". It is held to the Online warning's length, the longest
+seen whole in the popup ([Notice runs](pickups.md#notice-runs)). So the first one says "AP record"
+and leaves out "this character". An eligible unbound or bound character and a new character
+before its first snapshot get none. Online keeps its own warning. The notice waits for the field
+HUD like that warning and is dropped at the title, a new game or another load. Portable tests
+only (`tests/ap/resume_test.cc`); no Steam run.
+
+**The way back** (static, Steam exe and the decoded Blueprints, W41). The notices point to the
+stock route, and the mod takes no part in it:
+
+1.  The field menu's `GameExitMenu` piece runs `ProhibitedActionChecker:CanAllowGameQuit`. If
+    quitting is refused, the menu stays Idle.
+2.  Otherwise it opens the `GameExit` Yes/No dialog, which opens on No. Yes checks again, and
+    while quitting is refused it is dimmed and plays a refusal sound.
+3.  Option 2 calls `AppSaveManager:SetThrough(true)`, then `BP_FieldMenuUIComponent_C:QuitGame`,
+    which requests `QuitGameNormaly` to `Title`.
+4.  "Press Any Key", then the network choice.
+5.  Load, where the player picks a row. Continue's target is unchanged, so Continue would load the
+    same character again, and Load opens on its row.
+
+`SetThrough` (body `0x146D56550`) stores its bool at the manager's `+0x2FA`:
+
+*   The `Save` and `SaveASync` bodies (`0x146D46ED0`, `0x146D48210`) are the only readers found
+    of that byte, and they skip their work while it is set.
+*   `Load` clears it, as do `AssignNewSaveSlot`, `ClearSaveData` and the constructor.
+*   `SysSave` doesn't read it.
+
+The Mistle's "Save and Return to Title Screen" runs `SaveASync` before the same transition, and
+wrote a save live ([chests.md](chests.md#save-title-return-and-cold-continue)). The notices
+don't name it, and they don't name a menu piece either: the game's own labels weren't read.
+
+#### Limits of the return trace
+
+*   Other native writers may exist. The trace did not establish whether quitting writes the
+    system save (CommonData). Neither file was checked live after quitting from the field menu.
+*   Nothing sends the player back automatically. #99's return of an ineligible Continue target to
+    character selection is still open beyond this advice.
+*   A redirect at the title needs input hooks and, after a restart, a pre-load eligibility source
+    (none exists, [Load menu labels](#load-menu-labels)).
 
 ## Held Found budget
 
@@ -539,9 +574,11 @@ only. See [connection menus](../docs/scope.md#connection-menus).
     with a spent item, an offline pickup and held receipts: each load matched its binding.
     A stop during the save's file write is untested.
 *   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) verifies the loaded
-    character before AP play. Verify [field notices](#verification-after-loading) in Steam
-    and return an ineligible Continue target to character selection. Test an unbound mod
-    character, loading a damaged slot, and a list without an eligible character.
+    character before AP play. On Steam, verify the [field notices](#verification-after-loading)
+    and the manual return through the field menu to Load. Compare the character and system
+    saves before and after quitting. Automatic return to character selection for an ineligible
+    Continue target remains open. Test an unbound character, a damaged slot and a list with
+    no eligible character.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md
 [spec-held-found]: https://github.com/kylebartz/game-mod-libs/blob/e64ae13e705be261030c705ff03971e2102e0512/archipelago/SPEC.md
