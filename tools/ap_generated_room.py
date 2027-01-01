@@ -2,7 +2,9 @@
 
 import argparse
 import collections
+import contextlib
 import importlib
+import json
 import os
 from pathlib import Path
 import pickle
@@ -32,6 +34,22 @@ ROOMS = {
     "foreign": (123002, False),
     "seal": (125004, True),
 }
+# The #124 data version 3 rooms (data/README.md): both slots get the room's options, so both
+# deal with the Coin and, with the Seal, with its gate. Name: (seed, extra_pickups, oliver_seal).
+UNDERGROUND_ROOMS = {
+    "v3": (124101, False, False),
+    "v3-coin": (124102, True, False),
+    "v3-seal": (124103, False, True),
+    "v3-seal-coin": (124104, True, True),
+}
+# What a data version 3 package must hold (data/README.md, "Offline Underground catalog"): 34
+# locations from 611000, the Coin optional, and the Seal gating Oliver and the two exit-side
+# pickups (research/checks-rcu.md#underground-catalog-124).
+_V3_LOCATIONS = frozenset(range(611000, 611034))
+_COIN = 611004
+_SEAL = 610004
+_GATED = frozenset({611003, 611026, 611028})
+_GOAL_STATUS = 30  # ClientStatus.CLIENT_GOAL (NetUtils.py)
 # Each slot's checks in order from 611000 (Add4, UC4, first chest, Oliver, Coin) as (item,
 # recipient): from #108, the ChecksFinder spoiler for seed 123002 and the spoiler for seed 125004
 # (research/ap-test-rig.md). Compare item and recipient, not just the item pool.
@@ -79,6 +97,59 @@ def check_ledgers(ledgers):
         raise ValueError(f"Seal rehearsal needs {_SEAL_LEDGERS}, got {ledgers}")
 
 
+def check_catalog(room, catalog):
+    """Reject a package whose catalog is not the one the room was generated from."""
+    expected = 3 if room in UNDERGROUND_ROOMS else 2
+    version = catalog.get("data_version")
+    if version != expected:
+        flag = "" if expected == 3 else " --preview"
+        raise ValueError(
+            f"Room {room} needs a data version {expected} package "
+            f"(apworld/package.py{flag}), got {version}"
+        )
+    if expected == 2:
+        return
+    locations = {row["id"] for row in catalog["locations"]}
+    gated = {row["id"] for row in catalog["locations"] if str(_SEAL) in row["requires"]}
+    if locations != _V3_LOCATIONS or gated != _GATED:
+        raise ValueError(f"Room {room} needs {sorted(_GATED)} gated in 611000-611033")
+
+
+def read_catalog(apworld):
+    """The packaged world table (apworld/package.py writes it as codevein/world.json)."""
+    with zipfile.ZipFile(apworld) as archive:
+        return json.loads(archive.read("codevein/world.json"))
+
+
+def active_checks(extra_pickups):
+    """A data version 3 slot's checks: 33 without the Coin, 34 with it."""
+    return sorted(_V3_LOCATIONS if extra_pickups else _V3_LOCATIONS - {_COIN})
+
+
+def check_underground(room, names, placements, slot_data):
+    """Reject a data version 3 room whose checks, Seals or slot data differ from its options."""
+    _, extra_pickups, oliver_seal = UNDERGROUND_ROOMS[room]
+    if names != {1: "Vein", 2: "Script"}:
+        raise ValueError(f"Room {room} needs Vein 1 and Script 2, got {names}")
+    features = {"extra_pickups": extra_pickups, "oliver_seal": oliver_seal}
+    for slot in names:
+        if sorted(placements[slot]) != active_checks(extra_pickups):
+            raise ValueError(f"Room {room} slot {slot} has checks {sorted(placements[slot])}")
+        data = slot_data[slot]
+        if data.get("data_version") != 3 or data.get("features") != features:
+            raise ValueError(f"Room {room} slot {slot} has slot data {data}")
+        seals = [
+            (finder, location)
+            for finder, checks in placements.items()
+            for location, (item, receiver, _) in checks.items()
+            if item == _SEAL and receiver == slot
+        ]
+        if len(seals) != int(oliver_seal):
+            raise ValueError(f"Room {room} slot {slot} needs {int(oliver_seal)} Seal, got {seals}")
+        if any(finder == slot and location in _GATED for finder, location in seals):
+            raise ValueError(f"Room {room} slot {slot} has its Seal behind its own gate")
+
+
 def player_yaml(name, extra_pickups, room=None):
     """A player file like apworld/CodeVein.yaml."""
     if room == "foreign" and name == "Script":
@@ -92,7 +163,8 @@ def player_yaml(name, extra_pickups, room=None):
     )
     if room == "swaps":
         options += "  local_items: [Heavy Axe, Juggernaut Sledgehammer, Awake MJ018]\n"
-    if room == "seal" and name == "Vein":
+    gated = room in UNDERGROUND_ROOMS and UNDERGROUND_ROOMS[room][2]
+    if gated or (room == "seal" and name == "Vein"):
         options = options.replace("oliver_seal: false", "oliver_seal: true")
     return options
 
@@ -107,8 +179,9 @@ def _generate(apworld, seed, extra_pickups, out, room=None):
     players.mkdir(parents=True)
     # The generator numbers slots in file order: Vein is slot 1, Script slot 2, as in the rig.
     for number, name in enumerate(_PLAYERS, 1):
+        extra = extra_pickups and (name == "Vein" or room in UNDERGROUND_ROOMS)
         (players / f"{number}-{name}.yaml").write_text(
-            player_yaml(name, extra_pickups and name == "Vein", room), encoding="utf-8"
+            player_yaml(name, extra, room), encoding="utf-8"
         )
     log = out / "generate.log"
     with log.open("w", encoding="utf-8") as output:
@@ -191,6 +264,8 @@ def fits(summary):
 
 def _print_room(path, room=None):
     seed_name, names, placements, slot_data = read_room(path)
+    if room in UNDERGROUND_ROOMS:
+        check_underground(room, names, placements, slot_data)
     check_rewards(room, names, placements)
     summary = scenario(names, placements)
     print(f"Room: {path}", flush=True)
@@ -200,6 +275,10 @@ def _print_room(path, room=None):
         for location, (item, receiver, _) in sorted(placements[number].items()):
             print(f"  {location} -> item {item} for {names[receiver]}")
     print("Vein's active checks:", summary["active"])
+    if room in UNDERGROUND_ROOMS:
+        count = len(summary["active"])
+        print(f"Verified {count} checks per slot and the Seals for {room}")
+        return summary
     if room in _REWARDS:
         print(f"Verified the expected placements for {room}", flush=True)
         return summary
@@ -225,7 +304,7 @@ def _ledger(port, name, game="Code Vein"):
     return connected, received
 
 
-def _status(port, name, game):
+def _print_status(port, name, game):
     connected, received = _ledger(port, name, game)
     print(name, "slot", connected["slot"])
     print("checked_locations:", sorted(connected["checked_locations"]))
@@ -301,6 +380,146 @@ def rehearse_route(port):
     print("Rehearsal matched the route's final state:", ledgers, flush=True)
 
 
+def _receipt(client, known):
+    """The next receipt from the server's whole list (Sync), checked against those already seen.
+
+    `receive` skips other commands, so read the answer to Sync, which starts at index 0, rather
+    than the update that may have been read past (MultiServer.py, register_location_checks).
+    """
+    client.send("Sync")
+    while True:
+        packet = client.receive("ReceivedItems")
+        items = [(item["item"], item["location"], item["player"]) for item in packet["items"]]
+        if packet["index"] or len(items) <= len(known):
+            continue  # an update or an older answer
+        if len(items) > len(known) + 1 or items[:-1] != known:
+            raise RuntimeError(f"expected {known} and one more receipt, got {items}")
+        return items[-1]
+
+
+def _status(client, connected):
+    """The server's ClientStatus for this slot, from its read-only data storage key."""
+    team, slot = connected["team"], connected["slot"]
+    key = f"_read_client_status_{team}_{slot}"
+    client.send("Get", keys=[key])
+    return client.receive("Retrieved")["keys"][key]
+
+
+def next_check(pending, received, oliver_seal):
+    """The lowest unchecked location the slot can reach: gated ones wait for its Seal's receipt."""
+    sealed = not oliver_seal or any(item == _SEAL for item, _, _ in received)
+    return next((loc for loc in pending if sealed or loc not in _GATED), None)
+
+
+class _Route:
+    """Both slots check every location in a fixed order, Vein reconnecting halfway."""
+
+    def __init__(self, port, names, placements, oliver_seal):
+        self.port = port
+        self.slots = {name: number for number, name in names.items()}
+        self.placements = placements
+        self.oliver_seal = oliver_seal
+        self.clients = {}
+        self.log = []  # (finding slot, location) in the order the server acknowledged them
+        self.received = {name: [] for name in self.slots}
+
+    def connect(self, stack, name):
+        client, connected = stack.enter_context(ap_test_rig.connect_player(self.port, name))
+        done = sorted(loc for slot, loc in self.log if slot == self.slots[name])
+        if sorted(connected["checked_locations"]) != done:
+            checked = connected["checked_locations"]
+            raise RuntimeError(f"{name} reconnected with {checked} checked, not {done}")
+        self.clients[name] = client, connected
+
+    def step(self, name, pending):
+        location = next_check(pending[name], self.received[name], self.oliver_seal)
+        if location is None:
+            return False
+        client, connected = self.clients[name]
+        ap_test_rig.check(client, connected, location)
+        pending[name].remove(location)
+        finder = self.slots[name]
+        self.log.append((finder, location))
+        item, receiver, _ = self.placements[finder][location]
+        recipient = next(other for other, slot in self.slots.items() if slot == receiver)
+        actual = _receipt(self.clients[recipient][0], self.received[recipient])
+        if actual != (item, location, finder):
+            raise RuntimeError(f"{recipient} received {actual} for {finder}:{location}")
+        self.received[recipient].append(actual)
+        return True
+
+    def play(self, stack):
+        pending = {name: sorted(self.placements[slot]) for name, slot in self.slots.items()}
+        halfway = len(pending["Vein"]) // 2
+        while any(pending.values()):
+            moved = [self.step(name, pending) for name in _PLAYERS]
+            if not any(moved):
+                raise RuntimeError(f"route stalled with {pending} unchecked")
+            if len(pending["Vein"]) == halfway and moved[0]:
+                # A reconnect midway: the room keeps Vein's checks and resends its receipts.
+                stack.close()
+                for name in _PLAYERS:
+                    self.connect(stack, name)
+                print("Vein and Script reconnected halfway", flush=True)
+
+    def print_seals(self):
+        """Where each slot's Seal arrived, against when its gated checks were sent."""
+        if not self.oliver_seal:
+            return
+        for name, slot in self.slots.items():
+            index = [item for item, _, _ in self.received[name]].index(_SEAL)
+            _, location, finder = self.received[name][index]
+            sent = self.log.index((finder, location))
+            gated = [
+                step for step, (by, loc) in enumerate(self.log) if by == slot and loc in _GATED
+            ]
+            print(
+                f"{name}: Seal at receipt {index} from slot {finder} {location} (step {sent});"
+                f" gated checks at steps {gated}",
+                flush=True,
+            )
+
+
+def _expect_statuses(clients, goals):
+    for name, (client, connected) in clients.items():
+        status = _status(client, connected)
+        if (status == _GOAL_STATUS) != (name in goals):
+            raise RuntimeError(f"{name}: status {status} with goals {sorted(goals)}")
+
+
+def rehearse_underground(port, names, placements, oliver_seal):
+    """Play every check of both slots, then the Goal as its own step (research/ap-test-rig.md)."""
+    route = _Route(port, names, placements, oliver_seal)
+    with contextlib.ExitStack() as stack:
+        for name in _PLAYERS:
+            route.connect(stack, name)
+        route.play(stack)
+        route.print_seals()
+        # Checking Oliver is not the Goal: each slot completes only by its own StatusUpdate.
+        _expect_statuses(route.clients, set())
+        for done, name in enumerate(_PLAYERS, 1):
+            route.clients[name][0].send("StatusUpdate", status=_GOAL_STATUS)
+            _expect_statuses(route.clients, set(_PLAYERS[:done]))
+    with ap_test_rig.connect_player(port, "Vein") as (client, connected):
+        # A cold Continue replays the whole log and the goal; the room changes nothing.
+        client.send("LocationChecks", locations=sorted(placements[connected["slot"]]))
+        client.send("StatusUpdate", status=_GOAL_STATUS)
+        _expect_statuses({"Vein": (client, connected)}, {"Vein"})
+    for name, slot in route.slots.items():
+        connected, received = _ledger(port, name)
+        receipts = [(item["item"], item["location"], item["player"]) for item in received["items"]]
+        expected = [
+            (item, location, finder)
+            for finder, location in route.log
+            for item, receiver, _ in (placements[finder][location],)
+            if receiver == slot
+        ]
+        checked = sorted(connected["checked_locations"])
+        if (received["index"], receipts) != (0, expected) or checked != sorted(placements[slot]):
+            raise RuntimeError(f"{name}: final checks {checked}, receipts {receipts}")
+        print(f"{name}: {len(checked)} checked, {len(receipts)} receipts from index 0", flush=True)
+
+
 def _collect(port):
     with ap_test_rig.connect_player(port, "Script") as (client, _):
         client.send("Say", text="!collect")
@@ -313,16 +532,26 @@ def _collect(port):
             print("".join(part.get("text", "") for part in packet.get("data", [])), flush=True)
 
 
-def _serve(port, room, apworld, rehearse=False):
-    seed, extra_pickups = ROOMS[room]
+def _generate_room(apworld, room, seed=None):
+    """Check the package against the room, generate the room and check its placements."""
+    check_catalog(room, read_catalog(apworld))
+    default, extra_pickups = (ROOMS | UNDERGROUND_ROOMS)[room][:2]
     run = Path(tempfile.mkdtemp(prefix=f"generated-{room}-", dir=_ROOT))
-    path = _generate(apworld, seed, extra_pickups, run, room)
-    _print_room(path, room)
+    path = _generate(apworld, seed or default, extra_pickups, run, room)
+    return path, run, _print_room(path, room)
+
+
+def _serve(port, room, apworld, rehearse=False):
+    path, run, _ = _generate_room(apworld, room)
     # `!collect` is permitted before goal for the server-only check (docs/scope.md).
     options = ("--collect_mode", "enabled", "--release_mode", "disabled")
     with ap_test_rig.serve_room(port, path, run, options) as (served, process):
         print(f"Endpoint: ws://127.0.0.1:{served}", flush=True)
-        if rehearse:
+        if rehearse and room in UNDERGROUND_ROOMS:
+            _, names, placements, _ = read_room(path)
+            rehearse_underground(served, names, placements, UNDERGROUND_ROOMS[room][2])
+            print(f"Rehearsed {room}", flush=True)
+        elif rehearse:
             rehearse_route(served)
         elif process.wait():
             raise RuntimeError(f"MultiServer exited with status {process.returncode}")
@@ -341,8 +570,14 @@ def main():
         "rehearse", help="play #125's route in a fresh seal room with scripted players, then stop"
     )
     rehearse.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
+    underground = commands.add_parser(
+        "underground",
+        help="play every check of a fresh data version 3 room with scripted players, then stop",
+    )
+    underground.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
+    underground.add_argument("--room", choices=UNDERGROUND_ROOMS, action="append")
     for command in (generate, serve):
-        command.add_argument("--room", choices=ROOMS, default="a")
+        command.add_argument("--room", choices=[*ROOMS, *UNDERGROUND_ROOMS], default="a")
         command.add_argument("--apworld", type=Path, required=True, help="the packaged apworld")
     generate.add_argument("--seed", type=int, help="another generator seed, to look for a room")
     serve.add_argument("--port", type=int, default=0, help="loopback port (default: a free one)")
@@ -358,10 +593,10 @@ def main():
 
     try:
         if args.command == "generate":
-            seed, extra_pickups = ROOMS[args.room]
-            out = Path(tempfile.mkdtemp(prefix=f"generated-{args.room}-", dir=_ROOT))
-            path = _generate(args.apworld, args.seed or seed, extra_pickups, out, args.room)
-            _print_room(path, args.room)
+            _generate_room(args.apworld, args.room, args.seed)
+        elif args.command == "underground":
+            for room in args.room or UNDERGROUND_ROOMS:
+                _serve(0, room, args.apworld, rehearse=True)
         elif args.command == "serve":
             _serve(args.port, args.room, args.apworld)
         elif args.command == "rehearse":
@@ -372,10 +607,10 @@ def main():
         elif args.command == "collect":
             _collect(args.port)
         else:
-            _status(args.port, args.slot, args.game)
+            _print_status(args.port, args.slot, args.game)
     except KeyboardInterrupt:
         return 130
-    except (OSError, ImportError, RuntimeError, ValueError, KeyError) as error:
+    except (OSError, ImportError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as error:
         print(f"AP generated room: {error}", file=sys.stderr)
         return 1
     return 0

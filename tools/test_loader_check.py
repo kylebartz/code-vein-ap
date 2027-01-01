@@ -1,0 +1,228 @@
+"""Tests for loader_check.py: the release candidate's ZIP.
+
+The PE images are built here from the PE format (Microsoft's PE/COFF specification: the export and
+import directories), not by the tool.
+"""
+
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+import zipfile
+
+import loader_check
+
+VERSION = "1.2.3"
+EXPECTED = {
+    "timeGetTime": r"\\.\GLOBALROOT\SystemRoot\System32\winmm.dll.timeGetTime",
+    "PlaySoundW": r"\\.\GLOBALROOT\SystemRoot\System32\winmm.dll.PlaySoundW",
+}
+PLAY_SOUND = EXPECTED["PlaySoundW"]
+SECTION_RVA = 0x1000
+SECTION_RAW = 0x200
+
+
+def pe(exports, imports=(), text=b""):
+    """A PE32+ image with one section: `exports` {name: forwarder or None}, `imports` DLL names."""
+    names = sorted(exports)
+    body = bytearray(40)  # the export directory, filled in below
+    functions_at = len(body)
+    body += bytes(4 * len(names))
+    names_at = len(body)
+    body += bytes(4 * len(names))
+    ordinals_at = len(body)
+    body += b"".join(struct.pack("<H", i) for i in range(len(names)))
+
+    def add(data):
+        at = len(body)
+        body.extend(data + b"\0")
+        return SECTION_RVA + at
+
+    for i, name in enumerate(names):
+        struct.pack_into("<I", body, names_at + 4 * i, add(name.encode()))
+        target = exports[name]
+        rva = add(target.encode()) if target is not None else 0
+        struct.pack_into("<I", body, functions_at + 4 * i, rva)
+    export_size = len(body)
+    for i, name in enumerate(names):
+        if exports[name] is None:  # code: outside the export directory's range
+            struct.pack_into("<I", body, functions_at + 4 * i, SECTION_RVA + 0xF00)
+    struct.pack_into(
+        "<7I",
+        body,
+        12,
+        0,
+        1,
+        len(names),
+        len(names),
+        SECTION_RVA + functions_at,
+        SECTION_RVA + names_at,
+        SECTION_RVA + ordinals_at,
+    )
+    import_rva = 0
+    if imports:
+        descriptors = len(body)
+        body += bytes(20 * (len(imports) + 1))
+        import_rva = SECTION_RVA + descriptors
+        for i, dll in enumerate(imports):
+            struct.pack_into("<I", body, descriptors + 20 * i + 12, add(dll.encode()))
+    body += text
+    body += bytes(-len(body) % 0x200 + 0x1000)
+
+    optional = bytearray(240)
+    struct.pack_into("<H", optional, 0, 0x20B)
+    struct.pack_into("<II", optional, 112, SECTION_RVA, export_size)
+    struct.pack_into("<II", optional, 120, import_rva, 0)
+    section = bytearray(40)
+    struct.pack_into("<IIII", section, 8, len(body), SECTION_RVA, len(body), SECTION_RAW)
+    header = bytearray(0x40)
+    struct.pack_into("<I", header, 0x3C, 0x40)
+    header += b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, len(optional), 0x2022)
+    header += optional + section
+    header += bytes(SECTION_RAW - len(header))
+    return bytes(header + body)
+
+
+def good_dll(**changes):
+    exports = {**EXPECTED, "gml_mod_init": None, "gml_mod_shutdown": None}
+    exports.update(changes)
+    return pe(
+        {k: v for k, v in exports.items() if v != "drop"},
+        ["kernel32.dll"],
+        f"code-vein-ap {VERSION} loaded".encode(),
+    )
+
+
+NOTICES = b"icon\n" + b"".join(
+    f"\n{library}\n\nlicense text\n".encode() for library in loader_check.LIBRARIES
+)
+
+
+class LoaderCheckTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def zip(self, members):
+        path = self.folder / "candidate.zip"
+        with zipfile.ZipFile(path, "w") as archive:
+            for name, data in members.items():
+                archive.writestr(name, data)
+        return path
+
+    def members(self, **replace):
+        members = {
+            loader_check.LOADER: good_dll(),
+            loader_check.NOTICES: NOTICES,
+            loader_check.PAK: b"pak",
+        }
+        members.update(replace)
+        return {k: v for k, v in members.items() if v is not None}
+
+    def problems(self, members):
+        return loader_check.check(self.zip(members), VERSION, EXPECTED)
+
+    def test_a_complete_candidate_passes(self):
+        self.assertEqual(self.problems(self.members()), [])
+
+    def test_the_checked_in_def_names_179_system_forwarders(self):
+        found = loader_check.forwarders(loader_check.DEF.read_text(encoding="utf-8"))
+        self.assertEqual(len(found), 179)  # the SDK's x64 WinMM.Lib (src/loader/winmm.def)
+        for name in ("timeGetTime", "timeGetDevCaps", "timeBeginPeriod"):  # the game's imports
+            self.assertEqual(found[name], rf"\\.\GLOBALROOT\SystemRoot\System32\winmm.dll.{name}")
+
+    def test_a_missing_loader_or_pak_fails(self):
+        for member in (loader_check.LOADER, loader_check.PAK, loader_check.NOTICES):
+            with self.subTest(member):
+                found = self.problems(self.members(**{member: None}))
+                self.assertIn(f"has no {member}", "\n".join(found))
+
+    def test_the_development_install_fails(self):
+        for member in (
+            "CodeVein/Binaries/Win64/scripts/code-vein-ap.dll",
+            "CodeVein/Binaries/Win64/scripts/hot-reload-host.asi",
+            "CodeVein/Binaries/Win64/hot-reload-host.ini",
+        ):
+            with self.subTest(member):
+                found = self.problems({**self.members(), member: b"x"})
+                self.assertEqual(
+                    found, [f"candidate.zip: holds the development install's {member}"]
+                )
+
+    def test_an_extra_file_fails(self):
+        found = self.problems({**self.members(), "CodeVein/Binaries/Win64/dinput8.dll": b"x"})
+        self.assertEqual(
+            found,
+            ["candidate.zip: holds CodeVein/Binaries/Win64/dinput8.dll, which isn't in the layout"],
+        )
+
+    def test_a_missing_or_misdirected_forwarder_fails(self):
+        for change in (
+            {"PlaySoundW": "drop"},
+            {"PlaySoundW": "winmm.PlaySoundW"},
+            {"PlaySoundW": None},
+        ):
+            with self.subTest(change):
+                found = self.problems(self.members(**{loader_check.LOADER: good_dll(**change)}))
+                self.assertEqual(
+                    found,
+                    [f"{loader_check.LOADER}: PlaySoundW isn't forwarded to {PLAY_SOUND}"],
+                )
+
+    def test_an_extra_export_or_a_missing_contract_fails(self):
+        found = self.problems(self.members(**{loader_check.LOADER: good_dll(OnInit=None)}))
+        self.assertEqual(
+            found,
+            [f"{loader_check.LOADER}: exports OnInit, which isn't winmm's or the mod's contract"],
+        )
+        found = self.problems(
+            self.members(**{loader_check.LOADER: good_dll(gml_mod_shutdown="drop")})
+        )
+        self.assertEqual(
+            found, [f"{loader_check.LOADER}: gml_mod_shutdown is missing or forwarded"]
+        )
+
+    def test_importing_winmm_fails(self):
+        dll = pe(
+            {**EXPECTED, "gml_mod_init": None, "gml_mod_shutdown": None},
+            ["WINMM.dll"],
+            f"code-vein-ap {VERSION} loaded".encode(),
+        )
+        found = self.problems(self.members(**{loader_check.LOADER: dll}))
+        self.assertEqual(
+            found, [f"{loader_check.LOADER}: imports winmm.dll, which would load itself"]
+        )
+
+    def test_another_version_or_the_development_commands_fail(self):
+        dll = good_dll() + b"code-vein-ap development commands:"
+        found = loader_check.check(
+            self.zip(self.members(**{loader_check.LOADER: dll})), "9.9", EXPECTED
+        )
+        self.assertEqual(
+            found,
+            [
+                f"{loader_check.LOADER}: doesn't report version 9.9",
+                f"{loader_check.LOADER}: holds the development commands",
+            ],
+        )
+
+    def test_a_malformed_dll_fails(self):
+        found = self.problems(self.members(**{loader_check.LOADER: b"MZ" + bytes(100)}))
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith(f"{loader_check.LOADER}: "), found)
+
+    def test_notices_without_the_hook_libraries_fail(self):
+        for library in ("safetyhook", "Zydis"):
+            with self.subTest(library):
+                notices = NOTICES.replace(f"\n{library} (".encode(), b"\nother (")
+                found = self.problems(self.members(**{loader_check.NOTICES: notices}))
+                self.assertEqual(len(found), 1)
+                self.assertIn(f"no license for {library} (", found[0])
+
+    def test_a_damaged_zip_fails(self):
+        path = self.folder / "candidate.zip"
+        path.write_bytes(b"PK not a zip")
+        self.assertEqual(len(loader_check.check(path, VERSION, EXPECTED)), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

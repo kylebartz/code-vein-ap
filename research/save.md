@@ -398,8 +398,57 @@ widget has separate text blocks for name, code name, level, area, play time and 
 equals the manager's `int32` at `+0x108`. It returns that list **index**, or 0 when none
 matches or the list is empty. It writes nothing. Map the index through the same `SaveInfos`
 to get the slot. Index 0 is also the not-found result, so compare the entry's `SlotId` with
-`+0x108` before relying on it. `tools/frida/boot.js` prints the index as a slot
-([#105](https://github.com/kylebartz/code-vein-ap/issues/105)).
+`+0x108` before relying on it.
+
+**What Continue loads** (static, Steam exe, #105). The body (`0x147687DF0`, reached from the exec
+thunk `0x1476B9310` through the stub `0x1409FFED0`) takes the manager from the world's
+`AppGameInstance` at `+0x158` (the reflected `SaveManager`), returns 0 if that object is pending
+kill, and compares each entry's `SlotId` (`+0`, stride 0x98) with `+0x108`. `Load(-1)` does not
+use the index: the `Load` interior that the mod's `character_slot` signature matches copies a
+nonnegative argument into the active slot `+0x104`, and for a negative one copies `+0x108` there
+if it is nonnegative (otherwise `+0x104` keeps the previous character). So Continue loads
+`+0x108` whether or not the list holds it; the list and the index only describe it.
+
+**The boot diagnostic** (#105, offline fixtures only). `tools/frida/boot.js` used to print the
+index as "slot": a sparse list `[1, 4, 7]` targeting slot 4 printed `slot 1`, and an empty
+list, a stale target or a target not in the list all printed `slot 0`. It now reads, in one
+game-thread tick, the manager through `GameplayStatics:GetGameInstance` and
+`AppGameInstance.SaveManager`, the reflected `SaveInfos` (offset, `STR_SaveInfo` and its size
+and `SlotId` checked against reflection), `+0x108` and the index. Both objects must be live
+first (`ue.isLive`: `InternalIndex` within `GUObjectArray`, that slot holding the object, neither
+`Unreachable` nor `PendingKill`, every read readable): the native body returns 0 for a
+pending-kill manager, and with the target in row 0 the first version reported that row as the
+target. It names a slot only when
+exactly one row holds `+0x108` and the index names that row; otherwise, and on another build or
+any failed read, it prints `unknown` with the reason. The report reads only, and Continue
+dispatches once as before. `tools/test_frida_boot.cjs` covers the first and a later row, sparse
+lists, the ambiguous zero, an empty list, no target, a stale target, an index naming a
+different character, a duplicate `SlotId`, an unsupported build, a changed entry type, failed
+lookups, and a pending-kill, unreachable, out-of-range, mismatched or unreadable manager slot
+(and a pending-kill game instance) through a fake title tick. Not run in the game.
+
+**A verified slot is not an AP identity.** The diagnostic's slot is the game's `SlotId`: which
+file Continue reads. The bound seed and slot name are only in that file's `ValMap` carrier. Read
+only, before a load, no existing source gives them:
+
+*   `SaveInfos` and `STR_SaveInfo` (including `OpenedKeys`) carry no binding (above, and live).
+*   The GameData file holds the carrier encoded; no reader of that encoding exists.
+*   The library's files are named by seed and slot or by `save_id` (`slot-<seed>-<slot>.checks`,
+    `unbound-<save id>.checks`, `merged-<save id>-into-<seed>-<slot>.checks`); none names a game
+    `SlotId`, and the `save_id` is itself in the carrier.
+*   The live `ValMap` at the title holds only the last character loaded in this process (zeroed
+    on a legacy switch, above), possibly ahead of or behind its file; it says nothing about the
+    other rows and is not that file's state.
+*   The runtime keeps no per-slot record of identities it verified.
+*   `TempLoad` and the explicit-slot `IsExistSaveFile` change manager state (below).
+
+So a pair shown before a load needs new work, one of: (a) a read-only decoder of GameData's
+encoding, reading the file off the game thread (unresearched); (b) an index the mod writes
+outside the save after each verified load and each completed native write (`SlotId`, the pair,
+and the GameData file's size and SHA-256), trusted only while the file still hashes the same,
+which the library's specification requires to be documented as a separate file that can get
+out of step; or (c) showing the pair only after the native load has verified it, which is not
+"before loading". Until one exists, every row stays `Unverified`.
 
 **The list cannot verify eligibility.** The carrier lives in the per-character
 `GameProgressFlagTable.ValMap`, inside `AppSaveGame.__buffer` of GameData. The sampled

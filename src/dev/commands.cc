@@ -39,6 +39,7 @@
 #include "cv/player.h"
 #include "cv/positioning.h"
 #include "cv/progress.h"
+#include "cv/title_probe.h"
 #include "dev/game_tests.h"
 #include "dev/pickup_preview.h"
 #include "dev/registry.h"
@@ -588,6 +589,16 @@ struct SessionShown {
   return {};
 }
 
+[[nodiscard]] static Result<void> ArmTitleProbe(const Call& call) {
+  const Result<void> armed =
+      RunCommand<void>([](ue::GameThread game_thread) { return cv::ArmTitleProbe(game_thread); });
+  if (!armed) return armed;
+  call.Reply().Print(
+      "title probe armed for {} engine ticks or {} visits at the title (read only; see log)\n",
+      cv::TitleProbe::kLimitTicks, cv::TitleProbe::kMaxVisits);
+  return {};
+}
+
 [[nodiscard]] static Result<void> SessionRefuse(const Call& call) {
   const bool refuse = call.Arguments().Integer(0) == 1;
   const Result<void> set = RunCommand<void>([refuse](ue::GameThread game_thread) -> Result<void> {
@@ -832,6 +843,14 @@ static constexpr std::array kCommands = {
                     "synthetic refusal is on (read only)",
             .needs_game_thread = true,
             .run = &ShowSession},
+    Command{.name = "title-probe",
+            .arguments = {},
+            .help = "development only: for up to 3600 engine ticks at the title, logs how each "
+                    "visit to the "
+                    "Online/Offline choice was first seen (early, late or unknown) and what "
+                    "SetSelectable would dispatch to (read only)",
+            .needs_game_thread = true,
+            .run = &ArmTitleProbe},
     Command{.name = "session-refuse",
             .arguments = kToggleArguments,
             .help = "development only: 1 makes the guards refuse a real quiet session, labelled "

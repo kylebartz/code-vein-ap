@@ -4,7 +4,7 @@
 #ifndef SRC_AP_INCLUDE_AP_GENERATED_H_
 #define SRC_AP_INCLUDE_AP_GENERATED_H_
 
-#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -34,34 +34,32 @@ namespace cvap::ap {
 [[nodiscard]] bool OliverSealReceived(const gml::archipelago::SaveBinding& binding,
                                       std::span<const gml::archipelago::Item> items);
 
-// The catalog's placements the mod reports (data/catalog.json): the ground placements, from
-// pickup evidence, which are the two Awake MJ018 actors, giving the same article and flag, and the
-// locker Coin, a check only where the room's `extra_pickups` setting enables it; and the first
-// Heavy Axe chest, from its opening; and Oliver's reward, from his final-phase reward call. The
-// chest and Oliver share the ground placements' set and paths, only their evidence and their
-// rules' hooks differ (cv/chests.h, cv/bosses.h).
-// One bit per placement, room for the expanded catalog's 34 (data/README.md); the five here keep
-// their bits, which older builds saved.
-// NOLINTNEXTLINE(performance-enum-size) -- the expanded placements need the room, not these five
-enum class Ground : uint64_t {
-  kAdd4 = 1U << 0U,
-  kUc4 = 1U << 1U,
-  kCoin = 1U << 2U,
-  kFirstChest = 1U << 3U,
-  kOliver = 1U << 4U
-};
-// The ground placements, whose rules the pickup input applies (cv/pickups.h).
-inline constexpr std::array kGround{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
+// The catalog's placements the mod reports (data/catalog.json, data/underground.json): the 27
+// ground items, from pickup evidence, the locker Coin among them a check only where the room's
+// `extra_pickups` setting enables it; the six chests, from their openings; and Oliver's reward,
+// from his final-phase reward call. Chests and Oliver share the ground placements' set and paths,
+// only their evidence and their rules' hooks differ (cv/chests.h, cv/bosses.h).
+// A placement is its bit's number. The five preview placements keep the bits older builds saved;
+// the others take the next bits in check ID order, so an added check takes a new bit.
+enum class Ground : uint8_t { kAdd4 = 0, kUc4 = 1, kCoin = 2, kFirstChest = 3, kOliver = 4 };
+
+// How many placements the catalog has (research/checks-rcu.md, "Underground catalog"); generated.cc
+// checks it against the catalog.
+inline constexpr std::size_t kPlacementCount = 34;
 // Every placement, in catalog order: the order they are reported in.
-inline constexpr std::array kReported{Ground::kAdd4, Ground::kUc4, Ground::kFirstChest,
-                                      Ground::kOliver, Ground::kCoin};
+[[nodiscard]] std::span<const Ground> ReportedPlacements();
+// The ground placements in catalog order, whose rules the pickup input applies (cv/pickups.h).
+[[nodiscard]] std::span<const Ground> GroundPlacements();
+// The chest placements in catalog order, one ChestRules slot each in this order (cv/chests.h).
+[[nodiscard]] std::span<const Ground> ChestPlacements();
 
 // A set of Ground placements as bits.
 using GroundSet = uint64_t;
 
 [[nodiscard]] constexpr GroundSet Bit(Ground placement) {
-  return static_cast<GroundSet>(placement);
+  return GroundSet{1} << static_cast<uint8_t>(placement);
 }
+static_assert(kPlacementCount <= std::numeric_limits<GroundSet>::digits);
 
 // The pending placements the host keeps across a reload, in the one byte its version 2 key has
 // always held: older builds read and write the same block, and the host gives no block to a
@@ -71,11 +69,8 @@ using LegacyPickups = uint8_t;
 inline constexpr GroundSet kLegacyPlacements = Bit(Ground::kAdd4) | Bit(Ground::kUc4) |
                                                Bit(Ground::kCoin) | Bit(Ground::kFirstChest) |
                                                Bit(Ground::kOliver);
-inline constexpr GroundSet kExtraPlacements = [] {
-  GroundSet placements = 0;
-  for (const Ground placement : kReported) placements |= Bit(placement);
-  return placements & ~kLegacyPlacements;
-}();
+inline constexpr GroundSet kExtraPlacements =
+    ((GroundSet{1} << kPlacementCount) - 1) & ~kLegacyPlacements;
 static_assert(kLegacyPlacements <= std::numeric_limits<LegacyPickups>::max());
 
 // `placements` as the byte stores them: a placement above its bits stays out of it.

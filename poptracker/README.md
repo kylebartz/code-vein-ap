@@ -3,8 +3,10 @@
 Install [PopTracker 0.36.0 or newer](https://github.com/black-sliver/PopTracker/releases).
 Copy a release's `code-vein-poptracker-<version>.zip` into its `packs` directory or drop the ZIP
 onto the PopTracker window. Open **Load**, select **Code Vein - Underground**, then
-**Checks Only**. The ZIP stays intact. A release's pack has no map: **Underground Map** is only in
-a pack built with a map bundle (below), until the drawn map's redistribution is verified.
+**Checks Only**. The ZIP stays intact. The pack has no map: of the Underground's 34 checks only
+five have a calibrated marker (#124), so **Underground Map** is built only for the five-check
+test fixture with a map bundle (below), and a release's pack never has it until the drawn map's
+redistribution is verified.
 
 *   **Underground Map** shows the area as the game's map screen draws it, with a marker per
     active check, the Mistles, doors and ladders. Point at a marker to see its check. A grey
@@ -45,7 +47,7 @@ Python 3.11+ and Lua on `PATH`:
 ```sh
 task census-extract GAME_DIR=<install>   # once per game build: local/census/
 task radar-map                            # the bundle, in local/poptracker-maps/
-python poptracker/package.py \
+python poptracker/package.py --preview \
   --maps local/poptracker-maps/code-vein-poptracker-maps-underground-2.zip
 python poptracker/tests/test_pack.py
 ```
@@ -60,7 +62,10 @@ alone, without the map variant, its route, the placeholder image or a bundle's m
 `--version` as the manifest's `package_version` and its members sorted and dated `--mtime`, so the
 same sources give the same bytes. A ZIP with the map for anyone else must be built with
 `--maps`. Packaging then checks the bundle (its format, files, checksums, image size and a marker
-for every check) and stops with exit 1 and no archive if it is missing or doesn't match. Without
+for every check) and stops with exit 1 and no archive if it is missing or doesn't match, or if a
+check has no calibrated marker in `landmarks.json`: today that admits only the five-check
+`--preview` fixture. Without a calibrated marker for every check the ZIP is Checks Only alone,
+as with `--public`, and the 29 uncalibrated rows are named after their catalog location. Without
 `--maps` the ZIP keeps the pack's own placeholder artwork, for tests and development only. The
 ZIP's `maps.json` names the bundle's version, checksum and source build. The drawn map's
 redistribution is the project's planning assumption, not a verified permission ([research](../research/poptracker.md#map-129)).
@@ -72,7 +77,9 @@ derived from it.
 
 For a clean-install smoke test, copy the built ZIP into a fresh PopTracker profile and open each
 variant. Test mouse input offline and connect to a real Archipelago room or use the local
-protocol fixture below. The fixture requires Python's `websockets` package.
+protocol fixture below. Its rooms are the five-check preview's (data version 2): use them with
+a `--preview` pack; the default pack shows every check unknown for them. The fixture requires
+Python's `websockets` package.
 
 ```sh
 python poptracker/tests/room.py sequence 38278

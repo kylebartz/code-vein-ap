@@ -61,9 +61,18 @@ namespace cvap::cv {
 #ifdef CVAP_DEV
 // flow.cc: turns `session-refuse` off (cv::Stop).
 void ForgetSyntheticRefusal();
+// title_probe.cc: the read-only title probe's declarations (the dispatch's apart, so that its
+// failure leaves the rest), its part of each tick while armed (one queued look), and its end at
+// cv::Stop.
+[[nodiscard]] ue::Declarations& TitleProbeDeclarations();
+[[nodiscard]] ue::Declarations& TitleProbeDispatchDeclarations();
+void OnTitleProbeTick(ue::GameThread game_thread);
+void StopTitleProbe();
 // Revert the previous development load's inventory request if its menu is still live.
 void RestoreInventoryCursor(ue::GameThread game_thread);
 [[nodiscard]] ue::Declarations& PointerDeclarations();
+// settings_editor.cc: the private Settings editors, beside the Settings control's group.
+[[nodiscard]] ue::Declarations& SettingsEditorDeclarations();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& PositioningDeclarations();

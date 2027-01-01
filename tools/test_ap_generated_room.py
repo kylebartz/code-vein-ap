@@ -52,7 +52,8 @@ class RewardTest(unittest.TestCase):
 
     def test_serve_refuses_an_unexpected_room_before_launch(self):
         with (
-            mock.patch.object(rooms, "_generate", return_value=Path("wrong.archipelago")),
+            mock.patch.object(rooms, "read_catalog", return_value={"data_version": 2}),
+            mock.patch.object(rooms, "_generate", return_value=Path("wrong.archipelago")) as made,
             mock.patch.object(
                 rooms, "read_room", return_value=("wrong", _NAMES, _ROOM_A, {1: {}, 2: {}})
             ),
@@ -62,6 +63,7 @@ class RewardTest(unittest.TestCase):
             mock.patch("sys.argv", ["room", "serve", "--room", "swaps", "--apworld", "test"]),
         ):
             self.assertEqual(rooms.main(), 1)
+            made.assert_called_once()
             serve.assert_not_called()
 
     def test_player_files(self):
@@ -302,6 +304,194 @@ class ScenarioTest(unittest.TestCase):
         summary = scenario(_NAMES, placements)
         self.assertEqual(summary["collectable"], [])
         self.assertFalse(fits(summary))
+
+
+# data/README.md, "Offline Underground catalog": 29 locations past the preview's five, the Coin
+# optional, and the Seal gating Oliver and two exit-side pickups (research/checks-rcu.md).
+_V3 = list(range(611000, 611034))
+_V3_GATED = (611003, 611026, 611028)
+
+
+def _v3_catalog(version=3, gated=_V3_GATED):
+    return {
+        "data_version": version,
+        "locations": [
+            {"id": loc, "requires": {"610004": 1} if loc in gated else {}} for loc in _V3
+        ],
+    }
+
+
+def _v3_room(extra_pickups, oliver_seal):
+    """Every check of both slots gives the other slot Awake, and each Seal sits at 611033.
+
+    The Seals come last in check order, so every gated check has to wait for one.
+    """
+    checks = [loc for loc in _V3 if extra_pickups or loc != 611004]
+    placements = {slot: {loc: (610000, 3 - slot, 0) for loc in checks} for slot in (1, 2)}
+    if oliver_seal:
+        placements[1][611033] = (610004, 2, 1)
+        placements[2][611033] = (610004, 1, 1)
+    features = {"extra_pickups": extra_pickups, "oliver_seal": oliver_seal}
+    slot_data = {slot: {"data_version": 3, "features": features} for slot in (1, 2)}
+    return placements, slot_data
+
+
+class UndergroundCatalogTest(unittest.TestCase):
+    """#124's data version 3 rooms and the preview fixture each need their own package."""
+
+    def test_package_version_matches_the_room(self):
+        rooms.check_catalog("v3-seal", _v3_catalog())
+        rooms.check_catalog("seal", {"data_version": 2})
+        for room, catalog in (
+            ("seal", _v3_catalog()),
+            ("a", _v3_catalog()),
+            ("v3", {"data_version": 2, "locations": []}),
+            ("v3", _v3_catalog(gated=(611003,))),
+        ):
+            with self.subTest(room=room), self.assertRaises(ValueError):
+                rooms.check_catalog(room, catalog)
+
+    def test_33_or_34_checks(self):
+        self.assertEqual(len(rooms.active_checks(False)), 33)
+        self.assertNotIn(611004, rooms.active_checks(False))
+        self.assertEqual(rooms.active_checks(True), _V3)
+
+    def test_both_slots_get_the_rooms_options(self):
+        states = {options[1:] for options in rooms.UNDERGROUND_ROOMS.values()}
+        self.assertEqual(states, {(False, False), (True, False), (False, True), (True, True)})
+        for name in ("Vein", "Script"):
+            self.assertIn("  oliver_seal: true\n", player_yaml(name, True, "v3-seal-coin"))
+            self.assertIn("  oliver_seal: false\n", player_yaml(name, True, "v3-coin"))
+
+    def test_placements(self):
+        for room, (_, extra_pickups, oliver_seal) in rooms.UNDERGROUND_ROOMS.items():
+            placements, slot_data = _v3_room(extra_pickups, oliver_seal)
+            with self.subTest(room=room):
+                rooms.check_underground(room, _NAMES, placements, slot_data)
+        placements, slot_data = _v3_room(True, True)
+        for change in (
+            lambda p, d: p[2].pop(611033),  # a missing check
+            lambda p, d: p[1].update({611004: (610004, 2, 1)}),  # a second Seal
+            lambda p, d: p[2].update({611033: (610000, 1, 0)}),  # no Seal for Vein
+            lambda p, d: p[1].update({611033: (610000, 2, 0), 611026: (610004, 1, 1)}),
+            lambda p, d: d[2].update({"data_version": 2}),
+            lambda p, d: d[1].update({"features": {"extra_pickups": True, "oliver_seal": False}}),
+        ):
+            changed = {slot: dict(checks) for slot, checks in placements.items()}
+            data = {slot: dict(values) for slot, values in slot_data.items()}
+            change(changed, data)
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                rooms.check_underground("v3-seal-coin", _NAMES, changed, data)
+
+
+class _FakeServer:
+    """MultiServer's answers to the commands the v3 rehearsal sends, with injectable faults."""
+
+    def __init__(self, placements, goal_on_check=None, replay_grants=False):
+        self.placements = placements
+        self.goal_on_check = goal_on_check
+        self.replay_grants = replay_grants
+        self.checked = {1: [], 2: []}
+        self.items = {1: [], 2: []}
+        self.status = {1: 0, 2: 0}
+        self.order = []  # (finding slot, location) as the room acknowledged them
+
+    @contextmanager
+    def connect(self, port, name, **_options):
+        del port
+        slot = 1 if name == "Vein" else 2
+        inbox = []
+        server = self
+
+        class Client:
+            """One connection's socket: commands in, the room's answers out."""
+
+            def send(self, command, **args):
+                if command == "LocationChecks":
+                    new = [loc for loc in args["locations"] if loc not in server.checked[slot]]
+                    if server.replay_grants and not new:
+                        new = args["locations"][:1]
+                    for loc in new:
+                        server.checked[slot].append(loc)
+                        server.order.append((slot, loc))
+                        item, receiver, _ = server.placements[slot][loc]
+                        server.items[receiver].append(
+                            {"item": item, "location": loc, "player": slot}
+                        )
+                        if (slot, loc) == server.goal_on_check:
+                            server.status[slot] = 30
+                    if new:
+                        inbox.append({"cmd": "RoomUpdate", "checked_locations": new})
+                elif command == "Sync":
+                    inbox.append({"cmd": "ReceivedItems", "index": 0, "items": server.items[slot]})
+                elif command == "Get":
+                    (key,) = args["keys"]
+                    inbox.append({"cmd": "Retrieved", "keys": {key: server.status[slot]}})
+                elif command == "StatusUpdate":
+                    server.status[slot] = args["status"]
+                else:
+                    raise AssertionError(command)
+
+            def receive(self, cmd, timeout=None):
+                del timeout
+                while inbox:
+                    packet = inbox.pop(0)
+                    if packet["cmd"] == cmd:
+                        return packet
+                raise TimeoutError(cmd)
+
+        server.status[slot] = max(server.status[slot], 5)
+        yield Client(), {"team": 0, "slot": slot, "checked_locations": list(self.checked[slot])}
+
+
+class UndergroundRehearsalTest(unittest.TestCase):
+    """The scripted v3 route defers gated checks, stops when stalled and keeps the Goal apart."""
+
+    def rehearse(self, placements, oliver_seal, **faults):
+        server = _FakeServer(placements, **faults)
+        with (
+            mock.patch.object(rooms.ap_test_rig, "connect_player", server.connect),
+            mock.patch("sys.stdout"),
+        ):
+            rooms.rehearse_underground(38281, _NAMES, placements, oliver_seal)
+        return server
+
+    def test_gated_checks_wait_for_the_seal(self):
+        self.assertEqual(rooms.next_check([611003, 611026, 611027], [], True), 611027)
+        self.assertIsNone(rooms.next_check([611003, 611028], [(610000, 611000, 2)], True))
+        self.assertEqual(rooms.next_check([611003], [(610004, 611000, 2)], True), 611003)
+        self.assertEqual(rooms.next_check([611003, 611027], [], False), 611003)
+
+    def test_both_seal_states(self):
+        for extra_pickups, oliver_seal in ((False, False), (True, True)):
+            placements, _ = _v3_room(extra_pickups, oliver_seal)
+            with self.subTest(oliver_seal=oliver_seal):
+                server = self.rehearse(placements, oliver_seal)
+                self.assertEqual(server.status, {1: 30, 2: 30})
+                for slot in (1, 2):
+                    self.assertEqual(sorted(server.checked[slot]), sorted(placements[slot]))
+                    if oliver_seal:
+                        # Each slot's Seal is the other's 611033: delivered before its gated checks.
+                        seal = server.order.index((3 - slot, 611033))
+                        gated = [server.order.index((slot, loc)) for loc in _V3_GATED]
+                        self.assertLess(seal, min(gated))
+
+    def test_a_route_with_both_seals_behind_the_gates_stalls(self):
+        placements, _ = _v3_room(False, True)
+        placements[1][611033], placements[1][611026] = placements[1][611026], (610004, 2, 1)
+        placements[2][611033], placements[2][611026] = placements[2][611026], (610004, 1, 1)
+        with self.assertRaisesRegex(RuntimeError, "stalled"):
+            self.rehearse(placements, True)
+
+    def test_oliver_alone_is_not_the_goal(self):
+        placements, _ = _v3_room(False, False)
+        with self.assertRaisesRegex(RuntimeError, "status 30"):
+            self.rehearse(placements, False, goal_on_check=(1, 611003))
+
+    def test_a_replay_that_grants_again_fails(self):
+        placements, _ = _v3_room(False, False)
+        with self.assertRaisesRegex(RuntimeError, "final checks"):
+            self.rehearse(placements, False, replay_grants=True)
 
 
 if __name__ == "__main__":

@@ -766,7 +766,7 @@ constexpr std::string_view kHeavyAxe =
 // The apworld's slot data for the sample YAML (apworld/codevein/__init__.py).
 const fake::json kGeneratedSlotData = {
     {"slot_data_version", 1},
-    {"data_version", 2},
+    {"data_version", 3},
     {"goal", "oliver"},
     {"features", {{"extra_pickups", false}, {"oliver_seal", false}}}};
 
@@ -1036,7 +1036,7 @@ TEST_CASE("an unbound character binds only to a generated room whose slot data i
 constexpr int64_t kUc4 = 611001;
 constexpr int64_t kCoin = 611004;
 const fake::json kExtraSlotData = {{"slot_data_version", 1},
-                                   {"data_version", 2},
+                                   {"data_version", 3},
                                    {"goal", "oliver"},
                                    {"features", {{"extra_pickups", true}, {"oliver_seal", false}}}};
 
@@ -1333,6 +1333,357 @@ TEST_CASE("inventory dialog hands each confirmed action to the displayed charact
   });
 }
 
+// Independent native edges for the Settings adapter: each call is one pointer edge,
+// paired by the real receiver before the policy and the request API see it.
+struct SettingsMouse {
+  ap::SettingsSession* session = nullptr;
+  ue::GameThread token;
+  ap::Retry retry = ap::Retry::kUnknown;
+  cv::PointerOwner owner{.generation = 7, .selection = 1, .focus = 2};
+
+  [[nodiscard]] cv::PointerHit Hit(ap::MenuTarget target) const {
+    const bool modal = session->View().dimmed;
+    const bool stock = target == ap::MenuTarget::kInventory || target == ap::MenuTarget::kDimmer;
+    return {.owner = owner, .control = stock ? 0 : ap::SettingsControl(target), .modal = modal};
+  }
+  [[nodiscard]] cv::PointerReply Down(
+      ap::MenuTarget target, cv::PointerButton button = cv::PointerButton::kPrimary) const {
+    return session->Down(token, button, Hit(target), retry);
+  }
+  [[nodiscard]] ap::SettingsReply Up(ap::MenuTarget target, bool captured = true,
+                                     cv::PointerButton button = cv::PointerButton::kPrimary) const {
+    return session->Up(token, button, Hit(target), captured, retry);
+  }
+  [[nodiscard]] ap::SettingsReply Click(ap::MenuTarget target) const {
+    static_cast<void>(Down(target));
+    return Up(target);
+  }
+};
+
+// A Code Vein room on `server` with the bound character entered and connected.
+cv::SaveRecord EnterSettingsRoom(const RuntimeFixture& fixture, fake::Server& server) {
+  server.WithRoom(GeneratedRoom);
+  AnswerWithSlotData(server, kExtraSlotData);
+  const auto saves = InstallGenerated(fixture, server.Url());
+  {
+    std::ofstream config(fixture.root / "archipelago.cfg");
+    config << "server=" << server.Url() << "\nslot=Vein\npassword=config-secret\n";
+    REQUIRE(config.good());
+  }
+  test::Logged().clear();
+  REQUIRE(ap::Start(saves));
+  auto carrier = Carrier(kGeneratedSeed);
+  EnterBound(carrier);
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  return carrier;
+}
+
+TEST_CASE("Settings acts only on a matched release and revalidates the bound character") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2});
+    SettingsMouse mouse{.session = &session, .token = token};
+    REQUIRE_EQ(session.View().status, "AP Online");
+
+    // A stock press dragged onto Settings stays stock and opens nothing.
+    CHECK_FALSE(mouse.Down(kInventory).consumed);
+    REQUIRE(mouse.Up(kSettings).request);
+    CHECK_FALSE(session.View().dimmed);
+    REQUIRE(mouse.Click(kSettings).request);
+    REQUIRE(session.View().dimmed);
+    CHECK_EQ(session.View().slot, "Vein");
+    CHECK(session.View().disconnect);
+
+    SUBCASE("a press on the dimmer released on Disconnect does nothing") {
+      CHECK(mouse.Down(kDimmer).consumed);
+      REQUIRE(mouse.Up(kDisconnect).request);
+      CHECK_FALSE(session.View().confirm_disconnect);
+      CHECK_EQ(server.OpenConnections(), 1);
+    }
+    SUBCASE("an edge from another owner retires the session") {
+      mouse.owner.generation = 8;
+      REQUIRE(mouse.Click(kDisconnect).request);
+      CHECK(session.Retired());
+      mouse.owner.generation = 7;
+      REQUIRE(mouse.Click(kDisconnect).request);
+      CHECK_FALSE(session.View().confirm_disconnect);
+      CHECK_EQ(server.OpenConnections(), 1);
+    }
+    SUBCASE("an unsafe session refuses the confirmed disconnect") {
+      REQUIRE(mouse.Click(kDisconnect).request);
+      REQUIRE(session.View().confirm_disconnect);
+      game->session_busy = true;
+      REQUIRE(mouse.Click(kYes).request);
+      CHECK_FALSE(session.View().dimmed);
+      game->session_busy = false;
+      for (int tick = 0; tick < 20; ++tick) Tick();
+      CHECK_EQ(server.OpenConnections(), 1);
+    }
+    SUBCASE("one confirmed disconnect, then Connect only with stopped-retry evidence") {
+      REQUIRE(mouse.Click(kDisconnect).request);
+      REQUIRE(session.View().confirm_disconnect);
+      CHECK(mouse.Down(kYes).consumed);
+      REQUIRE(mouse.Up(kYes).request);
+      // A second release of the same press is not a second activation.
+      REQUIRE(mouse.Up(kYes).request);
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.OpenConnections() == 0;
+      }));
+      CHECK_EQ(server.Connections(), 1);
+
+      // Neither the click nor its acceptance says the client stopped retrying.
+      REQUIRE(mouse.Click(kConnect).request);
+      CHECK_EQ(session.View().status, "AP Unavailable");
+      CHECK_FALSE(session.View().dimmed);
+
+      mouse.retry = ap::Retry::kStopped;
+      REQUIRE(mouse.Click(kSettings).request);
+      REQUIRE_EQ(session.View().status, "AP Offline");
+      REQUIRE(session.View().connect);
+      test::Logged().clear();
+      REQUIRE(mouse.Click(kConnect).request);
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return Connected(server);
+      }));
+      const auto requests = server.Commands("Connect");
+      REQUIRE_EQ(requests.size(), 2);
+      CHECK_EQ(requests.back().at("name"), "Vein");
+      CHECK_EQ(requests.back().at("password"), "config-secret");
+      CHECK_FALSE(std::ranges::any_of(
+          test::Logged(), [](const std::string& line) { return line.contains("config-secret"); }));
+      CHECK_FALSE(session.View().error.contains("secret"));
+    }
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+// Opens Settings through one captured click and checks its native effects.
+void OpenSettings(SettingsMouse& mouse) {
+  const auto down = mouse.Down(ap::MenuTarget::kSettings);
+  CHECK(down.consumed);
+  CHECK(down.capture == cv::PointerCapture::kAcquire);
+  CHECK(down.action == cv::PointerAction::kPress);
+  const auto up = mouse.Up(ap::MenuTarget::kSettings);
+  REQUIRE(up.request);
+  CHECK(up.pointer.consumed);
+  CHECK(up.pointer.capture == cv::PointerCapture::kRelease);
+  CHECK(up.pointer.action == cv::PointerAction::kRelease);
+  REQUIRE(mouse.session->View().dimmed);
+}
+
+TEST_CASE("Settings keeps the pointer effects of a release the request API refuses") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    using cv::PointerAction;
+    using cv::PointerCapture;
+    const auto invalid = [](ue::GameThread, ap::MenuEdits& edits) -> Result<void> {
+      edits = {.server = "ws://user@server", .password = "x"};
+      return {};
+    };
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, invalid,
+                                true);
+    SettingsMouse mouse{.session = &session, .token = token};
+    OpenSettings(mouse);
+    {
+      REQUIRE(session.View().reconnect);
+      static_cast<void>(mouse.Down(kReconnect));
+      const auto refused = mouse.Up(kReconnect);
+      CHECK_FALSE(refused.request);
+      CHECK(refused.pointer.consumed);
+      CHECK(refused.pointer.capture == PointerCapture::kRelease);
+      CHECK(refused.pointer.action == PointerAction::kRelease);
+      CHECK_EQ(session.View().error, "Request rejected");
+      CHECK_EQ(server.Connections(), 1);
+      CHECK_FALSE(std::ranges::any_of(
+          test::Logged(), [](const std::string& line) { return line.contains("config-secret"); }));
+    }
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings reads drafts once, and only for a matched Connect or Reconnect") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    int reads = 0;
+    bool fail = false;
+    const auto reader = [&](ue::GameThread, ap::MenuEdits& edits) -> Result<void> {
+      ++reads;
+      edits = {.server = server.Url(), .password = "draft-secret"};
+      if (fail) return Fail("drafts unavailable");
+      return {};
+    };
+    SUBCASE("no draft presence keeps Connect and Reconnect off") {
+      ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, reader);
+      SettingsMouse mouse{.session = &session, .token = token};
+      OpenSettings(mouse);
+      CHECK_FALSE(session.View().reconnect);
+      REQUIRE(mouse.Click(kReconnect).request);
+      REQUIRE(mouse.Click(kDisconnect).request);
+      REQUIRE(mouse.Click(kNo).request);
+      CHECK_EQ(reads, 0);
+    }
+    SUBCASE("a disconnect never reads, a reconnect reads once") {
+      ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, reader,
+                                  true);
+      SettingsMouse mouse{.session = &session, .token = token};
+      OpenSettings(mouse);
+      SUBCASE("press dragged off Reconnect") {
+        CHECK(mouse.Down(kReconnect).consumed);
+        REQUIRE(mouse.Up(kDisconnect).request);
+        CHECK_EQ(reads, 0);
+      }
+      SUBCASE("failed read") {
+        fail = true;
+        static_cast<void>(mouse.Down(kReconnect));
+        const auto up = mouse.Up(kReconnect);
+        CHECK_FALSE(up.request);
+        CHECK(up.pointer.consumed);
+        CHECK(up.pointer.action == cv::PointerAction::kRelease);
+        CHECK_EQ(reads, 1);
+        CHECK_EQ(session.View().error, "Request rejected");
+        for (int tick = 0; tick < 10; ++tick) Tick();
+        CHECK_EQ(server.Connections(), 1);
+      }
+      SUBCASE("confirmed disconnect, then reconnect") {
+        REQUIRE(mouse.Click(kDisconnect).request);
+        REQUIRE(mouse.Click(kYes).request);
+        CHECK_EQ(reads, 0);
+        REQUIRE(fake::WaitUntil([&] {
+          Tick();
+          return server.OpenConnections() == 0;
+        }));
+        mouse.retry = ap::Retry::kStopped;
+        REQUIRE(mouse.Click(kSettings).request);
+        REQUIRE(session.View().connect);
+        test::Logged().clear();
+        REQUIRE(mouse.Click(kConnect).request);
+        CHECK_EQ(reads, 1);
+        REQUIRE(fake::WaitUntil([&] {
+          Tick();
+          return Connected(server);
+        }));
+        CHECK_EQ(server.Commands("Connect").back().at("password"), "draft-secret");
+        CHECK_FALSE(std::ranges::any_of(
+            test::Logged(), [](const std::string& line) { return line.contains("draft-secret"); }));
+      }
+    }
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings retires its policy when a stock edge reports another owner") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2});
+    SettingsMouse mouse{.session = &session, .token = token};
+    REQUIRE_EQ(session.View().status, "AP Online");
+
+    SUBCASE("on a stock press") {
+      mouse.owner.generation = 8;
+      CHECK_FALSE(mouse.Down(kInventory).consumed);
+    }
+    SUBCASE("during a stock drag") {
+      CHECK_FALSE(mouse.Down(kInventory).consumed);
+      CHECK_FALSE(session.Retired());
+      mouse.owner.generation = 8;
+    }
+    // The stock gesture keeps its release, even onto a control.
+    const auto up = mouse.Up(kSettings);
+    REQUIRE(up.request);
+    CHECK_FALSE(up.pointer.consumed);
+    CHECK(session.Retired());
+    CHECK_EQ(session.View().status, "AP Unavailable");
+    CHECK_EQ(session.View().character, "Unverified");
+
+    mouse.owner.generation = 7;
+    REQUIRE(mouse.Click(kSettings).request);
+    CHECK_FALSE(session.View().dimmed);
+    CHECK(session.CanDetach());
+    CHECK_EQ(server.OpenConnections(), 1);
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings keeps native capture through loss, mixed buttons and retirement") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    using cv::PointerAction;
+    using cv::PointerCapture;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2});
+    SettingsMouse mouse{.session = &session, .token = token};
+    OpenSettings(mouse);
+
+    SUBCASE("capture loss mid-press retires and still drains the release") {
+      REQUIRE(mouse.Down(kDisconnect).consumed);
+      session.CaptureLost(token);
+      CHECK(session.Retired());
+      CHECK_FALSE(session.View().dimmed);
+      CHECK_FALSE(session.CanDetach());
+      const auto late = mouse.Up(kDisconnect, false);
+      CHECK(late.pointer.consumed);
+      CHECK(late.pointer.action == PointerAction::kCancel);
+      CHECK(late.pointer.capture == PointerCapture::kNone);
+      CHECK(session.CanDetach());
+    }
+    SUBCASE("a second button cancels the press and capture ends with the last up") {
+      REQUIRE(mouse.Down(kDisconnect).consumed);
+      const auto second = mouse.Down(kDisconnect, cv::PointerButton::kSecondary);
+      CHECK(second.consumed);
+      CHECK(second.capture == PointerCapture::kNone);
+      const auto first = mouse.Up(kDisconnect);
+      CHECK(first.pointer.action == PointerAction::kCancel);
+      CHECK(first.pointer.capture == PointerCapture::kNone);
+      const auto last = mouse.Up(kDisconnect, true, cv::PointerButton::kSecondary);
+      CHECK(last.pointer.consumed);
+      CHECK(last.pointer.capture == PointerCapture::kRelease);
+      CHECK_FALSE(session.View().confirm_disconnect);
+      CHECK_FALSE(session.Retired());
+    }
+    SUBCASE("stopping with a held press drains it and then allows detach") {
+      REQUIRE(mouse.Down(kDisconnect).consumed);
+      session.Stop(token);
+      CHECK(session.Retired());
+      CHECK_FALSE(session.View().dimmed);
+      CHECK_FALSE(session.CanDetach());
+      const auto drained = mouse.Up(kDisconnect);
+      CHECK(drained.pointer.consumed);
+      CHECK(drained.pointer.action == PointerAction::kCancel);
+      CHECK(drained.pointer.capture == PointerCapture::kRelease);
+      CHECK(session.CanDetach());
+      // Once detachable, a stray stock up passes through.
+      CHECK_FALSE(mouse.Up(kInventory).pointer.consumed);
+    }
+    for (int tick = 0; tick < 10; ++tick) Tick();
+    CHECK_EQ(server.OpenConnections(), 1);
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
 // The award the AP layer gave cv/ for `actor` on the last tick; vanilla when it isn't listed.
 cv::GroundAward Award(std::string_view actor) {
   const auto found = std::ranges::find(game->ground_rules, actor, &cv::GroundRule::actor);
@@ -1373,9 +1724,9 @@ TEST_CASE("each ground placement reports its own check and an unrelated pickup s
   CHECK_EQ(Award(kUc4Actor), cv::GroundAward::kReplace);
   CHECK_EQ(Award(kCoinActor), cv::GroundAward::kReplace);
 
-  // The Loss Shard (S) next to the Start Mistle, then UC4 before Add4: the same Awake MJ018 and
-  // flag, two checks.
-  Take("FieldTrigger_Item_C12");
+  // A pickup no catalog location names, then UC4 before Add4: the same Awake MJ018 and flag, two
+  // checks.
+  Take("FieldTrigger_Item_C1");
   Take("FieldTrigger_Item_UC4");
   REQUIRE(fake::WaitUntil([&] {
     Tick();
@@ -2593,13 +2944,25 @@ void OpenChest(bool withheld = true, std::optional<bool> hold = true,
   });
 }
 
-// The chest's award the AP layer gave cv/ on the last tick; none without a rule.
+// The catalog's other five chests in check ID order (research/checks-rcu.md, "Ground items and
+// chests"), each in its own slot after the first.
+constexpr std::array<std::string_view, 5> kOtherChests{"BP_ItemBox3_1607", "BP_ItemBox4_2171",
+                                                       "BP_ItemBox6_3891", "BP_ItemBox7_4718",
+                                                       "BP_ItemBox_638"};
+
+// The first chest's award the AP layer gave cv/ on the last tick; none without a rule. Every other
+// chest has the same award in its own slot, as nothing here opens or collects one of them.
 std::optional<cv::GroundAward> ChestAward() {
-  // The preview publishes only the Heavy Axe chest.
-  for (std::size_t i = 1; i < game->chest_rules.size(); ++i) {
-    CHECK_FALSE(game->chest_rules.at(i));
-  }
   const auto rule = game->chest_rules.front();
+  for (std::size_t i = 0; i < kOtherChests.size(); ++i) {
+    const auto& other = game->chest_rules.at(i + 1);
+    CAPTURE(kOtherChests.at(i));
+    REQUIRE_EQ(other.has_value(), rule.has_value());
+    if (!other || !rule) continue;
+    CHECK_EQ(other->level, "St02_Underpass_GameBP");
+    CHECK_EQ(other->actor, kOtherChests.at(i));
+    CHECK_EQ(other->award, rule->award);
+  }
   if (!rule) return std::nullopt;
   CHECK_EQ(rule->level, "St02_Underpass_GameBP");
   CHECK_EQ(rule->actor, kChestActor);
@@ -2869,6 +3232,170 @@ TEST_CASE(
 // --- The partner option (ap/partner.h), against the decompiled Underground scenes
 // (research/story-order.md, "Partner"): Oliver from e01300 to e01500, Louis from e01700 or e01806
 // until e02100.
+
+// --- The expanded catalog's placements (data/underground.json, research/checks-rcu.md).
+
+// Every active check of a 34-check room, all for Script so no own-world item is given; the Coin
+// only with `extra_pickups` (apworld/codevein/__init__.py).
+void FullRoom(fake::Room& room, bool coin) {
+  GeneratedRoom(room);
+  for (int64_t id = 611000; id <= 611033; ++id) {
+    if (id != kCoin || coin) room.locations[id] = {.item = kHeavyAxeItem, .receiver = 2};
+  }
+}
+
+// The census's ground actors (research/checks-rcu.md), by level.
+constexpr std::array<std::string_view, 26> kUndergroundGround{
+    "FieldTrigger_Item_UC5",    "BP_FieldTriggerItem_Add1", "BP_FieldTriggerItem_Add2",
+    "BP_FieldTriggerItem_Add3", "BP_FieldTriggerItem_Add4", "FieldTrigger_Item_C",
+    "FieldTrigger_Item_C10",    "FieldTrigger_Item_C11_12", "FieldTrigger_Item_C12",
+    "FieldTrigger_Item_C13",    "FieldTrigger_Item_C14",    "FieldTrigger_Item_C15",
+    "FieldTrigger_Item_C16",    "FieldTrigger_Item_C2",     "FieldTrigger_Item_C3",
+    "FieldTrigger_Item_C4",     "FieldTrigger_Item_C5",     "FieldTrigger_Item_C6",
+    "FieldTrigger_Item_C7",     "FieldTrigger_Item_C8",     "FieldTrigger_Item_C9",
+    "FieldTrigger_Item_R3",     "FieldTrigger_Item_UC2",    "FieldTrigger_Item_UC3",
+    "FieldTrigger_Item_UC4",    "FieldTrigger_Item_UC6"};
+
+void TakeAt(std::string_view level, std::string_view actor) {
+  test::OnGameThread([&](ue::GameThread token) {
+    cv::Emit(token, {.data = cv::PickupEvidence{.actor = std::string(actor),
+                                                .level = std::string(level),
+                                                .held = true,
+                                                .persistent = true}});
+  });
+}
+
+TEST_CASE("a 34-check room replaces every placement and reports each new kind once") {
+  for (const bool coin : {false, true}) {
+    CAPTURE(coin);
+    const RuntimeFixture fixture;
+    fake::Server server;
+    AnswerWithSlotData(server, coin ? kExtraSlotData : kGeneratedSlotData);
+    server.WithRoom([coin](fake::Room& room) { FullRoom(room, coin); });
+    test::Logged().clear();
+    const auto saves = InstallGenerated(fixture, server.Url());
+    REQUIRE(ap::Start(saves));
+    EnterBound(Carrier(kGeneratedSeed));
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return Connected(server);
+    }));
+    Tick();
+    // All 27 ground rules (UC7 past the arena among them) and all six chests are published; the
+    // Coin is replaced only where it is a check: 33 checks without it, 34 with it.
+    CHECK_EQ(game->ground_rules.size(), 27U);
+    for (const auto actor : kUndergroundGround) {
+      CAPTURE(actor);
+      const auto expected =
+          actor == kCoinActor && !coin ? cv::GroundAward::kVanilla : cv::GroundAward::kReplace;
+      CHECK_EQ(Award(actor), expected);
+    }
+    CHECK_EQ(Award("FieldTrigger_Item_UC7"), cv::GroundAward::kReplace);
+    const auto uc5 =
+        std::ranges::find(game->ground_rules, "FieldTrigger_Item_UC5", &cv::GroundRule::actor);
+    REQUIRE(uc5 != game->ground_rules.end());
+    CHECK_EQ(uc5->level, "St02_St05_GameBP");
+    CHECK_EQ(ChestAward(), cv::GroundAward::kReplace);
+
+    // A new consumable on the Underground's level, the map on the passage's level and a veil
+    // chest: one check each, nothing given here.
+    TakeAt("St02_Underpass_GameBP", "FieldTrigger_Item_C12");
+    TakeAt("St02_St05_GameBP", "FieldTrigger_Item_UC5");
+    OpenChest(true, true, "BP_ItemBox3_1607");
+    const std::set<int64_t> taken{611010, 611026, 611029};
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return Checked(server) == taken;
+    }));
+    // A reload and a reconnect replay nothing.
+    const auto connects = server.Count("Connect");
+    HotReload(saves);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("Connect") > connects && Connected(server);
+    }));
+    for (int tick = 0; tick < 20; ++tick) Tick();
+    CHECK_EQ(Checked(server), taken);
+    for (const int64_t location : taken) CHECK_EQ(SentChecks(location), 1);
+    CHECK_EQ(game->grants, 0);
+  }
+}
+
+TEST_CASE("a new placement taken offline waits in its own host block and is sent once") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  AnswerWithSlotData(server, kGeneratedSlotData);
+  server.WithRoom([](fake::Room& room) { FullRoom(room, false); });
+  test::Logged().clear();
+  const auto saves = InstallGenerated(fixture, server.Url());
+  REQUIRE(ap::Start(saves));
+  EnterBound(Carrier(kGeneratedSeed));
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Connected(server);
+  }));
+  server.Stop();
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(test::Logged(), std::string("info: Archipelago: disconnected"));
+  }));
+  // The last placement in catalog order, bit 33, and a Blood Veil's chest.
+  OpenChest(true, true, "BP_ItemBox_638");
+  OpenChest(true, true, "BP_ItemBox4_2171");
+  REQUIRE(fake::WaitUntil([] {
+    Tick();
+    return std::ranges::contains(
+        test::Logged(), std::string("info: Archipelago: check 611030 queued for reconnect"));
+  }));
+  HotReload(saves);
+  server.Start();
+  REQUIRE(fake::WaitUntil([&] {
+    Tick();
+    return Checked(server) == std::set<int64_t>{611030, 611033};
+  }));
+  for (int tick = 0; tick < 20; ++tick) Tick();
+  CHECK_EQ(Checked(server), (std::set<int64_t>{611030, 611033}));
+  CHECK_EQ(SentChecks(611030), 0);
+  CHECK_EQ(SentChecks(611033), 0);
+}
+
+TEST_CASE("a room the five-check preview generated is refused, its save and rewards untouched") {
+  // data/README.md: data version 2 rooms are incompatible; play needs a fresh room and character.
+  for (const bool seal : {false, true}) {
+    CAPTURE(seal);
+    const RuntimeFixture fixture;
+    fake::Server server;
+    fake::json preview = kGeneratedSlotData;
+    preview["data_version"] = 2;
+    preview["features"]["oliver_seal"] = seal;
+    AnswerWithSlotData(server, preview);
+    server.WithRoom([](fake::Room& room) {
+      GroundRoom(room, false);
+      // A Heavy Axe and the Seal (610004) that the room sent before.
+      room.items = {Remote(0, 611001, kHeavyAxeItem), Remote(1, 611002, 610004)};
+    });
+    test::Logged().clear();
+    REQUIRE(ap::Start(InstallGenerated(fixture, server.Url())));
+    const auto carrier = Carrier(kGeneratedSeed);
+    EnterBound(carrier);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Count("Connect") > 0 && server.OpenConnections() == 0;
+    }));
+    for (int tick = 0; tick < 40; ++tick) Tick();
+    // Taking a placement offers no check to it either.
+    Take("FieldTrigger_Item_UC4");
+    for (int tick = 0; tick < 40; ++tick) Tick();
+    CHECK_EQ(server.Count("Connect"), 1);
+    CHECK_EQ(game->grants, 0);
+    CHECK_EQ(Count(kHeavyAxe), 0);
+    CHECK(server.Commands("LocationChecks").empty());
+    CHECK_EQ(game->table, carrier);
+    CHECK(std::ranges::contains(test::Logged(),
+                                std::string("error: Archipelago: the room's slot data does not "
+                                            "match this mod version. Staying offline")));
+  }
+}
 
 constexpr uint8_t kYakumo = 1;  // ECharacterActionNPCType's Yakumo (Dumper-7 SDK)
 constexpr uint8_t kLouis = 0;
@@ -3850,7 +4377,7 @@ TEST_CASE("Oliver stays vanilla without a config, in the rig and for another kin
 constexpr int64_t kSealItem = 610004;  // data/catalog.json: Seal: Oliver Collins
 // The apworld's slot data with `oliver_seal: true` (apworld/codevein/__init__.py).
 const fake::json kSealSlotData = {{"slot_data_version", 1},
-                                  {"data_version", 2},
+                                  {"data_version", 3},
                                   {"goal", "oliver"},
                                   {"features", {{"extra_pickups", false}, {"oliver_seal", true}}}};
 
@@ -4117,7 +4644,7 @@ TEST_CASE("an enabled gate stays unknown before the room says and with slot data
     CHECK_EQ(Entry(), ap::OliverEntry::kOpen);
     const auto saved = Save();
     auto incompatible = kSealSlotData;
-    incompatible["data_version"] = 1;
+    incompatible["data_version"] = 2;  // a room the five-check preview generated
     AnswerWithSlotData(server, incompatible);
     const auto connects = server.Count("Connect");
     Reload(saved);

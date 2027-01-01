@@ -55,6 +55,30 @@ tasks:
       - task: release-check
         vars: {VERSION: "{{.VERSION}}", COMMIT: "{{.COMMIT}}"}
 
+  release-candidate:
+    desc: "Build the winmm.dll release candidate's mod ZIP (#139) into build/<preset>-release-winmm/dist with the Windows smoke test in build/<preset>-release-winmm/winmm-smoke, then check its layout (VERSION=<version>; tools/loader_check.py). Not a release: the default package is task package"
+    vars:
+      VERSION: '{{.VERSION | default "dev"}}'
+      BUILD: "{{.ROOT_DIR}}/build/{{.PRESET}}-release-winmm"
+      MTIME:
+        sh: git log -1 --format=%ct
+    env:
+      TZ: UTC
+    cmds:
+      - cmake --preset {{.PRESET}}-release-winmm -DCODE_VEIN_AP_VERSION={{shellQuote .VERSION}}
+      - cmake --build --preset {{.PRESET}}-release-winmm
+      - >-
+        cmake -DSTAGE="{{.BUILD}}/stage" -DDIST="{{.BUILD}}/dist"
+        -DNAME={{shellQuote (print "code-vein-ap-" .VERSION)}} -DMTIME=@{{.MTIME}} -P cmake/package.cmake
+      - >-
+        {{.PYTHON}} tools/loader_check.py "{{.BUILD}}/dist/code-vein-ap-{{.VERSION}}.zip"
+        --version {{shellQuote .VERSION}}
+      # task lint-cpp leaves the loader out (its compile database has no candidate build).
+      - cmd: >-
+          clang-tidy -p "{{.BUILD}}" --quiet src/loader/loader.cc tests/loader/winmm_smoke.cc
+          tests/loader/winmm_smoke_case.cc
+        platforms: [linux, darwin]
+
   release-check:
     desc: "Check a staged release in build/<preset>-release/dist before it is published: all three downloads, their checksums, provenance and contents (VERSION=, COMMIT=; tools/release.py)"
     vars:
@@ -159,7 +183,9 @@ tasks:
       - sh: test -f build/cross-strict/compile_commands.json
         msg: "No compile database: cmake --workflow --preset cross-strict"
     cmds:
-      - git ls-files -z --cached --others --exclude-standard -- 'src/*.cc' 'tests/*.cc' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
+      # The release candidate's loader and smoke test are only in the *-release-winmm builds:
+      # task release-candidate lints them with that build's compile database.
+      - git ls-files -z --cached --others --exclude-standard -- 'src/*.cc' 'tests/*.cc' ':!src/loader/loader.cc' ':!tests/loader/winmm_smoke*.cc' | xargs -0 -P "{{numCPU}}" -n 1 clang-tidy -p build/cross-strict --quiet
       - cpplint --recursive --quiet src tests
 
   lint-python:
@@ -209,6 +235,8 @@ tasks:
       # -P: -m would put the current folder on the import path; -t tools puts tools/ there.
       - '{{.PYTHON}} -P -m unittest discover -s tools -t tools'
       - cmd: node tools/test_frida_receiver.cjs
+        platforms: [linux, darwin]
+      - cmd: node tools/test_frida_boot.cjs
         platforms: [linux, darwin]
       - cmd: cmake --workflow --preset native
         platforms: [linux, darwin]

@@ -64,9 +64,12 @@ std::span<ue::Declarations* const> Declarations() {
       &Ui().mouse_group,
       &Ui().panel_group,
       &Ui().settings_group,
+      &SettingsEditorDeclarations(),
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &PositioningDeclarations(),
+      &TitleProbeDeclarations(),
+      &TitleProbeDispatchDeclarations(),
 #endif
   };
   return kGroups;
@@ -148,6 +151,9 @@ void OnEveryTick(ue::GameThread game_thread) {
   OnRestorationTick(game_thread);
   WatchProgress(game_thread);
   OnTitleTick(game_thread);  // after the flow is read
+#ifdef CVAP_DEV
+  OnTitleProbeTick(game_thread);  // so is this, and only while armed
+#endif
   OnPickupTick(game_thread);
   OnChestTick(game_thread);
   OnShopTick(game_thread);
@@ -167,6 +173,7 @@ void Stop() {
   ForgetShopHooks();
 #ifdef CVAP_DEV
   ForgetSyntheticRefusal();
+  StopTitleProbe();
 #endif
   ForgetPartnerHooks();
 }

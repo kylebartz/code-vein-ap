@@ -30,10 +30,9 @@ namespace {
 // thread also holds.
 constexpr uint32_t kCollectedRetryTicks = 30;
 
-// Leave the chest openable. Its real opening sets the hold while the award guard withholds the
-// contents (research/chests.md, "The guard").
-constexpr std::array kHideable{Ground::kAdd4, Ground::kUc4, Ground::kCoin};
-static_assert(kHideable.size() <= cv::kMaxCollectedPlacements);
+// Only ground items are hidden. Leave the chests openable: a real opening sets the hold while the
+// award guard withholds the contents (research/chests.md, "The guard"). generated.cc checks that
+// the catalog's ground items fit cv::kMaxCollectedPlacements.
 
 // What an attempt did: the triggers set as asked, set but due again, or nothing yet.
 enum class Attempt : uint8_t { kDone, kRetry, kDeferred };
@@ -53,9 +52,9 @@ enum class Attempt : uint8_t { kDone, kRetry, kDeferred };
     if (stale) wanted = 0;
   }
 
-  std::array<cv::CollectedPlacement, kHideable.size()> placements;
+  std::array<cv::CollectedPlacement, cv::kMaxCollectedPlacements> placements;
   std::size_t count = 0;
-  for (const Ground placement : kHideable) {
+  for (const Ground placement : GroundPlacements()) {
     if ((wanted & Bit(placement)) == 0) continue;
     const auto [level, actor] = GroundActorOf(placement);
     placements.at(count++) = {.level = level, .actor = actor};
@@ -80,7 +79,7 @@ GroundSet CollectedElsewhere(const Saves& state) {
     return 0;
   }
   GroundSet collected = 0;
-  for (const Ground placement : kHideable) {
+  for (const Ground placement : GroundPlacements()) {
     const auto location = PickupLocation(state, placement);
     // The Coin is a check only where the room's setting enables it.
     if (!location || (placement == Ground::kCoin && state.extra_pickups != true)) continue;

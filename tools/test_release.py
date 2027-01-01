@@ -148,7 +148,8 @@ class ReleaseCheckTest(unittest.TestCase):
         self.assertFails("package_version 1.2.2")
 
     def test_a_pack_with_the_map_variant_fails(self):
-        pack(self.dist / self.names["pack"])
+        # Only the calibrated preview fixture still builds the map variant (#124).
+        pack(self.dist / self.names["pack"], options=["--preview"])
         self.reassemble()
         self.assertFails("not checks alone")
         self.assertFails("leaves out")

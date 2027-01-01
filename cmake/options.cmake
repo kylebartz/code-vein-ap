@@ -118,22 +118,22 @@ function(cvap_layer name)
   target_compile_options(cvap_${name} PRIVATE ${cvap_mod_warnings})
 endfunction()
 
-# cvap_generate_shared_data(<directory> [UNDERGROUND])
+# cvap_generate_shared_data(<directory> [PREVIEW])
 #   Writes the shared game data's consumer artifacts (data/README.md) into <directory> at configure
-#   time, again whenever the catalog or the generator changes. UNDERGROUND writes the offline #124
-#   tables instead, with underground_data.h in place of shared_data.h.
+#   time, again whenever the catalog or the generator changes. PREVIEW writes the five-check
+#   preview fixture instead, with preview_data.h in place of shared_data.h.
 function(cvap_generate_shared_data directory)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "UNDERGROUND" "" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "PREVIEW" "" "")
   find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
   set(
     sources
     "${PROJECT_SOURCE_DIR}/tools/shared_data.py"
     "${PROJECT_SOURCE_DIR}/data/catalog.json"
+    "${PROJECT_SOURCE_DIR}/data/underground.json"
   )
   set(flags)
-  if(arg_UNDERGROUND)
-    list(APPEND sources "${PROJECT_SOURCE_DIR}/data/underground.json")
-    set(flags --underground)
+  if(arg_PREVIEW)
+    set(flags --preview)
   endif()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${sources})
   execute_process(

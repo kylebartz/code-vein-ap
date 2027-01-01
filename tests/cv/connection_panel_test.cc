@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "base/memory.h"
 #include "cv/fake_game_thread.h"
 #include "support/fake_memory.h"
+#include "ue/containers.h"
 #include "ue/fake_engine.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -239,6 +241,149 @@ TEST_CASE("inventory cursor changes only one current owner and restores only its
   CHECK_EQ(changes, 2);
   REQUIRE(state.Update({}, read, write));
   CHECK_EQ(changes, 2);
+}
+
+// A fake menu flag per owner: the stock default is on (MenuBase constructor,
+// research/connection-ui.md, "Stock cursor ownership").
+struct FakeMenuMouse {
+  std::map<int32_t, bool> enabled;
+  std::vector<std::pair<int32_t, bool>> writes;
+  int fail_writes = 0;
+  int32_t replaced = -1;
+
+  [[nodiscard]] auto Read() {
+    return [this](const InventoryOwner& owner) -> Result<bool> {
+      return enabled.at(owner.menu_index);
+    };
+  }
+  // As WriteMouse: a replaced owner is never written, and a restore on it succeeds.
+  [[nodiscard]] auto Write() {
+    return [this](const InventoryOwner& owner, bool value) -> Result<void> {
+      if (owner.menu_index == replaced) {
+        if (value) return {};
+        return Fail("owner changed");
+      }
+      if (fail_writes > 0) {
+        --fail_writes;
+        enabled[owner.menu_index] = value;
+        return Fail("readback mismatch");
+      }
+      writes.emplace_back(owner.menu_index, value);
+      enabled[owner.menu_index] = value;
+      return {};
+    };
+  }
+};
+
+TEST_CASE("the Settings mouse gate switches stock dispatch off only for the open view") {
+  const InventoryOwner menu{.menu = ue::Object{1}, .name = {.index = 2}, .menu_index = 5};
+  FakeMenuMouse fake;
+  fake.enabled = {{5, true}};
+  MenuMouseGate gate;
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  CHECK(gate.Closed());
+  CHECK_FALSE(fake.enabled.at(5));
+  // A second inspection of the same open view writes nothing more.
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK_FALSE(gate.Closed());
+  CHECK(fake.enabled.at(5));
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK(fake.writes == std::vector<std::pair<int32_t, bool>>{{5, false}, {5, true}});
+}
+
+TEST_CASE("the Settings mouse gate leaves an initially disabled menu off") {
+  const InventoryOwner menu{.menu = ue::Object{1}, .name = {.index = 2}, .menu_index = 5};
+  FakeMenuMouse fake;
+  fake.enabled = {{5, false}};
+  MenuMouseGate gate;
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  CHECK_FALSE(gate.Closed());
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK_FALSE(fake.enabled.at(5));
+  CHECK(fake.writes.empty());
+}
+
+TEST_CASE("the Settings mouse gate keeps a failed write's obligation until a restore succeeds") {
+  const InventoryOwner menu{.menu = ue::Object{1}, .name = {.index = 2}, .menu_index = 5};
+  FakeMenuMouse fake;
+  fake.enabled = {{5, true}};
+  fake.fail_writes = 1;
+  MenuMouseGate gate;
+  // The setter ran but its readback failed: the flag may be off.
+  CHECK_FALSE(gate.Close(menu, fake.Read(), fake.Write()));
+  CHECK(gate.Closed());
+  // A busy menu on the first restore; the next attempt, or a later load, finishes it.
+  fake.fail_writes = 1;
+  CHECK_FALSE(gate.Open(fake.Write()));
+  CHECK(gate.Closed());
+  auto reloaded = gate;
+  REQUIRE(reloaded.Open(fake.Write()));
+  CHECK_FALSE(reloaded.Closed());
+  CHECK(fake.enabled.at(5));
+}
+
+TEST_CASE("the Settings mouse gate rechecks the flag before reopening on a held menu") {
+  const InventoryOwner menu{.menu = ue::Object{1}, .name = {.index = 2}, .menu_index = 5};
+  FakeMenuMouse fake;
+  fake.enabled = {{5, true}};
+  MenuMouseGate gate;
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  // The restore's setter ran, but its readback failed: stock dispatch is back on.
+  fake.fail_writes = 1;
+  CHECK_FALSE(gate.Open(fake.Write()));
+  REQUIRE(gate.Closed());
+  REQUIRE(fake.enabled.at(5));
+  // Reopening the view before the retry must switch it off again.
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  CHECK_FALSE(fake.enabled.at(5));
+  // While it stays off, a further inspection writes nothing.
+  const auto writes = fake.writes.size();
+  REQUIRE(gate.Close(menu, fake.Read(), fake.Write()));
+  CHECK_EQ(fake.writes.size(), writes);
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK(fake.enabled.at(5));
+}
+
+TEST_CASE(
+    "restoring the Settings mouse gate keeps the obligation while declarations are unresolved") {
+  test::FakeMemory memory;
+  test::FakeEngine engine{memory};
+  ue::SetGlobals(engine.Globals());
+  const auto menu = engine.AddObject("WDT_FieldMenu_C_0", engine.ObjectClass());
+
+  test::OnGameThread([&](ue::GameThread thread) {
+    const ue::Object object(menu);
+    const InventoryOwner owner{
+        .menu = object, .name = ue::NameOf(object), .menu_index = ue::ObjectIndex(object)};
+    FakeMenuMouse fake;
+    fake.enabled = {{owner.menu_index, true}};
+    MenuMouseGate gate;
+    REQUIRE(gate.Close(owner, fake.Read(), fake.Write()));
+    // A shutdown or a later load before the menu types resolve: the live menu would fail
+    // the class check, which must not count as a replacement.
+    CHECK_FALSE(RestoreMenuMouse(thread, gate));
+    CHECK(gate.Closed());
+  });
+}
+
+TEST_CASE("the Settings mouse gate never touches a replacement menu") {
+  const InventoryOwner first{.menu = ue::Object{1}, .name = {.index = 2}, .menu_index = 5};
+  const InventoryOwner next{.menu = ue::Object{3}, .name = {.index = 4}, .menu_index = 6};
+  FakeMenuMouse fake;
+  fake.enabled = {{5, true}, {6, true}};
+  MenuMouseGate gate;
+  REQUIRE(gate.Close(first, fake.Read(), fake.Write()));
+  // A second view on another menu before the first is restored is refused.
+  CHECK_FALSE(gate.Close(next, fake.Read(), fake.Write()));
+  CHECK(fake.enabled.at(6));
+  // The first menu went away: restoring forgets it without a write.
+  fake.replaced = 5;
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK_FALSE(gate.Closed());
+  REQUIRE(gate.Close(next, fake.Read(), fake.Write()));
+  REQUIRE(gate.Open(fake.Write()));
+  CHECK(fake.writes == std::vector<std::pair<int32_t, bool>>{{5, false}, {6, false}, {6, true}});
 }
 
 TEST_CASE("inventory cursor retains failed cleanup across reload and blocks a replacement") {

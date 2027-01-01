@@ -131,13 +131,13 @@ def map_bundle(path, keys, change=None):
 
 
 class PackTest(unittest.TestCase):
-    """Load the published pack entry points from fresh extractions."""
+    """Both variants from fresh extractions of the five-check preview fixture, all calibrated."""
 
     def setUp(self):
         self.assertIsNotNone(shutil.which(LUA), "Install Lua or set LUA to its executable")
         self.scratch = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.scratch)
-        self.shipped = package(self.scratch, "shipped")
+        self.shipped = package(self.scratch, "shipped", options=["--preview"])
         self.tracker = read(self.shipped, "tracker.json")
 
     def run_lua(self, directory, scenario):
@@ -247,31 +247,37 @@ class PublicPackTest(unittest.TestCase):
         ):
             self.assertEqual(read(self.public, name), read(self.full, name))
 
-    def test_underground_checks_only(self):
-        subprocess.run(
+    def test_uncalibrated_checks_leave_checks_only(self):
+        # #124: 29 of the 34 checks have no calibrated marker, so even a development pack has
+        # Checks Only alone, and no position is guessed for them.
+        for directory in (self.public, self.full):
+            with self.subTest(directory=directory.name):
+                self.assertEqual(set(read(directory, "manifest.json")["variants"]), {"checks"})
+                rows = read(directory, "data/locations.json")
+                self.assertEqual(len(rows), 34)
+                self.assertEqual(len({row["name"] for row in rows}), 34)
+                self.assertEqual(rows[26]["name"], "City Center passage")
+                landmarks = read(PACK, "landmarks.json")
+                for row in rows:
+                    self.assertEqual(bool(row["map_locations"]), row["short_name"] in landmarks)
+                self.assertEqual(sum(bool(row["map_locations"]) for row in rows), 5)
+        bundle = map_bundle(self.scratch / "maps.zip", read(PACK, "landmarks.json"))
+        result = subprocess.run(
             [
                 sys.executable,
-                str(ROOT / "tools/shared_data.py"),
-                "--underground",
+                str(PACK / "package.py"),
                 "--output",
-                str(self.scratch),
+                str(self.scratch / "mapped.zip"),
+                "--maps",
+                str(bundle),
             ],
-            check=True,
+            capture_output=True,
+            text=True,
+            check=False,
         )
-        data = read(self.scratch, "tracker.json")
-        with self.assertRaises(subprocess.CalledProcessError):
-            package(self.scratch, "uncalibrated", data)
-        directory = package(self.scratch, "underground", data, options=self.options)
-        rows = read(directory, "data/locations.json")
-        self.assertEqual(len(rows), 34)
-        self.assertEqual(len({row["name"] for row in rows}), 34)
-        self.assertEqual(rows[26]["name"], "City Center passage")
-        self.assertTrue(all(not row["map_locations"] for row in rows[5:]))
-        write_bindings(directory, checks_only=True)
-        subprocess.run(
-            [LUA, str(PACK / "tests/callbacks.lua"), str(directory), "checks", "underground"],
-            check=True,
-        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no calibrated marker for awake_add1", result.stderr)
+        self.assertFalse((self.scratch / "mapped.zip").exists())
 
     def test_same_bytes_each_build(self):
         again = self.scratch / "again.zip"
@@ -300,11 +306,9 @@ class PublicPackTest(unittest.TestCase):
         self.assertFalse((self.scratch / "x.zip").exists())
 
     def test_checks_callbacks(self):
-        write_bindings(self.full)
-        for name in ("test-items.tsv", "test-bindings.tsv"):
-            shutil.copy(self.full / name, self.public / name)
+        write_bindings(self.public, checks_only=True)
         subprocess.run(
-            [LUA, str(PACK / "tests/callbacks.lua"), str(self.public), "checks", "shipped"],
+            [LUA, str(PACK / "tests/callbacks.lua"), str(self.public), "checks", "underground"],
             check=True,
         )
 
@@ -319,7 +323,10 @@ class MapBundleTest(unittest.TestCase):
 
     def test_packages_the_bundle_map_and_markers(self):
         directory = package(
-            self.scratch, "mapped", maps=map_bundle(self.scratch / "maps.zip", self.keys)
+            self.scratch,
+            "mapped",
+            maps=map_bundle(self.scratch / "maps.zip", self.keys),
+            options=["--preview"],
         )
         (route,) = read(directory, "route.json")
         self.assertEqual((route["img"], route["location_size"]), ("images/underground.png", 7))
@@ -337,7 +344,7 @@ class MapBundleTest(unittest.TestCase):
         self.assertEqual(provenance["sha256"], hashlib.sha256(bundle).hexdigest())
 
     def test_without_a_bundle_keeps_the_pack_art(self):
-        directory = package(self.scratch, "plain")
+        directory = package(self.scratch, "plain", options=["--preview"])
         self.assertEqual(read(directory, "route.json"), read(PACK, "pack/route.json"))
         self.assertFalse((directory / "maps.json").exists())
 
@@ -378,6 +385,7 @@ class MapBundleTest(unittest.TestCase):
                         str(PACK / "package.py"),
                         "--output",
                         str(archive),
+                        "--preview",
                         "--maps",
                         str(bundle),
                     ],

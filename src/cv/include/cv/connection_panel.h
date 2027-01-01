@@ -127,6 +127,53 @@ class InventoryCursorState {
   bool changed_ = false;
 };
 
+// The field menu's stock mouse dispatch, switched off only while the dimmed Settings view
+// is open. Saved as plain host state, so a later load can finish a restore that shutdown
+// could not. `write` sets the flag and reads it back. Restoring a replaced menu succeeds
+// without touching it; a busy one fails and is retried. Reopening on the held menu reads
+// the flag again, since a failed restore can leave it on.
+class MenuMouseGate {
+ public:
+  [[nodiscard]] bool Closed() const { return closed_; }
+
+  // A menu whose mouse events are already off is left alone and never turned on later.
+  template <typename Read, typename Write>
+  [[nodiscard]] Result<void> Close(InventoryOwner owner, Read read, Write write) {
+    if (closed_) {
+      if (owner != held_) return Fail("Settings mouse gate held by another menu");
+      // A failed restore may have switched it back on. Write only if it did.
+      const auto current = read(owner);
+      if (!current) return std::unexpected(current.error());
+      if (*current) return write(owner, false);
+      return {};
+    }
+    const auto original = read(owner);
+    if (!original) return std::unexpected(original.error());
+    if (!*original) return {};
+    // Remember the obligation before the setter. A failed readback may follow a write.
+    held_ = owner;
+    closed_ = true;
+    return write(owner, false);
+  }
+
+  template <typename Write>
+  [[nodiscard]] Result<void> Open(Write write) {
+    if (!closed_) return {};
+    if (const auto restored = write(held_, true); !restored) return restored;
+    held_ = {};
+    closed_ = false;
+    return {};
+  }
+
+ private:
+  InventoryOwner held_;
+  bool closed_ = false;
+};
+
+// Restores a held obligation on the game thread, as shutdown and the retry do. Fails, and
+// keeps the obligation, while the menu declarations are unresolved or the menu is busy.
+[[nodiscard]] Result<void> RestoreMenuMouse(ue::GameThread game_thread, MenuMouseGate& gate);
+
 struct StatsOwner {
   ue::Object tree;
   ue::Object selected;

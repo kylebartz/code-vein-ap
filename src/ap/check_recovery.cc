@@ -8,6 +8,7 @@
 #include <format>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -142,15 +143,15 @@ cv::GroundRule GroundRuleFor(const Saves& state, Ground placement) {
   return rule(cv::GroundAward::kReplace);
 }
 
-std::optional<cv::GroundRule> ChestRuleFor(const Saves& state) {
+std::optional<cv::GroundRule> ChestRuleFor(const Saves& state, Ground chest) {
   if (!state.connection) return std::nullopt;
   // Where the chest is no check, as in the rig, it is vanilla whatever the attachment is doing.
-  if (!PickupLocation(state, Ground::kFirstChest)) {
-    const auto [level, actor] = GroundActorOf(Ground::kFirstChest);
+  if (!PickupLocation(state, chest)) {
+    const auto [level, actor] = GroundActorOf(chest);
     return cv::GroundRule{
         .level = level, .actor = actor, .award = cv::GroundAward::kVanilla, .reason = {}};
   }
-  return GroundRuleFor(state, Ground::kFirstChest);
+  return GroundRuleFor(state, chest);
 }
 
 // The attached character of the configured kind of room, whose evidence the host keeps by save.
@@ -224,12 +225,16 @@ OliverEntry OliverEntryOf(Saves& state) {
 }
 
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state) {
-  static_assert(kGround.size() <= cv::kMaxGroundRules);
-  std::array<cv::GroundRule, kGround.size()> rules;
-  std::ranges::transform(kGround, rules.begin(),
+  // generated.cc checks that the catalog's ground items and chests fill cv/'s tables.
+  std::array<cv::GroundRule, cv::kMaxGroundRules> rules;
+  const auto ground = GroundPlacements();
+  std::ranges::transform(ground, rules.begin(),
                          [&](Ground placement) { return GroundRuleFor(state, placement); });
-  cv::SetGroundRules(game_thread, rules);
-  cv::SetChestRules(game_thread, {ChestRuleFor(state)});
+  cv::SetGroundRules(game_thread, std::span(rules).first(ground.size()));
+  cv::ChestRules chests;
+  std::ranges::transform(ChestPlacements(), chests.begin(),
+                         [&](Ground chest) { return ChestRuleFor(state, chest); });
+  cv::SetChestRules(game_thread, chests);
   cv::SetBossRule(game_thread, BossRuleFor(state));
 }
 
@@ -395,7 +400,7 @@ static Reported ReportPickups(Saves& state, archipelago::Client& client) {
   }
 
   Reported reported;
-  for (const auto placement : kReported) {
+  for (const auto placement : ReportedPlacements()) {
     const auto bit = Bit(placement);
     if ((placements & bit) == 0) continue;
     if (placement == Ground::kCoin && !state.extra_pickups.value_or(false)) {
@@ -493,7 +498,7 @@ void RestoreOutbound(Saves& state, const archipelago::Client& client) {
   state.outbound.clear();
   state.outbound_wait_ticks = 0;
   const auto checks = client.Checks();
-  for (const auto placement : kReported) {
+  for (const auto placement : ReportedPlacements()) {
     const auto location = PickupLocation(state, placement);
     if (!location) continue;
     const auto check = std::ranges::find(checks, *location, &archipelago::CheckInfo::location);
@@ -508,7 +513,7 @@ void ArmPendingChecks(Saves& state, const ev::Connected& connected) {
 
   // A check logged offline can be collected remotely before its first send. After restart
   // that also looks like a lost acknowledgment. Only arm a check still missing on connection.
-  for (const auto placement : kReported) {
+  for (const auto placement : ReportedPlacements()) {
     if ((state.awaiting_connection & Bit(placement)) == 0) continue;
     const auto location = PickupLocation(state, placement);
     if (location && std::ranges::contains(connected.missing_locations, *location)) {
@@ -519,7 +524,7 @@ void ArmPendingChecks(Saves& state, const ev::Connected& connected) {
 }
 
 void ConfirmOutbound(Saves& state, int64_t location) {
-  for (const auto placement : kReported) {
+  for (const auto placement : ReportedPlacements()) {
     const auto bit = Bit(placement);
     if ((state.awaiting_confirmation & bit) == 0 || PickupLocation(state, placement) != location) {
       continue;
@@ -579,7 +584,7 @@ void ShowOutbound(ue::GameThread game_thread, Saves& state) {
 void ReconcilePickup(Saves& state, const archipelago::Client& client, bool bound) {
   if (!state.attached_pickup) return;
   state.reported_pickups = 0;
-  for (const auto placement : kReported) {
+  for (const auto placement : ReportedPlacements()) {
     const auto location = PickupLocation(state, placement);
     if (location && client.Collected(*location)) state.reported_pickups |= Bit(placement);
   }

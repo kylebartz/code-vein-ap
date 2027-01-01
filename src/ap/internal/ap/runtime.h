@@ -318,11 +318,11 @@ void ReportActiveGoal(ue::GameThread game_thread, Saves& state);
 // its evidence for a check of the attached character's room, refused while that can't be known
 // or recorded, and vanilla outside Archipelago play or where it is no check.
 [[nodiscard]] cv::GroundRule GroundRuleFor(const Saves& state, Ground placement);
-// The chest's rule as GroundRuleFor gives it, except vanilla wherever it is no check, before the
+// A chest's rule as GroundRuleFor gives it, except vanilla wherever it is no check, before the
 // attachment is asked; none without a config, which leaves the chest to the game (or to a
 // development command).
-[[nodiscard]] std::optional<cv::GroundRule> ChestRuleFor(const Saves& state);
-// Gives cv/ this tick's rules for the ground placements, the chest and Oliver.
+[[nodiscard]] std::optional<cv::GroundRule> ChestRuleFor(const Saves& state, Ground chest);
+// Gives cv/ this tick's rules for the ground placements, the chests and Oliver.
 void PublishGroundRules(ue::GameThread game_thread, const Saves& state);
 void ReportActivePickup(Saves& state);
 // Reports through the departing character's live client before that attachment is released.

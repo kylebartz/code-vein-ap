@@ -1409,11 +1409,137 @@ room B, seed 79003, with #111's bound clone; evidence in the window's local note
     paid nothing.
 
 Open (#117): Online, rescue and co-op values (never entered); the cost of a real busy session;
-forcing Offline at the title, which the window chose by hand with the cursor parked aside;
+forcing Offline at the title, which the window chose by hand with the cursor parked aside (a lock
+waits on the opening probe and the `SetSelectable` dispatch, above);
 refusing rescue signals and joining with a notice before the action (with #99's menus), and a
 notice for a held check; actual popup visibility and timing before combat; a native change of
 the mode inside the field; with #111, a session that changes during a grant or a pickup's
 interaction.
+
+### The title's network choice: opening probe
+
+(#117, static and portable, 2026-12-31.) Sources: Steam 1.53.93354's cooked Kismet (the story
+audit's decoded `UserInterface/Title` and `Common/CommonWidget` scripts), its `calls.json`, and
+`llvm-objdump` on the exe, with native functions found from UHT's `{name, exec}` registration
+tables. Nothing was run in the game.
+
+**The choice and its stock Offline path.** `WDT_TitleIdleMenu_C` (Press Any Key) and its
+`OnEulaConfirm` open the choice as `TitleTopMenu` (`WDT_TitleTopMenu_C`). Its events run in this
+order:
+
+*   `OnStartOpening` resets the network mode on every visit (1247).
+*   `OnOpen` starts listening at 648 and enables `Border_TopMenuCtrl` at 665. With no earlier
+    choice it selects Online at 850.
+*   Under the launch option `go-title-offline`, `OnOpen` selects Offline (1084) and calls
+    `DecideMenu` (965). That option is global and is not used.
+*   `DecideMenu` reads the selected piece (47) and compares its `Type` to `'Online'` (156, 302).
+    Anything else sets mode 1 and opens `TitleMenu` (511).
+*   A click (`OnMouseLeftClickMenuPiece`, 1637 to 1835) and Decide (2082) both run `DecideMenu`
+    on the *selected* piece.
+
+A mod that decides once the menu is open loses to input in the first frame. That is why the
+decision prototype (82a2f95) was set aside.
+
+**The native lock a later slice could use.** Native `UMenuBase::SetSelectedMenuPiece` (exec
+`0x140b03ac0` → `0x1487c6d60`, implementation `0x14096aea0`) checks the piece as follows:
+
+*   It returns for a null or pending-kill piece.
+*   It requires an interface predicate (`0x140b71200`) and the `SelectableInterface` lookup.
+*   It requires `Execute_IsSelectable` (`0x140b71400`). That is the Blueprint override through
+    `ProcessEvent` (vtable `0x1f8`), else the native interface's slot `0x30`. One `IsSelectable`
+    exec (`0x14869ff60`) calls the same slot.
+*   Only then does it store `+0x298` (`SelectedMenuPiece`) and fire a `{MenuPiece, bIsByMouse}`
+    event (`0x1487801c0`). That signature matches `OnMenuPieceSelect`, whose override sets
+    `SelectedPieceType` (2028).
+
+Keyboard navigation (`SelectNextPieceByDirection`, implementation `0x14718fa50`) tests each
+candidate with the same `0x140b71400`. So an unselectable Online can't be selected by key,
+hover, the menu's own `OnOpen`, or even `go-title-online`.
+
+The shipped `WDT_TitleMenu_C:UpdateAvailableMenu` (0 to 480) disables Load and Continue this way:
+`SetSelectable(false)`, `SetVisibility(3)` (hit-test invisible), alpha 0.4. `TrialRomDisplay`
+(TopMenu 0 to 329) is the same lock plus `Text_Trial`'s trial text. It has no caller: none in
+`calls.json`, and its name isn't in the exe. Neither the menu nor the piece's scripts reset
+`Selectable`. The piece's `OnNotifyEnable` and `OnNotifyDisable` set its own visibility to 4 or
+3 (926, 952).
+
+**Why no lock yet: dispatch.** It isn't established what a `ProcessEvent` call of
+`SelectableInterface:SetSelectable` on the piece reaches. Two exec tables carry the interface's
+names: `0x142fcaac0` (10 entries) and `0x142fcabd8` (9). The code that registers them is
+protected, so neither is attributed to a class. The 10-entry table's `SetSelectable` exec
+(`0x140b7c500` → `0x1491236c0`) calls slot `0x28` of its `Context`'s own vtable. That is wrong
+for a UObject `Context` if this is the interface's thunk. The 9-entry table's execs (for
+example `0x140b772d0`) call `0x140eb34a0` first.
+
+**The probe** (`cv/title_probe.cc`, development builds only, read only). The `title-probe`
+command arms it at the title for at most 3600 engine ticks or 8 visits. That is ticks, not wall
+time: about 60 s at the title's 60 ticks a second, longer when frames are slow. It ends earlier
+when the flow leaves the title or the mod stops. While armed, each tick queues one look. A look queued
+before an end finds its window gone and does nothing. Each look calls `GetUIManager`,
+`GetMenu('TitleTopMenu')` and the menu's `IsMenuClosing`, `IsMenuOpen` and `IsMenuOpening`. It
+classifies the first sighting of each visit:
+
+*   **early:** opening, not open, not closing, and later open. It records the ticks between.
+*   **late:** first seen open. Not a pass.
+*   **unknown:** contradictory, another class, unreadable, or gone or replaced before reading
+    open. Not a pass.
+
+A closing menu starts no visit. Menus are told apart by address only: the same address on a
+later visit is logged as "same address again", which is not proof of the same object.
+
+A new address while a visit is in progress ends that visit, logged as unknown if it hadn't read
+open. The same reading then begins the replacement's visit, so its first reading is its own: open
+gives late, unknown gives unknown, and a later opening reading can't make it early. A
+replacement is marked as one and is never a pass, whatever its first reading, because how it
+appeared wasn't seen. A replacement read closing ends the visit the same way and begins none.
+
+A visit that ends before it reads open, and a visit first read unknown, log only their number and
+the reason (gone or closing, replaced at another address, another class, open and opening, or
+unreadable): the menu then read may be another object, so nothing of it is queried. Only an early
+or late visit's report queries the pieces, the selection and the dispatch. When the last visit
+ends replaced, the window ends with it and the new menu is not sampled.
+
+When a visit begins with the menu opening, a separate opening sample line gives both pieces as they
+are then (`MenuBase:GetPieceByName`, kept only if their `Type` matches, with their `Visibility`, or
+`none`). That shows whether they existed before `OnOpen`. The visit's report at open is a second
+line: whether the address is the same as the previous visit's, the selected piece
+(`GetSelectedMenuPiece`), and both pieces again. For dispatch, it gives
+`SelectableInterface:SetSelectable`'s resolved UFunction: flags, `Func` and followed native thunk,
+or unknown when its own group `title probe dispatch` doesn't resolve, which leaves every other group
+working. It also lists any `SetSelectable` on the Online piece's class chain. The thunk addresses
+name the exec table above.
+
+The probe calls no selection, decision or interface function and writes nothing, so there is
+nothing to restore. Release builds don't contain it; the session guards, the title label and the
+Online warnings are unchanged.
+
+**What an early result shows, and what it doesn't.** Early means the instance existed, and read
+opening, for at least one engine tick before it read open. That is what a lock needs in order to
+land before `OnOpen`. It is not proof that no input is handled before `OnOpen` listens: the
+order of Slate's input, the Blueprint input actions and the mod's tick within a frame is
+separate evidence, not given by the probe.
+
+**Evidence:** `tests/cv/title_probe_test.cc` covers early, late, unknown, never-opened, the same
+address after close, closing, the limit on an idle title with no visit, departure with a stale
+queued look, re-arming, the visit cap and stop. The first 11 cases failed against a stub. Three more
+cover replacements: one opening, and one first read open or unknown, whose later opening never reads
+early. They also check that the opening sample comes only when a visit begins opening, never for one
+first seen open, unknown or closing. Restoring the old replacement handling (its first reading
+discarded) failed the two replacement cases. Turning the sample off failed the sample case and the
+opening replacement. Three more cover an opening visit replaced by a closing menu, the eighth visit
+replaced while opening, and a visit of another class, each ending or reading unknown with nothing
+queried. Ending visits through the current visit failed three of those and the first replacement
+case; querying unknown visits failed the class case; going on into the replacement after the last
+visit failed the eighth-visit case. `task build` (cross-strict), the release build and clang-tidy
+are clean. No live run.
+
+**Next, on Steam with review** (no Online, no matchmaking):
+
+*   `title-probe` at Press Any Key, then the choice: the cold title, Cancel and re-entry, and a
+    return to the title.
+*   The thunk addresses it prints.
+*   Only with early results on each, and a dispatch target shown to adjust its `Context`, a lock
+    candidate.
 
 ## Boot path
 

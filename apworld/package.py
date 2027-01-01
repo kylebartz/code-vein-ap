@@ -39,20 +39,20 @@ def sources():
     return sorted((f"codevein/{path.relative_to(WORLD).as_posix()}", path) for path in files)
 
 
-def world_json(underground=False):
+def world_json(preview=False):
     """The shared catalog's world table (tools/shared_data.py), as bytes."""
     with tempfile.TemporaryDirectory() as directory:
         command = [sys.executable, str(ROOT / "tools/shared_data.py"), "--output", directory]
-        if underground:
-            command.append("--underground")
+        if preview:
+            command.append("--preview")
         subprocess.run(command, check=True)
         return (Path(directory) / "world.json").read_bytes()
 
 
-def members(underground=False):
+def members(preview=False):
     """Every member of the archive as {name: bytes}, sorted by name."""
     contents = {name: path.read_bytes() for name, path in sources()}
-    contents["codevein/world.json"] = world_json(underground)
+    contents["codevein/world.json"] = world_json(preview)
     contents["codevein/archipelago.json"] = json.dumps(MANIFEST).encode()
     return dict(sorted(contents.items()))
 
@@ -73,9 +73,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument(
-        "--underground",
+        "--preview",
         action="store_true",
-        help="private #124 generation tests only, incompatible with the current mod",
+        help="the five-check preview fixture for tests only, incompatible with the current mod",
     )
     parser.add_argument(
         "--mtime",
@@ -84,13 +84,11 @@ def main():
         help="the members' date in seconds since 1970 (the commit's time for a release)",
     )
     args = parser.parse_args()
-    folder = "underground" if args.underground else "apworld"
+    folder = "preview" if args.preview else "apworld"
     output = args.output or ROOT / "build" / folder / "codevein.apworld"
-    if args.underground:
-        print(
-            "Offline generation test only. The current mod cannot use this world.", file=sys.stderr
-        )
-    write_zip(output, members(args.underground), args.mtime)
+    if args.preview:
+        print("Test fixture only. The current mod cannot use this world.", file=sys.stderr)
+    write_zip(output, members(args.preview), args.mtime)
     print(output)
 
 

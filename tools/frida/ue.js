@@ -14,6 +14,7 @@ const L = {
   objNum: 0x1c,
   itemSize: 0x18,
   itemFlags: 0x8,
+  objIndex: 0xc,
   objClass: 0x10,
   objName: 0x18,
   objOuter: 0x20,
@@ -118,6 +119,25 @@ const ue = (() => {
       const o = item.readPointer();
       if (o.isNull() || item.add(L.itemFlags).readS32() & SKIP_ITEM_FLAGS) continue;
       yield o;
+    }
+  }
+  // Whether `o` is a live object: its InternalIndex is within GUObjectArray, that slot holds `o`,
+  // and the slot is neither Unreachable nor PendingKill. False on anything unreadable. Reads only.
+  function isLive(o) {
+    try {
+      if (!o || o.isNull()) return false;
+      const array = found.guobjectarray;
+      const index = o.add(L.objIndex).readS32();
+      if (index < 0 || index >= array.add(L.objNum).readS32()) return false;
+      const item = array
+        .add(L.objObjects)
+        .readPointer()
+        .add(index * L.itemSize);
+      return (
+        item.readPointer().equals(o) && (item.add(L.itemFlags).readS32() & SKIP_ITEM_FLAGS) === 0
+      );
+    } catch {
+      return false;
     }
   }
   // Objects whose class is (or derives from) `cls` by name; `filter(o)` narrows further.
@@ -379,6 +399,7 @@ const ue = (() => {
     path,
     funcName,
     objects,
+    isLive,
     isA,
     findAll,
     findClass,

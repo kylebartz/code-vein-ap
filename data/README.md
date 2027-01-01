@@ -1,6 +1,7 @@
 # Shared game data
 
 Run `task shared-data` from the repository root. It validates `catalog.json` and
+`underground.json`, merges them into the 34-check Underground catalog (data version 3) and
 writes three UTF-8 files with LF line endings into `build/shared-data/`. The generator requires
 Python 3.11+ and the standard library. Use `task shared-data -- --output <directory>` for a
 packaging build. Consume the artifacts only after the command succeeds.
@@ -42,8 +43,9 @@ Each location has `id`, `key`, `name`, `kind` (`ground`, `chest`, `boss`), `regi
 *   `requires` is an AND of minimum receipt counts keyed by decimal item ID strings. An empty
     object is reachable once the region is reachable. A requirement on an item whose feature
     is off is dropped, as that item is not in the seed. Oliver requires one Seal: Oliver
-    Collins, so his check and the completion event need it only with `oliver_seal`. Every
-    other preview location has an empty rule. A sequence break never satisfies a rule.
+    Collins, so his check and the completion event need it only with `oliver_seal`. The two
+    exit-side pickups UC5 and UC7 need it too ([Underground catalog](#underground-catalog-124));
+    every other location has an empty rule. A sequence break never satisfies a rule.
 
 ## ID allocation
 
@@ -66,13 +68,13 @@ keys within each table. Review ID changes in the catalog diff.
     gate. `kGoal` is the goal location's key and `kFeatures` the sorted
     feature names, for checking slot data against the contract below. The `ap/` layer
     generates the header at configure time. It gives receipts as their articles and reports
-    the ground placements (both Awake pickups, and the Coin where `extra_pickups` enables it)
-    by their game keys in a generated room (#79, #109).
+    every placement by its game key in a generated room (#79, #109, #124): the 27 ground
+    items (the Coin only where `extra_pickups` enables it), the six chests and Oliver.
 *   **Apworld (#77)** packages `world.json` as a resource. Give the starting region its active
     locations and create one item receipt in the pool per active location using its
     `vanilla_item`. Each enabled feature item then takes the place of one filler receipt
-    (Awake MJ018), so the pool stays as large as the active checks. This preview yields four
-    checks and four items by default, five of each with `extra_pickups`. The two Awake
+    (Awake MJ018), so the pool stays as large as the active checks. The catalog yields 33
+    checks and 33 items by default, 34 of each with `extra_pickups`. The five Awake
     receipts occupy separate pool entries; with `oliver_seal` one of them is the Seal. Model
     completion as a local event for defeating Oliver at the same access rule as the Oliver
     check. Keep the numeric Oliver location in the pool of checks. The world projection adds
@@ -95,7 +97,7 @@ The apworld and tracker exchange this seed metadata through Archipelago `slot_da
 ```json
 {
   "slot_data_version": 1,
-  "data_version": 2,
+  "data_version": 3,
   "goal": "oliver",
   "features": {
     "extra_pickups": false,
@@ -137,18 +139,23 @@ no `partner` key and keeps the game's partner behaviour, as `vanilla` does. Any 
 leaves the partner unchanged, and the mod logs that it could not read the setting. The
 tracker ignores the key.
 
-## Offline Underground catalog (#124)
+### Data version 3
 
-**Generation tests only.** The mod and normal packages still use data version 2.
-Never deploy the test world to players or reuse its seed with a preview save.
-From the repository root, keep the test outputs together under `build/underground/`.
+Data version 3 activated the 34-check Underground catalog (#124). The slot data's shape and
+version are unchanged. A room generated with data version 2, the five-check preview, is
+incompatible with this mod, apworld and tracker, whatever its settings: the mod refuses it
+(`SlotCompatible`), stays offline for it, grants nothing, reports no check and leaves the
+save's binding as it was; the tracker shows every check unknown. There is no migration:
+generate a fresh room with the current apworld and play it with a fresh test character. A
+character bound to a data version 2 room stays bound to that room's seed and slot. The binding
+doesn't record the data version, so the mod can't tell a new room that reuses the old seed name
+and slot (`Generate.py --seed`) from the old one: it would treat that room as the character's
+own and report its pending checks and apply its receipts there. Never connect a character of a
+data version 2 room to a new room, whatever its seed. The pending pickups the host keeps across a hot
+reload keep their layout: the five preview placements stay in the version 2 byte, and the other
+29 in the separate 64-bit block (research/shared-data.md, "Expanded Underground generation").
 
-```sh
-task shared-data -- --underground
-python3 -E -s apworld/package.py --underground
-python3 -E -s poptracker/package.py --public \
-  --projection build/underground/tracker.json --output build/underground/checks.zip
-```
+## Underground catalog (#124)
 
 `underground.json` extends the reviewed preview with 29 locations (611005–611033)
 and 20 items (610005–610024). The new item kinds are `consumable`, `map` and `veil`.
@@ -161,30 +168,29 @@ must match its item's grant count. Five placements use Awake MJ018. Enabling Oli
 Seal replaces one copy and also restricts placement on two exit-side pickups pending
 [route verification](../research/checks-rcu.md#underground-catalog-124).
 
-In the test world, the Den of the Dead map is progression. The world ends at Oliver,
+The Den of the Dead map is progression. The world ends at Oliver,
 so there is no Depths region or access rule for the map here. The Regen Extension Factor
 is useful under the [ungated Regeneration rule](../docs/scope.md#regen-logic).
 Queen Iron and Blood Veils are useful, as are weapons. Awake MJ018 stays the filler the
-Seal replaces. To test the expanded archive in a dedicated [framework checkout](../apworld/README.md#build-and-test),
-install it alone under `custom_worlds/` and run
-`CODE_VEIN_TEST_UNDERGROUND=1 task -d apworld test`. Without this test flag the suite
-expects the preview archive.
+Seal replaces.
 
-### Expanded C++ tables
+The C++ header has a game key index: `kLocationsByGameKey` lists `kLocations` indices in game
+key order, and `FindLocation(game_key)` binary-searches it and returns null for a key outside the
+catalog.
 
-With `--underground` the generator writes `underground_data.h` in place of `shared_data.h`.
-Its namespace, `cvap::underground_data`, and include guard differ from the client's, so a
-translation unit can include both. It declares the same constants, enums and row types as
-`cvap::shared_data`, with data version 3, the three new item kinds, 25 items and 34 locations.
-`kLocationsByGameKey` lists `kLocations` indices in game key order. `FindLocation(game_key)`
-binary-searches it and returns null for a key outside the catalog. Each mode deletes the other
-mode's header from its output folder if this generator wrote it. A folder from before the
-rename loses its expanded `shared_data.h`, and other files stay. Generate the header in CMake
-with `cvap_generate_shared_data(<directory> UNDERGROUND)` and include it as
-`<folder>/underground_data.h`. Only `tests/underground_data_test.cc` includes it. Use it only in
-development builds, for a runtime preflight or index. Nothing may grant, report or suppress a
-placement from it until the mod supports eligibility and suppression for the expanded set (#124).
+The tracker has Checks Only alone while any check lacks a calibrated map marker: the five
+preview checks keep theirs (`poptracker/landmarks.json`), the other 29 have none, and
+`--maps` is refused rather than guessing a position. For a new check, the text after ` - ` in
+its catalog name identifies the place.
 
-The opt-in tracker uses Checks Only. Existing landmarks keep their labels. For a new
-check, the text after ` - ` in its catalog name identifies the place. Pending map
-calibration, the packager refuses the map variant rather than inventing coordinates.
+### Five-check preview fixture
+
+`--preview` projects `catalog.json` alone, the five-check preview at data version 2, for tests
+only; the mod refuses its rooms. It writes `preview_data.h` (namespace `cvap::preview_data`,
+its own include guard) in place of `shared_data.h`, to `build/preview/` by default. Each mode
+deletes the other mode's header from its output folder if this generator wrote it. In CMake,
+`cvap_generate_shared_data(<directory> PREVIEW)` generates it; only `tests/preview_data_test.cc`
+includes it. `apworld/package.py --preview` and `poptracker/package.py --preview` package it, the
+latter with both variants, as all five checks are calibrated; `poptracker/tests/room.py` serves
+its rooms. To run the [apworld framework tests](../apworld/README.md#build-and-test) on it,
+install the `--preview` archive and set `CODE_VEIN_TEST_PREVIEW=1`.

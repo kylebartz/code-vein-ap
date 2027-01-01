@@ -47,6 +47,13 @@ struct Build {
 [[nodiscard]] memory::Address FindLabelMethod(memory::Address table, std::string_view operation);
 
 #ifdef CVAP_DEV
+// Checks the string property's lifetime slots for Settings drafts, apart from CheckLabelMethods:
+// its failure leaves the label finder as it was. Nothing calls it yet.
+[[nodiscard]] Result<void> CheckDraftMethods(const gml::mod::Host& host);
+// A text or string property's checked "initialize" or "destroy" (ue::TextReadFinder). The text
+// slots come from FindLabelMethod; the string slots only after CheckDraftMethods passed.
+[[nodiscard]] memory::Address FindDraftMethod(memory::Address table, std::string_view operation);
+
 // The address independently recorded by CVAP_EXPECT in signatures.inc for this build and
 // signature name. The live tests compare it with the address that the runtime found.
 [[nodiscard]] std::optional<memory::Address> ExpectedAddress(std::string_view name);

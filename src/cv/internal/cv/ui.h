@@ -180,6 +180,9 @@ struct UiTypes {
   ue::Bind mouse_menu{mouse_group, "MenuBase"};
   ue::MemberFunction<bool()> mouse_enabled{mouse_menu, "IsEnableMouseEvent", {}};
   ue::MemberFunction<bool()> mouse_blocking{mouse_menu, "IsEnableMouseEventBlocking", {}};
+  // Dev Settings only, while its dimmed view is open (research/connection-ui.md, "Native
+  // source for the adapter": the down handlers test bEnableMouseEvent before dispatch).
+  ue::MemberFunction<void(bool)> set_mouse_enabled{mouse_menu, "SetEnableMouseEvent", {"bEnable"}};
   ue::Bind mouse_widget{mouse_group, "Widget"};
   ue::MemberFunction<bool()> hovered{mouse_widget, "IsHovered", {}};
 

@@ -874,3 +874,42 @@ The apworld was the same `0ffe288f…895ee3` package, since
 `apworld/` is unchanged since `e1935b4`. Two runs on loopback passed with seed name
 `05563119495299411201`. Each took 13 to 14 s and printed the same output apart from its run
 folder. Each server transcript had one goal notice.
+
+### Data version 3 loopback (#124)
+
+**Scripted, 2026-12-31; not played.** `ap_generated_room.py underground` runs #124's catalog
+in all four option states, `v3` to `v3-seal-coin`, with two Code Vein slots and the room's
+options for both ([tools/README.md](../tools/README.md#data-version-3-rooms-124-125)). Both
+packages came from #124's catalog commit `47e7e2b`, which makes data version 3 the default
+package and moves the five-check fixture behind `package.py --preview`. With the default
+`--mtime`, the version 3 package was `af09ff91…7c3b67` and the preview package
+`5ccc418e…d60b`. Archipelago 0.6.8 at the rig pin on Linux, Python 3.13.18, one fresh loopback
+MultiServer per room.
+
+| Room | Seed name | Checks per slot | Seal receipt (index, source, step) | Gated checks at steps |
+|---|---|---|---|---|
+| `v3` | `25866990577149128796` | 33 | — | — |
+| `v3-coin` | `47965881092829612368` | 34 | — | — |
+| `v3-seal` | `93518446968931759662` | 33 | Vein 30, Script's 611033, 62; Script 20, Vein's 611024, 44 | Vein 63–65; Script 45, 51, 55 |
+| `v3-seal-coin` | `61991453481674102540` | 34 | Vein 22, Script's 611024, 49; Script 24, its own 611023, 45 | Vein 50, 52, 56; Script 47, 53, 57 |
+
+In every room each slot's slot data had `data_version` 3 and both features as set. Each slot
+had exactly one Seal with the Seal on and none with it off. Neither Seal was behind its own
+slot's gate. All 66 or 68 checks were acknowledged, both slots kept theirs across the reconnect
+at Vein's halfway point, and every receipt matched its placement at the next index. Oliver's
+check left both slots below Goal. Each slot reached `ClientStatus` 30 only with its own
+`StatusUpdate`, and the other slot stayed below it until then. Each transcript has one goal
+notice per slot. Vein's cold Continue replay changed nothing. Each slot's final `Sync` from
+index 0 matched the placements in check order. One run on the committed packages took 38 s for
+all four rooms. Four earlier runs on uncommitted packages with the same bytes gave the same seed
+names and Seal lines. `rehearse` on the committed preview package still matched seed 125004's
+placements and ledgers, with seed name `05563119495299411201`, in 13 s. Each command refused the
+other version's package before generating.
+
+**Limits.** These are server-side results with scripted clients. No game, mod build,
+PopTracker or human player took part. The order is the script's: lowest unchecked location
+first, alternating slots. It is not a walkable route, and the exit-side gating of 611026 and
+611028 is the apworld's rule, which is not yet verified in the world. The v3 seeds were not
+selected for any placement; they only had to fill. The mod still uses data version 2 and
+cannot play these rooms. #125's natural playtest, every in-game column of the route above and
+all of #125's manual cases remain untested.

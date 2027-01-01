@@ -8,6 +8,7 @@ if(CODE_VEIN_AP_DEV)
   add_subdirectory(dev)
 endif()
 add_subdirectory(ap)
+add_subdirectory(loader) # the release candidate's start policy; its DLL only with CODE_VEIN_AP_WINMM
 if(NOT CODE_VEIN_AP_DLL)
   return() # the layers alone, for the tests
 endif()
@@ -28,8 +29,18 @@ endif()
 # which loads code-vein-ap.dll. The loader only loads .asi files, so it never loads the mod
 # directly. Release builds (the *-release presets) leave the host out: it is a development tool,
 # with a command port any local program can use.
+#
+# The release candidate (CODE_VEIN_AP_WINMM, loader/) installs winmm.dll instead, with the notices
+# in Win64/code-vein-ap/, where its log goes too.
 set(scripts_dir CodeVein/Binaries/Win64/scripts)
-install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
+set(notices_dir ${scripts_dir})
+set(notices_dll code-vein-ap.dll)
+if(CODE_VEIN_AP_WINMM)
+  set(notices_dir CodeVein/Binaries/Win64/code-vein-ap)
+  set(notices_dll winmm.dll)
+else()
+  install(FILES $<TARGET_FILE:code-vein-ap> DESTINATION ${scripts_dir})
+endif()
 if(CODE_VEIN_AP_DEV)
   install(FILES $<TARGET_PDB_FILE:code-vein-ap> DESTINATION ${scripts_dir} OPTIONAL)
   gml_install_hot_reload_host(
@@ -75,7 +86,7 @@ include(FetchContent)
 file(READ "${pickup_texture_dir}/THIRD-PARTY-NOTICES.txt" notices)
 string(
   APPEND notices
-  "\ncode-vein-ap.dll contains the libraries below, each under the license that follows its name.\n"
+  "\n${notices_dll} contains the libraries below, each under the license that follows its name.\n"
 )
 foreach(
   library
@@ -111,6 +122,28 @@ foreach(
     string(APPEND notices "\nIts json.hpp also names, under the same license:\n${holders}\n")
   endif()
 endforeach()
+# The candidate's winmm.dll also holds the HookSet (loader/): safetyhook, under BSL-1.0, which asks
+# for no notice in object code, and Zydis, under MIT, whose text is the header of its amalgamated
+# Zydis.h (it names no copyright holder there).
+if(CODE_VEIN_AP_WINMM)
+  FetchContent_GetProperties(safetyhook SOURCE_DIR safetyhook_source)
+  file(READ "${safetyhook_source}/Zydis.h" zydis LIMIT 4096)
+  # From its heading to the end of the first license text (CMake's regexes are greedy).
+  string(FIND "${zydis}" "Zyan Disassembler Library (Zydis)" start)
+  string(FIND "${zydis}" "SOFTWARE.\n" end)
+  if(start EQUAL -1 OR end LESS start)
+    message(FATAL_ERROR "No license in ${safetyhook_source}/Zydis.h")
+  endif()
+  math(EXPR length "${end} + 10 - ${start}")
+  string(SUBSTRING "${zydis}" ${start} ${length} zydis)
+  string(REGEX REPLACE "\n \\* ?" "\n" zydis "${zydis}")
+  string(
+    APPEND notices
+    "\nsafetyhook (https://github.com/cursey/safetyhook)\n\n"
+    "Boost Software License 1.0 (BSL-1.0); it requires no notice in object code.\n"
+    "\nZydis (https://github.com/zyantific/zydis)\n\n${zydis}"
+  )
+endif()
 # The release check compares the entire file byte for byte on Linux and Windows.
 # file(CONFIGURE) terminates the substituted line itself.
 string(REGEX REPLACE "\n$" "" notices "${notices}")
@@ -121,4 +154,4 @@ file(
   @ONLY
   NEWLINE_STYLE LF
 )
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" DESTINATION ${scripts_dir})
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/THIRD-PARTY-NOTICES.txt" DESTINATION ${notices_dir})

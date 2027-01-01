@@ -117,6 +117,26 @@
       "displayName": "cross, release: the mod alone, no hot-reload host"
     },
     {
+      "name": "msvc-release-winmm",
+      "inherits": [
+        "msvc-release"
+      ],
+      "displayName": "msvc, release candidate (#139): the mod linked into winmm.dll, with the Windows smoke test",
+      "cacheVariables": {
+        "CODE_VEIN_AP_WINMM": "ON"
+      }
+    },
+    {
+      "name": "cross-release-winmm",
+      "inherits": [
+        "cross-release"
+      ],
+      "displayName": "cross, release candidate (#139): the mod linked into winmm.dll, with the Windows smoke test",
+      "cacheVariables": {
+        "CODE_VEIN_AP_WINMM": "ON"
+      }
+    },
+    {
       "name": "native",
       "inherits": [
         "strict",
@@ -201,6 +221,20 @@
     {
       "name": "cross-release",
       "configurePreset": "cross-release",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "msvc-release-winmm",
+      "configurePreset": "msvc-release-winmm",
+      "targets": [
+        "install"
+      ]
+    },
+    {
+      "name": "cross-release-winmm",
+      "configurePreset": "cross-release-winmm",
       "targets": [
         "install"
       ]

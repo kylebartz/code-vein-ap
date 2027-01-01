@@ -94,6 +94,37 @@ deferred actions when the owner closes, on travel and on unload. The stock game 
 for menu input separately from the editable widget's keyboard focus, so a Slate focus check
 alone cannot establish that a confirmation key is consumed.
 
+**Private editors (development only, offline tests only).** `cv/settings_editor.h` owns the
+server and masked password boxes. They are two fresh `AppEditableTextBox` widgets in the field
+menu's widget tree. Both start read-only and are read back. The password's `IsPassword` is set
+and read back before any mount. The editor writes nothing to the stock multiplayer settings and
+has no slot or seed field. `ap::InventoryMenu` grants editing. Clearing detaches both boxes
+and retires the editor. Only a box that is busy or still has a slot leaves `Cleared` false, and
+the caller retries. A handoff freezes both boxes and rechecks the mask before reading. Drafts
+are handed over only after both boxes have been read and both detached.
+A draft can't be read in the game yet. Steam 1.53.93354's code (static analysis only) gives
+the ownership: `execGetText` (0x1909140) move-assigns its `FText` into the caller's initialized
+return slot, and `execConv_TextToString` (0x23919c0) borrows its input and move-assigns the
+`FString` into a zeroed return slot. `UStrProperty`'s vtable (0x30f63b8) initializes a value at
++0x2d8 (body 0x9f31fa0) and destroys it at +0x2d0 (body 0x9c895c0); the text property's slots are
+the label path's. `ue/text_read.h` (development only) reads one draft that way: `WithText` owns
+`GetText`'s return for one call, and `CopyText` converts it into an owned string, checks its
+header and copies it into a bounded span. From the header's scalars alone it refuses a Num
+outside Max, Data missing for a nonzero Max or present for a zero one, and a text longer than the
+span, before any of the buffer is read. Then it checks that all Max units are readable and that
+the last of Num units is the only NUL. Nothing is copied unless every check passes. Both
+functions check the frame against the Steam SDK before initializing anything, and the string
+methods are checked apart from the label methods (`build::CheckDraftMethods`), so a bad string
+signature leaves pickup labels working. The
+engine frees the string's buffer without overwriting it: base/memory has no write to wipe it
+first. Nothing calls the reader yet, so the game's editor natives still report reading
+unavailable, and `Create` spawns neither box. The dialog shows no draft fields until a read
+path exists. A
+read-only box still takes keyboard focus ([Single field edit box](#single-field-edit-box)), so
+read-only is never relied on to keep focus out. Clearing hides a
+draft from the player and the mod. The box's own text stays in engine memory until
+collection. The request's UTF-8 copy of the drafts is not wiped either.
+
 ## Archipelago boundary
 
 The pinned client contract supports connecting before creating a save, and an attached, bound
@@ -1627,10 +1658,11 @@ caption lifecycle (stale), then samples the control. `SettingsWatch` in
     every open and close.
 
 The view is a full-screen inert `Button` dimmer (alpha 0.76, not focusable) under the control,
-plus a hit-test-invisible dialog showing the same verified caption. It is read only and
-cannot reach the [request adapter](#settings-requests-from-the-inventory). Closing is a second
-click on Settings. Stock Back, a selection change or owner loss removes the whole panel.
-`cv::PointerReceiver` is untouched. It stays the boundary for a future event-driven receiver.
+plus a hit-test-invisible dialog showing the same verified caption. It is read only, its
+actions marked disabled, and cannot reach the
+[request adapter](#settings-adapter-on-matched-edges). Closing is a second click on Settings.
+Stock Back, a selection change or owner loss removes the whole panel. In-game,
+`cv::PointerReceiver` is still unwired. It stays the boundary for a future event-driven receiver.
 These samples are levels, not events.
 
 **Offline evidence.** Six watch tests failed 15 assertions against an inert stub. They cover
@@ -1856,6 +1888,171 @@ left the original connection open after Yes. With dispatch enabled the test chec
 the second handshake's bound slot and password, an unchanged save, duplicate tickets,
 bad edits, busy sessions, replaced owners and a reload of the very same character.
 The test supplies stopped retry evidence after observing the manual disconnect.
+
+### Settings adapter on matched edges
+
+**Portable only (#97, #99).** `ap::SettingsSession` (`ap/connection_panel.h`) joins one
+`cv::PointerReceiver` to one `InventoryDialog`. The receiver pairs each down with its release
+before the policy sees either. A stock press stays stock through its release, so dragging it
+onto a control activates nothing. A press on the dimmer, a release off the pressed control,
+capture loss and a mixed gesture end with no activation. An edge from another owner retires
+the session. The dialog refreshes on the press and the release only, and never per frame.
+`Submit` revalidates owner, attachment, binding and status again at dispatch. Requests use
+the configured endpoint and the bound slot name. The password is never logged or shown.
+Retry evidence is the caller's. The library exposes none (game-mod-libs `session.h`,
+`ConnectionState::kDisconnected` covers both retrying and stopped), so the game can only pass
+`kUnknown`. A disconnected link then stays `Unavailable`, and Connect stays off.
+
+The loopback test in `tests/ap/delivery_test.cc` drives independent edges against a real
+server. It covers a drag from stock onto Settings, a dimmer press released on Disconnect,
+another owner's edge, a busy session refusing the confirmed disconnect and a second release
+of one press. It also covers Connect refused while retry evidence is unknown and accepted with
+stopped evidence. The second handshake carries the bound name and the configured password, and
+the log never does. Two mutants turned it red: ignoring the edge's owner (two assertions),
+and inferring a stopped retry from the confirmed click on every edge (two). Inferring it in the
+refresh alone, or only on the release, stayed green, because the next honest refresh or
+`Submit` reset the dialog. Swapping the stock release for the target stayed green too, because
+the policy keeps its own record of the press.
+
+Each edge returns the receiver's full reply: consume, capture acquisition and release, and
+the action. `Up` keeps them even when the request API refuses, and reports its error beside
+them. `CaptureLost`, `Stop` and `CanDetach` pass the receiver's lifecycle through. Retirement
+also retires the policy and still drains held ups. A second test drives a captured click,
+capture loss during a press, a second button, `Stop` with a held press, and a release the
+request API refuses (an endpoint with user info). Four mutants turned it red: dropping the
+pointer effects on a refused request (3 assertions), ignoring capture loss (2), leaving the
+policy open on `Stop` (1) and dropping the capture request from `Down` (8). A third test
+reports another owner on a stock press and during a stock drag. Before the fix the receiver
+retired but the policy stayed live (4 assertions red). Now the policy retires too, and the
+stock release stays stock. Drafts come from a reader the caller supplies (the configured endpoint
+by default). It runs once, only on a matched Connect or Reconnect release, never for a
+Disconnect or a drag-off. A failed read still submits the ticket, so it ends in the fixed
+rejection with the pointer effects kept. Draft presence is the caller's: editors without a
+verified native read pass none, which keeps Connect and Reconnect off. The adapter wipes,
+with volatile stores, every copy it doesn't hand to the request API. Copies inside that API
+and the library are out of reach. A fourth test covers these cases. Reading on every release
+turned it red (2 assertions), and so did a constructor that tested the reader after moving it.
+
+**Not wired in the game.** No native event source feeds the receiver. The [hover-gated
+checkbox](#settings-control) samples levels, so it cannot establish origin, isolation before
+stock dispatch, or release after focus loss. The development dialog therefore only opens and
+closes, and it reads "Actions disabled". Connect, Reconnect and Disconnect wait for a receiver
+that sees native down and up before stock dispatch (#97). Text entry for server and password,
+retry evidence from the library and the status dot and word remain open (#99).
+
+### Settings mouse gate
+
+**Development only, offline so far (#97).** The dimmed view switches the field menu's stock
+mouse dispatch off while it is open, through `MenuBase.SetEnableMouseEvent` (the gate in
+[Native source for the adapter](#native-source-for-the-adapter)). `cv::MenuMouseGate` keeps
+the obligation as plain host state, as the [cursor](#automatic-inventory-cursor) does.
+
+*   **Open.** On the view's show the gate reads `IsEnableMouseEvent` on the live field menu
+    whose widget tree holds the panel. A menu that is already off is left alone and is
+    never turned on later. Otherwise it records the menu (object, name, slot), then sets
+    the flag false and reads it back. A failed readback keeps the obligation and retires
+    the panel.
+*   **Close.** A second Settings click, and every panel removal (Back, a selection change,
+    owner loss, field exit, a failed inspection, disable, shutdown), restores the flag on the
+    same menu and reads it back first. A replaced or renamed menu is forgotten unwritten. A
+    busy one keeps the obligation, and the tick retries it every six ticks while no view is
+    open. A later load does the same with an obligation left by an earlier one. A second
+    view on another menu is refused while an obligation stands. Reopening the view on the
+    held menu reads the flag again, because a restore whose readback failed may have left it
+    on, and writes only if it is on. Every read or write first requires the title, panel and
+    mouse declaration groups. An unresolved group keeps the obligation instead of failing
+    the class check and passing for a replacement. After the setter the menu is rechecked
+    before the readback.
+*   **Tests.** Six cases in `tests/cv/connection_panel_test.cc`. Five run the gate against a
+    fake per-menu flag: open and close, an initially disabled menu, a failed write and
+    restore across a reload copy, reopening after a restore that left the flag on, and a
+    replacement menu. One calls the real restore on a live fake menu with unresolved
+    declarations, and requires the obligation to stay. Seven mutants each failed at least
+    one case:
+    *   writing without reading the original
+    *   recording after the write
+    *   accepting another menu
+    *   dropping the obligation on a failed restore
+    *   reopening the held menu without rereading the flag (the bug this fixes)
+    *   rewriting on every reopen
+    *   dropping the readiness check from the write path
+
+    The owner recheck after the setter, the getter and setter themselves, and the show and
+    hide wiring don't run in these tests.
+*   **Not established.** Whether the setter only writes `+0x272`. Whether hover selection is
+    among the gated handlers (the seven unmapped reads). What an unhandled right or middle
+    click on the dimmer does past the menu: the empty reply is unhandled, so it bubbles on.
+    Keyboard input and stock Back are unchanged. Back closes the inventory, and removal
+    restores the flag first. A final unload that cannot reach the game thread leaves the flag
+    off until the menu goes or a later load restores it, under the same `hot-reload until
+    #97` exception as the cursor.
+
+**Per-control completion without a delegate (static).** A completed `UButton` click leaves
+no state of its own: in stock 4.18 the click handler only broadcasts `OnClicked` (unchecked
+in this executable). `IsPressed` and the checkbox's checked state are levels. The game's
+`TogglePieceBase` and `ButtonPieceBase` are menu pieces, so they dispatch through the owner
+menu's Blueprint events, which the gate switches off. The SDK declares no click count or
+last-click field on any of them. Observing a completion therefore still needs the
+`OnClicked` invocation list, which needs an engine allocation, or a hook. Neither is done
+here.
+
+### Native source for the adapter
+
+**Static only, Steam SDK dump 4.18.3 (`local/sdk/dump`), not checked in a disassembler.**
+These are the candidates for feeding `SettingsSession` real edges, and what each lacks in
+this checkout.
+
+*   `WDT_FieldMenu_C` overrides `OnMouseLeftClickMenuPiece`, `OnMouseRightClickMenu` and the
+    piece enter and leave events from `MenuBase`. Neither it nor `MenuBase` overrides UMG's
+    `UserWidget.OnPreviewMouseButtonDown`, `OnMouseButtonUp` or `OnMouseCaptureLost`.
+*   **Isolation (static, `llvm-objdump` of the Steam executable, 2026-12-31).** The MenuBase
+    down handler (chunk at RVA `0x7148100`) first tests the menu's `+0x272`
+    (`bEnableMouseEvent`). When it is clear the handler writes an empty `FReply` and returns,
+    before the blocking-menu lookup (`0x14086dac0`, the routine the [routing
+    addresses](#native-mouse-routing) compare against) and before the left, right and middle
+    key branches and their callbacks. The piece down handler (`0x7148bc8`) tests the owning
+    menu's `+0x272` at `0x147148d18` and jumps to its exit on clear, also before the blocking
+    comparison at `0x7148e3c`. All ten `+0x272` and `+0x273` reads between RVA `0x7130000`
+    and `0x7170000` have the same shape: test the gate first, then look up the blocking menu.
+    Seven test an owner's flag (piece handlers), two test `this` and fill an empty reply
+    (menu handlers), and one is the `+0x273` getter. Up needs no gate, because all four
+    classes route up to the default reply. Not done: mapping each of the seven to a vtable
+    slot: no data qword points at these chunks, so the tables presumably reach them through
+    thunks. That leaves hover (`OnMouseEnterMenuPiece`) as the likeliest of the seven, unconfirmed.
+    Clearing the flag on the field menu while modal, and restoring it like the [inventory
+    cursor](#automatic-inventory-cursor), should stop stock left, right and middle dispatch
+    and, if one of the seven is enter, hover selection. An unhandled right or middle click
+    on the dimmer then bubbles past the menu to the viewport, and what the game does there
+    is unread.
+*   **A control's own completed click.** `UButton` (SDK: `ClickMethod` `+0x370`, `IsFocusable`
+    `+0x372`, `OnClicked` `+0x378`) presses only on a left down on itself, takes capture,
+    and clicks on an up inside it with capture under DownAndUp (stock 4.18 source, unchecked
+    here, matching the [checkbox's](#native-checkbox-as-a-possible-settings-control) checked
+    paths). Its `Handled` down stops the bubble, and no ancestor overrides preview down, so
+    no stock handler sees that left down. Capture loss resets the press, so no click
+    follows. One `OnClicked` broadcast is therefore a completed, origin-proved gesture on
+    that control: a native event, not a sampled level. Together with the `+0x272` gate this
+    covers isolation without a global Slate hook. Missing seam: binding `OnClicked` needs a
+    one-entry `FMulticastScriptDelegate` (an engine-allocated `TArray` of one weak object and
+    function name) aimed at a harmless reflected native function on a private sentinel
+    widget. That function's implementation would carry a `ue::NativeHook` filtered to the
+    sentinel. `ue/containers.h` cannot allocate engine arrays, and no `FMemory` signature is
+    in `src/build`. The adapter would also need a completed-click entry: a native-paired
+    gesture fed to the policy as its press and release, which is a policy decision for #97.
+*   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
+    capture on down and releases it on up, so the up goes straight to it and never bubbles
+    to the menu. A hook on the menu's widget path therefore cannot see the release. Preview
+    down exists only for the down edge. The edge source has to sit above widget routing, in
+    `FSlateApplication`'s mouse down, up and capture-release paths. Hits would come from the
+    controls' cached geometry (already read by `settings-pointer`), and `captured` from the
+    control's `HasMouseCapture` at the up.
+*   **Missing seams.** `src/build` has no signatures for those `FSlateApplication`
+    functions, and nothing in `ue/` declares the `FPointerEvent` fields needed (screen
+    position, effecting button). Taking the edge inside widget routing would instead need a
+    hook that replaces a non-void return (`FReply` through a hidden pointer), plus a way to
+    build `Handled().CaptureMouse(...)` with engine shared references. `ue/hook.h`'s guarded
+    hooks skip only void calls, and `RewritingNativeHook` rewrites arguments only. Window
+    deactivation without a capture-loss call needs its own observer.
 
 ## Field connection requests
 

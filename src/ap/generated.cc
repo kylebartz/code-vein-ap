@@ -5,18 +5,23 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "gml/archipelago/items.h"
 
 #include "ap/delivery.h"
 #include "ap/rig.h"
 #include "cv/bosses.h"
+#include "cv/chests.h"
+#include "cv/collected_triggers.h"
 #include "cv/events.h"
+#include "cv/pickups.h"
 #include "nlohmann/json.hpp"
 #include "nlohmann/json_fwd.hpp"
 #include "shared-data/shared_data.h"
@@ -33,58 +38,80 @@ static_assert(std::ranges::count(data::kItems, data::ItemKind::kSeal, &data::Ite
 constexpr int64_t kOliverSeal =
     std::ranges::find(data::kItems, data::ItemKind::kSeal, &data::Item::kind)->id;
 
-// The placements by their catalog placement keys and kinds (research/checks-rcu.md). Only the
-// Coin's catalog entry names a feature, `extra_pickups` (data/catalog.json).
-struct Placement {
+// The five preview placements by their catalog keys (research/checks-rcu.md), whose bits older
+// builds saved. Only the Coin's catalog entry names a feature, `extra_pickups` (data/catalog.json).
+struct Named {
   Ground placement;
   std::string_view game_key;
-  data::LocationKind kind;
 };
-constexpr std::array kPlacements{
-    Placement{.placement = Ground::kAdd4,
-              .game_key = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4",
-              .kind = data::LocationKind::kGround},
-    Placement{.placement = Ground::kUc4,
-              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_UC4",
-              .kind = data::LocationKind::kGround},
-    Placement{.placement = Ground::kFirstChest,
-              .game_key = "St02_Underpass_GameBP.BP_ItemBox2_1139",
-              .kind = data::LocationKind::kChest},
-    Placement{
-        .placement = Ground::kOliver, .game_key = "Boss_St02", .kind = data::LocationKind::kBoss},
-    Placement{.placement = Ground::kCoin,
-              .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12",
-              .kind = data::LocationKind::kGround},
+constexpr std::array kNamed{
+    Named{.placement = Ground::kAdd4, .game_key = "St02_Underpass_GameBP.BP_FieldTriggerItem_Add4"},
+    Named{.placement = Ground::kUc4, .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_UC4"},
+    Named{.placement = Ground::kCoin, .game_key = "St02_Underpass_GameBP.FieldTrigger_Item_C11_12"},
+    Named{.placement = Ground::kFirstChest, .game_key = "St02_Underpass_GameBP.BP_ItemBox2_1139"},
+    Named{.placement = Ground::kOliver, .game_key = "Boss_St02"},
 };
-static_assert(kPlacements.size() == kReported.size());
-// The ground placements are the ground entries, and only they.
-static_assert(std::ranges::all_of(kReported, [](Ground placement) {
-  const auto entry = std::ranges::find(kPlacements, placement, &Placement::placement);
-  return entry != kPlacements.end() &&
-         (entry->kind == data::LocationKind::kGround) == std::ranges::contains(kGround, placement);
+static_assert(data::kLocations.size() == kPlacementCount);
+
+// Each catalog location's placement, by index into kLocations: a named one's own bit, the others
+// the next bits in check ID order.
+constexpr std::array<Ground, kPlacementCount> kPlacementOf = [] {
+  std::array<Ground, kPlacementCount> placements{};
+  auto next = static_cast<uint8_t>(kNamed.size());
+  for (std::size_t index = 0; index < placements.size(); ++index) {
+    const auto named =
+        std::ranges::find(kNamed, data::kLocations.at(index).game_key, &Named::game_key);
+    placements.at(index) = named != kNamed.end() ? named->placement : static_cast<Ground>(next++);
+  }
+  return placements;
+}();
+// Every named placement is in the catalog, and the bits are distinct.
+static_assert(std::ranges::all_of(kNamed, [](const Named& named) {
+  return std::ranges::contains(kPlacementOf, named.placement) &&
+         std::ranges::contains(data::kLocations, named.game_key, &data::Location::game_key);
 }));
+static_assert([] {
+  GroundSet bits = 0;
+  for (const Ground placement : kPlacementOf) bits |= Bit(placement);
+  return bits == (kLegacyPlacements | kExtraPlacements);
+}());
+
+// The placements of `kind` in catalog order; all of them for no kind.
+template <data::LocationKind... Kinds>
+constexpr auto PlacementsOf() {
+  constexpr auto kMatches = [](const data::Location& location) {
+    return sizeof...(Kinds) == 0 || ((location.kind == Kinds) || ...);
+  };
+  std::array<Ground, std::ranges::count_if(data::kLocations, kMatches)> placements{};
+  std::size_t count = 0;
+  for (std::size_t index = 0; index < data::kLocations.size(); ++index) {
+    if (kMatches(data::kLocations.at(index))) placements.at(count++) = kPlacementOf.at(index);
+  }
+  return placements;
+}
+constexpr auto kReported = PlacementsOf<>();
+constexpr auto kGround = PlacementsOf<data::LocationKind::kGround>();
+constexpr auto kChests = PlacementsOf<data::LocationKind::kChest>();
+// cv/'s tables hold the catalog's ground items and chests (cv/pickups.h, cv/chests.h).
+static_assert(kGround.size() == cv::kMaxGroundRules);
+static_assert(kChests.size() == std::tuple_size_v<cv::ChestRules>);
+static_assert(kGround.size() == cv::kMaxCollectedPlacements);
 
 constexpr const data::Location& Find(Ground placement) {
-  const auto entry = std::ranges::find(kPlacements, placement, &Placement::placement);
-  return *std::ranges::find(data::kLocations, entry->game_key, &data::Location::game_key);
+  return data::kLocations.at(
+      static_cast<std::size_t>(std::ranges::find(kPlacementOf, placement) - kPlacementOf.begin()));
 }
-
-// Each kind as the catalog has it.
-static_assert(std::ranges::all_of(kPlacements, [](const Placement& entry) {
-  const auto found = std::ranges::find(data::kLocations, entry.game_key, &data::Location::game_key);
-  return found != data::kLocations.end() && found->kind == entry.kind;
-}));
 
 // The placement of `kind` whose catalog key is `level.actor`.
 std::optional<Ground> PlacementOf(data::LocationKind kind, std::string_view level,
                                   std::string_view actor) {
-  const auto found = std::ranges::find_if(kPlacements, [&](const Placement& entry) {
+  const auto found = std::ranges::find_if(data::kLocations, [&](const data::Location& entry) {
     return entry.kind == kind && entry.game_key.size() == level.size() + 1 + actor.size() &&
            entry.game_key.starts_with(level) && entry.game_key[level.size()] == '.' &&
            entry.game_key.ends_with(actor);
   });
-  if (found == kPlacements.end()) return std::nullopt;
-  return found->placement;
+  if (found == data::kLocations.end()) return std::nullopt;
+  return kPlacementOf.at(static_cast<std::size_t>(found - data::kLocations.begin()));
 }
 
 }  // namespace
@@ -115,12 +142,16 @@ std::optional<Ground> OpenedChest(const cv::ChestOpened& opened) {
   return PlacementOf(data::LocationKind::kChest, opened.level, opened.actor);
 }
 
+std::span<const Ground> ReportedPlacements() { return kReported; }
+
+std::span<const Ground> GroundPlacements() { return kGround; }
+
+std::span<const Ground> ChestPlacements() { return kChests; }
+
 std::optional<Ground> BossOf(std::string_view defeat_symbol) {
-  const auto found = std::ranges::find_if(kPlacements, [&](const Placement& entry) {
-    return entry.kind == data::LocationKind::kBoss && entry.game_key == defeat_symbol;
-  });
-  if (found == kPlacements.end()) return std::nullopt;
-  return found->placement;
+  const data::Location* found = data::FindLocation(defeat_symbol);
+  if (found == nullptr || found->kind != data::LocationKind::kBoss) return std::nullopt;
+  return kPlacementOf.at(static_cast<std::size_t>(found - data::kLocations.data()));
 }
 
 bool IsGoal(std::string_view defeat_symbol) {
@@ -138,8 +169,7 @@ cv::BossRule BossRuleOf(Ground placement) {
 }
 
 GroundActor GroundActorOf(Ground placement) {
-  const std::string_view key =
-      std::ranges::find(kPlacements, placement, &Placement::placement)->game_key;
+  const std::string_view key = Find(placement).game_key;
   const auto dot = key.find('.');
   return {.level = key.substr(0, dot), .actor = key.substr(dot + 1)};
 }

@@ -165,7 +165,12 @@ def read_maps(path, data):
     return manifest, files
 
 
-def location_rows(data, landmarks, public):
+def uncalibrated(data, landmarks):
+    """The checks with no calibrated map marker (landmarks.json), in catalog order."""
+    return [row["key"] for row in data["locations"] if row["key"] not in landmarks]
+
+
+def location_rows(data, landmarks):
     """Checks Only's locations: each check's row (check_<key>) hosted in its one section."""
     # An item with a feature is in the seed only while it is on: the label says so.
     items = {}
@@ -177,15 +182,13 @@ def location_rows(data, landmarks, public):
         if key in landmarks:
             title, x, y = landmarks[key]
             markers = [{"map": "underground", "x": x, "y": y}]
-        elif public and data["data_version"] == 3:
-            # #124 extends Checks Only first. Never guess a position on an uncalibrated map.
+        else:
+            # Not calibrated (#124): a row in Checks Only, never a guessed map position.
             _, _, where = row["name"].partition(" - ")
             if not where:
                 raise ValueError(f"no landmark in location name for {key}")
             title = where[0].upper() + where[1:]
             markers = []
-        else:
-            raise ValueError(f"no calibrated landmark for {key}")
         if "missable" in row["flags"]:
             title += " (missable)"
         row["title"] = title
@@ -229,29 +232,34 @@ def map_location_rows(locations, data):
         }
 
 
-def build(output, projection=None, maps=None, public=False, version=None, mtime=ZIP_EPOCH):
+def build(
+    output, projection=None, maps=None, public=False, version=None, mtime=ZIP_EPOCH, preview=False
+):
     """Generate pack resources and write a root-level PopTracker manifest.
 
     maps: a map bundle (tools/radar_map.py) whose map and markers replace the pack's own artwork;
     an invalid or missing one raises ValueError. public: Checks Only alone, without the map
-    variant's files (the release's pack). version: the manifest's package_version. Every member
-    is dated mtime (seconds since 1970) and the members are sorted, so the same sources give the
-    same bytes.
+    variant's files (the release's pack). Checks Only is also alone while a check has no
+    calibrated marker, and a bundle is then refused. version: the manifest's package_version.
+    preview: the five-check fixture's projection, for tests. Every member is dated mtime (seconds
+    since 1970) and the members are sorted, so the same sources give the same bytes.
     """
     if public and maps is not None:
         raise ValueError("the public pack has no map: --public and --maps exclude each other")
     if projection is None:
         with tempfile.TemporaryDirectory() as directory:
-            subprocess.run(
-                [sys.executable, str(ROOT / "tools/shared_data.py"), "--output", directory],
-                check=True,
-            )
+            command = [sys.executable, str(ROOT / "tools/shared_data.py"), "--output", directory]
+            subprocess.run([*command, *(["--preview"] if preview else [])], check=True)
             projection = (Path(directory) / "tracker.json").read_bytes()
 
     data = json.loads(projection)
     if data["schema_version"] != 2 or set(data["features"]) != set(FEATURES):
         raise ValueError("Unsupported tracker schema")
     landmarks = json.loads((PACK / "landmarks.json").read_text(encoding="utf-8"))
+    missing = uncalibrated(data, landmarks)
+    if maps is not None and missing:
+        raise ValueError(f"no calibrated marker for {', '.join(missing)}: the map is refused")
+    checks_only = public or bool(missing)
     replaced = {}
     if maps is not None:
         bundle, bundle_files = read_maps(maps, data)
@@ -274,7 +282,7 @@ def build(output, projection=None, maps=None, public=False, version=None, mtime=
                 indent=1,
             ).encode(),
         }
-    locations = list(location_rows(data, landmarks, public))
+    locations = list(location_rows(data, landmarks))
     items = [
         item(row["key"], row["name"], "requirement", "consumable", max_quantity=-1)
         for row in access_items(data)
@@ -310,7 +318,7 @@ def build(output, projection=None, maps=None, public=False, version=None, mtime=
     manifest = json.loads((PACK / "pack/manifest.json").read_text(encoding="utf-8"))
     if version is not None:
         manifest["package_version"] = version
-    if public:
+    if checks_only:
         manifest["variants"] = {"checks": manifest["variants"]["checks"]}
 
     contents = {
@@ -325,7 +333,7 @@ def build(output, projection=None, maps=None, public=False, version=None, mtime=
     contents["manifest.json"] = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
     contents["tracker.json"] = projection
     contents["scripts/catalog.lua"] = ("return " + lua(data) + "\n").encode()
-    if public:
+    if checks_only:
         for name in MAP_FILES:
             contents.pop(name, None)
 
@@ -362,6 +370,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--version", help="the manifest's package_version (the release's version)")
     parser.add_argument(
+        "--preview",
+        action="store_true",
+        help="package the five-check preview fixture (tests only; the current mod refuses its rooms)",
+    )
+    parser.add_argument(
         "--mtime",
         type=int,
         default=ZIP_EPOCH,
@@ -376,6 +389,7 @@ if __name__ == "__main__":
             public=args.public,
             version=args.version,
             mtime=args.mtime,
+            preview=args.preview,
         )
     except ValueError as error:
         sys.exit(f"package.py: {error}")

@@ -44,7 +44,7 @@ constexpr std::array kArticles{
 
 // Slot data without the optional partner option (data/README.md): a room that keeps the game's.
 constexpr const char* kSlotData =
-    R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+    R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
         "features": {"extra_pickups": false, "oliver_seal": false}})";
 
 cv::PickupEvidence Pickup(const char* actor) {
@@ -64,7 +64,7 @@ TEST_CASE("each shared item is its article, once per receipt") {
   }
   // The rig's items and an unallocated ID are not the generated room's.
   CHECK_FALSE(GeneratedDelivery(590001).has_value());
-  CHECK_FALSE(GeneratedDelivery(610005).has_value());
+  CHECK_FALSE(GeneratedDelivery(610025).has_value());
   CHECK_FALSE(GeneratedDelivery(611000).has_value());
 }
 
@@ -185,13 +185,13 @@ TEST_CASE("a Seal found in this world counts before and after its server entry a
 
 TEST_CASE("only compatible slot data says whether Oliver needs his Seal") {
   CHECK_EQ(OliverSeal(kSlotData), false);
-  CHECK_EQ(OliverSeal(R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+  CHECK_EQ(OliverSeal(R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
                           "features": {"extra_pickups": false, "oliver_seal": true}})"),
            true);
   for (const char* text : {
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
+           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
                "features": {"extra_pickups": false, "oliver_seal": true}})",
        }) {
     CAPTURE(text);
@@ -203,8 +203,7 @@ TEST_CASE("a placement set holds the 34th placement apart from the version 2 byt
   // data/underground.json: 34 placements, so the last needs bit 33. The preview's five keep the
   // low bits older builds saved, and only those reach the host's one byte.
   constexpr uint64_t kLast = uint64_t{1} << 33U;
-  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) -- no 34th enumerator yet
-  CHECK_EQ(Bit(static_cast<Ground>(kLast)), kLast);
+  CHECK_EQ(Bit(ReportedPlacements().back()), kLast);
   CHECK_EQ(Bit(Ground::kAdd4), 0x01U);
   CHECK_EQ(Bit(Ground::kUc4), 0x02U);
   CHECK_EQ(Bit(Ground::kCoin), 0x04U);
@@ -268,8 +267,8 @@ TEST_CASE("each ground placement reports its own catalog check, matched by its a
   auto unsaved = Pickup("FieldTrigger_Item_UC4");
   unsaved.persistent = false;
   CHECK_FALSE(GroundPickup(unsaved).has_value());
-  // The Loss Shard (S) on the way to Add4 is no catalog location (#79).
-  CHECK_FALSE(GroundPickup(Pickup("FieldTrigger_Item_C12")).has_value());
+  // An actor the census has no Underground placement for is no catalog location.
+  CHECK_FALSE(GroundPickup(Pickup("FieldTrigger_Item_C1")).has_value());
   // The catalog's chest is no ground placement, and the key is split only at its level.
   CHECK_FALSE(GroundPickup(Pickup("BP_ItemBox2_1139")).has_value());
   auto split = Pickup("Item_UC4");
@@ -284,16 +283,128 @@ TEST_CASE("each ground placement reports its own catalog check, matched by its a
   CHECK_EQ(actor, "FieldTrigger_Item_C11_12");
 }
 
+TEST_CASE("every Underground placement reports its own check, by its level and actor") {
+  // research/checks-rcu.md, "Ground items and chests", and the IDs data/underground.json gives
+  // them. UC5 is on the City Center link map's level.
+  struct Expected {
+    std::string_view level;
+    std::string_view actor;
+    int64_t id;
+    bool chest;
+  };
+  constexpr std::string_view kRcu = "St02_Underpass_GameBP";
+  constexpr std::array kExpected{
+      Expected{.level = kRcu, .actor = "BP_FieldTriggerItem_Add4", .id = 611000, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_UC4", .id = 611001, .chest = false},
+      Expected{.level = kRcu, .actor = "BP_ItemBox2_1139", .id = 611002, .chest = true},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C11_12", .id = 611004, .chest = false},
+      Expected{.level = kRcu, .actor = "BP_FieldTriggerItem_Add1", .id = 611005, .chest = false},
+      Expected{.level = kRcu, .actor = "BP_FieldTriggerItem_Add2", .id = 611006, .chest = false},
+      Expected{.level = kRcu, .actor = "BP_FieldTriggerItem_Add3", .id = 611007, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C", .id = 611008, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C10", .id = 611009, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C12", .id = 611010, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C13", .id = 611011, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C14", .id = 611012, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C15", .id = 611013, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C16", .id = 611014, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C2", .id = 611015, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C3", .id = 611016, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C4", .id = 611017, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C5", .id = 611018, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C6", .id = 611019, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C7", .id = 611020, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C8", .id = 611021, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_C9", .id = 611022, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_R3", .id = 611023, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_UC2", .id = 611024, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_UC3", .id = 611025, .chest = false},
+      Expected{.level = "St02_St05_GameBP",
+               .actor = "FieldTrigger_Item_UC5",
+               .id = 611026,
+               .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_UC6", .id = 611027, .chest = false},
+      Expected{.level = kRcu, .actor = "FieldTrigger_Item_UC7", .id = 611028, .chest = false},
+      Expected{.level = kRcu, .actor = "BP_ItemBox3_1607", .id = 611029, .chest = true},
+      Expected{.level = kRcu, .actor = "BP_ItemBox4_2171", .id = 611030, .chest = true},
+      Expected{.level = kRcu, .actor = "BP_ItemBox6_3891", .id = 611031, .chest = true},
+      Expected{.level = kRcu, .actor = "BP_ItemBox7_4718", .id = 611032, .chest = true},
+      Expected{.level = kRcu, .actor = "BP_ItemBox_638", .id = 611033, .chest = true},
+  };
+  GroundSet bits = 0;
+  for (const auto& [level, actor, id, chest] : kExpected) {
+    CAPTURE(actor);
+    const cv::PickupEvidence pickup{
+        .actor = std::string(actor), .level = std::string(level), .held = true, .persistent = true};
+    cv::ChestOpened opened;
+    opened.actor = actor;
+    opened.level = level;
+    opened.hold_value = true;
+    opened.award_withheld = true;
+    const auto placement = chest ? OpenedChest(opened) : GroundPickup(pickup);
+    REQUIRE(placement.has_value());
+    const Ground found = placement.value_or(Ground::kOliver);
+    // A ground item's evidence never matches a chest, nor a chest's a ground item.
+    CHECK_FALSE((chest ? GroundPickup(pickup) : OpenedChest(opened)).has_value());
+    CHECK_EQ(GroundLocation(found), id);
+    CHECK_EQ(GroundActorOf(found).level, level);
+    CHECK_EQ(GroundActorOf(found).actor, actor);
+    CHECK_EQ(bits & Bit(found), 0U);
+    bits |= Bit(found);
+  }
+  CHECK_EQ(BossOf("Boss_St02"), Ground::kOliver);
+  bits |= Bit(Ground::kOliver);
+  // Every placement once, in catalog order, and the five preview ones on their old bits.
+  CHECK_EQ(bits, (GroundSet{1} << 34U) - 1);
+  CHECK_EQ(ReportedPlacements().size(), 34U);
+  CHECK_EQ(GroundPlacements().size(), 27U);
+  CHECK_EQ(ChestPlacements().size(), 6U);
+  CHECK_EQ(GroundLocation(ChestPlacements().front()), 611002);
+  // UC5's actor on the Underground's own level is no placement.
+  CHECK_FALSE(GroundPickup({.actor = "FieldTrigger_Item_UC5",
+                            .level = std::string(kRcu),
+                            .held = true,
+                            .persistent = true})
+                  .has_value());
+}
+
+TEST_CASE("each Underground receipt is its article, bundles whole in one receipt") {
+  // data/underground.json and research/checks-rcu.md's counts: one receipt gives the whole bundle.
+  struct Expected {
+    int64_t id;
+    std::string_view article;
+    int32_t count;
+  };
+  for (const auto& [id, article, count] : {
+           Expected{.id = 610005, .article = "DA_Item_Expendables_Recovery_1", .count = 5},
+           Expected{.id = 610010, .article = "DA_Item_Expendables_Support_14", .count = 5},
+           Expected{.id = 610013, .article = "DA_Item_GameSystem_Milestone_1", .count = 10},
+           Expected{.id = 610015, .article = "DA_Item_Expendables_Support_15", .count = 3},
+           Expected{.id = 610016, .article = "DA_Item_BuildUp_EnhancePlayer_1", .count = 1},
+           Expected{.id = 610019, .article = "DA_DungeonKey_1", .count = 1},
+           Expected{.id = 610020, .article = "DA_JinkakuArticle_LongCoat8", .count = 1},
+           Expected{.id = 610021, .article = "DA_JinkakuArticle_Drape2", .count = 1},
+           Expected{.id = 610024, .article = "DA_WeaponArticle_LargeSword_A", .count = 1},
+       }) {
+    CAPTURE(id);
+    const auto delivery = GeneratedDelivery(id);
+    REQUIRE(delivery.has_value());
+    CHECK(delivery.value_or(Delivery{}).asset.ends_with(article));
+    CHECK_EQ(delivery.value_or(Delivery{}).count, count);
+    CHECK_EQ(delivery.value_or(Delivery{}).kind, GrantKind::kArticle);
+  }
+}
+
 TEST_CASE("only compatible slot data says whether the Coin is a check") {
   CHECK_EQ(ExtraPickups(kSlotData), false);
-  CHECK_EQ(ExtraPickups(R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+  CHECK_EQ(ExtraPickups(R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
                             "features": {"extra_pickups": true, "oliver_seal": false}})"),
            true);
   for (const char* text : {
            "",
            R"({"auto_use_regen_factors": 1})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": {}})",
-           R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver", "features": {}})",
+           R"({"slot_data_version": 2, "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": true, "oliver_seal": false}})",
        }) {
     CAPTURE(text);
@@ -305,7 +416,7 @@ TEST_CASE("only compatible slot data says whether the Coin is a check") {
 // "Preview slot data contract").
 TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a legacy room lacks it") {
   const std::string prefix =
-      R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+      R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
           "features": {"extra_pickups": false, "oliver_seal": false})";
   const auto with = [&](const char* partner) { return prefix + partner + "}"; };
   CHECK_EQ(ParsePartner(with(R"(, "partner": "none")")), PartnerSetting::kNone);
@@ -316,7 +427,7 @@ TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a lega
            with(R"(, "partner": "None")"),
            with(R"(, "partner": 0)"),
            with(R"(, "partner": null)"),
-           std::string(R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+           std::string(R"({"slot_data_version": 2, "data_version": 3, "goal": "oliver",
                            "features": {"extra_pickups": false, "oliver_seal": false},
                            "partner": "none"})"),
            std::string(R"({"auto_use_regen_factors": 1})"),
@@ -332,7 +443,7 @@ TEST_CASE("the room's partner option reads none, vanilla, or vanilla when a lega
 TEST_CASE("slot data must follow the preview contract exactly") {
   CHECK(SlotCompatible(kSlotData));
   CHECK(SlotCompatible(
-      R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+      R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
           "features": {"extra_pickups": true, "oliver_seal": false}})"));
   for (const char* text : {
            "",
@@ -341,27 +452,27 @@ TEST_CASE("slot data must follow the preview contract exactly") {
            "{}",
            // The rig's rooms (tools/README.md, "Extended rooms").
            R"({"auto_use_regen_factors": 1})",
-           R"({"data_version": 2, "goal": "oliver",
+           R"({"data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": false, "oliver_seal": false}})",
-           R"({"slot_data_version": 2, "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": 2, "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": false, "oliver_seal": false}})",
-           R"({"slot_data_version": "1", "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": "1", "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": false, "oliver_seal": false}})",
            // An ungated room from before the Seal, data version 1 (data/README.md).
-           R"({"slot_data_version": 1, "data_version": 1, "goal": "oliver",
-               "features": {"extra_pickups": false}})",
            R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
                "features": {"extra_pickups": false}})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
+               "features": {"extra_pickups": false}})",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": false, "oliver_seal": "false"}})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "other",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "other",
                "features": {"extra_pickups": false, "oliver_seal": false}})",
-           R"({"slot_data_version": 1, "data_version": 2,
+           R"({"slot_data_version": 1, "data_version": 3,
                "features": {"extra_pickups": false, "oliver_seal": false}})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": {}})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver", "features": {}})",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver",
                "features": {"extra_pickups": 0, "oliver_seal": false}})",
-           R"({"slot_data_version": 1, "data_version": 2, "goal": "oliver", "features": []})",
+           R"({"slot_data_version": 1, "data_version": 3, "goal": "oliver", "features": []})",
        }) {
     CAPTURE(text);
     CHECK_FALSE(SlotCompatible(text));

@@ -100,16 +100,17 @@ with local fallback until unload if the host provides no storage.
 
 A portable test switches views over the same storage, changes the low byte from
 UC4 to Coin and clears the last of 34 placements independently. Keeping only the
-byte lost both additional checks. The expanded block still needs a real reload
-test when the extra placements become reportable.
+byte lost both additional checks. Since activation (below) a fake-host reload test sends
+two chests opened offline, bit 33 among them, once from that block; the real host's reload is
+still unexercised.
 
-The [offline catalog](../data/README.md#offline-underground-catalog-124) produced 25 item
+The [catalog](../data/README.md#underground-catalog-124) produced 25 item
 definitions including the Seal and 34 distinct checks. `tools/test_shared_data.py` compares
 the placements against the [Steam journal](checks-rcu.md#underground-catalog-124) and the
 preview identities against the unchanged base. A C++23 compile of the generated header checked
-the counts, exit map, veil and Chemical Light bundle. The [expanded header](../data/README.md#expanded-c-tables)
-now has its own namespace and a game key index. `tests/underground_data_test.cc` checks it in
-the native and cross builds beside the preview header. The lookup finds all 34 game keys
+the counts, exit map, veil and Chemical Light bundle. The header has a game key index.
+`tests/shared_data_test.cc` (then `underground_data_test.cc`) checks it in the native and cross
+builds beside the preview header. The lookup finds all 34 game keys
 with the IDs `data/catalog.json` and `data/underground.json` give, and the index orders exactly
 those rows. Boss_St02 is Oliver and UC5 gives the map. A key outside the catalog is not found.
 The check failed against a generator that skipped the key comparison, and against one that
@@ -142,4 +143,42 @@ classification flags in the generated placements against the expected item IDs.
 The Checks Only ZIP passed the Lua callback tests with both settings toggled independently.
 These cover hidden, reachable, blocked and cleared states, Seal delivery, reconnection to
 a fully cleared snapshot and unknown access with a preview room. No live room or PopTracker
-window was used. The map and runtime still need [integration](checks-rcu.md#open).
+window was used.
+
+### Activation (#124, wave 38)
+
+On 2026-12-31 the 34-check catalog became what the mod, the apworld and the tracker build by
+default (data version 3); the five-check preview is a test fixture behind `--preview`
+([data/README.md](../data/README.md#five-check-preview-fixture)). Portable evidence only, from
+the worktree's native build (GCC 16, ASan and UBSan); nothing ran in the game.
+
+*   **Placements.** `ap::Ground` is a bit number: the five preview placements keep bits 0–4, the
+    other 29 take bits 5–33 in check ID order, derived from the generated table at compile time
+    (`src/ap/generated.cc`), which also checks that the 27 ground items fill `cv::kMaxGroundRules`
+    and `cv::kMaxCollectedPlacements` and the six chests `cv::ChestRules`. Each tick publishes 27
+    ground rules and six chest rules (before: three and one); the hide set covers the 27 ground
+    items, chests stay openable as before.
+*   **Tests.** `tests/ap/generated_test.cc` matches each of the 33 actors in the
+    [journal table](checks-rcu.md#ground-items-and-chests) by its level and actor (UC5 on
+    `St02_St05_GameBP`) to its own check ID and a distinct bit, rejects UC5's actor on the
+    Underground's level, and gives the bundles (Regen Inducer ×5, Dagger ×5, Chemical Light ×10,
+    Venom Cartridge ×3), the map, both veils and a weapon as one receipt each.
+    `tests/ap/delivery_test.cc`: with the Coin off and on, a 34-check room replaces all 27 ground
+    awards (the Coin only when on) and all six chests, reports a new consumable (C12), the map
+    on its own level (UC5) and a veil chest once each, and replays nothing after a hot reload
+    and reconnect; two chests opened offline wait in the extra block and are sent once from the
+    log after a hot reload; a data version 2 room, with the Seal setting off and on, is refused:
+    one Connect, no grant, no check sent, the save record unchanged. The existing rig, Coin,
+    Seal-gate, chest, Oliver and remote-collect tests pass with the six-chest table.
+*   **Red.** With `src/ap/` reverted to `4787c28` and the new tests kept, ten cases failed: the
+    four new placement cases and the six chest cases whose helper now expects every chest slot.
+    With `SlotCompatible` not checking `data_version`, the version 2 refusal failed.
+*   **Generation.** In a private copy of an Archipelago 0.6.7 source checkout (`debe4cf`,
+    Python 3.13) the default archive passed the 50 framework tests (both settings, Seal and
+    vanilla partner), and the `--preview` archive passed them with `CODE_VEIN_TEST_PREVIEW=1`.
+    The preview archive against the default oracle failed 10.
+*   **Tracker.** `poptracker/tests/test_pack.py` (13) and `tools/` (181) passed: the default pack
+    is Checks Only even without `--public`, five markers kept and 29 without one, `--maps`
+    refused while a check lacks a marker; the preview fixture keeps both variants.
+
+Gaps before adopting this in played seeds are listed under [Open](checks-rcu.md#open).

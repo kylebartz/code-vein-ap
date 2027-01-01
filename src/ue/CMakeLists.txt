@@ -5,3 +5,7 @@ cvap_layer(
   WINDOWS_SOURCES game_thread.cc dump.cc
   USES cvap::base gml::mod
 )
+
+if(CODE_VEIN_AP_DEV)
+  target_sources(cvap_ue PRIVATE text_read.cc)
+endif()

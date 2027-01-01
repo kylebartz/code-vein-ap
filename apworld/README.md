@@ -34,7 +34,10 @@ task -d apworld test
 ```
 
 The test task exercises the installed ZIP through Archipelago's world test framework with both
-option values.
+option values. The default archive is the 34-check catalog. To test the five-check preview
+fixture instead, build it with `python3 -E -s apworld/package.py --preview`, install that archive
+alone and set `CODE_VEIN_TEST_PREVIEW=1` ([data/README.md](../data/README.md#five-check-preview-fixture)).
+The mod refuses rooms of the preview fixture.
 
 ## Generate with a clean install
 
@@ -51,9 +54,11 @@ that copy. From the install directory on Linux:
 The `oliver_seal` option (#120) was built and tested with Archipelago 0.6.8
 ([evidence](../research/shared-data.md#olivers-seal-120)); 0.6.7 has generated with it on (below).
 
-The solo output has four randomized checks. The two-player output has nine across both
-players. Each player has a local Oliver completion event and slot metadata that follows
-the [shared data contract](../data/README.md#preview-slot-data-contract-for-77-and-78).
+Before #124 the archive was the five-check preview; the results below are from then. A
+current archive gives 33 checks per player, 34 with `extra_pickups`
+([evidence](../research/shared-data.md#activation-124-wave-38)). The solo output had four
+randomized checks. The two-player output had nine across both players. Each player has a local
+Oliver completion event and slot metadata that follows the [shared data contract](../data/README.md#preview-slot-data-contract-for-77-and-78).
 
 Both Linux release versions generated seed 77 with the same active check IDs and item totals,
 including two Awake receipts per player and the Coin for the slot with extra pickups enabled.

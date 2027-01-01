@@ -14,6 +14,7 @@ if(TARGET gml::archipelago)
       outbound_row.cc
       generated.cc
       inventory_menu.cc
+      new_game.cc
       oliver_gate.cc
       partner.cc
   )

@@ -173,3 +173,9 @@ CVAP_SIGNATURE(text_copy, "assign a text property", "45 85 C9 7E 40 48 89 5C 24 
 CVAP_EXPECT(text_copy, "Steam 1.53.93354", 0x9F74650)
 CVAP_SIGNATURE(object_set, "assign an object property", "4C 89 02 C3 CC CC CC CC CC CC CC CC CC CC CC CC", 0, kNone)
 CVAP_EXPECT(object_set, "Steam 1.53.93354", 0xEA10B0)
+
+// Steam string property lifetime for Settings drafts, development only (connection-ui.md).
+CVAP_SIGNATURE(string_initialize, "initialize a string property", "45 31 D2 45 89 D0 44 39 51 30 7E 22 0F 1F 40 00 44 89 C0 0F AF 41 34 48 98 48 01 D0 74 07 4C 89 10 4C 89 50 08 41 FF C0 44 3B 41 30 7C E2 C3", 0, kNone)
+CVAP_EXPECT(string_initialize, "Steam 1.53.93354", 0x9F31FA0)
+CVAP_SIGNATURE(string_destroy, "destroy a string property", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 31 DB 48 89 D6 48 89 CF 39 59 30 7E 22 0F 1F 40 00 89 D8 0F AF 47 34 4C 63 C0 49 8B 0C 30 48 85 C9 74 05 E8 ?? ?? ?? ?? FF C3 3B 5F 30 7C E2", 0, kNone)
+CVAP_EXPECT(string_destroy, "Steam 1.53.93354", 0x9C895C0)

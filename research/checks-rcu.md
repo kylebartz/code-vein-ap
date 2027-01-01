@@ -201,7 +201,7 @@ are outside the RCU placement and post-boss script check set.
 
 ## Underground catalog (#124)
 
-**Offline evidence, 2026-12-30.** The [test catalog](../data/README.md#offline-underground-catalog-124)
+**Offline evidence, 2026-12-30.** The [catalog](../data/README.md#underground-catalog-124)
 covers the 27 ground keys and six chests above, plus Oliver. All 34 matched the Steam
 1.53.93354 census by level and actor or boss symbol. Article paths and counts matched
 `ItemArticle`, the one `SpawnItemInfos` row or the one host `BossAreaRewards` row.
@@ -221,19 +221,35 @@ overlaps the second chest and C16 overlaps C4. UC5 projects below the map. Add1 
 each have two floors in projection. A single nearest point in the flat image cannot resolve
 their approaches. The Checks Only pack has no new map markers.
 
+**Activated, 2026-12-31 (portable only).** The mod, the apworld and the tracker now build this
+catalog by default (data version 3) and refuse data version 2 rooms; see
+[Activation](shared-data.md#activation-124-wave-38) for the tests and their red runs. Every
+placement has the interception the preview's placements use: a ground rule matched by level
+and actor that withholds the release's own gain of the placement's article and count, a chest
+rule in its own slot with the award guard, and Oliver's reward guard. Every receipt is a census
+article granted through the [development grant path](granting.md#awards), whose samples covered
+a bundle, a veil, the map, the Regen Extension Factor and weapons. Only some placements and
+kinds were exercised in the game, so the list under [Open](#open) stands before players use it.
+
 ## Open
 
-*   Before activating #124, expand the mod's five-placement table, eight-bit pending sets,
-    host records, chest rules and remote hide capacity. The [ground rule table](pickups.md#ground-rule-capacity)
-    holds the 27 entries in tests. Publish the active subset only for compatible rooms.
-    Test level changes for UC5, trigger identity and save replay across reloads. Verify bundle
-    sizes, both Blood Veils, the unique map and the consumable Regen Extension Factor on actual
-    replacement paths.
-    [Development grants](granting.md) tested examples of these kinds independently.
-*   Walk the exit-side route and check which placements can hold progression. Resolve the
-    [remaining map overlaps](poptracker.md#map-calibration), the Mistle and off-floor
-    positions, compare each label and marker in the game and test the full pack at use size.
-
+*   **Before players use the 34-check catalog (#124, needs the game).** In the game, replacement
+    was verified only at Add4 and the Coin (ground), the first chest (a weapon) and Oliver. A
+    release whose gain isn't the one the withhold expects would give the vanilla item as well as
+    the check, so replace and report a sample of each new case on Steam: a bundle (C, Regen
+    Inducer ×5), the map at UC5 after the level change to `St02_St05_GameBP`, the Regen Extension
+    Factor (R3), UC7 past the arena, and a veil chest (BP_ItemBox3_1607 or BP_ItemBox4_2171).
+    Deliver a bundle, the map and a veil as receipts. Run `task game-test` with 27 published
+    ground rules and six chest rules (the measured budgets had three and one), hide a collected
+    ground item on each level, and save, reload and cold Continue with pending extra-block
+    checks. Restore the disposable saves afterwards.
+*   Walk the exit-side route and check which placements can hold progression, which decides
+    UC5's and UC7's Seal restriction. Resolve the [remaining map overlaps](poptracker.md#map-calibration),
+    the Mistle and off-floor positions, compare each label and marker in the game and test the
+    full pack at use size; until then the 29 new checks have no map marker.
+*   The save binding doesn't record the data version: a character bound to a data version 2
+    room would treat a new room with the same seed name and slot as its own
+    ([data/README.md](../data/README.md#data-version-3)). Use fresh rooms and characters.
 *   Trace the file encoding and exercise a safe suppression and mark-taken path in the save
     and M4 work (#17, #20). The RCU trace stops at the game's hold-record lookup.
 *   Outside RCU, verify the Gaol ending variants' durable signal, first-kill unique drops with

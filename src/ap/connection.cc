@@ -227,11 +227,12 @@ static void ProposeBinding(ue::GameThread game_thread, Saves& state,
   // The rig IDs are valid only in Vein's slot in the fixed #19 fixture, the catalog's only in a
   // generated room with the slot data this mod reads.
   const bool rig = RigChecks(state);
-  const OwnedChecks owned{.rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
-                          .generated = (!rig && OwnsPickup(state)) ||
-                                       std::ranges::any_of(kReported, [&](Ground placement) {
-                                         return state.client->Collected(GroundLocation(placement));
-                                       })};
+  const OwnedChecks owned{
+      .rig = (rig && OwnsPickup(state)) || state.client->Collected(kRigPickup),
+      .generated = (!rig && OwnsPickup(state)) ||
+                   std::ranges::any_of(ReportedPlacements(), [&](Ground placement) {
+                     return state.client->Collected(GroundLocation(placement));
+                   })};
   if (!BindingAllowed(rig, owned, ProposedRoomCompatible(state), proposal.seed, proposal.slot)) {
     if (state.client->AnswerBind(proposal.proposal_id, archipelago::BindDecision::kDecline)) {
       RequestDisconnect(state, true);

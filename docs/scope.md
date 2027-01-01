@@ -580,7 +580,7 @@ provenance, not a verified permission. Show only what is verified: no locks, dir
 requirements without evidence. Calibrate markers against census coordinates and observed
 placements, including the approach and side of each wall, and record each override with its
 reason. The Underground's first five are calibrated (#129, [research](../research/poptracker.md#map-calibration));
-expand to all its checks next (#124).
+expand to all its checks next (#124); until then the pack is Checks Only.
 
 Use the [Dark Souls III pack](https://github.com/TVV1GK/DS3_AP_Maptracker) as a reference for
 map layout, [Lies of P](https://github.com/CaFlavien/Lies-of-P-Poptracker) for floor plans

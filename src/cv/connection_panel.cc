@@ -160,7 +160,67 @@ InventoryCursorState* CursorState() {
   return {};
 }
 
+// Retain only the obligation to switch the menu's mouse events back on.
+MenuMouseGate* GateState() {
+  static auto* const kSaved =
+      gml::mod::CurrentHost().State<MenuMouseGate>("cvap.menu-mouse-gate.v1");
+  return kSaved;
+}
+
+// Both groups resolve before any class check or call. Unresolved declarations keep an
+// obligation: a class check against them would mistake the menu for a replacement.
+[[nodiscard]] Result<void> GateReady() {
+  for (const auto* group : {&Ui().group, &Ui().panel_group, &Ui().mouse_group}) {
+    if (const auto ready = group->Ready(); !ready) return ready;
+  }
+  return {};
+}
+
+// The recorded menu if it is still the same live field menu, else empty.
+[[nodiscard]] ue::Object GateMenu(ue::GameThread thread, const InventoryOwner& owner) {
+  const auto live = ue::StillAt(thread, owner.menu_index, owner.menu);
+  if (!live || ue::NameOf(live) != owner.name || !Ui().menu.Is(live)) return {};
+  return live;
+}
+
+[[nodiscard]] Result<bool> ReadMouse(ue::GameThread thread, const InventoryOwner& owner) {
+  if (const auto ready = GateReady(); !ready) return std::unexpected(ready.error());
+  const auto live = GateMenu(thread, owner);
+  if (!live) return Fail("Settings mouse gate owner unavailable");
+  return Ui().mouse_enabled.Call(thread, live);
+}
+
+// A busy menu is retried. A replaced or renamed one needs no restore and is never written.
+[[nodiscard]] Result<void> WriteMouse(ue::GameThread thread, const InventoryOwner& owner,
+                                      bool enabled) {
+  if (const auto ready = GateReady(); !ready) return ready;
+  if (owner.Busy(thread)) return Fail("Settings mouse gate owner temporarily unavailable");
+  const auto live = GateMenu(thread, owner);
+  if (!live) {
+    if (enabled) return {};
+    return Fail("Settings mouse gate owner changed");
+  }
+  Ui().set_mouse_enabled.Call(thread, live, enabled);
+  // The setter runs game code. Read back only from the same menu.
+  if (GateMenu(thread, owner) != live) return Fail("Settings mouse gate owner changed");
+  if (Ui().mouse_enabled.Call(thread, live) != enabled) {
+    return Fail("the menu's mouse flag was not written");
+  }
+  return {};
+}
+
+[[nodiscard]] Result<void> OpenGate(ue::GameThread thread) {
+  auto* gate = GateState();
+  if (gate == nullptr) return {};
+  return RestoreMenuMouse(thread, *gate);
+}
+
+void RestoreMouseGate(ue::GameThread thread) {
+  entry::Run("restore Settings mouse gate", [&] { return OpenGate(thread); });
+}
+
 void Remove(ue::GameThread thread) {
+  RestoreMouseGate(thread);
   State().settings.reset();
   State().shown.reset();
   State().owner = {};
@@ -176,6 +236,12 @@ bool OpenStatsMenu(ue::GameThread thread, ue::Object menu) {
 }
 
 }  // namespace
+
+Result<void> RestoreMenuMouse(ue::GameThread game_thread, MenuMouseGate& gate) {
+  return gate.Open([game_thread](const InventoryOwner& owner, bool enabled) {
+    return WriteMouse(game_thread, owner, enabled);
+  });
+}
 
 Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
   const auto& ui = Ui();
@@ -436,7 +502,7 @@ struct SettingsWidgets {
   const auto label = Caption(thread, u"Settings");
   if (!label) return std::unexpected(label.error());
   const auto body = Caption(thread, u"Archipelago Settings\n\n" + shown.text +
-                                        u"\n\nRead only    ·    Click Settings to return");
+                                        u"\n\nActions disabled    ·    Click Settings to return");
   if (!body) return std::unexpected(body.error());
   const auto dialog = MakeCard(thread, tree, style, *body, PanelTint::kNeutral);
   if (!dialog) return std::unexpected(dialog.error());
@@ -554,6 +620,22 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
   return {};
 }
 
+// The view's own menu: the live field menu whose widget tree holds the panel.
+[[nodiscard]] Result<void> CloseGate(ue::GameThread thread) {
+  auto* gate = GateState();
+  if (gate == nullptr) return Fail("Settings mouse gate reload storage unavailable");
+  const auto menu = FieldMenu(thread, MenuRead::kPreview);
+  if (!menu) return std::unexpected(menu.error());
+  if (!*menu || ue::Outer(State().owner.tree) != *menu) return Fail("Settings menu changed");
+  const InventoryOwner owner{
+      .menu = *menu, .name = ue::NameOf(*menu), .menu_index = ue::ObjectIndex(*menu)};
+  return gate->Close(
+      owner, [thread](const InventoryOwner& held) { return ReadMouse(thread, held); },
+      [thread](const InventoryOwner& held, bool enabled) {
+        return WriteMouse(thread, held, enabled);
+      });
+}
+
 [[nodiscard]] Result<void> InspectSettings(ue::GameThread thread) {
   if (const auto ready = SettingsReady(); !ready) return ready;
   const auto widgets = ReadSettings(thread);
@@ -574,6 +656,8 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
   if (!panel.shown->current(thread) || panel.watch.Stopping()) return Fail("Settings expired");
 
   const bool show = change == Change::kShow;
+  // Stock mouse dispatch is off exactly while the dimmed view is open.
+  if (const auto gated = show ? CloseGate(thread) : OpenGate(thread); !gated) return gated;
   using enum SlateVisibility;
   const auto& ui = Ui();
   ui.visibility.set_visibility.Call(thread, widgets->dimmer, show ? kVisible : kHidden);
@@ -983,6 +1067,24 @@ static bool CanRemovePrior() {
   return queued;
 }
 
+#ifdef CVAP_DEV
+// A restore that failed on a busy menu, or one left by an earlier load, retried every six
+// ticks while no view is open.
+[[nodiscard]] static Result<void> QueueGateRestore(uint64_t tick) {
+  static bool pending = false;
+  static uint64_t next = 0;
+  if (pending || tick < next) return {};
+  next = tick + 6;
+  const auto queued = ue::QueueOnGameThread("Settings mouse gate", [](ue::GameThread thread) {
+    pending = false;
+    if (!(State().settings && State().settings->Visible())) RestoreMouseGate(thread);
+    return ue::Step::kDone;
+  });
+  pending = queued.has_value();
+  return queued;
+}
+#endif
+
 void OnConnectionPanelTick([[maybe_unused]] ue::GameThread game_thread) {
   if (Mounted().Pending() && CanRemovePrior()) {
     entry::Run("queue connection panel removal",
@@ -994,6 +1096,11 @@ void OnConnectionPanelTick([[maybe_unused]] ue::GameThread game_thread) {
       cursor != nullptr && cursor->Changed() && !panel.watch.Automatic()) {
     entry::Run("queue inventory cursor cleanup",
                [&] { return panel.watch.RetryCleanup(*cursor, ue::TickCount()); });
+  }
+  if (auto* gate = GateState();
+      gate != nullptr && gate->Closed() && !(panel.settings && panel.settings->Visible())) {
+    entry::Run("queue Settings mouse gate restore",
+               [&] { return QueueGateRestore(ue::TickCount()); });
   }
   const bool shown = panel.shown.has_value();
   if (!shown && !panel.watch.Automatic()) return;
@@ -1026,9 +1133,10 @@ void OnConnectionPanelTick([[maybe_unused]] ue::GameThread game_thread) {
 }
 
 #ifdef CVAP_DEV
-// std-exception: hot-reload until #97 -- only a live game thread may restore the menu flag.
-// A final unload during a stall or a busy owner can leave this development-only
-// preference, and the Settings widgets, on the surviving inventory. No handler or
+// std-exception: hot-reload until #97 -- only a live game thread may restore the menu flags.
+// A final unload during a stall or a busy owner can leave these development-only
+// preferences (the cursor exemption and, with the view open, stock mouse events off), and
+// the Settings widgets, on the surviving inventory. No handler or
 // pointer to mod code stays with them; an open dimmer keeps taking left clicks until
 // the menu goes. A later load removes the recorded root. Close the Settings view and
 // the inventory before unloading (research/connection-ui.md, "Settings control").

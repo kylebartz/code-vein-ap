@@ -340,6 +340,62 @@ Address FindLabelMethod(Address table, std::string_view operation) {
 }
 
 #ifdef CVAP_DEV
+namespace {
+// Steam 1.53.93354 UStrProperty table (the Dumper-7 idmap's UStrProperty_VFT), at the text table's
+// lifetime slots (research/connection-ui.md, "Text entry and ownership"). Checked apart from the
+// label slots: a draft slot that fails leaves pickup labels as they were.
+constexpr Address kStringTable = 0x30f63b8;
+constexpr std::array kDraftSlots = {
+    LabelSlot{.operation = "initialize",
+              .table = kStringTable,
+              .offset = 0x2d8,
+              .entry = 0xe9c650,
+              .body = kSignatures.string_initialize},
+    LabelSlot{.operation = "destroy",
+              .table = kStringTable,
+              .offset = 0x2d0,
+              .entry = 0xe68010,
+              .body = kSignatures.string_destroy},
+};
+
+// Zero until CheckDraftMethods passed for every slot, so an unchecked slot is unsupported.
+std::array<Address, kDraftSlots.size()> draft_bodies{};
+}  // namespace
+
+Result<void> CheckDraftMethods(const gml::mod::Host& host) {
+  if (Detect() != &kBuilds.front()) return Fail("unsupported build for draft text");
+
+  const Image image = MainModule();
+  std::array<Address, kDraftSlots.size()> found{};
+  for (std::size_t i = 0; i < kDraftSlots.size(); ++i) {
+    const auto& slot = kDraftSlots.at(i);
+    const auto body = Find(host, image, slot.body);
+    if (!body) return std::unexpected(body.error());
+    if (LabelEntry(image.base, slot, *body) == 0) {
+      return Fail(std::format("unexpected draft method for string {}", slot.operation));
+    }
+    found.at(i) = *body;
+  }
+  draft_bodies = found;
+  return {};
+}
+
+Address FindDraftMethod(Address table, std::string_view operation) {
+  if (operation != "initialize" && operation != "destroy") return 0;
+  const Address base = MainModuleHeaders().base;
+  // The text slots are the label finder's; the draft finder only reads them.
+  if (table == base + kTextTable) return FindLabelMethod(table, operation);
+  Address selected = 0;
+  for (std::size_t i = 0; i < kDraftSlots.size(); ++i) {
+    const auto& slot = kDraftSlots.at(i);
+    if (table != base + slot.table) continue;
+    const auto entry = LabelEntry(base, slot, draft_bodies.at(i));
+    if (entry == 0) return 0;
+    if (operation == slot.operation) selected = entry;
+  }
+  return selected;
+}
+
 std::optional<Address> ExpectedAddress(std::string_view name) {
   const Build* build = Detect();
   if (build == nullptr) return std::nullopt;

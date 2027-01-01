@@ -1,4 +1,4 @@
-"""World framework checks against the preview or the offline #124 catalog and slot contract."""
+"""World framework checks against the 34-check catalog, or the preview fixture, and slot contract."""
 
 from collections import Counter
 import os
@@ -14,8 +14,8 @@ OLIVER = 611003
 SEAL = 610004
 GATED = {OLIVER}
 # Choose the oracle independently of the package under test. See data/README.md and the
-# placement journal in research/checks-rcu.md.
-UNDERGROUND = os.environ.get("CODE_VEIN_TEST_UNDERGROUND") == "1"
+# placement journal in research/checks-rcu.md. The preview fixture is opt-in.
+UNDERGROUND = os.environ.get("CODE_VEIN_TEST_PREVIEW") != "1"
 if UNDERGROUND:
     BASE_CHECKS.update(range(611005, 611034))
     BASE_ITEMS.update(range(610005, 610025))

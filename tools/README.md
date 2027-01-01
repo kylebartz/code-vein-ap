@@ -7,7 +7,7 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 
 | Tool | Task | Does |
 |---|---|---|
-| `ap_generated_room.py` | `task ap-generated-room AP_PYTHON=<venv Python> -- generate\|serve\|rehearse\|check\|collect\|status` | generates #79's two-slot rooms from the packaged apworld, serves one and scripts Script, or rehearses #125's route on loopback ([below](#generated-rooms)) |
+| `ap_generated_room.py` | `task ap-generated-room AP_PYTHON=<venv Python> -- generate\|serve\|rehearse\|underground\|check\|collect\|status` | generates two-slot rooms from the packaged apworld, serves one and scripts Script, or rehearses #125's route and #124's data version 3 rooms on loopback ([below](#generated-rooms)) |
 | `ap_test_rig.py` | `task ap-test-rig AP_PYTHON=<venv Python> -- smoke\|serve\|check` | runs a local Archipelago MultiServer and scripts the second slot for M3 delivery ([below](#archipelago-delivery-rig)) |
 | `census/` (C#) | `task census-extract [GAME_DIR=<install or copy>]` (`task census-build` builds it) | reads the paks with CUE4Parse and writes `local/census/`: every placed actor that holds or gives something (ground items, chests, boss areas, Mistles: map, actor, class chain, position, properties), every article (asset, class, English name, properties) and every data table that names an article, as JSON lines; the map screen's meshes (`SM_Radar_AssetLayout_*`) as triangles and the placed doors, ladders and mist walls, for `radar_map.py`; plus `manifest.json` (counts, failures). Decides nothing; below, "The census" |
 | `census.py` | `task census [-- --manual <file> --guide <tsv>]` | from the extract and the community's lists: placements per area and kind, each candidate key's collisions game-wide, and the community's locations matched to the placements per area by vanilla item; writes `local/census/report.md` and TSVs (placements, articles, collisions, mismatches) (`research/locations.md`) |
@@ -15,13 +15,14 @@ mod's own sources instead (`source_checks.py`), and one the files copied from ga
 | `game_files.py` | `task game-id GAME_DIR=<install>`, `task game-copy GAME_DIR=<install>` | prints the build of an install (from the exe's SHA-256); copies the exe and paks into `local/game/` with a `VERSION` file |
 | `game_test.py` | `task game-test [HOST_PORT=<host>:<port>] [-- --allow-skip]` | reloads the mod in the running game through the hot-reload host, sends `test` and checks its reply against `tests/game/suites.txt`: exits 1 on a failed or skipped suite, one missing or not listed, or no connection (README, "Tests") |
 | `host.py` | `task host -- [-o <file>] <command> [HOST_PORT=<host>:<port>]` | sends one command to the hot-reload host (`status`, `reload`, `load`, `unload`, `log [lines]`; anything else goes to the mod, e.g. `engine`) and prints the reply, or writes it to a file with `-o`; exits 1 on an error reply or no connection |
+| `loader_check.py` | `task release-candidate VERSION=<version>` | checks the winmm.dll release candidate's mod ZIP (#139): exactly the files in its `LAYOUT`, no development install, every export of `src/loader/winmm.def` forwarded to the system's winmm.dll and nothing else exported but the mod's contract, no import of winmm.dll, the version, no development command, every library's notice; exits 1 on any problem ([research](../research/release-loader.md)) |
 | `pickup_icon.py` | `task pickup-icon` | stages or checks the [licensed pickup icon and import settings](../assets/README.md) and straight BGRA8 pixels in `local/pickup-icon/` using only Python |
 | `pickup_texture.py` | `task pickup-texture` | writes the checked pickup icon as a cooked UE 4.18 one-mip `PF_B8G8R8A8` UI texture package (`/Game/CodeVeinAP/T_Archipelago`) in its own stored v4 pak, with `THIRD-PARTY-NOTICES.txt` (its MIT notice) beside it, into `local/pickup-texture/`; written from the format alone, no game file read. The build runs it with `--assets assets/archipelago --output` into its own folder and installs both files, so deploys and releases ship them ([research](../research/native-ui.md#a-texture-package-135)) |
 | `radar_map.py` | `task radar-map [-- --build <build> --preview]` | draws each area of `poptracker/maps/*.toml` from the census's map meshes (floors, walls, stairs, Mistles, doors, ladders), places its checks' markers and writes a versioned bundle with each file's SHA-256 to `local/poptracker-maps/`, which `poptracker/package.py --maps` requires to ship the map ([research](../research/poptracker.md#map-129)) |
 | `release.py` | `task package VERSION=<version>` (in `task verify`), `task release-check VERSION=<version> COMMIT=<commit>` | `assemble` writes a release's `SHA256SUMS`, `provenance.json` and `NOTES.md` beside its three downloads; `check`, the preflight, checks a staged set against the checkout alone (files, ZIP integrity and reproducible members, the DLL's version, the apworld's members, the pack's variant and whole tracker payload, checksums and provenance): exits 1 on any problem (README, "Releases") |
 | `saves.py` | `task saves`, `task save-backup SAVE_SET=<name> [NOTE=…]`, `task save-restore SAVE_SET=<name>` (`SAVE_DIR=` off Windows) | lists, makes and restores named copies of the `SaveGames` folder in `local/saves/`; a restore keeps what it replaced as `_previous` (README, "Test saves") |
 | `sdk_diff.py` | `task sdk-diff [DUMP=<file>] [SDK=<Dumpspace folder>]` | compares the mod's type dump (`task host -- -o local/dump/types.txt dump`) with a Dumper-7 SDK's `Dumpspace` JSON (default: the first under `local/sdk/`): types, supers, sizes, member offsets, functions' flags, addresses and parameters, enum values, through Dumper-7's renames. Prints a summary and writes the differences to `local/dump/sdk-diff.txt` |
-| `shared_data.py` | `task shared-data` (in `task verify`) | validates the reviewed catalog, writes three consumer tables to `build/shared-data/` ([contract](../data/README.md)); `-- --underground` writes the offline #124 tables, with `underground_data.h`, to `build/underground/` |
+| `shared_data.py` | `task shared-data` (in `task verify`) | validates the reviewed catalog, writes the 34-check catalog's three consumer tables to `build/shared-data/` ([contract](../data/README.md)); `-- --preview` writes the five-check test fixture, with `preview_data.h`, to `build/preview/` |
 | `shared_check.py` | `task source-checks` (in `task verify`) | checks that each file listed in `shared.txt` is byte for byte game-mod-libs' at the pinned commit (the copy CMake fetched); exits 1 on a difference or a missing file |
 | `source_checks.py` | `task source-checks` (in `task verify`) | checks the mod's sources for the types clang-tidy can't ban: no `std::thread` (only `std::jthread`), no file streams outside `src/dev/`. Exits 1 on any problem. The markers (`NOLINT`, `std-exception`) are game-mod-libs' shared check, configured by `markers.toml` |
 | `sigscan.py` | `task sigscan [GAME_DIR=<folder or exe>]` | checks every signature in `src/build/internal/build/signatures.inc` against an exe (default `local/game/`): one match, the section, and the RVA it resolves to, against the one recorded for the build; an implementation's pattern is searched in its thunk at the RVA recorded for the build, as the mod does, and a member function's (`kVtable`) entry read from the vtable recorded for it (`CVAP_VTABLE`). Exits 1 if any fails |
@@ -112,12 +113,16 @@ See [the wire evidence and limits](../research/ap-test-rig.md).
 ### Generated rooms
 
 `tools/ap_generated_room.py` (`task ap-generated-room`) uses the same checkout and interpreter with
-the packaged apworld (`task -d apworld package`). It plays two players, Vein and Script, both Code
-Vein, in the rooms #79 uses:
+a packaged apworld, given as `--apworld`. It plays two players, Vein and Script, both Code Vein.
+The rooms #79, #108, #113 and #125's Seal rehearsal use are fixtures of the five-check preview
+catalog: they need the preview package, `python3 -E -s apworld/package.py --preview`, which
+writes `build/preview/codevein.apworld`. The `v3` rooms below need the default package, with
+data version 3. Each command reads `codevein/world.json` from the package and refuses the other
+version before it generates anything:
 
 ```sh
-task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- generate --room a --apworld build/apworld/codevein.apworld
-task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- serve --room a --apworld build/apworld/codevein.apworld --port 38281
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- generate --room a --apworld build/preview/codevein.apworld
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- serve --room a --apworld build/preview/codevein.apworld --port 38281
 ```
 
 `generate` copies the apworld into the checkout's `custom_worlds`, writes both player files and
@@ -168,8 +173,41 @@ a scripted Vein in a fresh room, then compares both slots' final checks and rece
 `Goal` with the route's and stops; it exits 1 on any difference:
 
 ```sh
-task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- rehearse --apworld build/apworld/codevein.apworld
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- rehearse --apworld build/preview/codevein.apworld
 ```
+
+#### Data version 3 rooms (#124, #125)
+
+Four rooms cover #124's catalog in each option state. Both slots get the room's options:
+
+| Room | Seed | `extra_pickups` | `oliver_seal` | Checks per slot |
+|---|---|---|---|---|
+| `v3` | 124101 | false | false | 33 |
+| `v3-coin` | 124102 | true | false | 34 |
+| `v3-seal` | 124103 | false | true | 33 |
+| `v3-seal-coin` | 124104 | true | true | 34 |
+
+`generate` and `serve` accept these rooms and check each slot's checks, its slot data
+(`data_version` 3 and both features) and exactly one Seal for it when `oliver_seal` is on. The
+Seal must not be behind its own slot's gate. `underground` generates each room, or only the rooms
+given with `--room`, and serves it on a fresh loopback MultiServer. The scripted players then
+check every location in a fixed order: the two slots alternate, and each takes its lowest
+unchecked location. With the Seal on, a slot's gated checks (Oliver 611003 and the exit-side
+pickups 611026 and 611028) wait until its own Seal is in its receipts from the server. A route
+where neither slot can move fails as stalled. Both players reconnect when Vein is halfway, and
+the room must keep their checks. Each receipt is compared with the generated placement for the
+check just sent, at the next index of the server's whole list. After the route, each slot's
+`ClientStatus` must be below Goal until that slot sends its own `StatusUpdate`. A cold Continue
+replay of Vein's log and goal must change nothing. The final checks and receipts of each slot,
+from index 0, must match the placements in check order. A difference exits 1, and the server
+stops either way:
+
+```sh
+task ap-generated-room AP_PYTHON=local/ap-test-rig/venv/bin/python -- underground --apworld build/apworld/codevein.apworld
+```
+
+The run folders stay under `local/ap-test-rig/generated-*/`, which git ignores. They hold the
+spoiler, the room and the server transcript.
 
 ## Frida scripts
 

@@ -68,6 +68,13 @@ option(
   "Development build: the dev layer, the hot-reload host and debug symbols"
   ON
 )
+# The release candidate (#139, research/release-loader.md): the mod in a winmm.dll that the game
+# loads by itself, in place of scripts/code-vein-ap.dll. Release builds only, and off until it is
+# verified in the game: the *-release-winmm presets turn it on.
+option(CODE_VEIN_AP_WINMM "Release candidate: the mod linked into a winmm.dll proxy" OFF)
+if(CODE_VEIN_AP_WINMM AND CODE_VEIN_AP_DEV)
+  message(FATAL_ERROR "CODE_VEIN_AP_WINMM is for release builds (CODE_VEIN_AP_DEV=OFF)")
+endif()
 # The DLL needs Windows; without it (the native and the test presets) only the layers and their
 # tests are built.
 if(WIN32)
