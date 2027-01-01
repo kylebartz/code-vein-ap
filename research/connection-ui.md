@@ -2096,13 +2096,25 @@ this checkout.
     the same enabled control for the same owner and action. Stock drags must stay paired
     and the dimmer must block background actions. The [menu scope](../docs/scope.md#connection-menus)
     does not require identifying the physical device behind a pointer event.
-*   **UMG and other inputs (open).** The Steam SDK's pressed, released and clicked
-    delegates carry no pointer event. Verify that `UButton` applies the intended click,
-    touch and focus settings and forwards the Slate events in order. The scanned Slate
-    code also has keyboard and touch branches. It does not establish that a second button
-    cancels a held primary press as the receiver requires. Test that case, deactivation,
-    capture loss followed by an unrelated up, a fresh click, and blocking behind the
-    dimmer before enabling actions. No button hooks or delegate arrays were added.
+*   **UMG forwarding (static, Steam 1.53.93354).** `UButton::RebuildWidget`
+    (`0x14D1278E0`) passes click method, touch method and focusability from offsets
+    `+0x370`, `+0x371` and `+0x372` into Slate arguments at `+0x460`, `+0x464` and
+    `+0x5F0`. `SButton::Construct` (`0x14A5AF120`) applies them and clears the pressed
+    bit. Set and read back all three properties before mounting. The initial press method
+    for keyboard activation stays at its default of zero. The weak callbacks for pressed,
+    released and clicked (`0x14D292C70`, `0x14D292E40`, `0x14D292850`) each broadcast
+    their corresponding UMG event. Clicked returns a handled reply. A successful mouse
+    gesture therefore gives Pressed, Released, Clicked in that order.
+*   **Mixed buttons (#97).** While the primary button is held, Slate leaves a secondary
+    or middle down unhandled. The primary up can click while the other button is down.
+    If the other up comes first and reaches this widget, the tail at `0x14A624C18` can
+    request capture release on an unhandled reply. Whether Slate honors that request
+    remains open. Neither handler checks the set of other held buttons.
+    `PointerReceiver` cancels in both orders. The three UMG callbacks carry no pointer
+    event and cannot enforce that rule alone. Preserve cancellation for Settings. Test
+    both release orders with right and middle buttons, including any action behind the
+    dimmer or after it closes. Also test deactivation, loss followed by an unrelated up,
+    a fresh click, touch and keyboard focus. No button hooks or delegate arrays were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview
