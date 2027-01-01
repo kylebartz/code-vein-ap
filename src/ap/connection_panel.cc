@@ -529,7 +529,9 @@ class ConfiguredActions {
       if (!reply.request) return cv::ActionView{.message = u"Request rejected", .offer = {}};
       queued_ = reply.queued;
     }
-    if (queued_) return cv::ActionView{.message = u"Request queued", .offer = {}};
+    if (queued_) {
+      return cv::ActionView{.message = u"Request queued. Reopen Stats to refresh.", .offer = {}};
+    }
     return Actions(session.View());
   }
 
@@ -564,7 +566,7 @@ Progress Inspect(const BindPromptView& shown) {
 }
 
 cv::ActionView BindingQuestion(const BindOffer& offer) {
-  return {.message = u"Bind this character?",
+  return {.message = u"Bind this character? Reopen Stats to verify.",
           .confirm_bind = true,
           .offer = u"Seed   " + ue::ToUtf16(offer.room.seed) + u"\nSlot   " +
                    ue::ToUtf16(offer.room.slot_name) + u"\nChecks to merge   " +

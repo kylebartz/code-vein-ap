@@ -230,7 +230,7 @@ TEST_CASE("Stats asks for consent on the verified unbound character") {
         const auto refreshed = send(kRefresh);
         REQUIRE(refreshed);
         if (!refreshed->confirm_bind) return false;
-        CHECK_EQ(refreshed->message, u"Bind this character?");
+        CHECK_EQ(refreshed->message, u"Bind this character? Reopen Stats to verify.");
         CHECK_EQ(refreshed->offer, u"Seed   CodeVeinDelivery\nSlot   Vein\nChecks to merge   0");
         return true;
       }));

@@ -541,6 +541,21 @@ constexpr AnchorData kStatus{.left = 620, .top = 682, .right = 680, .bottom = 68
 constexpr AnchorData kPrimary{.left = 620, .top = 762, .right = 332, .bottom = 84};
 constexpr AnchorData kSecondary{.left = 968, .top = 762, .right = 332, .bottom = 84};
 
+constexpr AnchorData OfferPlacement(float width, float height) {
+  const float span = std::max(kDialog.right, width);
+  return {.left = (kScreen.right - span) / 2,
+          .top = kDialog.top - 20 - height,
+          .right = span,
+          .bottom = height};
+}
+
+// The three lines on Steam were about 300 x 96 on the logical canvas. Keep
+// them above the dialog, clear of the Stats header (research/connection-ui.md).
+static_assert(OfferPlacement(300, 96).left == kDialog.left);
+static_assert(OfferPlacement(300, 96).top == kDialog.top - 20 - 96);
+static_assert(OfferPlacement(1400, 280).left == 260);
+static_assert(OfferPlacement(1400, 280).top == 110);
+
 [[nodiscard]] Result<int32_t> FrontOrder(ue::GameThread thread, ue::Object canvas) {
   const auto& ui = Ui();
   const auto count = ui.panel.get_children_count.Call(thread, canvas);
@@ -854,13 +869,15 @@ bool ActionChild(ue::GameThread thread, ue::Object layer, int32_t position, Priv
   return ShowControl(thread, label, kHitTestInvisible, bounds);
 }
 
-bool OfferVisible(ue::GameThread thread, ue::Object label, const ActionView& view) {
+std::optional<Vector2D> VisibleOfferSize(ue::GameThread thread, ue::Object label,
+                                         const ActionView& view) {
   const auto& ui = Ui();
   if (ui.action_widget.visible.Call(thread, label) != SlateVisibility::kHitTestInvisible) {
-    return false;
+    return std::nullopt;
   }
   const auto size = ui.visibility.get_desired_size.Call(thread, label);
-  return view.OfferFits(size.x, size.y);
+  if (!view.OfferFits(size.x, size.y)) return std::nullopt;
+  return size;
 }
 
 [[nodiscard]] Result<void> DisplayActions(ue::GameThread thread, ActionWidgets& widgets,
@@ -871,8 +888,13 @@ bool OfferVisible(ue::GameThread thread, ue::Object label, const ActionView& vie
   if (!message) return message;
   const auto offer = ShowLabel(thread, widgets.offer.widget, view.offer, kOfferArea);
   if (!offer) return offer;
-  if (view.confirm_bind && !OfferVisible(thread, widgets.offer.widget, view)) {
-    return Fail("Settings offer does not fit");
+  if (view.confirm_bind) {
+    const auto size = VisibleOfferSize(thread, widgets.offer.widget, view);
+    if (!size) return Fail("Settings offer does not fit");
+    const auto& ui = Ui();
+    const auto slot = ui.widget_slot.Read(widgets.offer.widget);
+    if (!ui.canvas_slot.Is(slot)) return Fail("Settings offer slot missing");
+    ui.canvas_slot.set_layout.Call(thread, slot, OfferPlacement(size->x, size->y));
   }
   for (std::size_t i = 0; i < kButtons.size(); ++i) {
     const auto visible = view.Shows(kButtons.at(i).target) ? kVisible : kHidden;
@@ -924,7 +946,7 @@ ActionEvent ToActionEvent(ButtonEdge edge) {
     return Fail("Settings action expired");
   }
   if (target == SettingsAction::kYes && widgets.view.confirm_bind &&
-      !OfferVisible(thread, widgets.offer.widget, widgets.view)) {
+      !VisibleOfferSize(thread, widgets.offer.widget, widgets.view)) {
     return Fail("Settings offer no longer visible");
   }
   const ActionInput input{.owner = widgets.owner,

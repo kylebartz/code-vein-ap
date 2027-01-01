@@ -282,7 +282,7 @@ and lock released.
 
 ## Dummy draft read
 
-**Status:** static (Steam 1.53.93354 code) and offline (fake engine); not run in the game.
+**Status:** matched once on Steam 1.53.93354 at the title (development `16bdfc6a`).
 
 The development command `settings-dummy-read` takes no arguments. On the game thread it makes
 one fresh `AppEditableTextBox` through the opted-in editor natives, masked and read-only, with
@@ -330,8 +330,9 @@ The fake engine supplies a box in place of the native spawn. It exercises conver
 comparison, blanking and cleanup failures. The interior NUL test reached conversion
 before the input check and now fails before initialization. The linked Windows cross builds
 contained the command name and the fixed UTF-16 sample once each in development and
-neither in release. Steam still needs to verify creation with the game instance as outer
-and the full read and cleanup cycle.
+neither in release. On Steam the command returned `settings dummy read: matched` with
+no visible field. This covers the native spawn with a game instance outer, the comparison
+and the empty read after blanking. It says nothing about mounted editors or real credentials.
 
 ## Single field edit box
 
@@ -2068,6 +2069,57 @@ detaching with an editor left (1), allowing editing regardless of reading (2), s
 check (2), not marking a failed `Allow` lost (2), taking a retired editor's place with the
 configured endpoint (2) and never clearing the mark (2).
 
+### First binding on Steam
+
+On January 1, 2027, development `16bdfc6a` ran on Steam 1.53.93354, game Offline,
+3840×2160. A disposable profile started with no character files. The local v3 server
+used generator seed 140114. After native New Game the mod verified the first normal
+save in game slot 0. Stats showed Unbound after `auto-stats 1` and `settings-actions 1`.
+No credentials were editable.
+
+Moving directly onto Settings and clicking immediately retired the panel once with
+`ambiguous Settings gesture or focus change`. Waiting for hover before clicking worked.
+Dragging off Connect and backing out sent no request. Reopening and clicking Connect
+showed seed 33583080539547898152, slot Vein and zero checks to merge. All three lines
+were readable but overlapped the stock Stats area. Choosing **No** disconnected once and left the
+character unbound. A fresh Connect showed the same values. **Yes** produced one binding to
+AP slot 1 with zero checks merged. The dialog disappeared before the success message
+could be verified. Reopening Stats showed the expected Online identity. Tracker reads
+for both players showed zero checks and receipts before and after both decisions.
+
+The first save had a 106-byte unbound record. Confirmation changed the live character.
+The character file still had its original hash until a normal rest at the tutorial
+Mistle at 05:01:38. The stock pause-menu quit left that second hash unchanged.
+The Load list showed only the test character with that timestamp. Native Load and
+Continue after a full game restart each restored 128 bytes from game slot 0,
+connected once as AP slot 1 and showed the same pair on Stats. Neither repeated
+the binding. The tutorial restarted its movement lesson on Load. These results
+cover AP identity, not persistence of tutorial progress or collected items.
+
+With the bound character, disabling read-only Settings restored the menu's mouse
+flag. In action mode a left click over a weapon behind the dimmer left the dialog
+open. Dragging onto or off Reconnect caused no handshake. Choosing **No** at
+Disconnect stayed online. **Yes** disconnected once. Reopening Stats showed Offline
+with the same pair. Connect and Reconnect each added one handshake. The old status
+remained visible alongside “Request queued” until reopening. Hot reload with the
+dialog open removed it, restored stock mouse dispatch and hid the cursor. Both
+reloads recovered the binding. No checks or receipts appeared through teardown.
+Capture loss, other mouse buttons and an interrupted server remain untested here.
+
+The in-game runner passed 15 of 16 suites, including performance and reload. It
+exited nonzero because no boss arena was loaded. The short button samples peaked
+at 1.5 µs, with too few calls for a budget verdict. The longest connection panel
+step in the interval containing confirmation was **5.3 ms**. The character save
+hooks step reached **5.6 ms** in the cold startup interval and **3.8 ms** after
+the second reload. These exceeded 2 ms. Other intervals also had session reads
+over 20 µs. The measurements do not isolate the cause within each step.
+
+After this trial the development dialog positions the measured offer immediately
+above Settings, aligned left for short text and centered for wider names. The
+binding question and queued result direct the player to reopen Stats. A binding
+changes the identity generation and retires the old view. Do not depend on its
+last message staying visible. The new placement and wording still need a Steam check.
+
 ### Configured Settings buttons
 
 **Experimental, development only (#97, #99).** With automatic Stats enabled and the
@@ -2097,7 +2149,8 @@ the character stays unbound. A failed carrier write or readback after commitment
 can leave the client bound. Both paths retire the matching request and disconnect
 once, including when the dialog closes. The dialog then withholds Connect unless it can
 verify the same unbound character. The tests simulate button events. Rendering,
-glyph coverage, clipping and native input still need a Steam trial.
+glyph coverage, clipping and native input beyond the [first binding trial](#first-binding-on-steam)
+remain open.
 
 For a bound character, five buttons cover connection changes and confirmation.
 The hover-gated checkbox only opens and closes Settings. The separate `settings-control 1`
@@ -2122,7 +2175,8 @@ The caption checks the attachment and character, and the policy checks status ag
 before submitting. A loopback test drives the caption through reconnect, duplicate click,
 disconnect with No and Yes, fresh Connect after teardown and cancellation on hide, owner
 change or an unreadable character. The observer tests exercise the queue separately.
-The static Steam signatures each match once. No Steam input or performance run yet.
+The static Steam signatures each match once.
+See the [Steam trial](#first-binding-on-steam) for the subset exercised.
 
 For a disposable Steam trial, check the modal background and drag-off first, then No,
 Yes and a fresh Connect. Check one reconnect per click, stock Back, lost capture, field
@@ -2131,7 +2185,7 @@ budgets while armed. Leave credentials out of the evidence.
 
 ### Settings mouse gate
 
-**Development only, offline so far (#97).** The dimmed view switches the field menu's stock
+**Development only (#97).** The dimmed view switches the field menu's stock
 mouse dispatch off while it is open, through `MenuBase.SetEnableMouseEvent` (the gate in
 [Native source for the adapter](#native-source-for-the-adapter)). `cv::MenuMouseGate` keeps
 the obligation as plain host state, as the [cursor](#automatic-inventory-cursor) does.
@@ -2308,7 +2362,7 @@ name bound to the character.
 Changing the test carrier to Script makes the handshake assertion fail. Changing only
 the name passed to Connect does not. The library chooses the bound name itself
 (game-mod-libs archipelago/SPEC.md, "A bound save").
-No Steam menu has invoked these requests yet.
+The [first binding trial](#first-binding-on-steam) exercised configured requests on Steam.
 
 ## Bounded Offline proof plan
 

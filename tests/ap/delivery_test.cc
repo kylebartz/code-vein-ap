@@ -1458,6 +1458,7 @@ TEST_CASE("Stats actions dispatch configured requests for only the displayed att
     CHECK_FALSE(view->message.contains(u"config-secret"));
     SUBCASE("one reconnect even on a duplicate click") {
       const auto sent = click(kReconnect);
+      CHECK_EQ(sent.message, u"Request queued. Reopen Stats to refresh.");
       CHECK_FALSE(sent.reconnect);
       CHECK_FALSE(sent.message.contains(u"config-secret"));
       const auto duplicate = send(kClicked, kReconnect);
