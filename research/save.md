@@ -296,6 +296,28 @@ failed write. Steam completed the natural save paths in this run.
 
 [first-save-evidence]: https://github.com/kylebartz/code-vein-ap/issues/96#issuecomment-8101284469
 
+### Verification after loading
+
+Load Game and Continue attach only after the field settles. The binding-load job reads the
+active character's own carrier and decides from it alone. A character without a carrier stays
+vanilla and unattached. An unreadable carrier attaches nothing. A bound character of the other
+kind of room attaches but is refused the placements. The library refuses a save bound to another
+seed or slot (`BindingProblem`). With a room configured, the field then shows one native notice
+for that load (#99):
+
+*   no carrier: "This character has no Archipelago record. Start a new Offline game."
+*   a header, length, padding or binding that can't be decoded: "This character's Archipelago
+    record can't be read, so it can't connect." An invalidated record is a write in progress or
+    interrupted, and a failed slot lookup is retried, so neither is called damage.
+*   the other kind of room, or the attached binding's own `BindingProblem`: "This character
+    belongs to a different room. Check your server." A later `Connected` drops the second
+    reason untold.
+
+An eligible unbound or bound character and a new character before its first snapshot get none.
+Online keeps its own warning. The notice waits for the field HUD like that warning and is
+dropped at the title, a new game or another load. Portable tests only (`tests/ap/resume_test.cc`);
+no Steam run.
+
 ## Held Found budget
 
 Issue #98 pinned game-mod-libs `e64ae13` ([its specification][spec-held-found]; the exact
@@ -517,7 +539,8 @@ only. See [connection menus](../docs/scope.md#connection-menus).
     with a spent item, an offline pickup and held receipts: each load matched its binding.
     A stop during the save's file write is untested.
 *   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) verifies the loaded
-    character before AP play. Test an unbound mod
+    character before AP play. Verify [field notices](#verification-after-loading) in Steam
+    and return an ineligible Continue target to character selection. Test an unbound mod
     character, loading a damaged slot, and a list without an eligible character.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md

@@ -87,6 +87,11 @@ struct PickupIdentity {
   std::string save_id;
 };
 
+// Presentation only: why the loaded character can't play Archipelago, told once in its field with
+// a room configured. kOtherRoom comes from the library's BindingProblem for the attached binding
+// and is dropped by the next Connected event; every reason is dropped when the load ends.
+enum class LoadNotice : uint8_t { kNone, kNoRecord, kUnreadable, kOtherKind, kOtherRoom };
+
 // Presentation only. The server broadcasts the winning team and slot to the whole room.
 enum class GoalNotice : uint8_t { kWaiting, kPending, kConsumed };
 
@@ -227,6 +232,10 @@ struct Saves {
   bool online_warning_done = false;
   bool online_warning_queued = false;
   uint32_t online_warning_wait_ticks = 0;
+  LoadNotice load_notice = LoadNotice::kNone;
+  bool load_notice_shown = false;
+  bool load_notice_queued = false;
+  uint32_t load_notice_wait_ticks = 0;
   bool retried_attachment = false;
   bool attachment_delayed = false;
   bool first_attachment = true;

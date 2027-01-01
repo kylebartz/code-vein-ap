@@ -7,6 +7,7 @@
 #include <windows.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -132,6 +133,9 @@ static void Unload(Saves& state, bool new_game) {
   state.online_load = false;
   state.online_warning_done = false;
   state.online_warning_wait_ticks = 0;
+  state.load_notice = runtime::LoadNotice::kNone;
+  state.load_notice_shown = false;
+  state.load_notice_wait_ticks = 0;
   state.awaiting_initial_snapshot = false;
   state.loaded_from_title = false;
   state.retried_attachment = false;
@@ -349,6 +353,10 @@ void Stop() {
     state.online_warning_done = false;
     state.online_warning_queued = false;
     state.online_warning_wait_ticks = 0;
+    state.load_notice = runtime::LoadNotice::kNone;
+    state.load_notice_shown = false;
+    state.load_notice_queued = false;
+    state.load_notice_wait_ticks = 0;
   });
   // The check itself was reported, or kept, by FinishChecks on the game thread.
   entry::Run("finishing character's Archipelago log validation", [&] {
@@ -432,6 +440,63 @@ static void QueueOnlineWarning(Saves& state) {
       ue::QueueOnGameThread("Archipelago Online warning", &WarnOnline).has_value();
 }
 
+static bool NeedsLoadNotice(const Saves& state) {
+  return state.connection && state.load_notice != runtime::LoadNotice::kNone &&
+         !state.load_notice_shown && !state.departing;
+}
+
+constexpr std::u16string_view kNoRecordNotice =
+    u"Archipelago: This character has no Archipelago record. Start a new Offline game.";
+constexpr std::u16string_view kUnreadableNotice =
+    u"Archipelago: This character's Archipelago record can't be read, so it can't connect.";
+constexpr std::u16string_view kOtherRoomNotice =
+    u"Archipelago: This character belongs to a different room. Check your server.";
+// The popup showed the Online warning whole (research/pickups.md, "Notice runs").
+static_assert(std::max({kNoRecordNotice.size(), kUnreadableNotice.size(),
+                        kOtherRoomNotice.size()}) <= runtime::kOnlineMode.size());
+
+static std::u16string_view LoadNoticeText(runtime::LoadNotice notice) {
+  switch (notice) {
+    case runtime::LoadNotice::kNoRecord:
+      return kNoRecordNotice;
+    case runtime::LoadNotice::kUnreadable:
+      return kUnreadableNotice;
+    case runtime::LoadNotice::kOtherKind:
+    case runtime::LoadNotice::kOtherRoom:
+    case runtime::LoadNotice::kNone:
+      break;
+  }
+  return kOtherRoomNotice;
+}
+
+// Tells the reason once the field can show it, as the Online warning waits.
+static ue::Step TellLoadNotice(ue::GameThread game_thread) {
+  Saves& state = State();
+  const std::scoped_lock lock(state.mutex);
+  state.load_notice_queued = false;
+  if (!NeedsLoadNotice(state)) return ue::Step::kDone;
+
+  entry::Run("telling why the character can't play Archipelago", [&]() -> Result<void> {
+    if (!cv::FieldNoticeReady(game_thread)) {
+      state.load_notice_wait_ticks = 30;  // half a second at 60 Hz
+      return {};
+    }
+    state.load_notice_shown = true;
+    return cv::ShowFieldNotice(game_thread, LoadNoticeText(state.load_notice));
+  });
+  return ue::Step::kDone;
+}
+
+static void QueueLoadNotice(Saves& state) {
+  if (!NeedsLoadNotice(state) || state.load_notice_queued) return;
+  if (state.load_notice_wait_ticks > 0) {
+    --state.load_notice_wait_ticks;
+    return;
+  }
+  state.load_notice_queued =
+      ue::QueueOnGameThread("Archipelago load notice", &TellLoadNotice).has_value();
+}
+
 void OnTick(ue::GameThread game_thread) {
   const bool title = cv::AtTitle(game_thread);
   const bool field = !title && cv::InField(game_thread);
@@ -484,6 +549,7 @@ void OnTick(ue::GameThread game_thread) {
         ue::QueueOnGameThread("Archipelago delivery", &DeliverOnGameThread).has_value();
   }
   QueueOnlineWarning(state);
+  QueueLoadNotice(state);
   QueuePartnerCheck(state);
   runtime::QueueOliverGate(state);
   if (state.attempted || state.loading_queued || state.departing || state.snapshot_blocked ||

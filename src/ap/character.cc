@@ -406,6 +406,8 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now) {
   if (!record) return RetryAttachment(state, record.error());
   const auto decoded = cv::DecodeSaveRecord(slot, *record);
   if (!decoded) {
+    // An invalidated record is a write in progress or interrupted, not damage.
+    if (!cv::IsInvalidatedSaveRecord(*record)) state.load_notice = LoadNotice::kUnreadable;
     state.provisional_slot.reset();
     state.provisional_pickups = 0;
     state.blocked_pickup.reset();
@@ -415,6 +417,7 @@ void ResumeAttachment(Saves& state, std::chrono::steady_clock::time_point now) {
 
   auto binding = archipelago::SaveBinding::Decode(**decoded);
   if (!binding || binding->save_id.empty()) {
+    state.load_notice = LoadNotice::kUnreadable;
     state.provisional_slot.reset();
     state.provisional_pickups = 0;
     state.blocked_pickup.reset();
@@ -474,6 +477,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
     state.provisional_slot.reset();
     state.provisional_pickups = 0;
     state.pickup_eligible = false;
+    state.load_notice = LoadNotice::kNoRecord;
     return Fail(
         "character has no Archipelago binding. Create a new Offline character with the mod active");
   }
@@ -510,6 +514,7 @@ static bool SnapshotReady(const Saves& state, int32_t slot, std::string_view sav
   goal = goal && state.pickup_eligible;
   state.attached_goal = &goal;
   state.attachment_error.reset();
+  if (!state.pickup_eligible) state.load_notice = LoadNotice::kOtherKind;
   if (state.pickup_eligible && (first_attachment || !binding.Bound())) {
     ReconcilePickup(state, *state.client, binding.Bound());
   }

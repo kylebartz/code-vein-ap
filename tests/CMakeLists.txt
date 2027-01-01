@@ -112,6 +112,7 @@ if(TARGET gml::archipelago)
       ap/generated_test.cc
       ap/new_game_test.cc
       ap/outbound_row_test.cc
+      ap/resume_test.cc
       ap/runtime_test.cc
   )
   # The generated catalog's shared_data.h, for slot data fixtures that follow its data version.

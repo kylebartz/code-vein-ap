@@ -344,7 +344,21 @@ static void ShowGoal(ue::GameThread game_thread, Saves& state) {
              [&] { return cv::ShowFieldNotice(game_thread, u"Archipelago goal complete!"); });
 }
 
+// Only the attached binding's own problem is told, and a later connection drops it untold.
+static void NoteLoadProblem(Saves& state, const archipelago::Event& event) {
+  if (std::holds_alternative<ev::Connected>(event) && state.load_notice == LoadNotice::kOtherRoom) {
+    state.load_notice = LoadNotice::kNone;
+  }
+  const auto* problem = std::get_if<ev::BindingProblem>(&event);
+  if (problem == nullptr || state.load_notice != LoadNotice::kNone) return;
+  const auto binding = state.client->Binding();
+  if (problem->save_seed == binding.seed && problem->save_slot == binding.slot) {
+    state.load_notice = LoadNotice::kOtherRoom;
+  }
+}
+
 static void ReportEvent(Saves& state, const archipelago::Event& event) {
+  NoteLoadProblem(state, event);
   if (const auto* connected = std::get_if<ev::Connected>(&event)) {
     OnConnected(state, *connected);
     ArmPendingChecks(state, *connected);
