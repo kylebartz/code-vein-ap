@@ -8,8 +8,9 @@ the mod and a small loader. It is built only by the `*-release-winmm` presets
 until the candidate is verified in the game. The player instructions, the release notes and the
 loader decision ([scope.md](../docs/scope.md#decide), AGENTS.md) are not changed yet.
 
-Status: **partial**. The build, the layout check and the PE tables are verified (Linux cross
-build, below). Nothing has run on Windows yet: neither the smoke test nor the game.
+Status: **partial**. The Linux cross build and the MSVC build with lld-link passed.
+The standalone smoke test passed on Windows Server 2025. Desktop Windows and Steam
+testing remain open.
 
 ## Why winmm.dll
 
@@ -56,12 +57,10 @@ the mod's `gml_mod_init` and `gml_mod_shutdown`. It imports only kernel32, shell
 ws2_32, crypt32 and bcrypt, so winmm.dll never loads itself. An earlier spike showed lld-link
 writes the quoted forwarders from the `.def` as given.
 
-Not verified:
+On Windows Server 2025 the case program called the timer functions and resolved all
+179 SDK names with `GetProcAddress`. Each address belonged to the system WinMM file.
+The smoke run below covers that runner only. Two compatibility questions remain.
 
-*   **On Windows**, whether the loader resolves GLOBALROOT forwarders for the game's imports and
-    for `GetProcAddress`: the smoke test (below) checks it.
-*   **With MSVC**, whether the new lld-link selection works on the Windows runner.
-    Its link.exe rejected all 179 forwarders.
 *   **Ordinals**: the cross build assigns 1–181 in name order, including the mod contract
     at 18 and 19. These numbers differ from the system DLL's. A module that
     imports winmm by ordinal would get the wrong function. The exe (Steam 1.53.93354, read-only,
@@ -330,7 +329,7 @@ The [Windows run on dc07d32](https://github.com/kylebartz/code-vein-ap/actions/r
 stopped before smoke. MSVC link.exe reported 179 LNK2001 errors on the path forwarders.
 The unresolved symbols started with `\GLOBALROOT` after the device prefix's dot.
 The MSVC candidate now requires CMake 3.29 or newer and LLVM's `lld-link` on PATH.
-Only the winmm DLL selects that linker. The Windows build and smoke need a fresh run.
+Only the winmm DLL selects that linker. The Wave 45 run below verified this path.
 
 ## Evidence (2026-12-31, Linux, `cross-release-winmm`)
 
@@ -405,23 +404,45 @@ The smoke folder check also rejects a stray `winmm.dll` beside the runner. The l
 uppercase fixtures both failed before the check. All 18 checker tests passed afterwards.
 The runner imported only KERNEL32. The case program imported the game's three timer functions
 and `timeEndPeriod` from WINMM by name. Both portable sanitizer runs passed all 16 loader cases.
-The manual workflow passed actionlint 1.7.12. Windows execution remains open.
+The manual workflow passed actionlint 1.7.12. Windows execution was still open at that point.
 
 With the loader changes from `b8618be` applied to `e9138c8`, the candidate and smoke DLLs
 both hashed to `4aa0c463a89a176f01e81b0517f47e6529121612826c79c0444d9cfe9e990d2a`.
 The cross build and all 20 checker tests passed. The checker rejects a named export with a
 missing address or an index outside the address table, including the mod entry points.
-The Windows smoke program has yet to run.
+
+## Wave 45 verification
+
+The [Windows run on f5fb7f2](https://github.com/kylebartz/code-vein-ap/actions/runs/53124396896)
+passed on 2027-01-01 with Windows Server 2025, image `windows-2025-vs2026`, and
+MSVC 19.52.37032.0. The candidate ZIP and smoke folder passed the layout and DLL
+comparison. The five smoke verdicts passed on four case processes.
+
+*   Forwarding and normal quit passed, including all 179 system-file comparisons.
+*   The same process logged exactly the expected startup failure outside the game,
+    `init: the pak folder is unknown on this build`. Game startup remains untested.
+*   The second copy stayed mapped and refused startup. The first copy initialized once
+    and reported the same expected error.
+*   The development install blocked initialization and its fixture survived intact.
+*   Early exit returned 7 with zero loader starts and zero initializations observed.
+    This run did not exercise an exit during initialization.
+
+The runner exited successfully and the workflow found no scratch files left over.
+The workflow published no artifacts. Neither the loader nor the mod ran in Code Vein.
+
+On Linux, `task verify` passed both sanitizer suites, the default package check,
+all 244 tool tests and the strict build. The 33 signatures matched the Steam copy.
+The separate candidate task passed the cross build, ZIP and smoke folder checks and
+clang-tidy. A modified bundled header failed configuration. Removing license body text
+failed the ZIP check. Portable tests rejected a relative scratch root and an unrelated
+startup failure. A simulated duplicate log also rejected the unrelated failure.
 
 ## Open
 
 *   The smoke test on Windows 10 and 11, then the issue's clean Steam install: the title indicator,
     the log, the AP icon, a normal exit and the restore.
-*   Repeat the manual Windows workflow with lld-link and verify all smoke cases.
 *   The init-failure path (`gml_mod_init` nonzero or crashing): no case can make the linked mod's
     init fail, so the hook removal there is only reviewed.
-*   Whether the Windows CRT accepts `"wbx"` in `_wfopen_s` (the UCRT documents `x`). If not, the
-    runner's fixture write fails closed and the `development` case reports it.
 *   Whether the game's delay-loaded DLLs or any system DLL the game loads import winmm by
     ordinal, or by a name outside `WinMM.Lib` (above).
 *   game-mod-libs' public hook target (above).
