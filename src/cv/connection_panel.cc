@@ -549,8 +549,7 @@ constexpr AnchorData OfferPlacement(float width, float height) {
           .bottom = height};
 }
 
-// The three lines on Steam were about 300 x 96 on the logical canvas. Keep
-// them above the dialog, clear of the Stats header (research/connection-ui.md).
+// Representative sizes exercise a short offer and one wider than the dialog.
 static_assert(OfferPlacement(300, 96).left == kDialog.left);
 static_assert(OfferPlacement(300, 96).top == kDialog.top - 20 - 96);
 static_assert(OfferPlacement(1400, 280).left == 260);
@@ -880,22 +879,32 @@ std::optional<Vector2D> VisibleOfferSize(ue::GameThread thread, ue::Object label
   return size;
 }
 
+[[nodiscard]] Result<void> PlaceOffer(ue::GameThread thread, ue::Object widget,
+                                      const ActionView& view) {
+  const auto size = VisibleOfferSize(thread, widget, view);
+  if (!size) return Fail("Settings offer does not fit");
+  const auto& ui = Ui();
+  const auto slot = ui.widget_slot.Read(widget);
+  if (!ui.canvas_slot.Is(slot)) return Fail("Settings offer slot missing");
+  ui.canvas_slot.set_layout.Call(thread, slot, OfferPlacement(size->x, size->y));
+  return {};
+}
+
 [[nodiscard]] Result<void> DisplayActions(ue::GameThread thread, ActionWidgets& widgets,
                                           ActionView view) {
   using enum SlateVisibility;
   if (!view.Valid()) return Fail("invalid Settings choices");
+
   const auto message = ShowLabel(thread, widgets.message.widget, view.message, kStatus);
   if (!message) return message;
   const auto offer = ShowLabel(thread, widgets.offer.widget, view.offer, kOfferArea);
   if (!offer) return offer;
+
   if (view.confirm_bind) {
-    const auto size = VisibleOfferSize(thread, widgets.offer.widget, view);
-    if (!size) return Fail("Settings offer does not fit");
-    const auto& ui = Ui();
-    const auto slot = ui.widget_slot.Read(widgets.offer.widget);
-    if (!ui.canvas_slot.Is(slot)) return Fail("Settings offer slot missing");
-    ui.canvas_slot.set_layout.Call(thread, slot, OfferPlacement(size->x, size->y));
+    const auto placed = PlaceOffer(thread, widgets.offer.widget, view);
+    if (!placed) return placed;
   }
+
   for (std::size_t i = 0; i < kButtons.size(); ++i) {
     const auto visible = view.Shows(kButtons.at(i).target) ? kVisible : kHidden;
     const auto set = ShowControl(thread, widgets.buttons.at(i).widget, visible, kPrimary);
