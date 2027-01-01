@@ -76,20 +76,17 @@ static_assert([] {
   return bits == (kLegacyPlacements | kExtraPlacements);
 }());
 
-// The placements of `kind` in catalog order; all of them for no kind.
-template <data::LocationKind... Kinds>
+// The placements of one kind in catalog order.
+template <data::LocationKind Kind>
 constexpr auto PlacementsOf() {
-  constexpr auto kMatches = [](const data::Location& location) {
-    return sizeof...(Kinds) == 0 || ((location.kind == Kinds) || ...);
-  };
-  std::array<Ground, std::ranges::count_if(data::kLocations, kMatches)> placements{};
+  constexpr auto kSize = std::ranges::count(data::kLocations, Kind, &data::Location::kind);
+  std::array<Ground, kSize> placements{};
   std::size_t count = 0;
   for (std::size_t index = 0; index < data::kLocations.size(); ++index) {
-    if (kMatches(data::kLocations.at(index))) placements.at(count++) = kPlacementOf.at(index);
+    if (data::kLocations.at(index).kind == Kind) placements.at(count++) = kPlacementOf.at(index);
   }
   return placements;
 }
-constexpr auto kReported = PlacementsOf<>();
 constexpr auto kGround = PlacementsOf<data::LocationKind::kGround>();
 constexpr auto kChests = PlacementsOf<data::LocationKind::kChest>();
 // cv/'s tables hold the catalog's ground items and chests (cv/pickups.h, cv/chests.h).
@@ -142,7 +139,7 @@ std::optional<Ground> OpenedChest(const cv::ChestOpened& opened) {
   return PlacementOf(data::LocationKind::kChest, opened.level, opened.actor);
 }
 
-std::span<const Ground> ReportedPlacements() { return kReported; }
+std::span<const Ground> ReportedPlacements() { return kPlacementOf; }
 
 std::span<const Ground> GroundPlacements() { return kGround; }
 

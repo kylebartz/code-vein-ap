@@ -165,7 +165,7 @@ struct Saves {
   GroundSet awaiting_connection = 0;
   GroundSet awaiting_confirmation = 0;
   // One entry per confirmed local check, in confirmation order. Only the current
-  // attachment's kReported placements can enter this queue.
+  // attachment's reported placements can enter this queue.
   std::vector<Ground> outbound;
   uint32_t outbound_wait_ticks = 0;
   // The Regen option the character's deliveries follow; it outlives a disconnection.
