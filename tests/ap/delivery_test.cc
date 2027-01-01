@@ -1540,6 +1540,96 @@ bool LoggedAny(std::string_view text) {
                              [&](const std::string& line) { return line.contains(text); });
 }
 
+TEST_CASE("Settings native buttons require the same live control through release and click") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::ButtonEvent;
+    using enum ap::MenuTarget;
+    SettingsEditors editors;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
+                                editors.Make());
+    SettingsMouse mouse{.session = &session, .token = token};
+    OpenSettings(mouse);
+    ap::SettingsButton button{.owner = mouse.owner,
+                              .target = kReconnect,
+                              .control = 11,
+                              .enabled = true,
+                              .gate_closed = true};
+    const auto send = [&](ap::ButtonEvent event, std::uint64_t batch) {
+      const auto reply = session.Button(token, button, event, batch, mouse.retry);
+      REQUIRE(reply.drafts);
+      CHECK_FALSE(reply.pointer.consumed);
+      CHECK(reply.pointer.capture == cv::PointerCapture::kNone);
+      return reply.request;
+    };
+    SUBCASE("one completed gesture reads once even if Clicked repeats") {
+      editors.natives.Type(SettingsEditors::Box(0), ue::ToUtf16(server.Url()));
+      editors.natives.Type(SettingsEditors::Box(1), u"button-secret");
+      REQUIRE(send(kPressed, 1));
+      REQUIRE(send(kReleased, 2));
+      CHECK_EQ(editors.natives.reads, 0);
+      REQUIRE(send(kClicked, 2));
+      REQUIRE(send(kClicked, 2));
+      REQUIRE_EQ(editors.natives.reads, 2);
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.Connections() == 2 && server.Count("Connect") == 2 && Connected(server);
+      }));
+      CHECK_EQ(server.Commands("Connect").back().at("password"), "button-secret");
+      CHECK_FALSE(LoggedAny("button-secret"));
+      return;
+    }
+    SUBCASE("the confirmation buttons have their own gesture") {
+      button.target = kDisconnect;
+      REQUIRE(send(kPressed, 1));
+      REQUIRE(send(kReleased, 1));
+      CHECK_FALSE(session.View().confirm_disconnect);
+      REQUIRE(send(kClicked, 1));
+      REQUIRE(session.View().confirm_disconnect);
+      button.control = 12;
+      button.target = kNo;
+      REQUIRE(send(kPressed, 2));
+      REQUIRE(send(kReleased, 2));
+      REQUIRE(send(kClicked, 2));
+      CHECK_FALSE(session.View().confirm_disconnect);
+      CHECK(session.View().reconnect);
+    }
+    SUBCASE("a release without a press") { REQUIRE(send(kReleased, 2)); }
+    SUBCASE("Clicked before Released consumes the press") {
+      REQUIRE(send(kPressed, 1));
+      REQUIRE(send(kClicked, 2));
+      REQUIRE(send(kReleased, 2));
+    }
+    SUBCASE("a later click cannot complete an earlier release") {
+      REQUIRE(send(kPressed, 1));
+      REQUIRE(send(kReleased, 1));
+    }
+    SUBCASE("a control disabled at press time") {
+      button.enabled = false;
+      REQUIRE(send(kPressed, 1));
+      button.enabled = true;
+      REQUIRE(send(kReleased, 2));
+    }
+    SUBCASE("the owner, control, view and gate must still hold") {
+      REQUIRE(send(kPressed, 1));
+      REQUIRE(send(kReleased, 2));
+      SUBCASE("button replaced") { ++button.control; }
+      SUBCASE("gate reopened") { button.gate_closed = false; }
+      SUBCASE("session unavailable") { game->session_busy = true; }
+      SUBCASE("owner replaced") { ++button.owner.generation; }
+      SUBCASE("lost capture") { REQUIRE(session.CaptureLost(token)); }
+      SUBCASE("teardown") { REQUIRE(session.Stop(token)); }
+    }
+    REQUIRE(send(kClicked, 2));
+    CHECK_EQ(editors.natives.reads, 0);
+    CHECK_EQ(server.Connections(), 1);
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
 TEST_CASE("Settings keeps the pointer effects of a release the request API refuses") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -1595,7 +1685,7 @@ TEST_CASE("Settings hands its editors' drafts over once, on a matched Connect or
     const auto reconnected = [&](const std::string& password) {
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return server.Connections() == 2 && Connected(server);
+        return server.Connections() == 2 && server.Count("Connect") == 2 && Connected(server);
       }));
       CHECK_EQ(server.Commands("Connect").back().at("password"), password);
     };
@@ -1761,7 +1851,7 @@ TEST_CASE("Settings without an editor factory uses the saved endpoint") {
     REQUIRE(mouse.Click(kReconnect).request);
     REQUIRE(fake::WaitUntil([&] {
       Tick();
-      return server.Connections() == 2 && Connected(server);
+      return server.Connections() == 2 && server.Count("Connect") == 2 && Connected(server);
     }));
     CHECK_EQ(server.Commands("Connect").back().at("password"), "config-secret");
     CHECK_EQ(game->table, carrier);
@@ -1814,7 +1904,7 @@ TEST_CASE("Settings whose editor factory fails never uses the saved endpoint in 
     REQUIRE(mouse.Click(kReconnect).request);
     REQUIRE(fake::WaitUntil([&] {
       Tick();
-      return server.Connections() == 2 && Connected(server);
+      return server.Connections() == 2 && server.Count("Connect") == 2 && Connected(server);
     }));
     CHECK_EQ(server.Commands("Connect").back().at("password"), "config-secret");
     CHECK_EQ(game->table, carrier);

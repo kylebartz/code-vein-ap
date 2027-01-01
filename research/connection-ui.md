@@ -1981,7 +1981,20 @@ The test supplies stopped retry evidence after observing the manual disconnect.
 
 ### Settings adapter on matched edges
 
-**Portable only (#97, #99).** `ap::SettingsSession` (`ap/connection_panel.h`) joins one
+**Portable only (#97, #99).** `ap::SettingsSession::Button` accepts the standard Unreal
+`DownAndUp` sequence on private Connect, Reconnect, Disconnect, Yes and No buttons.
+Slate owns capture. Only Clicked can activate a button. Pressed records the enabled
+action, owner, control ID for this mount, status and closed mouse gate. Released and
+Clicked must see the same state and arrive in the same game-thread queue drain.
+The caller must deliver each drain with a fresh nonzero ID and discard pending events
+on deactivation or capture loss. A drain alone cannot establish the native call stack.
+The [Steam button path](#native-source-for-the-adapter) supplies the ordering.
+Each click consumes the press before handing the pair to the existing policy and ticket
+path. Capture loss, a different control or teardown cancels it. Loopback cases cover
+one draft handoff, a duplicate click, missing or misordered events, a disabled control,
+a replacement, owner and gate changes, loss, teardown and declining a disconnect.
+
+The separate raw pointer path in `ap::SettingsSession` (`ap/connection_panel.h`) joins one
 `cv::PointerReceiver` to one `InventoryDialog`. The receiver pairs each down with its release
 before the policy sees either. A stock press stays stock through its release, so dragging it
 onto a control activates nothing. A press on the dimmer, a release off the pressed control,
@@ -2152,7 +2165,7 @@ this checkout.
     event order before using it. A click alone cannot establish which action was enabled
     at press time. Record the control and its owner, identity generation, target, status
     and closed mouse gate on `OnPressed`. Recheck them at completion and dispatch. Consume
-    the press once. Invalidate it on capture loss, deactivation, another button, a changed
+    the press once. Invalidate it on capture loss, deactivation, a changed
     view or retirement. The Slate mouse path below releases before it clicks. Acting on
     release alone would accept cancellations. Discarding the snapshot on release would
     reject the following click.
@@ -2194,10 +2207,11 @@ this checkout.
     If the other up comes first and reaches this widget, the tail at `0x14A624C18` can
     request capture release on an unhandled reply. Whether Slate honors that request
     remains open. Neither handler checks the set of other held buttons.
-    `PointerReceiver` cancels in both orders. The three UMG callbacks carry no pointer
-    event and cannot enforce that rule alone. Preserve cancellation for Settings. Test
-    both release orders with right and middle buttons, including any action behind the
-    dimmer or after it closes. Also test deactivation, loss followed by an unrelated up,
+    For private buttons accept Unreal's normal click in either order. There is no
+    additional mixed-button cancellation rule. The separate raw `PointerReceiver`
+    still cancels in both orders. Never route the same gesture to both paths.
+    Check for actions behind the dimmer or after it closes, regardless of which buttons
+    were held. Also test deactivation, loss followed by an unrelated up,
     a fresh click, touch and keyboard focus. No button hooks or delegate arrays were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles

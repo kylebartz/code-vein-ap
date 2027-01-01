@@ -799,6 +799,9 @@ Retain the config file for development and automated tests.
     (including retries) and red for `Offline`. Keep the Archipelago label visible so
     players can distinguish this status from Code Vein's own Offline mode.
 *   **Settings** opens a native dialog over a dimmed inventory. Block clicks behind it.
+    Use standard Unreal button clicks. A second mouse button held during a primary
+    click needs no special handling. Ignore duplicate clicks from the same press and
+    cancel on capture loss or a change of character.
     Keep server and masked password editable. Allow slot edits only before binding.
     Offer Connect, Reconnect, Disconnect and Back without a character reload. Explain
     password, unreachable server and seed mismatch errors without changing the binding.

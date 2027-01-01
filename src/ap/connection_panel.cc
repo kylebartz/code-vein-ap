@@ -276,11 +276,13 @@ MenuEffect SettingsSession::Refresh(ue::GameThread thread, Retry retry) {
 // Generation zero retires the policy for good. Held releases still reach it.
 void SettingsSession::Retire(ue::GameThread thread) {
   if (std::exchange(retired_, true)) return;
+  press_.reset();
   static_cast<void>(dialog_.Refresh(thread, 0, Retry::kUnknown));
 }
 
 SettingsReply SettingsSession::Down(ue::GameThread thread, cv::PointerButton button,
                                     cv::PointerHit hit, Retry retry) {
+  if (button == cv::PointerButton::kPrimary) press_.reset();
   SettingsReply reply{.pointer = mouse_.Down(button, hit), .request = {}, .drafts = {}};
   // The receiver retires on another owner even for a stock edge.
   if (mouse_.Retired()) Retire(thread);
@@ -311,31 +313,92 @@ SettingsReply SettingsSession::Up(ue::GameThread thread, cv::PointerButton butto
     clear = menu.Release(MenuTarget::kDimmer).clear_drafts;
   } else if (reply.pointer.action == cv::PointerAction::kRelease) {
     clear = Refresh(thread, retry).clear_drafts;
-    const auto target = Target(hit);
-    const auto effect = menu.Release(target);
-    clear = clear || effect.clear_drafts;
-    if (effect.ticket) {
-      // The ticket is always submitted, so a failed read still ends in the fixed rejection.
-      // Submit owns the edits from here and wipes any it doesn't hand over. The pointer
-      // effects stand whatever the request does.
-      MenuEdits edits;
-      const auto read = Read(thread, target, edits);
-      const auto submitted =
-          dialog_.Submit(thread, owner_.generation, *effect.ticket, std::move(edits), retry);
-      clear = clear || !submitted || submitted->clear_drafts;
-      if (!read) {
-        reply.request = read;
-      } else if (!submitted) {
-        reply.request = std::unexpected(submitted.error());
-      }
-    }
+    clear = Release(thread, Target(hit), retry, reply) || clear;
   }
   reply.drafts = Drafts(thread, clear);
   menu.SetServerPresent(Present());
   return reply;
 }
 
+// Returns the policy's clear request. Even after a failed read, submit the ticket
+// with empty edits for the fixed rejection. Pointer effects stand on failure.
+bool SettingsSession::Release(ue::GameThread thread, MenuTarget target, Retry retry,
+                              SettingsReply& reply) {
+  const auto effect = dialog_.Input().Release(target);
+  if (!effect.ticket) return effect.clear_drafts;
+  MenuEdits edits;
+  const auto read = Read(thread, target, edits);
+  const auto submitted =
+      dialog_.Submit(thread, owner_.generation, *effect.ticket, std::move(edits), retry);
+  if (!read) {
+    reply.request = read;
+  } else if (!submitted) {
+    reply.request = std::unexpected(submitted.error());
+  }
+  return effect.clear_drafts || !submitted || submitted->clear_drafts;
+}
+
+namespace {
+
+bool Enabled(const InventoryView& view, MenuTarget target) {
+  using enum MenuTarget;
+  switch (target) {
+    case kConnect:
+      return view.connect;
+    case kReconnect:
+      return view.reconnect;
+    case kDisconnect:
+      return view.disconnect;
+    case kYes:
+    case kNo:
+      return view.confirm_disconnect;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
+
+// Steam's DownAndUp path broadcasts Released before Clicked in a single up.
+// Capture loss or a drag off the button can give Released alone (connection-ui.md,
+// "Native source for the adapter"). Only a new press can start another gesture.
+bool SettingsSession::Clicked(SettingsButton button, ButtonEvent event, std::uint64_t batch) {
+  auto previous = std::exchange(press_, std::nullopt);
+  const auto view = View();
+  if (batch == 0 || button.control == 0 || !button.enabled || !button.gate_closed ||
+      !Enabled(view, button.target)) {
+    return false;
+  }
+  if (event == ButtonEvent::kPressed) {
+    press_ = Press{.button = button, .status = view.status};
+    return false;
+  }
+  if (!previous || previous->button != button || previous->status != view.status) return false;
+  if (event == ButtonEvent::kReleased && previous->released == 0) {
+    previous->released = batch;
+    press_ = previous;
+  }
+  return event == ButtonEvent::kClicked && previous->released == batch;
+}
+
+SettingsReply SettingsSession::Button(ue::GameThread thread, SettingsButton button,
+                                      ButtonEvent event, std::uint64_t batch, Retry retry) {
+  SettingsReply reply{};
+  if (button.owner != owner_) return {.pointer = {}, .request = {}, .drafts = Stop(thread)};
+  bool clear = Refresh(thread, retry).clear_drafts;
+  if (Clicked(button, event, batch)) {
+    auto& menu = dialog_.Input();
+    static_cast<void>(
+        menu.Press(button.target, {.selection = owner_.selection, .focus = owner_.focus}));
+    clear = Release(thread, button.target, retry, reply) || clear;
+  }
+  reply.drafts = Drafts(thread, clear);
+  dialog_.Input().SetServerPresent(Present());
+  return reply;
+}
+
 Result<void> SettingsSession::CaptureLost(ue::GameThread thread) {
+  press_.reset();
   mouse_.CaptureLost();
   if (mouse_.Retired()) Retire(thread);
   return Drafts(thread, false);

@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "ap/connection_menu.h"
 #include "ap/inventory_menu.h"
@@ -62,6 +63,19 @@ struct SettingsReply {
   return static_cast<std::uint64_t>(target) + 1;
 }
 
+// One mounted private UButton. Supply a fresh nonzero control ID on every mount,
+// and recheck its owner, enabled state and the inventory mouse gate on each event.
+struct SettingsButton {
+  cv::PointerOwner owner;
+  MenuTarget target;
+  std::uint64_t control;
+  bool enabled;
+  bool gate_closed;
+  bool operator==(const SettingsButton&) const = default;
+};
+
+enum class ButtonEvent : std::uint8_t { kPressed, kReleased, kClicked };
+
 // One dialog driven by matched native pointer edges. The receiver pairs each down with its
 // release before the policy sees it. Only a matched primary release on the pressed
 // control activates it, and the dialog revalidates owner, binding and status at
@@ -90,8 +104,15 @@ class SettingsSession {
                                    cv::PointerHit hit, Retry retry);
   [[nodiscard]] SettingsReply Up(ue::GameThread thread, cv::PointerButton button,
                                  cv::PointerHit hit, bool captured, Retry retry);
-  // Native capture loss before the last up retires the session. Keep routing held ups.
-  // After retirement the caller hides the dialog. Both return the editors' clear.
+  // Alternative to Down/Up for private DownAndUp buttons. Deliver notifications in
+  // order on the game thread. A nonzero batch identifies one drain of the event queue.
+  // Released and Clicked must arrive together. Slate owns the pointer and capture.
+  // Never feed the same gesture through both paths.
+  [[nodiscard]] SettingsReply Button(ue::GameThread thread, SettingsButton button,
+                                     ButtonEvent event, std::uint64_t batch, Retry retry);
+  // Cancel a pending button gesture on capture loss or deactivation. Losing raw
+  // receiver capture before its last up also retires the session. Hide the dialog
+  // after retirement and keep routing held ups.
   [[nodiscard]] Result<void> CaptureLost(ue::GameThread thread);
   // Call again while CanDetach is false and no edge is left to deliver.
   [[nodiscard]] Result<void> Stop(ue::GameThread thread);
@@ -103,12 +124,21 @@ class SettingsSession {
 
  private:
   [[nodiscard]] MenuEffect Refresh(ue::GameThread thread, Retry retry);
+  [[nodiscard]] bool Release(ue::GameThread thread, MenuTarget target, Retry retry,
+                             SettingsReply& reply);
+  [[nodiscard]] bool Clicked(SettingsButton button, ButtonEvent event, std::uint64_t batch);
   void Retire(ue::GameThread thread);
   [[nodiscard]] bool Present() const;
   [[nodiscard]] Result<void> Read(ue::GameThread thread, MenuTarget target, MenuEdits& edits);
   [[nodiscard]] Result<void> Drop(ue::GameThread thread);
   [[nodiscard]] Result<void> Drafts(ue::GameThread thread, bool clear);
 
+  struct Press {
+    SettingsButton button;
+    std::string_view status;
+    std::uint64_t released = 0;
+  };
+  std::optional<Press> press_;
   cv::PointerOwner owner_;
   MakeEditor make_;
   std::optional<cv::SettingsEditor> editor_;
