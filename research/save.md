@@ -452,13 +452,11 @@ keyboard Decide, so the highlight is `SelectedMenuPiece`. The Load widget is reu
 does not reset `Text_EditTitle`: the explanation stayed after the probe ended, so whoever sets it
 must restore the native title. With no redirect, Continue behaved as vanilla.
 
-**Recommendation.** The game exposes no reliable eligibility before a load, and the only
-read-only native input, Continue's target, says nothing about it. #99 should label every row
-`Unverified` until the existing runtime has verified that character's identity at load, keep the
-runtime guard as the protection, and show an AP or non-AP label only from that verified evidence,
-never from slot, timestamps, last room or Continue's target. Normal Continue stays as is for an
-eligible character. Rerouting Continue to Load is feasible through `SetSelectedMenuPiece` before
-Decide, but it needs a verified reason to fire; demonstrated here only with supplied labels.
+**MVP decision (#99).** Keep native Load and Continue. Verify eligibility and the binding
+from the character after loading, before connecting or allowing AP play. Neither a slot
+number nor the Continue target identifies a room. Defer save card labels and pre-load
+seed and slot display until after the MVP. The supplied labels above demonstrate presentation
+only. See [connection menus](../docs/scope.md#connection-menus).
 
 ## Open
 
@@ -469,10 +467,8 @@ Decide, but it needs a verified reason to fire; demonstrated here only with supp
 *   #18 ran [completed-save, older-save and stopped-before-a-save loads](ap-test-rig.md#save-reconnect-and-rollback)
     with a spent item, an offline pickup and held receipts: each load matched its binding.
     A stop during the save's file write is untested.
-*   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) implements the
-    [Load menu labels](#load-menu-labels): `Unverified` until the runtime verifies identity,
-    restoring the native `Text_EditTitle`, and comparing the Continue entry's `SlotId` before
-    trusting index 0. It should also try the cases the study left untested: an unbound mod
+*   [#99](https://github.com/kylebartz/code-vein-ap/issues/99) verifies the loaded
+    character before AP play. Test an unbound mod
     character, loading a damaged slot, and a list without an eligible character.
 
 [spec]: https://github.com/kylebartz/game-mod-libs/blob/05ca3206ac2be5d16e9a17c051301acae2a435f7/archipelago/SPEC.md

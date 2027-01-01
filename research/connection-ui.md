@@ -19,10 +19,10 @@ evidence. A new menu category and custom shortcuts are outside the prologue.
 The [menu design](../docs/scope.md#connection-menus) pairs the full seed with the slot
 name for each verified bound character, even disconnected. Both come from the binding.
 Keep the native character list order, selection highlight, fonts and input prompts.
-An unbound character has no saved room identity. Until verification, show `Unverified`
-and never infer a binding from the current config or a save position. The
-[load menu study](save.md#load-menu-labels) explains why that limits the initial list.
-These labels and the connection form are design targets. The focus trials below used
+An unbound character has no saved room identity. Verify the loaded character before
+connecting. Never infer a binding from the current config or a save position. The
+[load menu study](save.md#load-menu-labels) explains why pre-load labels are deferred
+until after the MVP. The focus trials below used
 empty edit boxes.
 
 ## Title and field dispatch
@@ -35,8 +35,8 @@ ubergraph can belong to different branches.
 | Surface | Evidence | Candidate insertion point |
 |---|---|---|
 | New Game | `WDT_TitleMenu_C` dispatches the highlighted piece through `DecideMenu`. The package calls `TitleMenuUIComponent:AssignNewSaveSlot` and `BP_TitleMenuUIComponent_C:StartAvatarCustomize`. The latter also calls `AssignNewSaveSlot`. | Open before either call can run. A hook at character creation would miss an assignment if the title branch already ran it. Live ordering is open. |
-| Load Game | The title menu calls `MenuBase:OpenAnotherMenu` with `SaveDataMenu` and `WDT_SaveDataLoad_C`. The slot menu calls `RequestLoad(GetSaveInfos()[GetCurrentActualIndex()].SlotId)`. `BP_TitleMenuUIComponent_C:LoadGame` calls `/Script/Extensions.AppSaveManager:Load(self, Slot)`. | Capture the selected save's actual `SlotId` while its menu still owns input. Resume through native Load dispatch. The slot menu also calls `StartClosing`, so test intercepting before it begins dispatch. |
-| Continue | `WDT_TitleMenu_C` calls `RequestContinue`. The component eventually calls `ContinueGame`, which calls `AppSaveManager:Load(self, -1)`. The stock boot probe reads `GetContinueSlotIndex` first. | Resolve the native Continue target for display and recheck its identity and eligibility on confirmation. If they differ, return to explicit Load instead of calling stock Continue. Keep the normal Continue callbacks when the native target still matches. |
+| Load Game | The title menu calls `MenuBase:OpenAnotherMenu` with `SaveDataMenu` and `WDT_SaveDataLoad_C`. The slot menu calls `RequestLoad(GetSaveInfos()[GetCurrentActualIndex()].SlotId)`. `BP_TitleMenuUIComponent_C:LoadGame` calls `/Script/Extensions.AppSaveManager:Load(self, Slot)`. | Keep native Load selection. Verify the character that actually loads before connecting. |
+| Continue | `WDT_TitleMenu_C` calls `RequestContinue`. The component eventually calls `ContinueGame`, which calls `AppSaveManager:Load(self, -1)`. The stock boot probe reads `GetContinueSlotIndex` first. | Keep the native resume target. Verify the loaded character before connecting. A save index cannot establish AP identity. |
 | Field | `WDT_FieldMenu_C:SwitchToMainMenuByEditionMain` uses `MenuBase:OpenAnotherMenu` for Status, Inventory and Matching. `WDT_FieldMenu_C:Finish` calls `MenuBase:EndListeningInput`. | Test an AP-owned child of the field menu and return through its menu stack. Reconnect operates on the current attached save. |
 
 `WDT_SaveDataLoad_C:DecideToDialog` also calls `TitleMenuUIComponent:RemoveSaveSlot`
@@ -1913,14 +1913,13 @@ values. One trial per attachment, 240 s maximum, stop input at 200 s. No automat
     durable native identity recheck the same room, player and name against the current
     proposal and answer its ID with explicit consent. Reject a changed proposal. Keep
     randomized rewards blocked until ready. Verify occupied hashes and no title reload.
-4.  **Load and Continue.** Preserve all occupied cards, order, native fonts and prompts.
-    Append status immediately after the name in `Text_PlayerName`. Show the full bound pair
-    together on selection and Continue, testing long text and another room's config. Require
-    independent verification for AP (including Unbound) or Non-AP. Until then use Unverified.
-    Recheck owner, selected action and actual slot on confirmation. Never defer Delete.
-    Test Back, refresh, a newer ineligible Continue, empty list and index-zero ambiguity.
-    Explain ineligibility and redirect to explicit Load without switching characters.
-    Restore `Text_EditTitle` on dismissal and check the next open.
+4.  **Load and Continue.** Preserve all occupied cards, order and native prompts. Test Back,
+    refresh, an empty list and a newer ineligible Continue target. After native load, verify
+    eligibility and the actual character's binding before AP play. Test an unbound character,
+    a damaged record and a config for another room. Show the verified seed and slot together
+    even when disconnected. Explain ineligibility and return to selection without switching
+    characters. Defer [save card labels](save.md#load-menu-labels) and identity previews
+    before loading until after the MVP.
 5.  **Field reconnect.** Keep the same pawn and attachment. Check status, offline play for
     a bound character, endpoint edit, wrong room, retry and manual disconnect. Verify
     library reconnect after a drop and no reconnect after deliberate disconnect. Inspect

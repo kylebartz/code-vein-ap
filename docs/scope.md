@@ -774,20 +774,19 @@ Retain the config file for development and automated tests.
 *   **New Game** asks for server, slot and password before character creation. Validate the
     room and slot, then bind only after verifying the first persisted character ID and the
     current proposal. No manual title reload. Cancellation must leave existing saves safe.
-*   **Load Game and Continue** keep all occupied slots visible in their original positions
-    (#93). Label verified characters `AP` or `Non-AP`. An eligible unbound character is
-    still an AP character. Explain damaged or unverified records separately. If Continue
-    targets an ineligible character, explain why and return to selection. Never silently
-    switch characters or convert a vanilla save. Check eligibility before AP play even
-    when the menu cannot label a slot. The native list exposes no eligibility before a load,
-    so a row stays `Unverified` until the runtime has verified that character
-    ([Load menu labels](../research/save.md#load-menu-labels)).
-    For each verified bound character, display the full seed and slot name together in
-    Load Game and Continue, including while disconnected. Keep both read-only. Use the
-    character's binding even if the config names another slot. Label an eligible character
-    without a binding `Unbound`. Let players connect or change the server and masked
-    password for the selected save in Load Game and for the actual resume target in
-    Continue. Prefill the last server. A bound character can play disconnected.
+*   **Load Game and Continue** use the native selection and resume paths. Keep all occupied
+    slots visible in their original positions. After loading, verify the actual character's
+    eligibility and binding before connecting or allowing AP play. Never switch characters
+    silently or convert a vanilla save. Explain damaged, unverified or ineligible saves and
+    return an ineligible Continue target to character selection.
+    For a verified bound character, show the full seed and slot name together, read-only,
+    even when disconnected. Use the character's binding even if the config names another
+    slot. Show `Unbound` for an eligible character without a binding. Offer connection or
+    server and masked password editing after verification. Prefill the last server.
+    A bound character can play disconnected.
+    **After the MVP**, revisit AP and Non-AP labels on save cards and showing the bound
+    seed and slot before Load or Continue. The [native list](../research/save.md#load-menu-labels)
+    does not establish AP identity.
 *   **In game**, show a clickable Archipelago strip below the inventory map. Keep the
     map and its controls unobstructed. Show the icon, verified slot name, full seed and
     current Archipelago status. The inventory owns the mouse while open.
