@@ -17,6 +17,7 @@
 #include "cv/events.h"
 #include "cv/flow.h"
 #ifdef CVAP_DEV
+#include "cv/button_events.h"
 #include "cv/inventory_cursor.h"
 #endif
 #include "cv/modules.h"
@@ -64,6 +65,7 @@ std::span<ue::Declarations* const> Declarations() {
       &Ui().mouse_group,
       &Ui().panel_group,
       &Ui().settings_group,
+      &Ui().actions_group,
       &SettingsEditorDeclarations(),
       &SettingsDummyTrialDeclarations(),
       &ProgressCommandDeclarations(),
@@ -174,6 +176,7 @@ void Stop() {
   ForgetShopHooks();
 #ifdef CVAP_DEV
   ForgetSyntheticRefusal();
+  StopButtonEvents();
   StopTitleProbe();
 #endif
   ForgetPartnerHooks();

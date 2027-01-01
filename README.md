@@ -59,6 +59,7 @@ Findings live in [`research/`](research/); what the randomizer will do, and in w
 | `task host -- menu-pointer` | development only. Sample the controller cursor and look flags and the field menu’s mouse settings and hover state once in a quiet Offline field. |
 | `task host -- auto-stats 1` | development only, in a quiet Offline field. Keep the stock cursor visible while the top inventory owns input. Show the verified Archipelago status snapshot below the map when Stats opens at 3840×2160 and 2× UI scale. Use `auto-stats 0` to disable. Field exit and reload also disable it |
 | `task host -- settings-control 1` | development only. After `auto-stats 1` with inventory closed, add a read-only Settings checkbox to the next Stats card. A click opens a dimmed view of the same snapshot. Use `settings-control 0` to disarm. If removal is pending, wait for `settings-pointer` to report absence before clicking through. No connection changes |
+| `task host -- settings-actions 1` | Experimental development control for a bound character. After `auto-stats 1`, with inventory closed, enable Settings with **real** connection requests using the configured server and password. Disconnect asks for confirmation. Reopen Settings after a queued request to refresh the buttons. Use `settings-actions 0` to remove the control. The observers remain idle until unload. Untested on Steam |
 | `task host -- settings-pointer` | development only. Sample checkbox, dimmer and view state and report the control and dialog bounds in viewport pixels |
 | `task game-test` | in the running game, with a save loaded: reloads the mod and runs its in-game suites (below, "Tests") |
 | `task fmt-check`, `task lint`, `task source-checks` | the format check, the linters (`task lint-cpp`: clang-tidy on the `cross-strict` build and cpplint; `lint-python`: pylint; `lint-shell`: shellcheck; `lint-js`: ESLint; `lint-markdown`: markdownlint) and the source checks (game-mod-libs' marker check, `tools/source_checks.py`, `tools/shared_check.py`) on their own |
@@ -206,9 +207,11 @@ saved ID. The host log reports an unsupported format so the player can choose a 
 build or save.
 
 The mod reads the config file at startup and on reload. It attaches and stores eligible character
-bindings even without a config file. The first successful connection binds an unbound character
-to the room's seed and slot. The next native character save commits that binding. A bound
-character uses its saved slot name and requires the same seed.
+bindings even without a config file. First binding requires explicit consent after the first
+verified save. The development Settings buttons work only for an already bound character.
+The in-game first-binding form is still pending. The next native character save after
+confirmation commits the binding. A bound character uses its saved slot name and requires the
+same seed.
 Returning to the title disconnects the client. The library retries a dropped connection while
 the character is loaded. If the host log reports a failed binding, reload the character to retry
 the queued offline checks. If the unbound check log cannot be read, restore access to it and

@@ -21,6 +21,10 @@
 namespace cvap::cv {
 
 #ifdef CVAP_DEV
+// Steam 1.53.93354 SlateCore SDK, the Button methods used by Settings.
+enum class ButtonClickMethod : uint8_t { kDownAndUp = 0 };
+enum class ButtonTouchMethod : uint8_t { kDownAndUp = 0 };
+
 // ESlateVisibility in Steam 1.53.93354's UMG declarations (research/connection-ui.md).
 enum class SlateVisibility : uint8_t {
   kVisible = 0,
@@ -51,6 +55,20 @@ struct Geometry {
 };
 
 }  // namespace cvap::cv
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::ButtonClickMethod> {
+  static constexpr auto kName = "EButtonClickMethod";
+  static constexpr std::array kValues{
+      ue::EnumValueName{cv::ButtonClickMethod::kDownAndUp, "DownAndUp"}};
+};
+
+template <>
+struct cvap::ue::GameEnum<cvap::cv::ButtonTouchMethod> {
+  static constexpr auto kName = "EButtonTouchMethod";
+  static constexpr std::array kValues{
+      ue::EnumValueName{cv::ButtonTouchMethod::kDownAndUp, "DownAndUp"}};
+};
 
 template <>
 struct cvap::ue::GameEnum<cvap::cv::SlateVisibility> {
@@ -244,6 +262,23 @@ struct UiTypes {
     ue::MemberFunction<void(LinearColor)> set_background{
         *this, "SetBackgroundColor", {"InBackgroundColor"}};
   } button{settings_group};
+
+  // Separate from the read-only preview. Steam 1.53.93354 UMG SDK, Button and Widget.
+  ue::Declarations actions_group{"Settings actions"};
+  struct ActionButton : ue::Bind {
+    explicit ActionButton(ue::Declarations& g) : Bind(g, "Button") {}
+    ue::Field<ButtonClickMethod> click_method{*this, "ClickMethod"};
+    ue::Field<ButtonTouchMethod> touch_method{*this, "TouchMethod"};
+    ue::MemberFunction<void(ButtonClickMethod)> set_click{
+        *this, "SetClickMethod", {"InClickMethod"}};
+    ue::MemberFunction<void(ButtonTouchMethod)> set_touch{
+        *this, "SetTouchMethod", {"InTouchMethod"}};
+  } action_button{actions_group};
+  struct ActionWidget : ue::Bind {
+    explicit ActionWidget(ue::Declarations& g) : Bind(g, "Widget") {}
+    ue::MemberFunction<bool()> enabled{*this, "GetIsEnabled", {}};
+    ue::MemberFunction<SlateVisibility()> visible{*this, "GetVisibility", {}};
+  } action_widget{actions_group};
 
   struct SlateLibrary : ue::Bind {
     explicit SlateLibrary(ue::Declarations& g) : Bind(g, "SlateBlueprintLibrary") {}

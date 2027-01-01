@@ -23,6 +23,7 @@
 #include "base/timing.h"
 #include "build/build.h"
 #include "cv/approach.h"
+#include "cv/button_events.h"
 #include "cv/checkpoints.h"
 #include "cv/connection_panel.h"
 #include "cv/cv.h"
@@ -537,6 +538,22 @@ static std::string_view RescueName(cv::RescueSignalState state) {
   return {};
 }
 
+[[nodiscard]] static Result<void> SettingsActions(const Call& call) {
+  const bool enabled = call.Arguments().Integer(0) == 1;
+  if (enabled && !cv::ButtonEventsReady()) {
+    const auto found = build::FindButtonHandlers(call.Host());
+    if (!found) return std::unexpected(found.error());
+    const auto ready =
+        cv::PrepareButtonEvents(call.Host(), found->pressed, found->released, found->clicked);
+    if (!ready) return ready;
+  }
+  const auto set = RunCommand<void>(
+      [enabled](ue::GameThread thread) { return cv::SetSettingsActions(thread, enabled); });
+  if (!set) return set;
+  call.Reply().Print("configured Settings actions {}\n", enabled ? "on at the next Stats" : "off");
+  return {};
+}
+
 // Flags and measured viewport pixels only; never caption text or addresses.
 [[nodiscard]] static Result<void> ShowSettingsPointer(const Call& call) {
   const auto read = RunCommand<std::optional<cv::SettingsPointer>>(&cv::ReadSettingsPointer);
@@ -834,6 +851,13 @@ static constexpr std::array kCommands = {
         .help = "adds the read-only Settings control at the next automatic Stats, or removes it",
         .needs_game_thread = true,
         .run = &SettingsControl},
+    Command{
+        .name = "settings-actions",
+        .arguments = kToggleArguments,
+        .help =
+            "enables configured connection buttons at the next automatic Stats, or removes them",
+        .needs_game_thread = true,
+        .run = &SettingsActions},
     Command{.name = "settings-pointer",
             .arguments = {},
             .help = "reads the Settings control's mouse flags and viewport pixel bounds once",

@@ -667,7 +667,9 @@ Result<void> RequestMenuConnection(ue::GameThread game_thread, const BoundCharac
   auto& state = runtime::State();
   const std::scoped_lock lock(state.mutex);
   if (!CanChangeConnection(state)) return Fail("this connection cannot be changed from the menu");
-  state.client->Connect(std::move(server), shown.slot_name, std::move(password));
+  if (!state.client->RequestConnect(std::move(server), shown.slot_name, std::move(password))) {
+    return Fail("could not queue the connection request");
+  }
   return {};
 }
 

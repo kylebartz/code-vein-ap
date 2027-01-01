@@ -4,6 +4,7 @@
 #include "cv/connection_panel.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -24,7 +25,9 @@
 #include "cv/flow.h"
 #include "cv/instance.h"
 #ifdef CVAP_DEV
+#include "cv/button_events.h"
 #include "cv/inventory_cursor.h"
+#include "cv/pointer_receiver.h"
 #endif
 #include "cv/modules.h"
 #include "cv/ui.h"
@@ -131,6 +134,34 @@ PointerTypes& Pointer() {
   return types;
 }
 
+// Fixed canvas order after the four preview children. Only one button in each
+// column is visible at a time. The last sibling is a noninteractive status line.
+struct ButtonSpec {
+  SettingsAction target;
+  const char16_t* label;
+  bool right;
+};
+constexpr std::array kButtons{
+    ButtonSpec{.target = SettingsAction::kConnect, .label = u"Connect", .right = false},
+    ButtonSpec{.target = SettingsAction::kReconnect, .label = u"Reconnect", .right = false},
+    ButtonSpec{.target = SettingsAction::kDisconnect, .label = u"Disconnect", .right = true},
+    ButtonSpec{.target = SettingsAction::kYes, .label = u"Yes", .right = false},
+    ButtonSpec{.target = SettingsAction::kNo, .label = u"No", .right = true}};
+constexpr int32_t kFirstButton = 4;
+constexpr int32_t kMessage = kFirstButton + static_cast<int32_t>(kButtons.size());
+
+struct PrivateWidget {
+  ue::Object widget;
+  int index = -1;
+};
+
+struct ActionWidgets {
+  std::array<PrivateWidget, kButtons.size()> buttons{};
+  PrivateWidget message;
+  PointerOwner owner;
+  ActionView view;
+};
+
 struct Panel {
   ConnectionPanelWatch watch;
   ReadPanelText read = nullptr;
@@ -139,7 +170,8 @@ struct Panel {
   std::map<std::u16string, ue::FText> captions;
   std::optional<PanelCaption> shown;
   std::optional<SettingsWatch> settings;
-  // A recorded root left behind by a busy removal, retried while nothing is shown.
+  std::optional<ActionWidgets> actions;
+  uint64_t generation = 0;
 };
 
 Panel& State() {
@@ -219,7 +251,20 @@ void RestoreMouseGate(ue::GameThread thread) {
   entry::Run("restore Settings mouse gate", [&] { return OpenGate(thread); });
 }
 
+[[nodiscard]] Result<void> EndActions(ue::GameThread thread) {
+  auto& panel = State();
+  if (!panel.actions || panel.actions->owner.generation == 0) return {};
+  ForgetButtons(thread);
+  const auto owner = std::exchange(panel.actions->owner, PointerOwner{});
+  if (!panel.shown) return Fail("Settings owner expired");
+  const auto hidden = panel.shown->actions(thread, {.owner = owner, .event = ActionEvent::kHide});
+  if (!hidden) return std::unexpected(hidden.error());
+  return {};
+}
+
 void Remove(ue::GameThread thread) {
+  entry::Run("close Settings actions", [&] { return EndActions(thread); });
+  State().actions.reset();
   RestoreMouseGate(thread);
   State().settings.reset();
   State().shown.reset();
@@ -241,6 +286,14 @@ Result<void> RestoreMenuMouse(ue::GameThread game_thread, MenuMouseGate& gate) {
   return gate.Open([game_thread](const InventoryOwner& owner, bool enabled) {
     return WriteMouse(game_thread, owner, enabled);
   });
+}
+
+bool ActionView::Shows(SettingsAction target) const {
+  using enum SettingsAction;
+  if (confirm_disconnect) return target == kYes || target == kNo;
+  if (target == kDisconnect) return disconnect;
+  if (connect == reconnect) return false;
+  return target == (connect ? kConnect : kReconnect);
 }
 
 Result<ue::Object> FieldMenu(ue::GameThread thread, MenuRead purpose) {
@@ -438,11 +491,14 @@ ue::Object StatsCanvas(ue::GameThread thread, ue::Object tree) {
 
 // The Settings control splits the proven 680 x 84 footer, leaving a 16-unit gap.
 // The private canvas and root use the parent design size (research/connection-ui.md,
-// "Settings control"). Only the checkbox and the open dimmer take hits.
+// "Settings control"). The opt-in action buttons sit below the open dialog.
 constexpr AnchorData kScreen{.right = 1920, .bottom = 1080};
 constexpr AnchorData kStrip{.left = 1094, .top = 924, .right = 504, .bottom = 84};
 constexpr AnchorData kControl{.left = 1614, .top = 924, .right = 160, .bottom = 84};
 constexpr AnchorData kDialog{.left = 620, .top = 410, .right = 680, .bottom = 260};
+constexpr AnchorData kStatus{.left = 620, .top = 682, .right = 680, .bottom = 68};
+constexpr AnchorData kPrimary{.left = 620, .top = 762, .right = 332, .bottom = 84};
+constexpr AnchorData kSecondary{.left = 968, .top = 762, .right = 332, .bottom = 84};
 
 [[nodiscard]] Result<int32_t> FrontOrder(ue::GameThread thread, ue::Object canvas) {
   const auto& ui = Ui();
@@ -493,6 +549,7 @@ struct SettingsWidgets {
   ue::Object dimmer;
   ue::Object dialog;
   ue::Object toggle;
+  ue::Object layer;
 };
 
 [[nodiscard]] Result<SettingsWidgets> MakeSettings(ue::GameThread thread, ue::Object tree,
@@ -501,8 +558,10 @@ struct SettingsWidgets {
   const auto& ui = Ui();
   const auto label = Caption(thread, u"Settings");
   if (!label) return std::unexpected(label.error());
-  const auto body = Caption(thread, u"Archipelago Settings\n\n" + shown.text +
-                                        u"\n\nActions disabled    ·    Click Settings to return");
+  const auto* hint = State().watch.Actions() && shown.actions
+                         ? u"\n\nClick Settings to return"
+                         : u"\n\nActions disabled    ·    Click Settings to return";
+  const auto body = Caption(thread, u"Archipelago Settings\n\n" + shown.text + hint);
   if (!body) return std::unexpected(body.error());
   const auto dialog = MakeCard(thread, tree, style, *body, PanelTint::kNeutral);
   if (!dialog) return std::unexpected(dialog.error());
@@ -521,7 +580,8 @@ struct SettingsWidgets {
   ui.visibility.set_visibility.Call(thread, *toggle, SlateVisibility::kVisible);
   ui.visibility.set_visibility.Call(thread, strip, SlateVisibility::kHitTestInvisible);
   ui.visibility.set_visibility.Call(thread, *dimmer, SlateVisibility::kHidden);
-  return SettingsWidgets{.strip = strip, .dimmer = *dimmer, .dialog = *dialog, .toggle = *toggle};
+  return SettingsWidgets{
+      .strip = strip, .dimmer = *dimmer, .dialog = *dialog, .toggle = *toggle, .layer = {}};
 }
 
 [[nodiscard]] Result<void> AssembleSettings(ue::GameThread thread, ue::Object layer,
@@ -533,6 +593,59 @@ struct SettingsWidgets {
   const auto dialog = Place(thread, layer, widgets.dialog, kDialog, 2);
   if (!dialog) return dialog;
   return Place(thread, layer, widgets.toggle, kControl, 3);
+}
+
+bool DownAndUp(ue::Object button) {
+  const auto& ui = Ui();
+  return !ui.button.focusable.Read(button) &&
+         ui.action_button.click_method.Read(button) == ButtonClickMethod::kDownAndUp &&
+         ui.action_button.touch_method.Read(button) == ButtonTouchMethod::kDownAndUp;
+}
+
+[[nodiscard]] Result<ue::Object> MakeButton(ue::GameThread thread, ue::Object tree,
+                                            ue::Object style, const ButtonSpec& spec) {
+  const auto& ui = Ui();
+  const auto button = MouseOnly(thread, tree, ui.button);
+  if (!button) return button;
+  // Steam UButton::RebuildWidget copies all three properties into Slate when
+  // mounted (research/connection-ui.md). Require the readbacks before parenting.
+  ui.action_button.set_click.Call(thread, *button, ButtonClickMethod::kDownAndUp);
+  ui.action_button.set_touch.Call(thread, *button, ButtonTouchMethod::kDownAndUp);
+  if (!DownAndUp(*button)) return Fail("Settings button configuration failed");
+  ui.button.set_background.Call(thread, *button, Background(PanelTint::kNeutral));
+  ui.visibility.set_visibility.Call(thread, *button, SlateVisibility::kHidden);
+  const auto label = Caption(thread, spec.label);
+  if (!label) return std::unexpected(label.error());
+  const auto block = StyledText(thread, tree, style, *label);
+  if (!block) return block;
+  ui.visibility.set_visibility.Call(thread, *block, SlateVisibility::kHitTestInvisible);
+  if (!ui.content.add_child.Call(thread, *button, *block)) {
+    return Fail("Settings action label missing");
+  }
+  return button;
+}
+
+[[nodiscard]] Result<void> InsertActions(ue::GameThread thread, ue::Object layer, ue::Object tree,
+                                         ue::Object style) {
+  if (const auto ready = Ui().actions_group.Ready(); !ready) return ready;
+  ActionWidgets widgets;
+  for (std::size_t i = 0; i < kButtons.size(); ++i) {
+    const auto& spec = kButtons.at(i);
+    const auto button = MakeButton(thread, tree, style, spec);
+    if (!button) return std::unexpected(button.error());
+    const auto placed = Place(thread, layer, *button, spec.right ? kSecondary : kPrimary, 3);
+    if (!placed) return placed;
+    widgets.buttons.at(i) = {.widget = *button, .index = ue::ObjectIndex(*button)};
+  }
+  const auto text = Caption(thread, u" ");
+  if (!text) return std::unexpected(text.error());
+  const auto message = StyledText(thread, tree, style, *text);
+  if (!message) return std::unexpected(message.error());
+  Ui().visibility.set_visibility.Call(thread, *message, SlateVisibility::kHidden);
+  if (const auto placed = Place(thread, layer, *message, kStatus, 3); !placed) return placed;
+  widgets.message = {.widget = *message, .index = ue::ObjectIndex(*message)};
+  State().actions = std::move(widgets);
+  return {};
 }
 
 // One recorded root holds every Settings widget, so the existing removal takes them all.
@@ -556,6 +669,10 @@ struct SettingsWidgets {
   if (!widgets) return std::unexpected(widgets.error());
   const auto built = AssembleSettings(thread, *layer, *widgets);
   if (!built) return built;
+  if (State().watch.Actions() && shown.actions) {
+    const auto actions = InsertActions(thread, *layer, owner.tree, style);
+    if (!actions) return actions;
+  }
 
   if (State().watch.Stopping()) return Fail("preview stopping");
   Remember(thread, *root, owner.tree);
@@ -571,7 +688,7 @@ struct SettingsWidgets {
   return {};
 }
 
-// Reacquire the fixed four siblings through our recorded root. None of these
+// Reacquire the four common siblings through our recorded root. None of these
 // widgets points back to DLL code, including on a timed-out unload.
 [[nodiscard]] Result<SettingsWidgets> ReadSettings(ue::GameThread thread) {
   const auto root = LiveBorder(thread);
@@ -586,13 +703,15 @@ struct SettingsWidgets {
     return widget;
   };
   const auto layer = child(root, 0, ui.canvas);
-  if (!layer || ui.panel.get_children_count.Call(thread, layer) != 4) {
+  const auto expected = State().actions ? kMessage + 1 : kFirstButton;
+  if (!layer || ui.panel.get_children_count.Call(thread, layer) != expected) {
     return Fail("Settings layout expired");
   }
   SettingsWidgets widgets{.strip = child(layer, 0, ui.border),
                           .dimmer = child(layer, 1, ui.button),
                           .dialog = child(layer, 2, ui.border),
-                          .toggle = child(layer, 3, ui.checkbox)};
+                          .toggle = child(layer, 3, ui.checkbox),
+                          .layer = layer};
   if (!widgets.strip || !widgets.dimmer || !widgets.dialog || !widgets.toggle) {
     return Fail("Settings control expired");
   }
@@ -636,6 +755,145 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
       });
 }
 
+// Reacquire through the mounted root and check the slots recorded before
+// publication. A queued notification for a replaced child must do nothing.
+bool ActionChild(ue::GameThread thread, ue::Object layer, int32_t position, PrivateWidget saved,
+                 const ue::Bind& type) {
+  const auto child = Ui().panel.get_child_at.Call(thread, layer, position);
+  return child && child == ue::StillAt(thread, saved.index, saved.widget) &&
+         ue::ClassOf(child) == type.Type() && ue::Outer(child) == State().owner.tree &&
+         !ue::IsTemplate(child);
+}
+
+[[nodiscard]] Result<void> CheckActions(ue::GameThread thread, ue::Object layer,
+                                        const ActionWidgets& widgets) {
+  const auto& ui = Ui();
+  if (const auto ready = ui.actions_group.Ready(); !ready) return ready;
+  if (!ActionChild(thread, layer, kMessage, widgets.message, ui.text_block)) {
+    return Fail("Settings result expired");
+  }
+  for (std::size_t i = 0; i < kButtons.size(); ++i) {
+    const auto button = widgets.buttons.at(i);
+    const auto position = kFirstButton + static_cast<int32_t>(i);
+    if (!ActionChild(thread, layer, position, button, ui.button) || !DownAndUp(button.widget) ||
+        !ui.action_widget.enabled.Call(thread, button.widget) ||
+        ui.settings_widget.focused.Call(thread, button.widget)) {
+      return Fail("Settings button expired");
+    }
+  }
+  return {};
+}
+
+[[nodiscard]] Result<void> ShowControl(ue::GameThread thread, ue::Object widget,
+                                       SlateVisibility visibility, AnchorData bounds) {
+  const auto& ui = Ui();
+  ui.visibility.set_visibility.Call(thread, widget, visibility);
+  if (ui.action_widget.visible.Call(thread, widget) != visibility) {
+    return Fail("Settings visibility mismatch");
+  }
+  if (visibility == SlateVisibility::kHidden) return {};
+  ui.visibility.force_layout_prepass.Call(thread, widget);
+  const auto size = ui.visibility.get_desired_size.Call(thread, widget);
+  if (size.x > 0 && size.x <= bounds.right && size.y > 0 && size.y <= bounds.bottom) return {};
+  return Fail("Settings action does not fit");
+}
+
+[[nodiscard]] Result<void> DisplayActions(ue::GameThread thread, ActionWidgets& widgets,
+                                          ActionView view) {
+  using enum SlateVisibility;
+  const auto message = widgets.message.widget;
+  if (!view.message.empty()) {
+    const auto text = Caption(thread, view.message);
+    if (!text) return std::unexpected(text.error());
+    Ui().text_block.set_text.Call(thread, message, *text);
+  }
+  const auto status = view.message.empty() ? kHidden : kHitTestInvisible;
+  if (const auto shown = ShowControl(thread, message, status, kStatus); !shown) return shown;
+  for (std::size_t i = 0; i < kButtons.size(); ++i) {
+    const auto visible = view.Shows(kButtons.at(i).target) ? kVisible : kHidden;
+    const auto set = ShowControl(thread, widgets.buttons.at(i).widget, visible, kPrimary);
+    if (!set) return set;
+  }
+  widgets.view = std::move(view);
+  return {};
+}
+
+[[nodiscard]] Result<void> ToggleActions(ue::GameThread thread, ue::Object layer, bool show) {
+  auto& panel = State();
+  if (!panel.actions) return {};
+  auto& widgets = *panel.actions;
+  if (const auto checked = CheckActions(thread, layer, widgets); !checked) return checked;
+  if (!show) {
+    if (const auto ended = EndActions(thread); !ended) return ended;
+    return DisplayActions(thread, widgets, {});
+  }
+  if (panel.generation == std::numeric_limits<uint64_t>::max()) return Fail("Settings exhausted");
+  const auto id = ++panel.generation;
+  if (!panel.shown) return Fail("Settings owner expired");
+  const PointerOwner owner{.generation = id, .selection = id, .focus = id};
+  auto view = panel.shown->actions(thread, {.owner = owner, .event = ActionEvent::kShow});
+  if (!view) return std::unexpected(view.error());
+  widgets.owner = owner;
+  const auto shown = DisplayActions(thread, widgets, std::move(*view));
+  if (!shown) return shown;
+  std::array<ButtonWatch, kButtons.size()> controls{};
+  for (std::size_t i = 0; i < controls.size(); ++i) {
+    controls.at(i) = {.address = widgets.buttons.at(i).widget.Address(), .control = i + 1};
+  }
+  return WatchButtons(thread, id, controls);
+}
+
+ActionEvent ToActionEvent(ButtonEdge edge) {
+  if (edge == ButtonEdge::kPressed) return ActionEvent::kPressed;
+  if (edge == ButtonEdge::kReleased) return ActionEvent::kReleased;
+  return ActionEvent::kClicked;
+}
+
+[[nodiscard]] Result<void> SendAction(ue::GameThread thread, ActionWidgets& widgets,
+                                      ButtonEvent edge, uint64_t batch) {
+  if (edge.control == 0 || edge.control > kButtons.size()) return Fail("unknown Settings button");
+  const auto index = edge.control - 1;
+  const auto target = kButtons.at(index).target;
+  const auto button = widgets.buttons.at(index).widget;
+  auto& panel = State();
+  if (!widgets.view.Shows(target) ||
+      Ui().action_widget.visible.Call(thread, button) != SlateVisibility::kVisible ||
+      !panel.shown || panel.watch.Stopping()) {
+    return Fail("Settings action expired");
+  }
+  const ActionInput input{.owner = widgets.owner,
+                          .event = ToActionEvent(edge.edge),
+                          .target = target,
+                          .control = edge.control,
+                          .batch = batch};
+  auto view = panel.shown->actions(thread, input);
+  if (!view) return std::unexpected(view.error());
+  if (*view == widgets.view) return {};
+  return DisplayActions(thread, widgets, std::move(*view));
+}
+
+[[nodiscard]] Result<void> PumpActions(ue::GameThread thread, ue::Object layer) {
+  auto& panel = State();
+  if (!panel.actions || panel.actions->owner.generation == 0) return {};
+  const auto batch = DrainButtons(thread);
+  auto& widgets = *panel.actions;
+  if (batch.overflow || batch.owner != widgets.owner.generation) return Fail("Settings input lost");
+  if (batch.count == 0) return {};
+  if (const auto checked = CheckActions(thread, layer, widgets); !checked) return checked;
+  const auto menu = FieldMenu(thread, MenuRead::kPreview);
+  if (!menu || !*menu || ue::Outer(panel.owner.tree) != *menu ||
+      Ui().mouse_enabled.Call(thread, *menu)) {
+    return Fail("Settings menu no longer isolated");
+  }
+  for (std::size_t i = 0; i < batch.count; ++i) {
+    const auto edge = batch.events.at(i);
+    const auto sent = SendAction(thread, widgets, edge, batch.id);
+    // Never apply another queued click to choices revealed by the first.
+    if (!sent || edge.edge == ButtonEdge::kClicked) return sent;
+  }
+  return {};
+}
+
 [[nodiscard]] Result<void> InspectSettings(ue::GameThread thread) {
   if (const auto ready = SettingsReady(); !ready) return ready;
   const auto widgets = ReadSettings(thread);
@@ -645,11 +903,11 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
   const auto change = panel.settings->Observe(Sample(thread, *widgets));
 
   using Change = SettingsWatch::Change;
-  if (change == Change::kNone) return {};
+  if (change == Change::kNone) return PumpActions(thread, widgets->layer);
   if (change == Change::kToggleHover || change == Change::kDimmerHover) {
     gml::mod::CurrentHost().Info("Settings {} hovered",
                                  change == Change::kToggleHover ? "control" : "dimmer");
-    return {};
+    return PumpActions(thread, widgets->layer);
   }
   if (change == Change::kRetire) return Fail("ambiguous Settings gesture or focus change");
   // A transition rechecks the full identity, not only the character lifecycle.
@@ -657,12 +915,19 @@ SettingsSample Sample(ue::GameThread thread, const SettingsWidgets& widgets) {
 
   const bool show = change == Change::kShow;
   // Stock mouse dispatch is off exactly while the dimmed view is open.
-  if (const auto gated = show ? CloseGate(thread) : OpenGate(thread); !gated) return gated;
+  if (show) {
+    if (const auto gated = CloseGate(thread); !gated) return gated;
+  }
+  if (const auto actions = ToggleActions(thread, widgets->layer, show); !actions) return actions;
+  if (!show) {
+    if (const auto restored = OpenGate(thread); !restored) return restored;
+  }
   using enum SlateVisibility;
   const auto& ui = Ui();
   ui.visibility.set_visibility.Call(thread, widgets->dimmer, show ? kVisible : kHidden);
   ui.visibility.set_visibility.Call(thread, widgets->dialog, show ? kHitTestInvisible : kHidden);
-  gml::mod::CurrentHost().Info("read-only Settings view {}", show ? "shown" : "hidden");
+  gml::mod::CurrentHost().Info("{}Settings view {}", panel.actions ? "" : "read-only ",
+                               show ? "shown" : "hidden");
   return {};
 }
 
@@ -884,6 +1149,15 @@ Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled) {
   return {};
 }
 
+Result<void> SetSettingsActions(ue::GameThread game_thread, bool enabled) {
+  if (!enabled) return SetSettingsControl(game_thread, false);
+  if (!ButtonEventsReady()) return Fail("Settings button observers unavailable");
+  if (const auto ready = Ui().actions_group.Ready(); !ready) return ready;
+  if (const auto set = SetSettingsControl(game_thread, true); !set) return set;
+  State().watch.SetSettings(true, true);
+  return {};
+}
+
 namespace {
 
 PixelRect Bounds(ue::GameThread thread, ue::Object widget) {
@@ -935,6 +1209,7 @@ void ConnectionPanelWatch::SetAutomatic(bool enabled) {
   if (automatic_ == enabled) return;
   automatic_ = enabled;
   settings_ = false;
+  actions_ = false;
   first_inventory_check_ = enabled;
   cancelled_ = pending_;
   candidate_ = {};

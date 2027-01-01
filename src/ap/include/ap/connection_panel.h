@@ -55,6 +55,7 @@ struct SettingsReply {
   cv::PointerReply pointer;
   Result<void> request;
   Result<void> drafts;
+  bool queued = false;
 };
 
 // A Settings control's receiver identifier: the policy target plus one, so zero stays
@@ -63,7 +64,7 @@ struct SettingsReply {
   return static_cast<std::uint64_t>(target) + 1;
 }
 
-// One mounted private UButton. Supply a fresh nonzero control ID on every mount,
+// One mounted private UButton. Use IDs unique within a fresh owner on each mount,
 // and recheck its owner, enabled state and the inventory mouse gate on each event.
 struct SettingsButton {
   cv::PointerOwner owner;
@@ -80,16 +81,16 @@ enum class ButtonEvent : std::uint8_t { kPressed, kReleased, kClicked };
 // release before the policy sees it. Only a matched primary release on the pressed
 // control activates it, and the dialog revalidates owner, binding and status at
 // that release before handing a request to the library. Retry evidence comes
-// from the caller. The library exposes none, so without other evidence pass
-// kUnknown.
+// from the caller. Only a completed stop permits Connect during disconnection.
 // The session drives the private editors as the policy's effects ask: it makes them when
 // the credentials become editable, allows editing only while they are, clears them on
 // every clear_drafts and on retirement, and takes their drafts only on a matched Connect
 // or Reconnect release. Without a factory, or with two empty drafts from a made editor, that
 // request uses the configured endpoint. After any failed make or an editor failure it ends in
 // the fixed rejection instead, until a later opening makes editors. Nothing here logs or shows the
-// endpoint or password, and the adapter wipes its own copies after the handoff. Not wired to native
-// input yet (research/connection-ui.md, "Settings adapter on matched edges").
+// endpoint or password, and the adapter wipes its own copies after the handoff. Native input uses
+// only the configured endpoint in the development opt-in (research/connection-ui.md, "Settings
+// adapter on matched edges").
 class SettingsSession {
  public:
   // Makes and mounts fresh editors for one opening of the credentials, mounting them only
@@ -98,6 +99,9 @@ class SettingsSession {
   // for any reason (reading unsupported included), refuses it.
   using MakeEditor = std::function<Result<cv::SettingsEditor>(ue::GameThread)>;
   SettingsSession(ue::GameThread thread, cv::PointerOwner owner, MakeEditor make = {});
+
+  // Open the configured-only dialog after the stock Settings toggle's activation.
+  [[nodiscard]] Result<void> OpenConfigured(ue::GameThread thread, Retry retry);
 
   // Apply the reply's consume and capture before the next edge, as cv::PointerReceiver asks.
   [[nodiscard]] SettingsReply Down(ue::GameThread thread, cv::PointerButton button,

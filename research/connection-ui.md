@@ -174,8 +174,9 @@ a disconnect. It cannot roll back a committed merge. Publication updates the
 live carrier. The next native character save persists it.
 
 Loopback tests drive the prompt and runtime using a local game-mod-libs source
-override with `RequestConnect`, `IsConnected` and `IsProposalCurrent`. The repository
-pin lacks these calls. Native controls, real credential reads and Steam evidence
+override at `ad390c9` with `RequestConnect`, `IsConnected`, `IsProposalCurrent` and
+`IsDisconnected`. The repository pin lacks these calls. Native consent controls,
+real credential reads and Steam evidence
 remain open. No title interception or title polling is needed.
 
 At game-mod-libs pin `83c54b8`, the local fake-server test
@@ -1981,7 +1982,7 @@ The test supplies stopped retry evidence after observing the manual disconnect.
 
 ### Settings adapter on matched edges
 
-**Portable only (#97, #99).** `ap::SettingsSession::Button` accepts the standard Unreal
+**Development adapter (#97, #99).** `ap::SettingsSession::Button` accepts the standard Unreal
 `DownAndUp` sequence on private Connect, Reconnect, Disconnect, Yes and No buttons.
 Slate owns capture. Only Clicked can activate a button. Pressed records the enabled
 action, owner, control ID for this mount, status and closed mouse gate. Released and
@@ -2002,9 +2003,9 @@ capture loss and a mixed gesture end with no activation. An edge from another ow
 the session. The dialog refreshes on the press and the release only, and never per frame.
 `Submit` revalidates owner, attachment, binding and status again at dispatch. Requests carry
 the bound slot name and the drafts below. The password is never logged or shown.
-Retry evidence is the caller's. The library exposes none (game-mod-libs `session.h`,
-`ConnectionState::kDisconnected` covers both retrying and stopped), so the game can only pass
-`kUnknown`. A disconnected link then stays `Unavailable`, and Connect stays off.
+The library's `ConnectionState::kDisconnected` covers both retrying and stopped.
+Only `Client::IsDisconnected()` establishes a completed stop with no pending request.
+Without it, a disconnected link stays `Unavailable` and Connect stays off.
 
 The loopback test in `tests/ap/delivery_test.cc` drives independent edges against a real
 server. It covers a drag from stock onto Settings, a dimmer press released on Disconnect,
@@ -2065,15 +2066,38 @@ detaching with an editor left (1), allowing editing regardless of reading (2), s
 check (2), not marking a failed `Allow` lost (2), taking a retired editor's place with the
 configured endpoint (2) and never clearing the mark (2).
 
-**Not wired in the game.** No native event source feeds the receiver. The [hover-gated
-checkbox](#settings-control) samples levels, so it cannot establish origin, isolation before
-stock dispatch, or release after focus loss. The development dialog therefore only opens and
-closes, and it reads "Actions disabled". `Create` fails while reading is unsupported, so a
-dialog given the game's factory would refuse Connect and Reconnect. One that keeps the
-configured endpoint must pass no factory. Connect, Reconnect and
-Disconnect wait for a receiver that sees native down and up before stock dispatch (#97). Text
-entry for server and password, retry evidence from the library and the status dot and word
-remain open (#99).
+### Configured Settings buttons
+
+**Experimental, development only (#97, #99).** With automatic Stats enabled and the
+inventory closed, `settings-actions 1` enables five private buttons for a bound character.
+The hover-gated checkbox only opens and closes Settings. The separate `settings-control 1`
+mode remains read-only. The action mode supplies no editor factory, so Connect and Reconnect
+use the configured server and password and the character's verified slot name.
+Disconnect opens Yes and No. A successful queue request disables the choices until the
+next opening. A queued request can still fail on the network. The dialog displays only
+fixed status or result text. Real draft entry and the status dot remain open.
+
+The command resolves three [Steam handlers](#native-source-for-the-adapter) off the game
+thread. Pressed and Released pass the button in RCX and tail-call the multicast broadcast.
+Clicked takes the button in RCX and the caller's reply storage in RDX. The original writes
+the reply and returns that pointer in RAX. The observers leave all three calls intact.
+A partial installation stays inert until reload. Each observer records only watched button
+addresses on the game thread. An opening gets a new owner and a 16-event queue. Overflow
+discards the batch and retires the view. The first click ends the drain to avoid dispatching
+another event against newly revealed controls. Hiding forgets the watch, and shutdown
+retires the observers before the host removes them.
+
+At delivery the panel rechecks the mounted controls and the field menu's mouse gate.
+The caption checks the attachment and character, and the policy checks status again
+before submitting. A loopback test drives the caption through reconnect, duplicate click,
+disconnect with No and Yes, fresh Connect after teardown and cancellation on hide, owner
+change or an unreadable character. The observer tests exercise the queue separately.
+The static Steam signatures each match once. No Steam input or performance run yet.
+
+For a disposable Steam trial, check the modal background and drag-off first, then No,
+Yes and a fresh Connect. Check one reconnect per click, stock Back, lost capture, field
+departure, removal and reload. Inspect the server's connection count and run the hook
+budgets while armed. Leave credentials out of the evidence.
 
 ### Settings mouse gate
 
@@ -2212,7 +2236,7 @@ this checkout.
     still cancels in both orders. Never route the same gesture to both paths.
     Check for actions behind the dimmer or after it closes, regardless of which buttons
     were held. Also test deactivation, loss followed by an unrelated up,
-    a fresh click, touch and keyboard focus. No button hooks or delegate arrays were added.
+    a fresh click, touch and keyboard focus. The observers leave the delegates intact.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview

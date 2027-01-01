@@ -396,6 +396,24 @@ Address FindDraftMethod(Address table, std::string_view operation) {
   return selected;
 }
 
+Result<ButtonHandlers> FindButtonHandlers(const gml::mod::Host& host) {
+  if (Detect() != &kBuilds.front()) return Fail("unknown UButton calling convention");
+  const Image image = MainModule();
+  const auto pressed = Find(host, image, kSignatures.button_pressed);
+  if (!pressed) return std::unexpected(pressed.error());
+  const auto released = Find(host, image, kSignatures.button_released);
+  if (!released) return std::unexpected(released.error());
+  const auto clicked = Find(host, image, kSignatures.button_clicked);
+  if (!clicked) return std::unexpected(clicked.error());
+
+  if (*pressed != ExpectedAddress("button_pressed") ||
+      *released != ExpectedAddress("button_released") ||
+      *clicked != ExpectedAddress("button_clicked")) {
+    return Fail("unexpected UButton handler address");
+  }
+  return ButtonHandlers{.pressed = *pressed, .released = *released, .clicked = *clicked};
+}
+
 std::optional<Address> ExpectedAddress(std::string_view name) {
   const Build* build = Detect();
   if (build == nullptr) return std::nullopt;

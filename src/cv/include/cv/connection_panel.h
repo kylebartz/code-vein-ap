@@ -12,6 +12,7 @@
 #include <string>
 
 #include "base/error.h"
+#include "cv/pointer_receiver.h"
 #include "ue/containers.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -188,8 +189,12 @@ class ConnectionPanelWatch {
   void SetAutomatic(bool enabled);
   [[nodiscard]] bool Automatic() const { return automatic_; }
   // Only while automatic. The caller removes a card mounted in the other mode.
-  void SetSettings(bool enabled) { settings_ = automatic_ && enabled; }
+  void SetSettings(bool enabled, bool actions = false) {
+    settings_ = automatic_ && enabled;
+    actions_ = settings_ && actions;
+  }
   [[nodiscard]] bool Settings() const { return settings_; }
+  [[nodiscard]] bool Actions() const { return actions_; }
   // Hidden inspections only. One attempt per settled selection, then wait for
   // two absent samples before considering a new selection.
   [[nodiscard]] bool ShouldMount(StatsOwner owner, uint64_t tick);
@@ -213,6 +218,7 @@ class ConnectionPanelWatch {
   StatsOwner candidate_;
   bool automatic_ = false;
   bool settings_ = false;
+  bool actions_ = false;
   bool first_inventory_check_ = false;
   bool suppressed_ = false;
   bool absent_ = false;
@@ -261,14 +267,42 @@ class SettingsWatch {
 
 enum class PanelTint : uint8_t { kNeutral, kGreen, kYellow, kRed };
 
-// "current" rechecks the full identity once before publishing a new widget, after
-// the game calls that built it. Only "held" runs on subsequent inspections. It
-// checks the character lifecycle without touching the carrier or server.
+// Only private DownAndUp controls under the current Settings owner may send
+// button events. Show and Hide carry just the owner, with no button or batch.
+enum class SettingsAction : uint8_t { kConnect, kReconnect, kDisconnect, kYes, kNo };
+enum class ActionEvent : uint8_t { kShow, kHide, kPressed, kReleased, kClicked };
+
+struct ActionInput {
+  PointerOwner owner;
+  ActionEvent event = ActionEvent::kHide;
+  SettingsAction target = SettingsAction::kConnect;
+  uint64_t control = 0;
+  uint64_t batch = 0;
+};
+
+// The message is a fixed status or result. Never include drafts or credentials.
+struct ActionView {
+  bool connect = false;
+  bool reconnect = false;
+  bool disconnect = false;
+  bool confirm_disconnect = false;
+  std::u16string message;
+
+  // Only one of Connect and Reconnect can occupy the primary button's position.
+  [[nodiscard]] bool Shows(SettingsAction target) const;
+  bool operator==(const ActionView&) const = default;
+};
+
+// "current" rechecks the full identity before publishing a widget and when
+// toggling Settings. Idle inspections use "held" to check character lifetime
+// without touching the carrier or server. The optional action callback must
+// recheck identity on each input and release its session on Hide.
 struct PanelCaption {
   std::u16string text;
   PanelTint tint = PanelTint::kNeutral;
   std::function<bool(ue::GameThread)> current;
   std::function<bool(ue::GameThread)> held;
+  std::function<Result<ActionView>(ue::GameThread, const ActionInput&)> actions = nullptr;
 };
 using ReadPanelText = PanelCaption (*)(ue::GameThread);
 
@@ -288,6 +322,9 @@ void SetPreviewReader(ReadPanelText read);
 // Both disable and ReadSettingsPointer report "Settings panel removal pending"
 // until cleanup completes. The opt-in ends with automatic Stats.
 [[nodiscard]] Result<void> SetSettingsControl(ue::GameThread game_thread, bool enabled);
+// A separate opt-in for private action buttons, with the same lifetime as
+// SetSettingsControl. Disabling either also removes the other.
+[[nodiscard]] Result<void> SetSettingsActions(ue::GameThread game_thread, bool enabled);
 
 // Measured viewport pixels from the widget's last arranged geometry.
 struct PixelRect {

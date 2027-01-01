@@ -1415,6 +1415,81 @@ cv::SaveRecord EnterSettingsRoom(const RuntimeFixture& fixture, fake::Server& se
   return carrier;
 }
 
+TEST_CASE("Stats actions dispatch configured requests for only the displayed attachment") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+  test::OnGameThread([&](ue::GameThread thread) {
+    using enum cv::SettingsAction;
+    using enum cv::ActionEvent;
+    auto caption = ap::ReadStatsPreview(thread);
+    REQUIRE(caption.actions);
+    cv::PointerOwner owner{.generation = 7, .selection = 1, .focus = 2};
+    const auto send = [&](cv::ActionEvent event, cv::SettingsAction action = kConnect) {
+      return caption.actions(thread, {.owner = owner,
+                                      .event = event,
+                                      .target = action,
+                                      .control = 1 + static_cast<uint64_t>(action),
+                                      .batch = 1});
+    };
+    const auto click = [&](cv::SettingsAction action) {
+      REQUIRE(send(kPressed, action));
+      REQUIRE(send(kReleased, action));
+      const auto clicked = send(kClicked, action);
+      REQUIRE(clicked);
+      return *clicked;
+    };
+    const auto view = send(kShow);
+    REQUIRE(view);
+    CHECK(view->disconnect);
+    CHECK(view->reconnect);
+    CHECK_FALSE(view->connect);
+    CHECK_FALSE(view->message.contains(u"config-secret"));
+    SUBCASE("one reconnect even on a duplicate click") {
+      const auto sent = click(kReconnect);
+      CHECK_FALSE(sent.reconnect);
+      CHECK_FALSE(sent.message.contains(u"config-secret"));
+      static_cast<void>(send(kClicked, kReconnect));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.Count("Connect") == 2;
+      }));
+      CHECK_EQ(server.Commands("Connect").back().at("password"), "config-secret");
+    }
+    SUBCASE("No leaves the socket alone, Yes allows a fresh Connect after teardown") {
+      REQUIRE(click(kDisconnect).confirm_disconnect);
+      REQUIRE(click(kNo).disconnect);
+      REQUIRE(click(kDisconnect).confirm_disconnect);
+      CHECK_EQ(server.OpenConnections(), 1);
+      static_cast<void>(click(kYes));
+      REQUIRE(send(kHide));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.OpenConnections() == 0;
+      }));
+      ++owner.generation;
+      const auto reopened = send(kShow);
+      REQUIRE(reopened);
+      CHECK(reopened->connect);
+      static_cast<void>(click(kConnect));
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.Count("Connect") == 2;
+      }));
+    }
+    SUBCASE("a changed attachment or owner cannot finish the press") {
+      REQUIRE(send(kPressed, kReconnect));
+      REQUIRE(send(kReleased, kReconnect));
+      SUBCASE("hide") { REQUIRE(send(kHide)); }
+      SUBCASE("new menu") { ++owner.generation; }
+      SUBCASE("unreadable character") { game->session_busy = true; }
+      CHECK_FALSE(send(kClicked, kReconnect));
+      CHECK_EQ(server.Connections(), 1);
+    }
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
 TEST_CASE("Settings acts only on a matched release and revalidates the bound character") {
   const RuntimeFixture fixture;
   fake::Server server;

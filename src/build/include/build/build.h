@@ -47,6 +47,14 @@ struct Build {
 [[nodiscard]] memory::Address FindLabelMethod(memory::Address table, std::string_view operation);
 
 #ifdef CVAP_DEV
+// Only the audited Steam UButton calling conventions (research/connection-ui.md).
+struct ButtonHandlers {
+  memory::Address pressed;
+  memory::Address released;
+  memory::Address clicked;
+};
+[[nodiscard]] Result<ButtonHandlers> FindButtonHandlers(const gml::mod::Host& host);
+
 // Checks the string property's lifetime slots for Settings drafts, apart from CheckLabelMethods:
 // its failure leaves the label finder as it was. The development startup calls it.
 [[nodiscard]] Result<void> CheckDraftMethods(const gml::mod::Host& host);

@@ -601,4 +601,52 @@ TEST_CASE("the Settings control lasts only while automatic Stats does") {
   CHECK_FALSE(watch.Settings());
 }
 
+TEST_CASE("Settings actions need a separate opt-in for this automatic Stats session") {
+  ConnectionPanelWatch watch;
+  watch.SetSettings(true, true);
+  CHECK_FALSE(watch.Actions());
+  watch.SetAutomatic(true);
+  watch.SetSettings(true);
+  CHECK_FALSE(watch.Actions());
+  watch.SetSettings(true, true);
+  CHECK(watch.Actions());
+  CHECK(watch.Settings());
+  watch.SetSettings(true);
+  CHECK_FALSE(watch.Actions());
+  watch.SetSettings(false, true);
+  CHECK_FALSE(watch.Actions());
+  watch.SetSettings(true, true);
+  watch.SetAutomatic(false);
+  CHECK_FALSE(watch.Actions());
+  watch.SetAutomatic(true);
+  CHECK_FALSE(watch.Actions());
+}
+
+TEST_CASE("private Settings buttons show only the current choices") {
+  using enum SettingsAction;
+  ActionView view;
+  CHECK_FALSE(view.Shows(kConnect));
+  CHECK_FALSE(view.Shows(kDisconnect));
+  CHECK_FALSE(view.Shows(kYes));
+  CHECK_FALSE(view.Shows(kNo));
+  view.connect = true;
+  CHECK(view.Shows(kConnect));
+  CHECK_FALSE(view.Shows(kReconnect));
+  view.reconnect = true;
+  CHECK_FALSE(view.Shows(kConnect));
+  CHECK_FALSE(view.Shows(kReconnect));
+  view.connect = false;
+  view.disconnect = true;
+  CHECK(view.Shows(kReconnect));
+  CHECK(view.Shows(kDisconnect));
+  view.confirm_disconnect = true;
+  CHECK_FALSE(view.Shows(kReconnect));
+  CHECK_FALSE(view.Shows(kDisconnect));
+  CHECK(view.Shows(kYes));
+  CHECK(view.Shows(kNo));
+  view.connect = true;
+  view.reconnect = false;
+  CHECK_FALSE(view.Shows(kConnect));
+}
+
 }  // namespace cvap::cv

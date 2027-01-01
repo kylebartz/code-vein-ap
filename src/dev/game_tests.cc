@@ -30,6 +30,7 @@
 #include "build/build.h"
 #include "cv/arena_gate.h"
 #include "cv/bosses.h"
+#include "cv/button_events.h"
 #include "cv/chests.h"
 #include "cv/cv.h"
 #include "cv/death.h"
@@ -286,6 +287,8 @@ static Result<void> CallRareHooks(ue::GameThread game_thread) {
   if (!partner) return partner;
   const auto arena = cv::CallArenaObserverIdle(game_thread, static_cast<int>(kJudgedCalls));
   if (!arena) return arena;
+  const auto buttons = cv::CallButtonObserversIdle(game_thread, static_cast<int>(kJudgedCalls));
+  if (!buttons) return buttons;
   return cv::CallShopPurchaseIdle(game_thread, static_cast<int>(kJudgedCalls));
 }
 

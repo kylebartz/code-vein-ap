@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -42,10 +43,16 @@ struct Badge {
   cv::PanelTint tint;
 };
 
+Retry ConnectionRetry() {
+  auto& state = runtime::State();
+  const std::scoped_lock lock(state.mutex);
+  return state.client && state.client->IsDisconnected() ? Retry::kStopped : Retry::kUnknown;
+}
+
 Badge PreviewBadge(ue::GameThread thread, const BoundCharacter& bound) {
   using enum cv::PanelTint;
   const auto link = MenuServerStatus(thread, bound);
-  switch (InventoryLinkStatus(link, Retry::kUnknown)) {
+  switch (InventoryLinkStatus(link, ConnectionRetry())) {
     case InventoryStatus::kOnline:
       return {.label = u"Online", .tint = kGreen};
     case InventoryStatus::kConnecting:
@@ -335,6 +342,7 @@ bool SettingsSession::Release(ue::GameThread thread, MenuTarget target, Retry re
   } else if (!submitted) {
     reply.request = std::unexpected(submitted.error());
   }
+  reply.queued = submitted && submitted->action.has_value();
   return effect.clear_drafts || !submitted || submitted->clear_drafts;
 }
 
@@ -410,8 +418,118 @@ Result<void> SettingsSession::Stop(ue::GameThread thread) {
   return Drafts(thread, false);
 }
 
+Result<void> SettingsSession::OpenConfigured(ue::GameThread thread, Retry retry) {
+  static_cast<void>(Refresh(thread, retry));
+  auto& menu = dialog_.Input();
+  if (make_ || !View().settings || View().dimmed) return Fail("Settings unavailable");
+  static_cast<void>(
+      menu.Press(MenuTarget::kSettings, {.selection = owner_.selection, .focus = owner_.focus}));
+  static_cast<void>(menu.Release(MenuTarget::kSettings));
+  menu.SetServerPresent(Present());
+  if (!View().dimmed) return Fail("Settings did not open");
+  return {};
+}
+
+namespace {
+
+MenuTarget Target(cv::SettingsAction action) {
+  using enum cv::SettingsAction;
+  switch (action) {
+    case kConnect:
+      return MenuTarget::kConnect;
+    case kReconnect:
+      return MenuTarget::kReconnect;
+    case kDisconnect:
+      return MenuTarget::kDisconnect;
+    case kYes:
+      return MenuTarget::kYes;
+    case kNo:
+      return MenuTarget::kNo;
+  }
+  return MenuTarget::kDimmer;
+}
+
+cv::ActionView Actions(const InventoryView& view) {
+  return {.connect = view.connect,
+          .reconnect = view.reconnect,
+          .disconnect = view.disconnect,
+          .confirm_disconnect = view.confirm_disconnect,
+          .message = view.confirm_disconnect
+                         ? u"Disconnect from Archipelago?"
+                         : ue::ToUtf16(view.error.empty() ? view.status : view.error)};
+}
+
+// Copies of a caption refer to one mount. Once a request queues, a fresh
+// opening is needed to present the asynchronous result and enable new actions.
+class ConfiguredActions {
+ public:
+  Result<cv::ActionView> Apply(ue::GameThread thread, const cv::ActionInput& input) {
+    using enum cv::ActionEvent;
+    if (input.event == kShow) {
+      if (session_) return Fail("Settings already open");
+      owner_ = input.owner;
+      session_.emplace(thread, owner_);
+      const auto opened = session_->OpenConfigured(thread, ConnectionRetry());
+      if (!opened) {
+        session_.reset();
+        return std::unexpected(opened.error());
+      }
+      queued_ = false;
+      return Actions(session_->View());
+    }
+    if (!session_ || input.owner != owner_) return Fail("Settings owner changed");
+    if (input.event == kHide) {
+      const auto stopped = session_->Stop(thread);
+      if (!stopped) return std::unexpected(stopped.error());
+      session_.reset();
+      return cv::ActionView{};
+    }
+    return Edge(thread, input, *session_);
+  }
+
+ private:
+  Result<cv::ActionView> Edge(ue::GameThread thread, const cv::ActionInput& input,
+                              SettingsSession& session) {
+    if (!queued_) {
+      // The panel verifies button ownership and the closed mouse gate before delivery.
+      const SettingsButton button{.owner = input.owner,
+                                  .target = Target(input.target),
+                                  .control = input.control,
+                                  .enabled = true,
+                                  .gate_closed = true};
+      auto event = ButtonEvent::kClicked;
+      if (input.event == cv::ActionEvent::kPressed) event = ButtonEvent::kPressed;
+      if (input.event == cv::ActionEvent::kReleased) event = ButtonEvent::kReleased;
+      const auto reply = session.Button(thread, button, event, input.batch, ConnectionRetry());
+      if (!reply.drafts) return std::unexpected(reply.drafts.error());
+      if (!reply.request) return cv::ActionView{.message = u"Request rejected"};
+      queued_ = reply.queued;
+    }
+    if (queued_) return cv::ActionView{.message = u"Request queued"};
+    return Actions(session.View());
+  }
+
+  cv::PointerOwner owner_{};
+  std::optional<SettingsSession> session_;
+  bool queued_ = false;
+};
+
+}  // namespace
+
 cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread) {
-  return ReadCaption(game_thread, true);
+  auto caption = ReadCaption(game_thread, true);
+  if (caption.current) {
+    caption.actions = [current = caption.current, held = caption.held,
+                       actions = std::make_shared<ConfiguredActions>()](
+                          ue::GameThread thread,
+                          const cv::ActionInput& input) -> Result<cv::ActionView> {
+      if (input.event != cv::ActionEvent::kHide && (!held(thread) || !current(thread))) {
+        return Fail("Settings character changed");
+      }
+      return actions->Apply(thread, input);
+    };
+  }
+  return caption;
 }
 
 cv::PanelCaption ReadConnectionPanelText(ue::GameThread game_thread) {

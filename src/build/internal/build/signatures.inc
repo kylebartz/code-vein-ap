@@ -179,3 +179,12 @@ CVAP_SIGNATURE(string_initialize, "initialize a string property", "45 31 D2 45 8
 CVAP_EXPECT(string_initialize, "Steam 1.53.93354", 0x9F31FA0)
 CVAP_SIGNATURE(string_destroy, "destroy a string property", "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 31 DB 48 89 D6 48 89 CF 39 59 30 7E 22 0F 1F 40 00 89 D8 0F AF 47 34 4C 63 C0 49 8B 0C 30 48 85 C9 74 05 E8 ?? ?? ?? ?? FF C3 3B 5F 30 7C E2", 0, kNone)
 CVAP_EXPECT(string_destroy, "Steam 1.53.93354", 0x9C895C0)
+
+// Steam UButton handlers bound by RebuildWidget. Include the exact branch to the multicast
+// broadcast in each short body (research/connection-ui.md, "Native source for the adapter").
+CVAP_SIGNATURE(button_pressed, "UButton::SlateHandlePressed", "48 81 C1 88 03 00 00 31 D2 E9 82 1E 17 F3", 0, kNone)
+CVAP_EXPECT(button_pressed, "Steam 1.53.93354", 0xD292C70)
+CVAP_SIGNATURE(button_released, "UButton::SlateHandleReleased", "48 81 C1 98 03 00 00 31 D2 E9 B2 1C 17 F3", 0, kNone)
+CVAP_EXPECT(button_released, "Steam 1.53.93354", 0xD292E40)
+CVAP_SIGNATURE(button_clicked, "UButton::SlateHandleClicked", "40 53 48 83 EC 20 48 89 D3 48 81 C1 78 03 00 00 31 D2 E8 99 22 17 F3 31 C0 C6 03 01", 0, kNone)
+CVAP_EXPECT(button_clicked, "Steam 1.53.93354", 0xD292850)

@@ -41,6 +41,7 @@ if(CODE_VEIN_AP_DEV)
       inventory_cursor.cc
       pointer_receiver.cc
       positioning.cc
+      button_events.cc
       settings_editor.cc
       title_probe.cc
   )
