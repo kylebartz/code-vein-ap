@@ -237,6 +237,8 @@ class SigscanTest(unittest.TestCase):
                 "property_copy",
                 "text_copy",
                 "object_set",
+                "string_initialize",
+                "string_destroy",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))
