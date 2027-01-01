@@ -1552,9 +1552,14 @@ TEST_CASE("Settings acts only on a matched release and revalidates the bound cha
       REQUIRE(mouse.Up(kYes).request);
       // A second release of the same press is not a second activation.
       REQUIRE(mouse.Up(kYes).request);
+      // The server can see the socket close before the menu sees the disconnect.
+      const auto identity = ap::ReadMenuIdentity(token);
+      const auto* bound = std::get_if<ap::BoundCharacter>(&identity);
+      REQUIRE(bound != nullptr);
       REQUIRE(fake::WaitUntil([&] {
         Tick();
-        return server.OpenConnections() == 0;
+        return server.OpenConnections() == 0 &&
+               ap::MenuServerStatus(token, *bound) == "Disconnected";
       }));
       CHECK_EQ(server.Connections(), 1);
 
