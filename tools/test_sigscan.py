@@ -239,6 +239,9 @@ class SigscanTest(unittest.TestCase):
                 "object_set",
                 "string_initialize",
                 "string_destroy",
+                "button_pressed",
+                "button_released",
+                "button_clicked",
             ],
         )
         self.assertTrue(all(s.expect for s in sigs))
