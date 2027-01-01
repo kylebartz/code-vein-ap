@@ -190,6 +190,8 @@ int Duplicate(Scratch& scratch, const fs::path& templates) {
   verdict.ExpectCount(Count(ran.log, ran.pid, "loader", kDuplicate), 1, "duplicate refusals");
   verdict.ExpectCount(CountPrefix(ran.log, ran.pid, "loader", "refused: "), 1, "refusals");
   verdict.ExpectCount(CountPrefix(ran.log, ran.pid, "mod", "code-vein-ap "), 1, "mod loads");
+  verdict.Expect(cvap::smoke::ExpectedStartup(ran.log, ran.pid),
+                 "expected only the unknown-build pak error");
   return verdict.Report();
 }
 
