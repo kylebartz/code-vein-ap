@@ -21,6 +21,7 @@
 #include "cv/connection_panel.h"
 #include "cv/flow.h"
 #include "cv/pointer_receiver.h"
+#include "cv/settings_editor.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
 
@@ -163,7 +164,7 @@ MenuTarget Target(cv::PointerHit hit) {
 }
 
 // The configured endpoint, copied for one request. Never logged or displayed.
-Result<void> ReadConfigured(ue::GameThread /*thread*/, MenuEdits& edits) {
+Result<void> ReadConfigured(MenuEdits& edits) {
   auto& state = runtime::State();
   const std::scoped_lock lock(state.mutex);
   if (!state.connection || state.connection->server.empty()) return Fail("no configured server");
@@ -179,38 +180,91 @@ bool ConfiguredPresent() {
 
 }  // namespace
 
-SettingsSession::SettingsSession(ue::GameThread thread, cv::PointerOwner owner, ReadEdits read,
-                                 bool present)
+SettingsSession::SettingsSession(ue::GameThread thread, cv::PointerOwner owner, MakeEditor make)
     : owner_(owner),
-      read_(std::move(read)),
-      present_(present),
+      make_(std::move(make)),
+      configured_(ConfiguredPresent()),
       mouse_(owner),
       dialog_(thread, owner.generation) {
-  // The configured reader needs no draft: its presence is the config's.
-  if (!read_) {
-    read_ = &ReadConfigured;
-    present_ = ConfiguredPresent();
-  }
   if (mouse_.Retired()) Retire(thread);
 }
 
-bool SettingsSession::Present() const { return present_; }
+// Live editors stand for a server draft: their text is read only at the handoff, and an
+// empty draft falls back to the configured endpoint.
+bool SettingsSession::Present() const {
+  return configured_ || (editor_ && !editor_->Retired() && editor_->Available());
+}
 
-// Only Connect and Reconnect carry drafts. A Disconnect never reads or clears them.
+// Only Connect and Reconnect carry drafts. A Disconnect never reads them; the policy's
+// clear_drafts clears them. The configured endpoint stands in only when this opening has
+// no editor and none failed, or its editor handed over two empty drafts.
 Result<void> SettingsSession::Read(ue::GameThread thread, MenuTarget target, MenuEdits& edits) {
   if (target != MenuTarget::kConnect && target != MenuTarget::kReconnect) return {};
-  auto read = read_(thread, edits);
+  // A retired editor fails its Take, so its drafts never turn into the configured ones.
+  if (lost_) return Fail("Settings drafts lost");
+  if (editor_) {
+    cv::SettingsDrafts drafts;
+    if (auto taken = editor_->Take(thread, drafts); !taken) {
+      lost_ = true;
+      return taken;
+    }
+    if (!drafts.Server().empty() || !drafts.Password().empty()) {
+      edits = {.server = ue::ToUtf8(drafts.Server()), .password = ue::ToUtf8(drafts.Password())};
+      return {};
+    }
+  }
+  auto read = ReadConfigured(edits);
   if (!read) Wipe(edits);
   return read;
 }
 
+// Detaches a retired editor's boxes and drops it once both are out. A busy box keeps it.
+Result<void> SettingsSession::Drop(ue::GameThread thread) {
+  if (!editor_) return {};
+  Result<void> result;
+  if (!editor_->Cleared()) result = editor_->Clear(thread);
+  if (editor_->Cleared()) editor_.reset();
+  return result;
+}
+
+// Applies the policy's draft effects after an edge: clears the editors when it asks or the
+// session retired, then makes them once per opening of the credentials and allows editing
+// only while the view does. An editor whose clear failed stays until a later clear succeeds.
+// One that fails on its own marks its drafts lost until the next opening makes editors.
+Result<void> SettingsSession::Drafts(ue::GameThread thread, bool clear) {
+  Result<void> result;
+  if (clear || retired_) made_ = false;
+  if (editor_ && (clear || retired_ || editor_->Retired())) result = Drop(thread);
+
+  const bool editable = !retired_ && View().edit_credentials;
+  if (editable && !editor_ && !made_ && make_) {
+    made_ = true;
+    auto made = make_(thread);
+    if (!made) return std::unexpected(made.error());
+    editor_.emplace(std::move(*made));
+    lost_ = false;
+  }
+  if (editor_ && !editor_->Retired()) {
+    // Lost reading is not editable, not a failure: the editor stays read-only and live.
+    const bool open = editable && editor_->Available();
+    if (auto allowed = editor_->Allow(thread, open); !allowed) {
+      // Allow's failure retired the editor and started its clear. Its error is the one
+      // reported; a busy box shows again on the next edge's retry.
+      lost_ = true;
+      if (result) result = allowed;
+      [[maybe_unused]] const auto dropped = Drop(thread);
+    }
+  }
+  return result;
+}
+
 // Discrete pointer edges only: the carrier is never read per frame.
-void SettingsSession::Refresh(ue::GameThread thread, Retry retry) {
+MenuEffect SettingsSession::Refresh(ue::GameThread thread, Retry retry) {
   if (mouse_.Retired()) {
     Retire(thread);
-    return;
+    return {};
   }
-  static_cast<void>(dialog_.Refresh(thread, owner_.generation, retry));
+  return dialog_.Refresh(thread, owner_.generation, retry);
 }
 
 // Generation zero retires the policy for good. Held releases still reach it.
@@ -219,69 +273,72 @@ void SettingsSession::Retire(ue::GameThread thread) {
   static_cast<void>(dialog_.Refresh(thread, 0, Retry::kUnknown));
 }
 
-cv::PointerReply SettingsSession::Down(ue::GameThread thread, cv::PointerButton button,
-                                       cv::PointerHit hit, Retry retry) {
-  const auto reply = mouse_.Down(button, hit);
+SettingsReply SettingsSession::Down(ue::GameThread thread, cv::PointerButton button,
+                                    cv::PointerHit hit, Retry retry) {
+  SettingsReply reply{.pointer = mouse_.Down(button, hit), .request = {}, .drafts = {}};
   // The receiver retires on another owner even for a stock edge.
   if (mouse_.Retired()) Retire(thread);
   auto& menu = dialog_.Input();
   const InventoryFocus original{.selection = owner_.selection, .focus = owner_.focus};
+  bool clear = false;
   // A stock press still owes the policy its release, so a drag into a control stays stock.
-  if (!reply.consumed) {
+  if (!reply.pointer.consumed) {
     static_cast<void>(menu.Press(MenuTarget::kInventory, original));
-    return reply;
+  } else if (reply.pointer.action == cv::PointerAction::kPress) {
+    clear = Refresh(thread, retry).clear_drafts;
+    static_cast<void>(menu.Press(Target(hit), original));
   }
-  if (reply.action != cv::PointerAction::kPress) return reply;
-  Refresh(thread, retry);
-  static_cast<void>(menu.Press(Target(hit), original));
+  reply.drafts = Drafts(thread, clear);
   return reply;
 }
 
 SettingsReply SettingsSession::Up(ue::GameThread thread, cv::PointerButton button,
                                   cv::PointerHit hit, bool captured, Retry retry) {
-  SettingsReply reply{.pointer = mouse_.Up(button, hit, captured), .request = {}};
+  SettingsReply reply{.pointer = mouse_.Up(button, hit, captured), .request = {}, .drafts = {}};
   if (mouse_.Retired()) Retire(thread);
   auto& menu = dialog_.Input();
+  bool clear = false;
   if (!reply.pointer.consumed) {
     static_cast<void>(menu.Release(MenuTarget::kInventory));
-    return reply;
-  }
-  // Off target, after capture loss or a mixed gesture: the press ends with no activation.
-  if (reply.pointer.action == cv::PointerAction::kCancel) {
-    static_cast<void>(menu.Release(MenuTarget::kDimmer));
-    return reply;
-  }
-  if (reply.pointer.action != cv::PointerAction::kRelease) return reply;
-
-  Refresh(thread, retry);
-  const auto target = Target(hit);
-  const auto effect = menu.Release(target);
-  if (effect.ticket) {
-    // The ticket is always submitted, so a failed read still ends in the fixed rejection.
-    // Submit owns the edits from here and wipes any it doesn't hand over. The pointer
-    // effects stand whatever the request does.
-    MenuEdits edits;
-    const auto read = Read(thread, target, edits);
-    const auto submitted =
-        dialog_.Submit(thread, owner_.generation, *effect.ticket, std::move(edits), retry);
-    if (!read) {
-      reply.request = read;
-    } else if (!submitted) {
-      reply.request = std::unexpected(submitted.error());
+  } else if (reply.pointer.action == cv::PointerAction::kCancel) {
+    // Off target, after capture loss or a mixed gesture: the press ends with no activation.
+    clear = menu.Release(MenuTarget::kDimmer).clear_drafts;
+  } else if (reply.pointer.action == cv::PointerAction::kRelease) {
+    clear = Refresh(thread, retry).clear_drafts;
+    const auto target = Target(hit);
+    const auto effect = menu.Release(target);
+    clear = clear || effect.clear_drafts;
+    if (effect.ticket) {
+      // The ticket is always submitted, so a failed read still ends in the fixed rejection.
+      // Submit owns the edits from here and wipes any it doesn't hand over. The pointer
+      // effects stand whatever the request does.
+      MenuEdits edits;
+      const auto read = Read(thread, target, edits);
+      const auto submitted =
+          dialog_.Submit(thread, owner_.generation, *effect.ticket, std::move(edits), retry);
+      clear = clear || !submitted || submitted->clear_drafts;
+      if (!read) {
+        reply.request = read;
+      } else if (!submitted) {
+        reply.request = std::unexpected(submitted.error());
+      }
     }
   }
+  reply.drafts = Drafts(thread, clear);
   menu.SetServerPresent(Present());
   return reply;
 }
 
-void SettingsSession::CaptureLost(ue::GameThread thread) {
+Result<void> SettingsSession::CaptureLost(ue::GameThread thread) {
   mouse_.CaptureLost();
   if (mouse_.Retired()) Retire(thread);
+  return Drafts(thread, false);
 }
 
-void SettingsSession::Stop(ue::GameThread thread) {
+Result<void> SettingsSession::Stop(ue::GameThread thread) {
   mouse_.Stop();
   Retire(thread);
+  return Drafts(thread, false);
 }
 
 cv::PanelCaption ReadStatsPreview(ue::GameThread game_thread) {

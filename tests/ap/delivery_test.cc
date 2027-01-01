@@ -41,6 +41,7 @@
 #include "cv/connection_panel.h"
 #include "cv/events.h"
 #include "cv/fake_game_thread.h"
+#include "cv/fake_settings_editor.h"
 #include "cv/flow.h"
 #include "cv/grants.h"
 #include "cv/partner.h"
@@ -48,6 +49,7 @@
 #include "cv/pointer_receiver.h"
 #include "cv/save.h"
 #include "cv/save_record.h"
+#include "cv/settings_editor.h"
 #include "support/fake_host.h"
 #include "ue/game_thread.h"
 #include "ue/ue.h"
@@ -1348,7 +1350,10 @@ struct SettingsMouse {
   }
   [[nodiscard]] cv::PointerReply Down(
       ap::MenuTarget target, cv::PointerButton button = cv::PointerButton::kPrimary) const {
-    return session->Down(token, button, Hit(target), retry);
+    const auto reply = session->Down(token, button, Hit(target), retry);
+    CHECK(reply.request);
+    CHECK(reply.drafts);
+    return reply.pointer;
   }
   [[nodiscard]] ap::SettingsReply Up(ap::MenuTarget target, bool captured = true,
                                      cv::PointerButton button = cv::PointerButton::kPrimary) const {
@@ -1480,6 +1485,32 @@ void OpenSettings(SettingsMouse& mouse) {
   REQUIRE(mouse.session->View().dimmed);
 }
 
+// The editors the dialog would make and mount for each opening of the credentials, on fake
+// natives that can read.
+struct SettingsEditors {
+  test::FakeNatives natives;
+  int made = 0;
+
+  SettingsEditors() { natives.readable = true; }
+  [[nodiscard]] ap::SettingsSession::MakeEditor Make() {
+    return [this](ue::GameThread thread) -> Result<cv::SettingsEditor> {
+      ++made;
+      auto editor = cv::SettingsEditor::Create(thread, natives, ue::Object(0x500));
+      if (editor) CHECK(natives.Mount(*editor));
+      return editor;
+    };
+  }
+  // Box 0 is the first opening's server, box 1 its password, and so on.
+  [[nodiscard]] static cv::EditorBox Box(int index) { return {.widget = {}, .index = index}; }
+  [[nodiscard]] bool Editable(int index) const { return !natives.boxes.at(index).read_only; }
+  [[nodiscard]] bool Placed(int index) const { return natives.Placed(Box(index)); }
+};
+
+bool LoggedAny(std::string_view text) {
+  return std::ranges::any_of(test::Logged(),
+                             [&](const std::string& line) { return line.contains(text); });
+}
+
 TEST_CASE("Settings keeps the pointer effects of a release the request API refuses") {
   const RuntimeFixture fixture;
   fake::Server server;
@@ -1489,101 +1520,261 @@ TEST_CASE("Settings keeps the pointer effects of a release the request API refus
     using enum ap::MenuTarget;
     using cv::PointerAction;
     using cv::PointerCapture;
-    const auto invalid = [](ue::GameThread, ap::MenuEdits& edits) -> Result<void> {
-      edits = {.server = "ws://user@server", .password = "x"};
-      return {};
-    };
-    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, invalid,
-                                true);
+    SettingsEditors editors;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
+                                editors.Make());
     SettingsMouse mouse{.session = &session, .token = token};
     OpenSettings(mouse);
     {
+      editors.natives.Type(SettingsEditors::Box(0), u"ws://user@server");
+      editors.natives.Type(SettingsEditors::Box(1), u"x");
       REQUIRE(session.View().reconnect);
       static_cast<void>(mouse.Down(kReconnect));
       const auto refused = mouse.Up(kReconnect);
       CHECK_FALSE(refused.request);
+      CHECK(refused.drafts);
       CHECK(refused.pointer.consumed);
       CHECK(refused.pointer.capture == PointerCapture::kRelease);
       CHECK(refused.pointer.action == PointerAction::kRelease);
       CHECK_EQ(session.View().error, "Request rejected");
       CHECK_EQ(server.Connections(), 1);
-      CHECK_FALSE(std::ranges::any_of(
-          test::Logged(), [](const std::string& line) { return line.contains("config-secret"); }));
+      CHECK_FALSE(LoggedAny("config-secret"));
     }
     CHECK_EQ(game->table, carrier);
   });
 }
 
-TEST_CASE("Settings reads drafts once, and only for a matched Connect or Reconnect") {
+TEST_CASE("Settings hands its editors' drafts over once, on a matched Connect or Reconnect") {
   const RuntimeFixture fixture;
   fake::Server server;
   const auto carrier = EnterSettingsRoom(fixture, server);
 
   test::OnGameThread([&](ue::GameThread token) {
     using enum ap::MenuTarget;
-    int reads = 0;
-    bool fail = false;
-    const auto reader = [&](ue::GameThread, ap::MenuEdits& edits) -> Result<void> {
-      ++reads;
-      edits = {.server = server.Url(), .password = "draft-secret"};
-      if (fail) return Fail("drafts unavailable");
-      return {};
+    SettingsEditors editors;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
+                                editors.Make());
+    SettingsMouse mouse{.session = &session, .token = token};
+    CHECK_EQ(editors.made, 0);
+    OpenSettings(mouse);
+    REQUIRE_EQ(editors.made, 1);
+    CHECK(editors.Placed(0));
+    CHECK(editors.Editable(0));
+    CHECK(editors.Editable(1));
+    CHECK(editors.natives.boxes.at(1).masked);
+    REQUIRE(session.View().reconnect);
+    const auto reconnected = [&](const std::string& password) {
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.Connections() == 2 && Connected(server);
+      }));
+      CHECK_EQ(server.Commands("Connect").back().at("password"), password);
     };
-    SUBCASE("no draft presence keeps Connect and Reconnect off") {
-      ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, reader);
-      SettingsMouse mouse{.session = &session, .token = token};
-      OpenSettings(mouse);
-      CHECK_FALSE(session.View().reconnect);
-      REQUIRE(mouse.Click(kReconnect).request);
-      REQUIRE(mouse.Click(kDisconnect).request);
-      REQUIRE(mouse.Click(kNo).request);
-      CHECK_EQ(reads, 0);
+    test::Logged().clear();
+
+    SUBCASE("typed drafts reach the request and nothing else") {
+      editors.natives.Type(SettingsEditors::Box(0), ue::ToUtf16(server.Url()));
+      editors.natives.Type(SettingsEditors::Box(1), u"typed-secret");
+      const auto up = mouse.Click(kReconnect);
+      REQUIRE(up.request);
+      REQUIRE(up.drafts);
+      CHECK_EQ(editors.natives.reads, 2);
+      CHECK_FALSE(editors.Placed(0));
+      CHECK_FALSE(editors.Placed(1));
+      reconnected("typed-secret");
+      CHECK_FALSE(LoggedAny("typed-secret"));
     }
-    SUBCASE("a disconnect never reads, a reconnect reads once") {
-      ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2}, reader,
-                                  true);
-      SettingsMouse mouse{.session = &session, .token = token};
-      OpenSettings(mouse);
-      SUBCASE("press dragged off Reconnect") {
-        CHECK(mouse.Down(kReconnect).consumed);
-        REQUIRE(mouse.Up(kDisconnect).request);
-        CHECK_EQ(reads, 0);
-      }
-      SUBCASE("failed read") {
-        fail = true;
-        static_cast<void>(mouse.Down(kReconnect));
+    SUBCASE("without edits the request uses the saved endpoint") {
+      REQUIRE(mouse.Click(kReconnect).request);
+      CHECK_EQ(editors.natives.reads, 2);
+      reconnected("config-secret");
+    }
+    SUBCASE("a password without a server is an edit, never the saved endpoint") {
+      editors.natives.Type(SettingsEditors::Box(1), u"typed-secret");
+      const auto up = mouse.Click(kReconnect);
+      REQUIRE_FALSE(up.request);
+      CHECK_FALSE(up.request.error().message.contains("secret"));
+      CHECK_EQ(session.View().error, "Request rejected");
+      for (int tick = 0; tick < 10; ++tick) Tick();
+      CHECK_EQ(server.Connections(), 1);
+
+      // The handoff cleared them, so the reset view made fresh ones.
+      REQUIRE_EQ(editors.made, 2);
+      CHECK(editors.Editable(2));
+      // A drop with unknown retry keeps the error and the view, but not its editing.
+      server.Drop();
+      REQUIRE(fake::WaitUntil([&] {
+        Tick();
+        return server.OpenConnections() == 0;
+      }));
+      REQUIRE(mouse.Click(kServer).request);
+      REQUIRE(session.View().dimmed);
+      REQUIRE_FALSE(session.View().edit_credentials);
+      CHECK_FALSE(editors.Editable(2));
+      CHECK_FALSE(editors.Editable(3));
+    }
+    SUBCASE("reading lost after the make leaves the editors read-only and live") {
+      editors.natives.readable = false;
+      CHECK(mouse.Click(kServer).drafts);
+      CHECK(editors.Placed(0));
+      CHECK_FALSE(editors.Editable(0));
+      CHECK_FALSE(editors.Editable(1));
+    }
+    SUBCASE("failed editing never falls back to the saved endpoint") {
+      editors.natives.Type(SettingsEditors::Box(0), ue::ToUtf16(server.Url()));
+      editors.natives.Type(SettingsEditors::Box(1), u"typed-secret");
+      const auto reconnect = [&] {
+        const auto down =
+            session.Down(token, cv::PointerButton::kPrimary, mouse.Hit(kReconnect), mouse.retry);
+        CHECK(down.pointer.consumed);
         const auto up = mouse.Up(kReconnect);
         CHECK_FALSE(up.request);
         CHECK(up.pointer.consumed);
         CHECK(up.pointer.action == cv::PointerAction::kRelease);
-        CHECK_EQ(reads, 1);
+        CHECK(up.pointer.capture == cv::PointerCapture::kRelease);
         CHECK_EQ(session.View().error, "Request rejected");
+        return down.drafts;
+      };
+      const auto none_sent = [&] {
         for (int tick = 0; tick < 10; ++tick) Tick();
         CHECK_EQ(server.Connections(), 1);
+        CHECK_EQ(editors.natives.reads, 0);
+        CHECK_FALSE(LoggedAny("typed-secret"));
+      };
+      SUBCASE("a mask lost before the press, then a fresh opening") {
+        editors.natives.boxes.at(1).masked = false;
+        CHECK_FALSE(reconnect());
+        none_sent();
+        // The rejection cleared the view's drafts; the fresh editors' empty ones are honest.
+        REQUIRE_EQ(editors.made, 2);
+        REQUIRE(mouse.Click(kReconnect).request);
+        reconnected("config-secret");
       }
-      SUBCASE("confirmed disconnect, then reconnect") {
-        REQUIRE(mouse.Click(kDisconnect).request);
-        REQUIRE(mouse.Click(kYes).request);
-        CHECK_EQ(reads, 0);
-        REQUIRE(fake::WaitUntil([&] {
-          Tick();
-          return server.OpenConnections() == 0;
-        }));
-        mouse.retry = ap::Retry::kStopped;
-        REQUIRE(mouse.Click(kSettings).request);
-        REQUIRE(session.View().connect);
-        test::Logged().clear();
-        REQUIRE(mouse.Click(kConnect).request);
-        CHECK_EQ(reads, 1);
-        REQUIRE(fake::WaitUntil([&] {
-          Tick();
-          return Connected(server);
-        }));
-        CHECK_EQ(server.Commands("Connect").back().at("password"), "draft-secret");
-        CHECK_FALSE(std::ranges::any_of(
-            test::Logged(), [](const std::string& line) { return line.contains("draft-secret"); }));
+      SUBCASE("a failed replacement cannot turn lost drafts into a configured reconnect") {
+        editors.natives.readable = false;
+        SUBCASE("mask lost on press") {
+          editors.natives.boxes.at(1).masked = false;
+          CHECK_FALSE(reconnect());
+        }
+        SUBCASE("reader unavailable at handoff") { CHECK(reconnect()); }
+
+        REQUIRE_EQ(editors.made, 2);
+        REQUIRE(session.View().reconnect);
+        CHECK(reconnect());
+        none_sent();
+      }
+      SUBCASE("a stale box that stays busy, and a later attempt") {
+        editors.natives.stale[0] = true;
+        editors.natives.busy[0] = true;
+        CHECK_FALSE(reconnect());
+        REQUIRE(session.View().reconnect);
+        CHECK_FALSE(reconnect());
+        CHECK_FALSE(session.CanDetach());
+        CHECK_EQ(editors.made, 1);
+        none_sent();
+      }
+      SUBCASE("a box busy through Back, then a reopened attempt") {
+        editors.natives.busy[0] = true;
+        REQUIRE(mouse.Click(kBack).request);
+        // Each edge retries the busy clear and reports it; no fresh editor while it stands.
+        CHECK_FALSE(
+            session.Down(token, cv::PointerButton::kPrimary, mouse.Hit(kSettings), mouse.retry)
+                .drafts);
+        REQUIRE(mouse.Up(kSettings).request);
+        CHECK_EQ(editors.made, 1);
+        CHECK_FALSE(reconnect());
+        none_sent();
       }
     }
+    SUBCASE("a press dragged off Reconnect reads nothing") {
+      CHECK(mouse.Down(kReconnect).consumed);
+      REQUIRE(mouse.Up(kDisconnect).request);
+      CHECK_EQ(editors.natives.reads, 0);
+      CHECK(editors.Placed(0));
+      CHECK(editors.Editable(0));
+    }
+    SUBCASE("Back clears without reading, and reopening makes fresh editors") {
+      REQUIRE(mouse.Click(kBack).request);
+      CHECK_FALSE(editors.Placed(0));
+      CHECK_FALSE(editors.Placed(1));
+      REQUIRE(mouse.Click(kSettings).request);
+      CHECK_EQ(editors.made, 2);
+      CHECK(editors.Placed(2));
+      CHECK(editors.Editable(3));
+      CHECK_EQ(editors.natives.reads, 0);
+    }
+    SUBCASE("a disconnect clears without reading, and its No reopens the credentials") {
+      REQUIRE(mouse.Click(kDisconnect).request);
+      CHECK_FALSE(editors.Placed(0));
+      REQUIRE(mouse.Click(kNo).request);
+      CHECK_EQ(editors.made, 2);
+      CHECK(editors.Editable(2));
+      CHECK_EQ(editors.natives.reads, 0);
+    }
+    CHECK_FALSE(LoggedAny("config-secret"));
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings without a draft reader shows no editors and uses the saved endpoint") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    SettingsEditors editors;
+    editors.natives.readable = false;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
+                                editors.Make());
+    const SettingsMouse mouse{.session = &session, .token = token};
+    static_cast<void>(mouse.Down(kSettings));
+    CHECK_FALSE(mouse.Up(kSettings).drafts);
+    REQUIRE(mouse.Click(kServer).request);
+    // One attempt per opening, and no box spawned.
+    CHECK_EQ(editors.made, 1);
+    CHECK(editors.natives.boxes.empty());
+    REQUIRE(mouse.Click(kReconnect).request);
+    REQUIRE(fake::WaitUntil([&] {
+      Tick();
+      return server.Connections() == 2 && Connected(server);
+    }));
+    CHECK_EQ(server.Commands("Connect").back().at("password"), "config-secret");
+    CHECK_EQ(game->table, carrier);
+  });
+}
+
+TEST_CASE("Settings keeps its editors until both boxes leave their panels") {
+  const RuntimeFixture fixture;
+  fake::Server server;
+  const auto carrier = EnterSettingsRoom(fixture, server);
+
+  test::OnGameThread([&](ue::GameThread token) {
+    using enum ap::MenuTarget;
+    SettingsEditors editors;
+    ap::SettingsSession session(token, {.generation = 7, .selection = 1, .focus = 2},
+                                editors.Make());
+    SettingsMouse mouse{.session = &session, .token = token};
+    OpenSettings(mouse);
+
+    SUBCASE("a busy box on stopping") {
+      editors.natives.busy[0] = true;
+      CHECK_FALSE(session.Stop(token));
+      CHECK_FALSE(editors.Placed(1));
+      CHECK_FALSE(session.CanDetach());
+      editors.natives.busy.clear();
+      REQUIRE(session.Stop(token));
+    }
+    SUBCASE("an edge from another owner") {
+      mouse.owner.generation = 8;
+      REQUIRE(mouse.Click(kServer).request);
+      REQUIRE(session.Retired());
+    }
+    CHECK_FALSE(editors.Placed(0));
+    CHECK_FALSE(editors.Placed(1));
+    CHECK(session.CanDetach());
+    CHECK_EQ(editors.made, 1);
+    CHECK_EQ(editors.natives.reads, 0);
     CHECK_EQ(game->table, carrier);
   });
 }
@@ -1640,7 +1831,7 @@ TEST_CASE("Settings keeps native capture through loss, mixed buttons and retirem
 
     SUBCASE("capture loss mid-press retires and still drains the release") {
       REQUIRE(mouse.Down(kDisconnect).consumed);
-      session.CaptureLost(token);
+      REQUIRE(session.CaptureLost(token));
       CHECK(session.Retired());
       CHECK_FALSE(session.View().dimmed);
       CHECK_FALSE(session.CanDetach());
@@ -1666,7 +1857,7 @@ TEST_CASE("Settings keeps native capture through loss, mixed buttons and retirem
     }
     SUBCASE("stopping with a held press drains it and then allows detach") {
       REQUIRE(mouse.Down(kDisconnect).consumed);
-      session.Stop(token);
+      REQUIRE(session.Stop(token));
       CHECK(session.Retired());
       CHECK_FALSE(session.View().dimmed);
       CHECK_FALSE(session.CanDetach());

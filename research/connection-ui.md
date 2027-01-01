@@ -1901,8 +1901,8 @@ before the policy sees either. A stock press stays stock through its release, so
 onto a control activates nothing. A press on the dimmer, a release off the pressed control,
 capture loss and a mixed gesture end with no activation. An edge from another owner retires
 the session. The dialog refreshes on the press and the release only, and never per frame.
-`Submit` revalidates owner, attachment, binding and status again at dispatch. Requests use
-the configured endpoint and the bound slot name. The password is never logged or shown.
+`Submit` revalidates owner, attachment, binding and status again at dispatch. Requests carry
+the bound slot name and the drafts below. The password is never logged or shown.
 Retry evidence is the caller's. The library exposes none (game-mod-libs `session.h`,
 `ConnectionState::kDisconnected` covers both retrying and stopped), so the game can only pass
 `kUnknown`. A disconnected link then stays `Unavailable`, and Connect stays off.
@@ -1928,21 +1928,50 @@ pointer effects on a refused request (3 assertions), ignoring capture loss (2), 
 policy open on `Stop` (1) and dropping the capture request from `Down` (8). A third test
 reports another owner on a stock press and during a stock drag. Before the fix the receiver
 retired but the policy stayed live (4 assertions red). Now the policy retires too, and the
-stock release stays stock. Drafts come from a reader the caller supplies (the configured endpoint
-by default). It runs once, only on a matched Connect or Reconnect release, never for a
-Disconnect or a drag-off. A failed read still submits the ticket, so it ends in the fixed
-rejection with the pointer effects kept. Draft presence is the caller's: editors without a
-verified native read pass none, which keeps Connect and Reconnect off. The adapter wipes,
-with volatile stores, every copy it doesn't hand to the request API. Copies inside that API
-and the library are out of reach. A fourth test covers these cases. Reading on every release
-turned it red (2 assertions), and so did a constructor that tested the reader after moving it.
+stock release stays stock.
+
+The session drives the [private editors](#text-entry-and-ownership) as the policy's effects
+ask, at edges only. The caller's `MakeEditor` makes and mounts them once per opening of the
+credentials, mounting only a successful `Create`. Editing is allowed only while the view's
+`edit_credentials` holds and reading is available; reading lost after the make only leaves
+them read-only. Every `clear_drafts` (Back, a Disconnect, a reset by status, the handoff)
+and retirement clears them. A busy box keeps the editor, reported on each edge, and
+`CanDetach` false until a later edge or `Stop` clears it. The drafts are taken once, only on
+a matched Connect or Reconnect release, never for a Disconnect or a drag-off. The configured
+endpoint stands in only when the opening has no editor, or its editor handed over two empty
+drafts. A password typed without a server is an edit, and the request API refuses it. An
+editor that fails on its own (a lost mask or a stale box when editing is allowed) marks its
+drafts lost: that request and every later one end in the fixed rejection, never the configured
+endpoint, until a later opening makes editors, and a busy box blocks that. A failed take
+also marks the drafts lost. The ticket ends in the fixed rejection with pointer effects
+kept. A failed attempt to create replacement boxes preserves that rejection. Loopback tests
+caught a second Reconnect using the configured endpoint after loss of the password mask or
+reader followed by failed replacement. Both attempts now fail until fresh editors exist.
+Live editors count as a present server. The adapter wipes, with volatile stores, every copy
+it doesn't hand to the request API. Its UTF-8 conversion (`ue::ToUtf8`) grows its string, so
+freed partial copies can stay in the heap, as the copies inside that API and the library do.
+Loopback tests drive the real session and editor on `test::FakeNatives` against the loopback
+server. They cover typed drafts reaching the Connect command and no log, the configured
+password without edits, a lone password refused, a drag-off reading nothing, Back and a
+Disconnect detaching without reading and reopening making fresh boxes, reading lost after the
+make, a drop with unknown retry that keeps the error making them read-only, a failed `Allow`
+on the Reconnect press (lost mask; stale and busy box, tried twice; busy through Back and a
+reopening) sending nothing, unreadable natives spawning no box, a busy box through `Stop`, and
+another owner's edge. Eleven mutants each turned them red:
+ignoring the drafts (7 assertions), falling back when only the server is empty (2), ignoring
+`clear_drafts` (10), making editors on every edge (3), keeping them through retirement (8),
+detaching with an editor left (1), allowing editing regardless of reading (2), skipping the
+lost check (2), not marking a failed `Allow` lost (2), taking a retired editor's place with
+the configured endpoint (2) and never clearing the mark (2).
 
 **Not wired in the game.** No native event source feeds the receiver. The [hover-gated
 checkbox](#settings-control) samples levels, so it cannot establish origin, isolation before
 stock dispatch, or release after focus loss. The development dialog therefore only opens and
-closes, and it reads "Actions disabled". Connect, Reconnect and Disconnect wait for a receiver
-that sees native down and up before stock dispatch (#97). Text entry for server and password,
-retry evidence from the library and the status dot and word remain open (#99).
+closes, and it reads "Actions disabled". `Create` fails while reading is unsupported, so the
+session would make no editor and use the configured endpoint. Connect, Reconnect and
+Disconnect wait for a receiver that sees native down and up before stock dispatch (#97). Text
+entry for server and password, retry evidence from the library and the status dot and word
+remain open (#99).
 
 ### Settings mouse gate
 
@@ -2028,21 +2057,22 @@ this checkout.
     and, if one of the seven is enter, hover selection. An unhandled right or middle click
     on the dimmer then bubbles past the menu to the viewport, and what the game does there
     is unread.
-*   **A control's own completed click.** `UButton` (SDK: `ClickMethod` `+0x370`, `IsFocusable`
-    `+0x372`, `OnClicked` `+0x378`) presses only on a left down on itself, takes capture,
-    and clicks on an up inside it with capture under DownAndUp (stock 4.18 source, unchecked
-    here, matching the [checkbox's](#native-checkbox-as-a-possible-settings-control) checked
-    paths). Its `Handled` down stops the bubble, and no ancestor overrides preview down, so
-    no stock handler sees that left down. Capture loss resets the press, so no click
-    follows. One `OnClicked` broadcast is therefore a completed, origin-proved gesture on
-    that control: a native event, not a sampled level. Together with the `+0x272` gate this
-    covers isolation without a global Slate hook. Missing seam: binding `OnClicked` needs a
-    one-entry `FMulticastScriptDelegate` (an engine-allocated `TArray` of one weak object and
-    function name) aimed at a harmless reflected native function on a private sentinel
-    widget. That function's implementation would carry a `ue::NativeHook` filtered to the
-    sentinel. `ue/containers.h` cannot allocate engine arrays, and no `FMemory` signature is
-    in `src/build`. The adapter would also need a completed-click entry: a native-paired
-    gesture fed to the policy as its press and release, which is a policy decision for #97.
+*   **Per-control button events (proposal only).** A private `UButton` with DownAndUp
+    and keyboard focus disabled (SDK `ClickMethod` at `+0x370`, `IsFocusable` at `+0x372`,
+    `OnClicked` at `+0x378`) might keep the left click inside the dialog. Verify the game's
+    event order before using it. A click alone cannot establish which action was enabled
+    at press time. Record the control and its owner, identity generation, target, status
+    and closed mouse gate on `OnPressed`. Recheck them at completion and dispatch. Consume
+    the press once. Invalidate it on capture loss, deactivation, another button, a changed
+    view or retirement. If `OnReleased` precedes `OnClicked`, clearing the press at release
+    would reject a valid click. Keeping it across unrelated events could accept a stale one.
+    The ordering and a way to associate both events with one gesture remain unverified.
+*   **Binding and teardown (open).** Look for an engine-supported way to bind and remove
+    delegates. Each callback must identify both the control and the event. A receiver needs
+    a traced reference through teardown. A weak delegate and an outer alone do not establish
+    that lifetime. `ue::StillAt` checks a slot and object address, not the weak serial.
+    Prove serial validation, game-thread removal outside an in-flight broadcast and safe
+    retirement on reload before wiring actions. No delegate arrays or hooks were added.
 *   **Edges and capture.** In stock UE 4.18 source (unchecked here) `SCheckBox` takes Slate
     capture on down and releases it on up, so the up goes straight to it and never bubbles
     to the menu. A hook on the menu's widget path therefore cannot see the release. Preview

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 
 #include "ap/connection_menu.h"
@@ -13,6 +14,7 @@
 #include "base/error.h"
 #include "cv/connection_panel.h"
 #include "cv/pointer_receiver.h"
+#include "cv/settings_editor.h"
 #include "ue/game_thread.h"
 
 #ifdef CVAP_DEV
@@ -45,12 +47,13 @@ class InventoryDialog {
   InventoryMenu menu_;
 };
 
-// The pointer effects of one up, kept even when its request fails. The error is the
-// request API's, for the entry boundary to log. The dialog shows only the policy's
-// fixed message.
+// The effects of one edge, kept even when its request or its editors fail. Both errors are
+// fixed strings for the entry boundary to log: `request` the request API's, `drafts` the
+// editors'. The dialog shows only the policy's fixed message.
 struct SettingsReply {
   cv::PointerReply pointer;
   Result<void> request;
+  Result<void> drafts;
 };
 
 // A Settings control's receiver identifier: the policy target plus one, so zero stays
@@ -64,44 +67,55 @@ struct SettingsReply {
 // control activates it, and the dialog revalidates owner, binding and status at
 // that release before handing a request to the library. Retry evidence comes
 // from the caller. The library exposes none, so without other evidence pass
-// kUnknown. Nothing here logs or shows the endpoint or password, and the adapter
-// wipes its own copies after the handoff.
-// Not wired to native input yet (research/connection-ui.md, "Settings adapter
-// on matched edges").
+// kUnknown.
+// The session drives the private editors as the policy's effects ask: it makes them when
+// the credentials become editable, allows editing only while they are, clears them on
+// every clear_drafts and on retirement, and takes their drafts only on a matched Connect
+// or Reconnect release. Without drafts (no editor, or both empty) that request uses the
+// configured endpoint, but never after an editor failed, until the next opening makes
+// editors: that request ends in the fixed rejection. Nothing here logs or shows the endpoint or
+// password, and the adapter wipes its own copies after the handoff. Not wired to native input yet
+// (research/connection-ui.md, "Settings adapter on matched edges").
 class SettingsSession {
  public:
-  // Fills the edits for one request, only on a matched Connect or Reconnect release.
-  // Empty reads the configured endpoint. An editor reader takes and clears its drafts.
-  using ReadEdits = std::function<Result<void>(ue::GameThread, MenuEdits&)>;
-  // `present` says whether a server draft exists. Without a verified native read the
-  // editors can't tell, so pass false: Connect and Reconnect then stay disabled.
-  SettingsSession(ue::GameThread thread, cv::PointerOwner owner, ReadEdits read = {},
-                  bool present = false);
+  // Makes and mounts fresh editors for one opening of the credentials, mounting them only
+  // from a successful cv::SettingsEditor::Create. Called at most once per opening.
+  using MakeEditor = std::function<Result<cv::SettingsEditor>(ue::GameThread)>;
+  SettingsSession(ue::GameThread thread, cv::PointerOwner owner, MakeEditor make = {});
 
   // Apply the reply's consume and capture before the next edge, as cv::PointerReceiver asks.
-  [[nodiscard]] cv::PointerReply Down(ue::GameThread thread, cv::PointerButton button,
-                                      cv::PointerHit hit, Retry retry);
+  [[nodiscard]] SettingsReply Down(ue::GameThread thread, cv::PointerButton button,
+                                   cv::PointerHit hit, Retry retry);
   [[nodiscard]] SettingsReply Up(ue::GameThread thread, cv::PointerButton button,
                                  cv::PointerHit hit, bool captured, Retry retry);
   // Native capture loss before the last up retires the session. Keep routing held ups.
-  // After retirement the caller hides the dialog and clears its editors.
-  void CaptureLost(ue::GameThread thread);
-  void Stop(ue::GameThread thread);
+  // After retirement the caller hides the dialog. Both return the editors' clear.
+  [[nodiscard]] Result<void> CaptureLost(ue::GameThread thread);
+  // Call again while CanDetach is false and no edge is left to deliver.
+  [[nodiscard]] Result<void> Stop(ue::GameThread thread);
   [[nodiscard]] bool Retired() const { return mouse_.Retired(); }
-  // Retired with no held button: the native receiver may go.
-  [[nodiscard]] bool CanDetach() const { return mouse_.CanDetach(); }
+  // Retired with no held button and the editors out of their panels: the native
+  // receiver and the dialog may go.
+  [[nodiscard]] bool CanDetach() const { return mouse_.CanDetach() && !editor_; }
   [[nodiscard]] InventoryView View() const { return dialog_.View(); }
 
  private:
-  void Refresh(ue::GameThread thread, Retry retry);
+  [[nodiscard]] MenuEffect Refresh(ue::GameThread thread, Retry retry);
   void Retire(ue::GameThread thread);
-
-  cv::PointerOwner owner_;
   [[nodiscard]] bool Present() const;
   [[nodiscard]] Result<void> Read(ue::GameThread thread, MenuTarget target, MenuEdits& edits);
+  [[nodiscard]] Result<void> Drop(ue::GameThread thread);
+  [[nodiscard]] Result<void> Drafts(ue::GameThread thread, bool clear);
 
-  ReadEdits read_;
-  bool present_;
+  cv::PointerOwner owner_;
+  MakeEditor make_;
+  std::optional<cv::SettingsEditor> editor_;
+  // Set once the current opening made (or failed to make) its editors.
+  bool made_ = false;
+  // Set when an editor failed on its own: its drafts are gone, so no request may use the
+  // configured endpoint in their place until the next opening makes editors.
+  bool lost_ = false;
+  bool configured_;
   cv::PointerReceiver mouse_;
   InventoryDialog dialog_;
   bool retired_ = false;
