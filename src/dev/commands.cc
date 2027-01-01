@@ -39,6 +39,7 @@
 #include "cv/player.h"
 #include "cv/positioning.h"
 #include "cv/progress.h"
+#include "cv/settings_editor.h"
 #include "cv/title_probe.h"
 #include "dev/game_tests.h"
 #include "dev/pickup_preview.h"
@@ -589,6 +590,17 @@ struct SessionShown {
   return {};
 }
 
+// One fixed line: no error, text or length is forwarded (cv/settings_editor.h, RunDummyRead).
+[[nodiscard]] static Result<void> DummyDraftRead(const Call& call) {
+  const auto result = RunCommand<cv::DummyRead>([](ue::GameThread game_thread) {
+    const Result<ue::Object> instance = cv::GameInstance(game_thread);
+    return cv::RunDummyRead(game_thread, instance ? *instance : ue::Object());
+  });
+  if (!result) return Fail("settings dummy read: not run");
+  call.Reply().Print("{}\n", cv::DummyReadText(*result));
+  return {};
+}
+
 [[nodiscard]] static Result<void> ArmTitleProbe(const Call& call) {
   const Result<void> armed =
       RunCommand<void>([](ue::GameThread game_thread) { return cv::ArmTitleProbe(game_thread); });
@@ -851,6 +863,12 @@ static constexpr std::array kCommands = {
                     "SetSelectable would dispatch to (read only)",
             .needs_game_thread = true,
             .run = &ArmTitleProbe},
+    Command{.name = "settings-dummy-read",
+            .arguments = {},
+            .help = "development only: sets a fixed dummy text on one private, masked, unmounted "
+                    "edit box, reads it back, blanks it and reports one fixed line (no user text)",
+            .needs_game_thread = true,
+            .run = &DummyDraftRead},
     Command{.name = "session-refuse",
             .arguments = kToggleArguments,
             .help = "development only: 1 makes the guards refuse a real quiet session, labelled "

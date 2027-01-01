@@ -27,6 +27,7 @@
 #include "ue/declare.h"
 #include "ue/fake_engine.h"
 #include "ue/game_thread.h"
+#include "ue/label.h"
 #include "ue/task_queue.h"
 #include "ue/ue.h"
 
@@ -51,6 +52,8 @@ constexpr std::u16string_view kDummy = u"dummy-secret";
 // The box's text and the initializer's empty text, as their two pointers.
 constexpr Address kBoxData = 0xB0C5, kBoxReference = 0xB0C6;
 constexpr Address kEmptyData = 0xE0, kEmptyReference = 0xE1;
+// The text Conv_StringToText makes, as its two pointers.
+constexpr Address kMadeData = 0x7E47, kMadeReference = 0x7E48;
 
 enum class Shape : uint8_t {
   kText,
@@ -124,6 +127,7 @@ struct Trial {
   Address box = fake.AddObject("EditableTextBox_0", box_class);
   Address thunk = memory.Allocate(16);
   Address get_text, convert, text_return, text_input, string_return;
+  Address to_text, string_input, made_return;
   Address text_table = memory.Allocate(8), string_table = memory.Allocate(8);
   Address box_vtable = memory.Allocate(std::size_t{0x40} * 8);
   Address library_vtable = memory.Allocate(std::size_t{0x40} * 8);
@@ -136,6 +140,7 @@ struct Trial {
   struct Library : ue::Bind {
     explicit Library(ue::Declarations& g) : Bind(g, "KismetTextLibrary") {}
     ue::StaticFunction<ue::FString(ue::FText)> to_string{*this, "Conv_TextToString", {"InText"}};
+    ue::StaticFunction<ue::FText(ue::FString)> to_text{*this, "Conv_StringToText", {"inString"}};
   } library_type{group};
 
   // What happened, in order, and what is still alive.
@@ -146,6 +151,8 @@ struct Trial {
   Address buffer = 0;
   int32_t buffer_units = 0;
   Address freed = 0;
+  Address destroyed_data = kBoxData;  // what a destroyed text slot must hold
+  std::u16string converted;           // what Conv_StringToText was given
 
   explicit Trial(uint64_t input_flags = kConstParm | kParm | kOutParm | kReferenceParm,
                  uint16_t get_text_size = 24)
@@ -155,12 +162,19 @@ struct Trial {
                                      kParm | kOutParm | kReturnParm)),
         text_input(fake.AddProperty(convert, "InText", text_type, 0, 24, input_flags)),
         string_return(fake.AddProperty(convert, "ReturnValue", str_type, 24, 16,
-                                       kParm | kOutParm | kZeroConstructor | kReturnParm)) {
+                                       kParm | kOutParm | kZeroConstructor | kReturnParm)),
+        to_text(fake.AddFunction(library_class, "Conv_StringToText", kNativeStatic, 40, 16, thunk)),
+        string_input(
+            fake.AddProperty(to_text, "inString", str_type, 0, 16, kParm | kZeroConstructor)),
+        made_return(fake.AddProperty(to_text, "ReturnValue", text_type, 16, 24,
+                                     kParm | kOutParm | kReturnParm)) {
     active = this;
     ue::SetGlobals(fake.Globals());
     // A property's first word is its class's vtable, where the finder looks its methods up.
-    for (const Address text : {text_return, text_input}) memory.Write(text, text_table);
-    memory.Write(string_return, string_table);
+    for (const Address text : {text_return, text_input, made_return}) {
+      memory.Write(text, text_table);
+    }
+    for (const Address string : {string_return, string_input}) memory.Write(string, string_table);
     SetProcessEvent(box, box_vtable, &GetTextEvent);
     SetProcessEvent(library, library_vtable, &ConvertEvent);
     ue::SetTextReadFinder(&Find);
@@ -213,7 +227,7 @@ struct Trial {
     --active->texts;
     Address data = 0;
     std::memcpy(&data, memory::Pointer(value), sizeof(data));
-    CHECK_EQ(data, kBoxData);
+    CHECK_EQ(data, active->destroyed_data);
   }
   static void StringInit(Address /*property*/, Address value) {
     active->log.emplace_back("init string");
@@ -241,8 +255,35 @@ struct Trial {
     std::memcpy(slot.data(), text.data(), sizeof(text));
   }
 
+  // execConv_StringToText: copies the borrowed string, swaps a fresh text into the initialized
+  // slot.
+  static void FromStringEvent(void* params) {
+    active->log.emplace_back("to text");
+    CHECK_EQ(active->texts, 1);
+    const std::span bytes(static_cast<std::byte*>(params), 40);
+    StringHeader input{};
+    std::memcpy(&input, bytes.data(), sizeof(input));
+    REQUIRE_GT(input.num, 0);
+    CHECK_EQ(input.max, input.num);
+    // The string is the mod's own buffer, outside fake memory.
+    const std::span units(memory::Pointer<const char16_t>(input.data),
+                          static_cast<std::size_t>(input.num));
+    CHECK_EQ(units.back(), u'\0');
+    active->converted.assign(units.begin(), units.end() - 1);
+    const auto slot = bytes.subspan(16, 2 * sizeof(Address));
+    Address data = 0;
+    std::memcpy(&data, slot.data(), sizeof(data));
+    CHECK_EQ(data, kEmptyData);
+    const std::array text{kMadeData, kMadeReference};
+    std::memcpy(slot.data(), text.data(), sizeof(text));
+  }
+
   // execConv_TextToString: reads the borrowed text, moves a fresh string into a zeroed slot.
-  static void ConvertEvent(Address /*object*/, Address /*function*/, void* params) {
+  static void ConvertEvent(Address /*object*/, Address function, void* params) {
+    if (function == active->to_text) {
+      FromStringEvent(params);
+      return;
+    }
     active->log.emplace_back("to string");
     const std::span bytes(static_cast<std::byte*>(params), 40);
     Address input = 0;
@@ -306,6 +347,26 @@ struct Trial {
       if (!with) read = std::unexpected(with.error());
     });
     return read;
+  }
+
+  // Conv_StringToText of `text`, lent to `use` (which logs "use").
+  [[nodiscard]] Result<void> MakeText(std::u16string_view text,
+                                      const std::function<Result<void>(const ue::FText&)>& use) {
+    active = this;
+    destroyed_data = kMadeData;
+    Result<void> made = Fail("not made");
+    OnGameThread([&](ue::GameThread thread) {
+      made = ue::WithStringText(thread, ue::LabelConversion(library_type.to_text), text,
+                                [&](const ue::FText& made_text) {
+                                  log.emplace_back("use");
+                                  CHECK_EQ(texts, 1);
+                                  Address data = 0;
+                                  std::memcpy(&data, made_text.Bytes().data(), sizeof(data));
+                                  CHECK_EQ(data, kMadeData);
+                                  return use(made_text);
+                                });
+    });
+    return made;
   }
 
   void CheckReleased() const {
@@ -443,6 +504,67 @@ TEST_CASE("a text read refuses an object that isn't a live box") {
     CHECK_FALSE(with);
   });
   CHECK(t.log.empty());
+}
+
+TEST_CASE("a string converts into an owned text that is lent once and then released") {
+  for (const std::u16string_view text : {kDummy, std::u16string_view()}) {
+    Trial t;
+    const auto made = t.MakeText(text, [](const ue::FText&) { return Result<void>{}; });
+    CHECK(made);
+    CHECK_EQ(t.converted, text);
+    CHECK_EQ(t.log, std::vector<std::string>{"init text", "to text", "use", "destroy text"});
+    t.CheckReleased();
+  }
+}
+
+TEST_CASE("a string with an interior NUL is refused before conversion") {
+  Trial trial;
+  constexpr std::u16string_view kText(u"a\0b", 3);
+  const auto made = trial.MakeText(kText, [](const ue::FText&) { return Result<void>{}; });
+  CHECK_FALSE(made);
+  CHECK(trial.log.empty());
+  trial.CheckReleased();
+}
+
+TEST_CASE("a failed use of a converted text still releases it once") {
+  Trial t;
+  const auto made = t.MakeText(kDummy, [](const ue::FText&) { return Fail("use failed"); });
+  REQUIRE_FALSE(made);
+  CHECK_EQ(made.error().message, "use failed");
+  CHECK_EQ(t.log, std::vector<std::string>{"init text", "to text", "use", "destroy text"});
+  t.CheckReleased();
+}
+
+TEST_CASE("a string conversion unlike the Steam SDK's is refused before anything is initialized") {
+  const auto unused = [](const ue::FText&) { return Result<void>{}; };
+
+  Trial trivial_return;
+  trivial_return.memory.Write(trivial_return.made_return + FakeEngine::kPropertyFlags,
+                              kParm | kOutParm | kReturnParm | kPlainOldData);
+  CHECK_FALSE(trivial_return.MakeText(kDummy, unused));
+  CHECK(trivial_return.log.empty());
+
+  Trial output_string;
+  output_string.memory.Write(output_string.string_input + FakeEngine::kPropertyFlags,
+                             kParm | kOutParm);
+  CHECK_FALSE(output_string.MakeText(kDummy, unused));
+  CHECK(output_string.log.empty());
+
+  Trial foreign;
+  foreign.memory.Write(foreign.to_text + FakeEngine::kObjectOuter, foreign.box_class);
+  CHECK_FALSE(foreign.MakeText(kDummy, unused));
+  CHECK(foreign.log.empty());
+
+  Trial unset;
+  ue::SetTextReadFinder(nullptr);
+  CHECK_FALSE(unset.MakeText(kDummy, unused));
+  CHECK(unset.log.empty());
+}
+
+TEST_CASE("a wiped text holds only NULs") {
+  std::array<char16_t, 4> units{u'a', u'b', u'c', u'd'};
+  ue::WipeText(units);
+  CHECK(std::ranges::all_of(units, [](char16_t unit) { return unit == u'\0'; }));
 }
 
 }  // namespace

@@ -16,6 +16,7 @@
 #include "ue/containers.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/label.h"
 #include "ue/ue.h"
 
 namespace cvap::ue {
@@ -53,6 +54,18 @@ struct TextToString {
 // (research/connection-ui.md, "Text entry and ownership"). Errors never contain the text.
 [[nodiscard]] Result<void> WithText(GameThread thread, const TextGetter& getter, Object object,
                                     const std::function<Result<void>(const FText&)>& use);
+
+// Converts `text` with KismetTextLibrary:Conv_StringToText (the labels' own declaration; Steam SDK:
+// a borrowed FString at 0, an owned FText at 16) into an initialized return slot and lends the
+// result to `use`. The thunk copies the string and swaps its result into the slot; the slot is
+// destroyed once on every path, after `use`, and the local copy of `text` is wiped
+// (research/connection-ui.md, "Dummy draft read"). Errors never contain the text.
+[[nodiscard]] Result<void> WithStringText(GameThread thread, const LabelConversion& convert,
+                                          std::u16string_view text,
+                                          const std::function<Result<void>(const FText&)>& use);
+
+// Overwrites `units` with NULs through volatile stores, which the compiler keeps.
+void WipeText(std::span<char16_t> units);
 
 // Converts the borrowed `text` into a zeroed, initialized FString slot and copies it into `into`
 // only after its header holds together and the whole text fits: Num within Max, Data present

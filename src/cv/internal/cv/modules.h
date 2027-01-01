@@ -73,6 +73,8 @@ void RestoreInventoryCursor(ue::GameThread game_thread);
 [[nodiscard]] ue::Declarations& PointerDeclarations();
 // settings_editor.cc: the private Settings editors, beside the Settings control's group.
 [[nodiscard]] ue::Declarations& SettingsEditorDeclarations();
+// The dummy read's SetText and Slot, apart from the editor's group.
+[[nodiscard]] ue::Declarations& SettingsDummyTrialDeclarations();
 [[nodiscard]] ue::Declarations& ProgressCommandDeclarations();
 [[nodiscard]] ue::Declarations& CheckPointDeclarations();
 [[nodiscard]] ue::Declarations& PositioningDeclarations();

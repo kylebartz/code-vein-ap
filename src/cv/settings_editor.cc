@@ -3,9 +3,11 @@
 
 #include "cv/settings_editor.h"
 
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -42,6 +44,28 @@ struct EditorTypes {
     ue::StaticFunction<ue::FString(ue::FText)> to_string{*this, "Conv_TextToString", {"InText"}};
   } library{group};
 };
+
+// Steam 1.53.93354 SDK: UMG.Widget's Slot and UMG.EditableTextBox's SetText (InText at 0, frame
+// 0x18). Unmounted, SetText only assigns the Text property and GetText returns it; the thunk
+// borrows its argument (research/connection-ui.md, "Dummy draft read"). Apart from the editor's
+// group, so a missing one leaves the editor as it was. Slot is also the Settings control's, whose
+// group the trial doesn't need.
+struct TrialTypes {
+  ue::Declarations group{"settings dummy trial"};
+  struct Widget : ue::Bind {
+    explicit Widget(ue::Declarations& g) : Bind(g, "Widget") {}
+    ue::Field<ue::Object> slot{*this, "Slot"};
+  } widget{group};
+  struct EditableTextBox : ue::Bind {
+    explicit EditableTextBox(ue::Declarations& g) : Bind(g, "EditableTextBox") {}
+    ue::MemberFunction<void(ue::FText)> set_text{*this, "SetText", {"InText"}};
+  } text_box{group};
+};
+
+TrialTypes& Trial() {
+  static auto& types = *new TrialTypes;
+  return types;
+}
 
 EditorTypes& Types() {
   static auto& types = *new EditorTypes;
@@ -141,9 +165,130 @@ class GameNatives final : public EditorNatives {
   DraftReads reads_;
 };
 
+// The trial's fixed text: no draft, nothing the player typed, nothing shaped like a credential.
+constexpr std::u16string_view kDummyText = u"cvap-dummy-0417";
+
+// A read buffer, wiped on every exit.
+class DummyBuffer {
+ public:
+  DummyBuffer() = default;
+  DummyBuffer(const DummyBuffer&) = delete;
+  DummyBuffer& operator=(const DummyBuffer&) = delete;
+  DummyBuffer(DummyBuffer&&) = delete;
+  DummyBuffer& operator=(DummyBuffer&&) = delete;
+  ~DummyBuffer() { ue::WipeText(units_); }
+
+  [[nodiscard]] std::span<char16_t> Units() { return units_; }
+
+ private:
+  std::array<char16_t, kDraftLimit> units_{};
+};
+
+// One dummy read on one box made for it.
+class DummyTrial {
+ public:
+  DummyTrial(ue::GameThread thread, EditorNatives& natives, EditorBox box, ue::Object outer)
+      : thread_(thread), natives_(natives), box_(box), outer_(outer) {}
+
+  // Writes the dummy text and reads it back.
+  [[nodiscard]] DummyRead Run() {
+    if (const auto set = Set(kDummyText); !set) return DummyRead::kFailed;
+    const auto read = Read();
+    if (!read) return DummyRead::kFailed;
+    return *read == kDummyText ? DummyRead::kMatched : DummyRead::kMismatched;
+  }
+
+  // After a write, blanks the box and checks it reads empty; detaches a box in a panel. False
+  // unless all of that was done.
+  [[nodiscard]] bool Dispose() {
+    bool clean = true;
+    if (written_) {
+      const auto blanked = Set(u"");
+      const auto read = blanked ? Read() : Result<std::u16string_view>(Fail("not blanked"));
+      clean = read && read->empty();
+    }
+    if (Ours(thread_, box_) && Trial().widget.slot.Read(box_.widget)) {
+      clean = natives_.Detach(thread_, box_).has_value() && clean;
+    }
+    return clean;
+  }
+
+ private:
+  // Ours, of the outer, in no panel, masked and read-only.
+  [[nodiscard]] bool Dedicated() const {
+    const auto& type = Types().text_box;
+    return Ours(thread_, box_) && ue::Outer(box_.widget) == outer_ &&
+           !Trial().widget.slot.Read(box_.widget) && type.is_password.Read(box_.widget) &&
+           type.is_read_only.Read(box_.widget);
+  }
+
+  [[nodiscard]] Result<void> Set(std::u16string_view text) {
+    if (!Dedicated()) return Fail("not the trial's box");
+    return ue::WithStringText(thread_, TextConversion(), text,
+                              [&](const ue::FText& owned) -> Result<void> {
+                                if (!Dedicated()) return Fail("not the trial's box");
+                                written_ = true;
+                                Trial().text_box.set_text.Call(thread_, box_.widget, owned);
+                                return {};
+                              });
+  }
+
+  // The box's text, in the wiped buffer.
+  [[nodiscard]] Result<std::u16string_view> Read() {
+    if (!Dedicated()) return Fail("not the trial's box");
+    const auto read = natives_.Read(thread_, box_, buffer_.Units());
+    if (!read) return std::unexpected(read.error());
+    return std::u16string_view(buffer_.Units().data(), *read);
+  }
+
+  ue::GameThread thread_;
+  EditorNatives& natives_;
+  EditorBox box_;
+  ue::Object outer_;
+  DummyBuffer buffer_;
+  bool written_ = false;
+};
+
 }  // namespace
 
 ue::Declarations& SettingsEditorDeclarations() { return Types().group; }
+
+ue::Declarations& SettingsDummyTrialDeclarations() { return Trial().group; }
+
+std::string_view DummyReadText(DummyRead result) {
+  switch (result) {
+    case DummyRead::kMatched:
+      return "settings dummy read: matched";
+    case DummyRead::kMismatched:
+      return "settings dummy read: mismatched";
+    case DummyRead::kUnavailable:
+      return "settings dummy read: unavailable, nothing made";
+    case DummyRead::kFailed:
+      return "settings dummy read: failed";
+    case DummyRead::kCleanupFailed:
+      return "settings dummy read: failed, cleanup incomplete";
+  }
+  return "settings dummy read: failed";
+}
+
+Result<EditorBox> MakeDummyBox(ue::GameThread thread, ue::Object outer) {
+  return GameEditorNatives(DraftReads::kDummyTextTests).Create(thread, outer, true);
+}
+
+DummyRead RunDummyRead(ue::GameThread thread, ue::Object outer, DummyBoxMaker make) {
+  thread.Check();
+  auto& natives = GameEditorNatives(DraftReads::kDummyTextTests);
+  if (!natives.CanRead() || !Trial().group.Ready() || !NameDeclarations().Ready() || !outer ||
+      ue::LiveObject(thread, outer.Address()) != outer || ue::IsTemplate(outer)) {
+    return DummyRead::kUnavailable;
+  }
+  const auto box = make(thread, outer);
+  if (!box) return DummyRead::kFailed;
+
+  DummyTrial trial(thread, natives, *box, outer);
+  const DummyRead result = trial.Run();
+  return trial.Dispose() ? result : DummyRead::kCleanupFailed;
+}
 
 EditorNatives& GameEditorNatives(DraftReads reads) {
   static auto& off = *new GameNatives(DraftReads::kOff);
@@ -152,12 +297,8 @@ EditorNatives& GameEditorNatives(DraftReads reads) {
 }
 
 void SettingsDrafts::Wipe() {
-  // Volatile stores: the destructor's wipe is a dead store the compiler could otherwise drop.
-  for (auto* text : {&server_, &password_}) {
-    for (volatile char16_t& c : std::span<volatile char16_t>(text->data(), text->size())) {
-      c = u'\0';
-    }
-  }
+  ue::WipeText(server_);
+  ue::WipeText(password_);
   server_length_ = 0;
   password_length_ = 0;
 }

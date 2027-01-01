@@ -85,14 +85,35 @@ class EditorNatives {
 
 // Whether the game's natives read drafts. kOff is the mod's: CanRead is false, so Create spawns
 // nothing, no dialog mounts draft fields and no real credentials are read. kDummyTextTests opts a
-// second instance into the checked reader (ue/text_read.h) for tests with dummy text only; nothing
-// in the mod passes it.
+// second instance into the checked reader (ue/text_read.h) for the fake-engine tests and the
+// development command settings-dummy-read. Both use fixed dummy text.
 enum class DraftReads : uint8_t { kOff, kDummyTextTests };
 
 // The game's natives. With kDummyTextTests, CanRead needs the draft finder installed and the
 // editor's declarations resolved; Read then copies the box's text through ue::WithText and
 // ue::CopyText (research/connection-ui.md, "Text entry and ownership").
 [[nodiscard]] EditorNatives& GameEditorNatives(DraftReads reads = DraftReads::kOff);
+
+// What the one-shot dummy read (development command `settings-dummy-read`) can report. Each has one
+// fixed line (DummyReadText); no error text, draft text or length is ever reported.
+enum class DummyRead : uint8_t { kMatched, kMismatched, kUnavailable, kFailed, kCleanupFailed };
+[[nodiscard]] std::string_view DummyReadText(DummyRead result);
+
+// Makes the trial's box in `outer`. The mod's: GameEditorNatives(DraftReads::kDummyTextTests)'s
+// Create with the mask, a fresh AppEditableTextBox, masked and read-only, in no panel.
+using DummyBoxMaker = Result<EditorBox> (*)(ue::GameThread thread, ue::Object outer);
+[[nodiscard]] Result<EditorBox> MakeDummyBox(ue::GameThread thread, ue::Object outer);
+
+// Sets a fixed dummy text, never a draft or anything the player typed, on one fresh box and reads
+// it back through the checked reader (research/connection-ui.md, "Dummy draft read"). Makes
+// nothing unless the opted-in natives can read, the trial's and the names' declarations resolved
+// and `outer` is live. Before each write and read the box must still be ours, of `outer`, in no
+// panel, masked and read-only. Each source text is owned and released once; the read buffer is
+// wiped on every exit. After any write the box is blanked and must read back empty; a box in a
+// panel is detached. kCleanupFailed replaces every other result when that cleanup didn't finish.
+// The box is never mounted and is left to garbage collection.
+[[nodiscard]] DummyRead RunDummyRead(ue::GameThread thread, ue::Object outer,
+                                     DummyBoxMaker make = &MakeDummyBox);
 
 // The private server and masked password editors of one Settings dialog. Owns no policy: the
 // caller follows ap::InventoryMenu (Allow from View().edit_credentials, Clear on clear_drafts,

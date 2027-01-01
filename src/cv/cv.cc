@@ -65,6 +65,7 @@ std::span<ue::Declarations* const> Declarations() {
       &Ui().panel_group,
       &Ui().settings_group,
       &SettingsEditorDeclarations(),
+      &SettingsDummyTrialDeclarations(),
       &ProgressCommandDeclarations(),
       &CheckPointDeclarations(),
       &PositioningDeclarations(),

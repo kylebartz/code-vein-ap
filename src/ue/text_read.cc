@@ -11,6 +11,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "base/memory.h"
 #include "ue/declare.h"
 #include "ue/game_thread.h"
+#include "ue/label.h"
 #include "ue/ue.h"
 
 namespace cvap::ue {
@@ -139,6 +141,20 @@ static_assert(sizeof(StringHeader) == 16);
   return {};
 }
 
+// Wipes a local string's units on every path (WipeText).
+class Wiped {
+ public:
+  explicit Wiped(std::u16string& units) : units_(units) {}
+  Wiped(const Wiped&) = delete;
+  Wiped& operator=(const Wiped&) = delete;
+  Wiped(Wiped&&) = delete;
+  Wiped& operator=(Wiped&&) = delete;
+  ~Wiped() { WipeText(units_); }
+
+ private:
+  std::u16string& units_;
+};
+
 }  // namespace
 
 void SetTextReadFinder(TextReadFinder finder) { find_method = finder; }
@@ -215,6 +231,56 @@ Result<std::size_t> CopyText(GameThread thread, const TextToString& convert, con
   if (units.size() != sizeof(char16_t) * *length) return Fail("malformed text");
   std::memcpy(into.data(), units.data(), units.size());
   return length;
+}
+
+Result<void> WithStringText(GameThread thread, const LabelConversion& convert,
+                            std::u16string_view text,
+                            const std::function<Result<void>(const FText&)>& use) {
+  thread.Check();
+  if (text.size() >= std::numeric_limits<int32_t>::max() ||
+      text.find(u'\0') != std::u16string_view::npos) {
+    return Fail("invalid text input");
+  }
+  if (const auto ready = convert.library->Group().Ready(); !ready) return ready;
+  const Object library = convert.library->DefaultObject();
+  if (!LiveObject(thread, library.Address()) || !convert.library->Is(library)) {
+    return Fail("invalid text conversion");
+  }
+  constexpr int kText = sizeof(StringHeader);
+  constexpr std::array kConvert = {Expected{.offset = 0,
+                                            .size = sizeof(StringHeader),
+                                            .type = "StrProperty",
+                                            .directions = kParm,
+                                            .owned = false},
+                                   Expected{.offset = kText,
+                                            .size = FText::kSize,
+                                            .type = "TextProperty",
+                                            .directions = kDirections,
+                                            .owned = true}};
+  const auto frame =
+      CheckFrame(convert.function, *convert.library, kText + FText::kSize, kText, kConvert);
+  if (!frame) return std::unexpected(frame.error());
+  const auto methods = LifetimesOf((*frame)[1].field);
+  if (!methods) return std::unexpected(methods.error());
+
+  // The string is borrowed: the thunk copies it. Its units are the mod's own, wiped on return.
+  std::u16string units(text);
+  const Wiped wiped(units);
+  const auto num = static_cast<int32_t>(units.size() + 1);
+  const StringHeader header{.data = memory::AddressOf(units.c_str()), .num = num, .max = num};
+  Params params(convert.function);
+  auto bytes = params.Bytes();
+  std::memcpy(bytes.data(), &header, sizeof(header));
+  const auto slot = memory::AddressOf(bytes.subspan(kText).data());
+  const Owned result(*methods, (*frame)[1].field.Address(), slot);
+  Call(thread, library, params);
+  return use(FText::From(bytes.subspan(kText, FText::kSize)));
+}
+
+void WipeText(std::span<char16_t> units) {
+  for (volatile char16_t& unit : std::span<volatile char16_t>(units.data(), units.size())) {
+    unit = u'\0';
+  }
 }
 
 }  // namespace cvap::ue

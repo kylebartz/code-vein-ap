@@ -122,7 +122,8 @@ The development startup installs the draft finder when `CheckDraftMethods` passe
 logs an error otherwise, without touching the labels. The editor's game natives read through
 `WithText` and `CopyText`, but only the instance opted in with `DraftReads::kDummyTextTests`, and
 only while the finder is installed and the editor's declarations (with `GetText` and
-`Conv_TextToString`) resolved. Only fake-engine tests with dummy text opt in. The mod's own
+`Conv_TextToString`) resolved. Only fake-engine tests and the
+[dummy draft read](#dummy-draft-read) opt in, with dummy text only. The mod's own
 natives (`DraftReads::kOff`) still report reading unavailable, so `Create` spawns neither box,
 the dialog shows no draft fields, and no real credential is read. A
 read-only box still takes keyboard focus ([Single field edit box](#single-field-edit-box)), so
@@ -246,6 +247,58 @@ backup manifest at all 384 save-tree entries, including `SaveGames.cvap-backup` 
 `Config`. Deployment files, `winmm.log` and deployment metadata matched their backups.
 `archipelago.cfg` remained absent. The game, Frida and tunnel were stopped and the desktop
 and lock released.
+
+## Dummy draft read
+
+**Status:** static (Steam 1.53.93354 code) and offline (fake engine); not run in the game.
+
+The development command `settings-dummy-read` takes no arguments. On the game thread it makes
+one fresh `AppEditableTextBox` through the opted-in editor natives, masked and read-only, with
+the game instance as its outer. The box is never mounted. The command sets a fixed dummy text,
+reads it back with `WithText` and `CopyText`, blanks the box and checks that it reads back
+empty. It then replies with one fixed line: matched, mismatched, unavailable, failed, or failed
+with cleanup incomplete. No error text, draft text or length is printed or logged.
+
+Steam 1.53.93354's code (static analysis of the local executable) gives:
+
+*   `EditableTextBox:SetText` (native 0x190af80, frame 0x18, `InText` at 0). The thunk steps
+    the parameter into a local copy, calls `UEditableTextBox::SetText` (0x18f4640) with a
+    copied temporary and releases both. The caller's `FText` is borrowed. `SetText`
+    copy-assigns `Text` (+0xf8). With no Slate widget (+0x948 zero, the last member before the
+    class's 0x958 bytes) it returns without touching Slate. `GetText` (0x18bfec0) then copies
+    `Text` back. So an unmounted box reads back exactly what was set.
+*   `KismetTextLibrary:Conv_StringToText` (0x23918e0, frame 0x28, a `StrProperty` at 0, the
+    `FText` at 16). The thunk copies the input string and swaps its result into the caller's
+    return slot (the move-assignment `GetText` uses), then releases the slot's old value.
+    `ue::WithStringText` therefore initializes the slot with the text property's checked
+    lifetime methods, lends the text to one `SetText` and destroys the slot once on every path.
+    It rejects interior NULs and lengths that cannot fit the signed count with a terminator.
+    It checks the frame against the SDK, borrows the local string's existing terminator
+    and wipes the local copy on return.
+    It uses the names group's declaration, the one the labels use; the label path is unchanged.
+*   `GameplayStatics:SpawnObject` (body 0xec77040) refuses only a missing class and a null
+    outer ("null outer"), then calls `NewObject(Outer, Class)`. A live game instance is an
+    eligible outer. So far the mod's live spawns have used a widget tree as the outer.
+*   `Widget:RemoveFromParent` (vtable +0x248, body 0xd1d12d0) returns when `Slot` (+0x28) is
+    null, so an unmounted box has nothing to detach.
+
+Before each write and each read, the trial checks that the box is still the spawned
+`AppEditableTextBox` in its object slot, of that outer, in no panel, masked and read-only.
+It checks again inside the conversion, just before `SetText`. Once anything was written,
+cleanup blanks the box and requires an empty read. A box that is stale or fails either check
+is left alone, and cleanup is reported incomplete. A box in a panel is detached. An incomplete
+cleanup always overrides the result. `SetText` and `Slot` are a separate declarations group
+("settings dummy trial"): unresolved, the command makes nothing and the editor's group is
+unaffected. The read buffer is wiped on every exit. The box's own text copies and the engine's
+freed string buffers are not. The unreferenced box is left to garbage collection, which has not
+been timed.
+
+The fake engine supplies a box in place of the native spawn. It exercises conversion,
+comparison, blanking and cleanup failures. The interior NUL test reached conversion
+before the input check and now fails before initialization. The linked Windows cross builds
+contained the command name and the fixed UTF-16 sample once each in development and
+neither in release. Steam still needs to verify creation with the game instance as outer
+and the full read and cleanup cycle.
 
 ## Single field edit box
 
