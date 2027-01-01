@@ -262,7 +262,7 @@ class LoaderCheckTest(unittest.TestCase):
         self.assertTrue(found[0].startswith(f"{loader_check.LOADER}: "), found)
 
     def test_notices_without_the_hook_libraries_fail(self):
-        for library in ("safetyhook", "Zydis"):
+        for library in ("safetyhook", "Zydis", "Zycore-C"):
             with self.subTest(library):
                 notices = NOTICES.replace(f"\n{library} (".encode(), b"\nother (")
                 found = self.problems(self.members(**{loader_check.NOTICES: notices}))

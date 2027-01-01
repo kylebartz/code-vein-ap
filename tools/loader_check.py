@@ -48,6 +48,7 @@ LIBRARIES = (
     "zlib (https://github.com/madler/zlib)",
     "safetyhook (https://github.com/cursey/safetyhook)",
     "Zydis (https://github.com/zyantific/zydis)",
+    "Zycore-C (https://github.com/zyantific/zycore-c)",
 )
 
 # The smoke test's folder, as the candidate build leaves it (src/loader/CMakeLists.txt).

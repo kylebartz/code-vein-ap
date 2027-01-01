@@ -228,9 +228,11 @@ offers no public hook implementation for one. Before adoption, game-mod-libs sho
 those files can break this build. That needs a game-mod-libs issue (not filed: no external
 edits).
 
-The notices gain safetyhook (BSL-1.0, which requires no notice in object code; credited) and
-Zydis. Zydis's MIT text comes from the header of its amalgamated `Zydis.h`, which names no
-copyright holder; whether the upstream LICENSE's copyright line must be added is open.
+The candidate credits safetyhook and includes the MIT notices for Zydis and Zycore-C
+from their respective headers in safetyhook's pinned `Zydis.h`. Configuration checks
+that each notice ends within its own comment. The ZIP check requires both headings.
+The headers name original authors but give no copyright lines. The upstream license
+files still need verification before distribution.
 
 ## Smoke test
 
@@ -412,7 +414,7 @@ The Windows smoke program has yet to run.
 *   game-mod-libs' public hook target (above).
 *   Before distribution, verify the upstream notices for Zydis 4.1.0 and its bundled
     Zycore-C revision. The safetyhook amalgamation includes MIT text for both but lacks
-    copyright lines. The candidate currently includes only the Zydis block. Pin both
+    copyright lines. Pin both
     upstream license files, include them in the candidate and check both in the ZIP.
 *   Then the decision: the scope's loader item, AGENTS.md, README, the notes and the apworld setup
     guide, and the release preflight in `tools/release.py`, from `loader_check.py`'s `LAYOUT`.

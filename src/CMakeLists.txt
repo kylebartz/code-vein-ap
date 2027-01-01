@@ -122,27 +122,42 @@ foreach(
     string(APPEND notices "\nIts json.hpp also names, under the same license:\n${holders}\n")
   endif()
 endforeach()
-# The candidate's winmm.dll also holds the HookSet (loader/): safetyhook, under BSL-1.0, which asks
-# for no notice in object code, and Zydis, under MIT, whose text is the header of its amalgamated
-# Zydis.h (it names no copyright holder there).
+# The candidate also links safetyhook and its amalgamated Zydis and Zycore-C. Both MIT
+# notices come from the pinned header. See research/release-loader.md for the missing
+# upstream copyright lines.
 if(CODE_VEIN_AP_WINMM)
   FetchContent_GetProperties(safetyhook SOURCE_DIR safetyhook_source)
-  file(READ "${safetyhook_source}/Zydis.h" zydis LIMIT 4096)
-  # From its heading to the end of the first license text (CMake's regexes are greedy).
-  string(FIND "${zydis}" "Zyan Disassembler Library (Zydis)" start)
-  string(FIND "${zydis}" "SOFTWARE.\n" end)
-  if(start EQUAL -1 OR end LESS start)
-    message(FATAL_ERROR "No license in ${safetyhook_source}/Zydis.h")
-  endif()
-  math(EXPR length "${end} + 10 - ${start}")
-  string(SUBSTRING "${zydis}" ${start} ${length} zydis)
-  string(REGEX REPLACE "\n \\* ?" "\n" zydis "${zydis}")
+  file(READ "${safetyhook_source}/Zydis.h" header LIMIT 8192)
   string(
     APPEND notices
     "\nsafetyhook (https://github.com/cursey/safetyhook)\n\n"
     "Boost Software License 1.0 (BSL-1.0); it requires no notice in object code.\n"
-    "\nZydis (https://github.com/zyantific/zydis)\n\n${zydis}"
   )
+  foreach(
+    library
+    "Zydis|zydis|Zyan Disassembler Library (Zydis)"
+    "Zycore-C|zycore-c|Zyan Core Library (Zycore-C)"
+  )
+    string(REPLACE "|" ";" library "${library}")
+    list(GET library 0 name)
+    list(GET library 1 repo)
+    list(GET library 2 heading)
+    string(FIND "${header}" "${heading}" start)
+    if(start EQUAL -1)
+      message(FATAL_ERROR "No ${name} header in ${safetyhook_source}/Zydis.h")
+    endif()
+    string(SUBSTRING "${header}" ${start} -1 block)
+    # Stop at this comment, so a later license cannot complete a truncated one.
+    string(FIND "${block}" "*/" end)
+    string(FIND "${block}" "SOFTWARE.\n" last)
+    if(last EQUAL -1 OR last GREATER end)
+      message(FATAL_ERROR "Incomplete ${name} license in ${safetyhook_source}/Zydis.h")
+    endif()
+    math(EXPR length "${last} + 10")
+    string(SUBSTRING "${block}" 0 ${length} text)
+    string(REGEX REPLACE "\n \\* ?" "\n" text "${text}")
+    string(APPEND notices "\n${name} (https://github.com/zyantific/${repo})\n\n${text}")
+  endforeach()
 endif()
 # The release check compares the entire file byte for byte on Linux and Windows.
 # file(CONFIGURE) terminates the substituted line itself.
